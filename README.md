@@ -50,7 +50,8 @@ agent's rules are in [fusion/rules.md](fusion/rules.md).
   An incremental update redoes only the steps that changed. For large changes, building from scratch
   is faster.
 - **Fail fast.** Fusion work is slow, so the design goes through quick checks first. Scripts read
-  the build script in seconds and stop the run on a mistake that would fail it halfway.
+  the build script in seconds and stop the run on a mistake that would fail it halfway. Each step
+  gets 2 seconds; a slower one stops the run, unless the script gives it more time with a reason.
 - **Observability.** The library times every Fusion call on its own, so the agent never guesses
   what is slow. It names the call a stuck run is in and reworks the slowest design steps.
 - **Adaptability.** When a design needs a step the library doesn't have, the agent adds it to the
@@ -361,6 +362,8 @@ history), or export STLs and the 3MF project before you approve the design.
 
 - A check reads the build script before Fusion runs it and stops the run in seconds on a mistake
   that would fail it halfway.
+- A step that runs past its time limit (2 seconds unless the script allows more) stops the run and
+  is named in the log. On a slow computer, `Builder(step_seconds=...)` raises every limit at once.
 - `fusion_outputs.py run` exits 0 only when the log ends in `DONE` and no check after it failed.
 - If a feature breaks, the design goes back to the last saved version, so the next run starts from a
   good design.
