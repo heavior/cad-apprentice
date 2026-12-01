@@ -14,12 +14,12 @@ looks the same as one that hangs. These rules come before all the others.
 
 - **Every step has a time limit.** The library gives each step 2 s (`cad_apprentice.STEP_SECONDS`).
   A step that goes over stops the run at its next Fusion call, with an error that names the step and
-  its limit ("Cells: over its time limit of 2 s"), and the run goes back like any failed run. A
+  its limit ("Leg extrude: over its time limit of 2 s"), and the run goes back like any failed run. A
   Fusion call that has started can't be stopped, so the run stops when that call ends. Fusion calls
   are watched only while a `LiveLog` is open; without one, a step over its limit stops at its end.
   - **Moving the timeline marker doesn't count.** The library moves it before and after some steps,
     and the move costs more the longer the timeline is, whatever the step does. The log still times
-    each move ("marker after Board: done in 4.1 s").
+    each move ("marker after Leg extrude: done in 4.1 s").
   - **On a slow computer, raise the limit for the whole script,** not step by step:
     `cad_apprentice.Builder(des, doc, out, step_seconds=4)`. Each `b.allow` below scales with it
     (`allow(5, ...)` gives 10 s at `step_seconds=4`), so a script's allowances work on any computer.
@@ -31,7 +31,7 @@ looks the same as one that hangs. These rules come before all the others.
   times its slowest time in the logs, rounded up. Wrap it in `with b.allow(seconds, why):`. The
   seconds are the time at the default 2 s limit; `step_seconds` scales them. `why`
   says what makes it slow and why no faster way works, for example
-  `b.allow(45, 'imports a STEP board of 1349 bodies: the import alone takes 30 s')`. The log repeats it, so the
+  `b.allow(45, 'imports a STEP file of a whole circuit board, every chip its own part: the import alone takes about 30 s')`. The log repeats it, so the
   next person can judge it again.
 - **A script's own slow work gets a limit too.** A check or an export that isn't a step goes in
   `with cad_apprentice.slow(log, 'what', seconds=N, why='...'):`, which stops the run the same way.
@@ -117,7 +117,7 @@ which of its parameter sets Fusion was stuck in.
    every new saved design uses one up. A test run saves at most one new design and reuses it. A
    `night` run saves none: it leaves its tab open for the person to save by hand. The runner marks that
    tab as the run's, so it doesn't stop the next run. Any other unsaved tab does: ask the person to save
-   or close it. Once they say it may be lost, name it in the request's `"unsaved_ok"` list.
+   or close it. Once they say it may be lost, name it in the request's `"unsaved_ok"` list (`fusion_outputs.py run --unsaved-ok TAB`).
 5. **Keep the screen free.** The person works on the same computer. Use background clicks first. If one gets
    refused, click yourself, then stop acting at once, so the screen is theirs until the next click. Don't act while a script runs. Run as
    few iterations as you can. **Ask for full control once, before the first run, and hold it the whole
@@ -208,7 +208,7 @@ which of its parameter sets Fusion was stuck in.
 11. **Print-ready edges.** An edge that sits on the build plate gets a 45° chamfer, not a round. A
     round there starts as a flat overhang. Put the chamfer in the timeline before the fillets. Rounds
     on vertical edges print fine ([Makers Muse](https://www.youtube.com/watch?v=XTvBOGgx48I)).
-    - Good practice, not a rule: after the chamfer, round its upper edge, where it meets the wall, with
+    - This is good practice, not a rule. After the chamfer, round its upper edge, where it meets the wall, with
       a small fillet so the edge feels soft. Leave the edge on the plate side sharp: a round there is
       the flat overhang the chamfer was for. Pick the edges by the chamfer feature's own faces
       (`feature.faces`) and the wall faces they meet, not by position. Where the chamfer chain stops
@@ -226,7 +226,8 @@ which of its parameter sets Fusion was stuck in.
       `b.ground()` and join every other part to it, directly or through other parts. A part modelled
       in place gets a rigid `b.as_built_joint()` to the part it sits on. At the end of a run the
       library lists any part still free as `FREE PARTS`; `b.free_parts()` gives the list, so a script
-      can stop on it.
+      can stop on it. A part that should move, like a lid on a hinge, gets a joint that lets it move
+      that one way (revolute, slider): it counts as held.
     - Make copies of a component with a pattern (rectangular, circular, along a path) where one fits,
       not one by one. The count and spacing are then parameters.
     - **Variants are copies of one base part**, made in the timeline and then changed, not drawn

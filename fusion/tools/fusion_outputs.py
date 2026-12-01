@@ -154,7 +154,7 @@ def run(a):
         log = os.path.join(d, a.name + '.log')
         # The runner refuses the request after this, so one left behind can't start hours later.
         req = {'id': rid, 'file': 'tools/run_design.py', 'args': {'name': a.name}, 'no_resume': True,
-               'expires': time.time() + a.wait * 60}
+               'expires': time.time() + a.wait * 60, 'unsaved_ok': a.unsaved_ok}
         os.makedirs(os.path.join(RUN, 'requests'), exist_ok=True)
         json.dump(req, open(queued[:-5] + '.tmp', 'w'))
         os.replace(queued[:-5] + '.tmp', queued)
@@ -325,6 +325,8 @@ def main():
     r.add_argument('--mode', required=True, type=mode)
     r.add_argument('--no-check', action='store_true')
     r.add_argument('--wait', type=float, default=30)
+    # A tab with unsaved changes the person has said may be lost; the runner refuses to start otherwise.
+    r.add_argument('--unsaved-ok', action='append', default=[], metavar='TAB')
     c = sub.add_parser('collect')
     c.add_argument('name')
     c.add_argument('project')

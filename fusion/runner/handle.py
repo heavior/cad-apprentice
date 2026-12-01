@@ -156,10 +156,11 @@ def run(app, name, rid, req, active, results, resumed=False):
     # A crash or forced quit loses every unsaved tab, so nothing runs while one of the person's has changes.
     before = docs(app)
     ok = req.get('unsaved_ok') or []
+    good = isinstance(ok, list) and all(isinstance(x, str) for x in ok)
     # A tab a run left counts only while it has never been saved: once saved, it is the person's.
     unsaved = [t['name'] for t in result['tabs_before']
-               if t['modified'] and not (t['left_by'] and not t['saved']) and t['name'] not in ok]
-    if not (isinstance(ok, list) and all(isinstance(x, str) for x in ok)):
+               if t['modified'] and not (t['left_by'] and not t['saved']) and t['name'] not in ok] if good else []
+    if not good:
         result['status'] = 'refused'
         result['error'] = '"unsaved_ok" must be a list of tab names, not %r' % (ok,)
     elif unsaved:

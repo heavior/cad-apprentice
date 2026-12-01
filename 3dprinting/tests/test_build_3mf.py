@@ -307,14 +307,14 @@ class B(Case):
         stls = stl_set(d, [('frame', box(30, 30, 4)), ('inlay', box(10, 10, 2, 10, 10, 4)), ('strip', box(30, 5, 3, 0, 0, 4)),
                            ('cube', box(20, 20, 20))])
         out = os.path.join(d, 'b18.3mf')
-        r = build(out, stls, extra=['--object', 'pendant=frame,inlay,strip', '--filament', 'inlay=2', '--filament', 'strip=2'])
+        r = build(out, stls, extra=['--object', 'badge=frame,inlay,strip', '--filament', 'inlay=2', '--filament', 'strip=2'])
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         p = S.Project(out)
         s = p.summary()
-        self.assertEqual([pl['name'] for pl in s['plates']], ['pendant', 'cube'])
+        self.assertEqual([pl['name'] for pl in s['plates']], ['badge', 'cube'])
         oid = s['plates'][0]['instances'][0][0]
         o = s['objects'][oid]
-        self.assertEqual(o['name'], 'pendant')
+        self.assertEqual(o['name'], 'badge')
         self.assertEqual([(prt['meta'].get('name'), prt['meta'].get('extruder')) for prt in o['parts']],
                          [('frame', '1'), ('inlay', '2'), ('strip', '2')])
         cube = s['objects'][s['plates'][1]['instances'][0][0]]

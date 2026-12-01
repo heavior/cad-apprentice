@@ -61,7 +61,7 @@ The rules every step follows:
   are the time at the default 2 s limit, and scale with `step_seconds`:
 
   ```python
-  with b.allow(45, 'imports a STEP board of 1349 bodies: the import alone takes 30 s'):
+  with b.allow(45, 'imports a STEP file of a whole circuit board, every chip its own part: the import alone takes about 30 s'):
       b.import_step(...)
   ```
 
@@ -114,7 +114,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `joint(key, name, one, two, motion='rigid', axis='z', offset=None, angle=None, flip=False)` | a joint between two parts; `motion` = `'rigid'`, `'revolute'` or `'slider'` | sides, motion, axis, offset, angle, flip | `test_joints.py` |
 | `as_built_joint(key, name, one, two, motion='rigid', axis='z', at=None)` | an as-built joint between two occurrences; `at` is needed unless rigid | motion, axis, `at`. Other parts replace it | `test_joints.py` |
 | `ground(occ)` | grounds a part where it is; not a timeline step, so no key. One base part per design ([rules](../rules.md) 12) | a part ungrounded by hand is grounded again | `test_joints.py` |
-| `import_step(key, name, path)` | a part from a STEP file, in the current part, where the file puts it, with a second step, the base feature `name body`. A file of many parts (a board and its chips) comes in as one part: every body, with its colour, named after the part it was in. Returns the part, with its bodies ready to read (to find where the file put it). Place it with a joint | replaced when the file's contents change: the old part goes and the new one comes in at its spot | `test_import.py` |
+| `import_step(key, name, path)` | a part from a STEP file, in the current part, where the file puts it, with a second step, the base feature `name body`. A file of many parts (a board and its chips) comes in as one part: every body, with its color, named after the part it was in. Returns the part, with its bodies ready to read (to find where the file put it). Place it with a joint | replaced when the file's contents change: the old part goes and the new one comes in at its spot | `test_import.py` |
 | `step(key, name, make, update=None, ...)` | anything else: `make()` builds it, `update(feature)` edits it | whatever `update` sets | every test |
 | `take_over(key, name, ent)` | tags a feature that is already there, so the script owns it from now on | — | scenario J6 |
 
@@ -229,11 +229,12 @@ code.
   `set_param(log, p, expr)` and `catch_up(log)` (for `adsk.doEvents()`) do it in one line.
 - **Time limits:** each step runs under its limit (`STEP_SECONDS` or `step_seconds=`, or more inside
   `b.allow`, whose seconds scale with `step_seconds`). Marker moves the library makes go in
-  `cad_apprentice.not_counted()`: logged, but left out of the limit. Once the time is up, the next
-  Fusion call raises `TooSlow`, so the run stops and goes back. Without a `LiveLog`, Fusion calls
+  `cad_apprentice.not_counted()`: logged, but left out of the limit. `with cad_apprentice.limit(what,
+  seconds):` puts the same limit on any other block of code. Once the time is up, the next
+  Fusion call raises `TooSlow`, so the run stops and the design goes back to its last good version. Without a `LiveLog`, Fusion calls
   aren't watched, so the step stops at its end. A call that has started can't be stopped, so the run
   stops when it ends. Code that catches `TooSlow` and goes on doesn't save the step: it still stops at
-  its end. `finish()` logs the slowest step: "slowest step: Cells, 1.4 s of its 2 s", with a note to
+  its end. `finish()` logs the slowest step: "slowest step: Leg extrude, 1.4 s of its 2 s", with a note to
   look for a faster way when it took over half the step limit.
 
 ## The parameter test

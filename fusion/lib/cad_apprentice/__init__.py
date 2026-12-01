@@ -996,6 +996,8 @@ class Builder:
         try:
             with self._slow('make %s' % name):
                 return make()
+        except TooSlow:
+            raise  # Kept as it is, so a script can catch it.
         except Exception as err:
             why = str(err).split(' - ')[-1].strip()
             raise Exception(why if name in why else 'Fusion could not build %s: %s' % (name, why))
@@ -1230,6 +1232,9 @@ class Builder:
             try:
                 with self._slow('make %s again' % name):
                     ent = make()
+            except TooSlow:
+                self.comp = comp
+                raise
             except Exception as err:
                 self.comp = comp
                 raise Exception('%s was deleted along with %s and could not be made again: %s' % (name, cause, str(err).split(' - ')[-1].strip()))
@@ -1546,9 +1551,9 @@ class Builder:
     # A STEP file (a bought part, a circuit board from KiCad) as a component of its own inside the
     # current one, named name, where the file puts it. Place it with a joint, like any part. A file
     # that changes on disk is imported again: the old copy and the steps built on it are replaced.
-    # The file is read in a tab of its own, closed again, and every body comes over with its colour,
+    # The file is read in a tab of its own, closed again, and every body comes over with its color,
     # named after the part it was in. So a file of many parts (a board and its chips) is one part
-    # here, with two timeline steps: the part and its base feature (the bodies, named "name body").
+    # here, with two timeline steps: the part and its base feature, named "name body".
     def import_step(self, key, name, path, spec=(), uses=()):
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isfile(path):

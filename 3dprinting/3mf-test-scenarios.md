@@ -111,10 +111,11 @@ The scripts:
 - **B17** **(gap)** The object offset is read, but not any turn Bambu Studio's command line puts in
   an object's transform. The objects go in through an assemble list with no arrange, so the
   command line shouldn't turn them. The test looks at Bambu Studio's own `--arrange 1` with a long
-  bar, then builds with a stand-in that turns every part. If a turn is missed, sizes and centres
+  bar, then builds with a stand-in: a small script that runs the real Bambu Studio command line and then
+  turns every part in its output. If a turn is missed, sizes and centres
   come out wrong. Expected: the full transform is used.
-- **B18** A multicolor object: `--object pendant=frame,inlay,strip` with `--filament inlay=2` and
-  `--filament strip=2`, plus a loose cube. Expected: two plates (pendant, cube); the pendant's parts
+- **B18** A multicolor object: `--object badge=frame,inlay,strip` with `--filament inlay=2` and
+  `--filament strip=2`, plus a loose cube. Expected: two plates (badge, cube); the badge's parts
   named after their STLs on filaments 1, 2, 2, still placed as their STLs put them; the cube on
   filament 1. Clean errors for a slot the settings don't hold, a part that isn't in the list, and
   `--down` on a part inside an object.

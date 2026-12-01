@@ -29,7 +29,7 @@ look.
 3. **Give each part a filament, by its job or its color.** Examples:
    - A part that takes load or heat (a holder, a clip) may want PETG; a show part, matte PLA.
    - A multicolor part is one STL per color. In the `.3mf` they become one object, a part per color,
-     each with its own filament: `build_3mf.py --object pendant=white,black --filament black=2`.
+     each with its own filament: `build_3mf.py --object badge=white,black --filament black=2`.
      The colors must not overlap ([fusion/rules.md](../fusion/rules.md) rule 12). `update_3mf.py`
      on such an object is untested: a new color STL may come in as an object of its own on filament 1.
    - Fit-test pieces print in the same filament as the real parts, or the test tells nothing.

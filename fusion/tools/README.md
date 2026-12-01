@@ -12,7 +12,7 @@ it into pictures and a print project. `<kit>` below stands for the kit's folder.
 | --- | --- |
 | `python3 <kit>/fusion/tools/fusion_outputs.py new NAME PROJECT_DIR --doc "Design name"` | starts a design from [../template/](../template/): writes the entry file, its manifest and a starter `build.py` to `PROJECT_DIR/scripts/fusion/NAME/`, and copies the entry file and manifest to Fusion's Scripts folder. `--doc` is the name the design is saved under in Fusion. It refuses a name that is already there. |
 | `python3 <kit>/fusion/tools/fusion_outputs.py prep NAME --mode MODE` | checks the code, clears last run's log, pictures, STLs and stop file, writes `mode.txt`, and brings Fusion to the front. For a run by hand with ▶. |
-| `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode MODE` | does `prep`, then has the runner add-in run the script with no click. Prints the log as it grows. Exits 0 only when the log ends in `DONE` and no check after it failed. Run it in a background shell. |
+| `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode MODE` | does `prep`, then has the runner add-in run the script with no click. Prints the log as it grows. Exits 0 only when the log ends in `DONE` and no check after it failed. Run it in a background shell. `--unsaved-ok TAB` (once per tab) lets it start while that tab has unsaved changes, once the person says they may be lost. |
 | `python3 <kit>/fusion/tools/fusion_outputs.py collect NAME PROJECT_DIR` | copies the STLs to `PROJECT_DIR/stl/`, `view_*.png` to `pictures/` and `sketch_*.png` to `pictures/sketches/`, then lists the files there that this run didn't make. `--prune` deletes those from disk. |
 
 Options:
@@ -60,7 +60,7 @@ library.
 
 These run inside Fusion, through the runner add-in ([../runner/](../runner/)). Each run is a request
 file the agent drops into `~/Library/Application Support/cad-apprentice/run/requests/<id>.json`: `{"id": ..., "file": ...,
-"args": {...}}`. `file` is relative to `<kit>/fusion/`. The add-in calls the file's `main(args)` and writes
+"args": {...}}`, plus `"unsaved_ok": [tab names]` for tabs whose unsaved changes the person has said may be lost (the runner refuses to start while any other tab has some). `file` is relative to `<kit>/fusion/`. The add-in calls the file's `main(args)` and writes
 the result to `~/Library/Application Support/cad-apprentice/run/results/<id>.json`. Write the request as `.tmp` first, then rename
 it, so the add-in never reads half a file.
 

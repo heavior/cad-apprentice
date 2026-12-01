@@ -204,7 +204,9 @@ def overlaps(bodies, tol=1e-6, others=None):
             continue
         a, b = bodies[i], other[j]
         x = tb.copy(a)
-        tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType)
+        if not tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType):
+            # x would still be all of a, a false overlap: stop instead of guessing.
+            raise Exception('overlaps: Fusion could not intersect %s and %s' % (a.name, b.name))
         if x.volume > tol:
             found.append((a.name, b.name, x.volume))
     return found
