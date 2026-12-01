@@ -1479,6 +1479,9 @@ class Builder:
                       spec=(digest,), uses=(key,))
         finally:
             self.comp = outer
+        # A new step puts the marker after the part, which is before its bodies; past them, so the
+        # script can read the bodies straight away (where the board sits, how big it is).
+        self._cursor()
         return occ
 
     # Each set is (edges, radius) for a constant radius, (edges, 'chord', length) for a chord length, or

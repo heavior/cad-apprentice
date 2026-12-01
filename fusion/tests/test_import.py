@@ -1,7 +1,8 @@
 # STEP import, built by the library. Three STEP files are written first from throwaway boxes. Run 1
 # imports the first into a component, run 2 changes nothing, run 3 swaps the file on disk for the
 # second, which must import it again. Run 4 swaps in a file of two parts, like a board and its chips,
-# which comes in as one part with both bodies. Run through the CadApprenticeRunner add-in:
+# which comes in as one part with both bodies. Each run also checks the script can read the bodies as
+# soon as import_step returns. Run through the CadApprenticeRunner add-in:
 # {"id": "import", "file": "tests/test_import.py", "args": {}}
 import os, shutil, tempfile
 import adsk.core, adsk.fusion
@@ -39,7 +40,9 @@ def write_box_step(path, w, d, h, parts=1):
 
 def describe(b, v):
     with b.component('holder', 'Holder'):
-        b.import_step('board', 'Board', v['path'])
+        occ = b.import_step('board', 'Board', v['path'])
+        # The script reads the bodies straight away, as a design does to place the board.
+        v['seen'] = occ.component.bRepBodies.count
 
 
 def main(args):
@@ -59,18 +62,20 @@ def main(args):
                                                 ('v4', two, swapped, 2, 10)):
             if src:
                 shutil.copy(src, path)
-            r = H.build(doc, des, describe, {'path': path}, os.path.join(OUT_DIR, 'import-%s.log' % label))
+            v = {'path': path}
+            r = H.build(doc, des, describe, v, os.path.join(OUT_DIR, 'import-%s.log' % label))
             b = r.get('builder')
             occ = b.known.get('board') if b else None
             bodies = [occ.bRepBodies.item(i) for i in range(occ.bRepBodies.count)] if occ and occ.isValid else []
             out[label] = {'ok': r['ok'], 'error': r.get('trace') or r['error'], 'counts': r.get('counts'),
                           'touched': r.get('touched'), 'bodies': len(bodies),
                           'volume': round(sum(x.volume for x in bodies), 4),
-                          'parent': occ.sourceComponent.name if occ and occ.isValid else None}
+                          'parent': occ.sourceComponent.name if occ and occ.isValid else None, 'seen': v.get('seen')}
             if not V.run(label, r, des, first=label == 'v1', want=want, may_replace=('Board', 'Board body')):
                 break
             o = out[label]
             V.expect(o['bodies'] == count, '%s: the board has %d bodies, not %d' % (label, o['bodies'], count))
+            V.expect(o['seen'] == count, '%s: the script saw %s bodies right after the import, not %d' % (label, o['seen'], count))
             V.expect(abs(o['volume'] - volume) < 1e-3, '%s: the board is %.3f cm³, not %d' % (label, o['volume'], volume))
             V.expect(o['parent'] == 'Holder', '%s: the board sits in %s, not Holder' % (label, o['parent']))
             V.expect(occ.component.name == 'Board', '%s: the part is named %s, not Board' % (label, occ.component.name))
