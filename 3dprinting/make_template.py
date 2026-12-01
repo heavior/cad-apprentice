@@ -25,9 +25,11 @@ PLATE = ('<config>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <m
          '    <metadata key="locked" value="false"/>\n    <metadata key="filament_map_mode" value="Auto For Flush"/>\n'
          '    <metadata key="gcode_file" value=""/>\n  </plate>\n</config>\n')
 # Per-filament values that belong to the slot, not the filament: the spool colour and the nozzle it
-# feeds. A swapped filament keeps them.
+# feeds. A swapped filament keeps them. The flush (purge) table goes by colour, and it is one value
+# per pair of filaments, not per filament: copied as rows, its columns would no longer line up.
 SLOT_KEYS = {'filament_colour', 'filament_multi_colour', 'filament_colour_type', 'default_filament_colour',
-             'filament_nozzle_map', 'filament_map', 'filament_self_index', 'filament_volume_map'}
+             'filament_nozzle_map', 'filament_map', 'filament_self_index', 'filament_volume_map',
+             'flush_volumes_matrix'}
 
 
 def swap_filament(cfg, n, other, m):
