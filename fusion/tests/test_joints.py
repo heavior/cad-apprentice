@@ -1,7 +1,7 @@
 # Joints between parts, built by the library. Five boxes, each in its own component, held
 # by three joints and an as-built joint. Run 1 builds them. Then a hand-made part and joint go in after
-# them, so a replace of any joint would be refused. Run 2 changes every joint's values, sides or motion,
-# which must edit each one in place. Run 3 changes nothing. Run through the CadApprenticeRunner add-in:
+# them, so a replace of any joint would be refused. The base is grounded, so no part can be dragged.
+# Run 2 changes every joint's values, sides or motion, which must edit each one in place. Run 3 changes nothing. Run through the CadApprenticeRunner add-in:
 # {"id": "joints", "file": "tests/test_joints.py", "args": {}}
 import os
 import adsk.core, adsk.fusion
@@ -49,6 +49,7 @@ def describe(b, v):
     lid_motion = v['lid']
     b.as_built_joint('ab_lid', 'Lid on base', lambda: b.known['lid'], lambda: b.known['base'], motion=lid_motion,
                      at=corner(b, 'lid', 0, 0, 0) if lid_motion != 'rigid' else None, uses=['lid', 'base', 'lid_box'])
+    b.ground(lambda: b.known['base'])  # The base stays put; every other box hangs off it by a joint.
 
 
 def hand_joint(des):
@@ -108,6 +109,8 @@ def main(args):
             o = out[label]
             V.expect(o['same_joints'], '%s: a joint was replaced, not edited in place' % label)
             V.expect(o['hand_ok'], '%s: the hand-made joint broke' % label)
+            free = b.free_parts()
+            V.expect(not free, '%s: parts can still be dragged: %s' % (label, free))
             values_want, arm_want = WANT[label]
             for k in JOINTS:
                 V.expect(same_value(um, o['values'][k], values_want[k]),

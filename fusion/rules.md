@@ -221,6 +221,12 @@ which of its parameter sets Fusion was stuck in.
       the frame, then all of the beam, and so on.
     - Place components against each other with joints, not by moving them by numbers. A joint keeps
       the parts together when a size changes.
+    - **No part can be dragged.** Every component is grounded or held by a joint, so the relationships
+      between parts are defined and a stray drag can't move one. Ground one base part with
+      `b.ground()` and join every other part to it, directly or through other parts. A part modelled
+      in place gets a rigid `b.as_built_joint()` to the part it sits on. At the end of a run the
+      library lists any part still free as `FREE PARTS`; `b.free_parts()` gives the list, so a script
+      can stop on it.
     - Make copies of a component with a pattern (rectangular, circular, along a path) where one fits,
       not one by one. The count and spacing are then parameters.
     - **Variants are copies of one base part**, made in the timeline and then changed, not drawn

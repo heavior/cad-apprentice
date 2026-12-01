@@ -2578,6 +2578,51 @@ class Builder:
         return out + ['%s: the sketch did not solve, so it kept its old shape' % s.name for c in self.des.allComponents
                       for s in c.sketches if _attr(s, 'key') and s.healthState != Healthy]
 
+    # Grounds a part where it is, so it can't be dragged. One base part per design; join the rest to it
+    # (fusion/rules.md rule 12). occ is an occurrence, or a function that finds it. Grounding is not a
+    # timeline step, so it has no key; a part ungrounded by hand is grounded again.
+    def ground(self, occ):
+        o = _get(occ)
+        if not o.isGrounded:
+            o.isGrounded = True
+            self.structure_changed = True
+            self.log.append('grounded %s' % o.name)
+
+    # Parts that can still be dragged: not grounded, and not held by a joint, an as-built joint or a
+    # rigid group to a grounded part or to the component they sit in, directly or through other parts.
+    # A part inside a part counts as held when it is grounded to its parent.
+    def free_parts(self):
+        occs = list(self.root.allOccurrences)
+        name = lambda o: o.fullPathName if o else None
+        links = {}
+
+        def link(a, b):
+            links.setdefault(a, set()).add(b)
+            links.setdefault(b, set()).add(a)
+        held = {'top'}
+        for o in occs:
+            me, parent = name(o), name(o.assemblyContext) or 'top'
+            if o.isGrounded:
+                held.add(me)
+            if o.assemblyContext and getattr(o, 'isGroundToParent', False):
+                link(me, parent)
+            for j in list(o.joints) + list(o.asBuiltJoints):
+                if j.isSuppressed:
+                    continue
+                home = name(j.assemblyContext) or 'top'  # A side with no part is the component the joint is in.
+                link(name(j.occurrenceOne) or home, name(j.occurrenceTwo) or home)
+            for g in o.rigidGroups:
+                if not g.isSuppressed:
+                    for other in g.occurrences:
+                        link(me, name(other))
+        todo = list(held)
+        while todo:
+            for n in links.get(todo.pop(), ()):
+                if n not in held:
+                    held.add(n)
+                    todo.append(n)
+        return [name(o) for o in occs if name(o) not in held]
+
     # Timeline steps the library didn't make (they have no key): features made by hand.
     def foreign(self):
         return [it.name for it in timeline_items(self.tl) if not _attr(it.entity, 'key')]
@@ -2943,6 +2988,10 @@ class Builder:
         warned = self.warnings()
         if warned:
             self.log.append('WARNINGS: %s' % '; '.join(warned))
+        free = self.free_parts()
+        if free:
+            self.log.append('FREE PARTS, neither grounded nor joined, so they can be dragged out of place: %s. '
+                            'Ground one base part with b.ground and join the rest (fusion/rules.md rule 12)' % ', '.join(free))
         for p, favorite in self._unused_params():
             self.log.append('parameter %s: nothing in the design uses it, so changing it does nothing and the parameter test proves nothing%s'
                             % (p, '. It is a favorite, so its Customize slider does nothing' if favorite else ''))

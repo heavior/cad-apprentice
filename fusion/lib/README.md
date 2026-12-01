@@ -113,6 +113,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `remove(key, name, body)` | a remove | replaced | `test_features.py` |
 | `joint(key, name, one, two, motion='rigid', axis='z', offset=None, angle=None, flip=False)` | a joint between two parts; `motion` = `'rigid'`, `'revolute'` or `'slider'` | sides, motion, axis, offset, angle, flip | `test_joints.py` |
 | `as_built_joint(key, name, one, two, motion='rigid', axis='z', at=None)` | an as-built joint between two occurrences; `at` is needed unless rigid | motion, axis, `at`. Other parts replace it | `test_joints.py` |
+| `ground(occ)` | grounds a part where it is; not a timeline step, so no key. One base part per design ([rules](../rules.md) 12) | a part ungrounded by hand is grounded again | `test_joints.py` |
 | `import_step(key, name, path)` | a part from a STEP file, in the current part, where the file puts it, with a second step, the base feature `name body`. A file of many parts (a board and its chips) comes in as one part: every body, with its colour, named after the part it was in. Returns the part, with its bodies ready to read (to find where the file put it). Place it with a joint | replaced when the file's contents change: the old part goes and the new one comes in at its spot | `test_import.py` |
 | `step(key, name, make, update=None, ...)` | anything else: `make()` builds it, `update(feature)` edits it | whatever `update` sets | every test |
 | `take_over(key, name, ent)` | tags a feature that is already there, so the script owns it from now on | — | scenario J6 |
@@ -371,6 +372,7 @@ done was saved.
 | `X: over its time limit of N s` | the step, or a `slow(..., seconds=N)` stretch, took longer than its limit | make it faster ([rules](../rules.md#speed) § Speed); only if that can't be done, give it more with `b.allow(seconds, why)` or a higher `seconds=` |
 | `allow(N): say why the steps need the extra time` | `b.allow` without a reason | say what makes the step slow |
 | `allow(N): every step already gets 2 s` | `b.allow` with no more than the default | drop the `allow` |
+| `FREE PARTS, neither grounded nor joined` | a part isn't grounded and no joint, as-built joint or rigid group holds it to a grounded part or its own component, so a drag moves it | ground one base part with `b.ground()` and join the rest ([rules](../rules.md) 12). `b.free_parts()` gives the list |
 | `the design's units are not mm` | a bare number in an expression is read in the design's units | set mm at the start of `describe()`, as the template does |
 
 ### Messages from Fusion
