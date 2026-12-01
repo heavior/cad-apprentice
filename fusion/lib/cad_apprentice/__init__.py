@@ -1421,30 +1421,55 @@ class Builder:
     # A STEP file (a bought part, a circuit board from KiCad) as a component of its own inside the
     # current one, named name, where the file puts it. Place it with a joint, like any part. A file
     # that changes on disk is imported again: the old copy and the steps built on it are replaced.
-    # Fusion makes two timeline steps, the part and its base feature (the bodies, named "name body"),
-    # inside a group of its own; the group is taken apart so the library can group them its way.
+    # The file is read in a tab of its own, closed again, and every body comes over with its colour,
+    # named after the part it was in. So a file of many parts (a board and its chips) is one part
+    # here, with two timeline steps: the part and its base feature (the bodies, named "name body").
     def import_step(self, key, name, path, spec=(), uses=()):
         path = os.path.abspath(os.path.expanduser(path))
         if not os.path.isfile(path):
             raise Exception('%s: no STEP file at %s' % (name, path))
         with open(path, 'rb') as f:
             digest = hashlib.sha1(f.read()).hexdigest()[:12]
-        im = adsk.core.Application.get().importManager
+        app = adsk.core.Application.get()
 
         def make():
-            o = im.createSTEPImportOptions(path)
-            o.isViewFit = False
-            groups = self.tl.timelineGroups.count
+            tb = adsk.fusion.TemporaryBRepManager.get()
             with self._slow('import %s' % os.path.basename(path)):
-                occs = im.importToTarget2(o, self.comp)
-            if occs is None or occs.count != 1:
-                for i in range(occs.count if occs else 0): occs.item(i).deleteMe()
-                raise Exception('%s: importing %s gave %d parts, not 1' % (name, path, occs.count if occs else 0))
-            for g in [self.tl.timelineGroups.item(i) for i in range(groups, self.tl.timelineGroups.count)]:
-                g.deleteMe(False)  # False: the group goes, its steps stay
-            occ = adsk.fusion.Occurrence.cast(occs.item(0))
+                tab = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
+                try:
+                    there = adsk.fusion.Design.cast(tab.products.itemByProductType('DesignProductType'))
+                    there.designType = adsk.fusion.DesignTypes.DirectDesignType
+                    o = app.importManager.createSTEPImportOptions(path)
+                    o.isViewFit = False
+                    app.importManager.importToTarget2(o, there.rootComponent)
+                    found = [(b, there.rootComponent.name) for b in there.rootComponent.bRepBodies]
+                    found += [(b, oc.component.name) for oc in there.rootComponent.allOccurrences for b in oc.bRepBodies]
+                    # Copied while the tab is open: an appearance from a closed tab is gone.
+                    looks = {}
+                    for b, _ in found:
+                        a = b.appearance
+                        if a and a.name not in looks:
+                            looks[a.name] = self.des.appearances.itemByName(a.name) or self.des.appearances.addByCopy(a, a.name)
+                    bodies = [(tb.copy(b), b.appearance and b.appearance.name, part) for b, part in found]
+                finally:
+                    tab.close(False)
+                    if self.doc:
+                        self.doc.activate()
+            if not bodies:
+                raise Exception('%s: %s has no bodies' % (name, path))
+            occ = self.comp.occurrences.addNewComponent(adsk.core.Matrix3D.create())
             occ = occ.nativeObject or occ  # Fusion returns it as seen from the top; the tags go on the part itself
             occ.component.name = name
+            base = occ.component.features.baseFeatures.add()
+            base.startEdit()
+            try:
+                for t, look, part in bodies:
+                    nb = occ.component.bRepBodies.add(t, base)
+                    nb.name = part
+                    if look:
+                        nb.appearance = looks[look]
+            finally:
+                base.finishEdit()
             return occ
 
         occ = self.step(key, name, make, spec=(path, digest, spec), uses=uses, fixed=(('STEP file', digest),))

@@ -1,6 +1,7 @@
-# STEP import, built by the library. Two STEP files are written first from throwaway boxes. Run 1
+# STEP import, built by the library. Three STEP files are written first from throwaway boxes. Run 1
 # imports the first into a component, run 2 changes nothing, run 3 swaps the file on disk for the
-# second, which must import it again. Run through the CadApprenticeRunner add-in:
+# second, which must import it again. Run 4 swaps in a file of two parts, like a board and its chips,
+# which comes in as one part with both bodies. Run through the CadApprenticeRunner add-in:
 # {"id": "import", "file": "tests/test_import.py", "args": {}}
 import os, shutil, tempfile
 import adsk.core, adsk.fusion
@@ -11,18 +12,27 @@ New = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run')
 
 
-def write_box_step(path, w, d, h):
-    # A box w x d x h cm saved as STEP, from a tab that is closed again.
+def box(comp, x, w, d, h):
+    sk = comp.sketches.add(comp.xYConstructionPlane)
+    rect((x, 0, 0), (x + w, d, 0))(sk)
+    ei = comp.features.extrudeFeatures.createInput(sk.profiles.item(0), New)
+    ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(h))
+    comp.features.extrudeFeatures.add(ei)
+
+
+def write_box_step(path, w, d, h, parts=1):
+    # A box w x d x h cm saved as STEP, from a tab that is closed again. parts=2 puts a second box,
+    # 2 x 2 x 1 cm, beside it, each in a part of its own.
     doc, des = H.new_tab()
     try:
-        comp = des.rootComponent
-        sk = comp.sketches.add(comp.xYConstructionPlane)
-        rect((0, 0, 0), (w, d, 0))(sk)
-        ei = comp.features.extrudeFeatures.createInput(sk.profiles.item(0), New)
-        ei.setDistanceExtent(False, adsk.core.ValueInput.createByReal(h))
-        comp.features.extrudeFeatures.add(ei)
+        root = des.rootComponent
+        if parts == 1:
+            box(root, 0, w, d, h)
+        else:
+            for x, size in ((0, (w, d, h)), (w + 1, (2, 2, 1))):
+                box(root.occurrences.addNewComponent(adsk.core.Matrix3D.create()).component, x, *size)
         em = des.exportManager
-        em.execute(em.createSTEPExportOptions(path, comp))
+        em.execute(em.createSTEPExportOptions(path, root))
     finally:
         H.close_tab(doc)
 
@@ -35,15 +45,18 @@ def describe(b, v):
 def main(args):
     os.makedirs(OUT_DIR, exist_ok=True)
     tmp = tempfile.mkdtemp()
-    small, big, path = (os.path.join(tmp, n) for n in ('small.step', 'big.step', 'board.step'))
+    small, big, two, path = (os.path.join(tmp, n) for n in ('small.step', 'big.step', 'two.step', 'board.step'))
     write_box_step(small, 2, 2, 1)
     write_box_step(big, 3, 2, 1)
+    write_box_step(two, 3, 2, 1, parts=2)
     shutil.copy(small, path)
     out = {}
     V = H.Verdict()
     doc, des = H.new_tab()
     try:
-        for label, src, want, volume in (('v1', None, None, 4), ('v2', None, None, 4), ('v3', big, {'Board': 'replaced', 'Board body': 'replaced'}, 6)):
+        swapped = {'Board': 'replaced', 'Board body': 'replaced'}
+        for label, src, want, count, volume in (('v1', None, None, 1, 4), ('v2', None, None, 1, 4), ('v3', big, swapped, 1, 6),
+                                                ('v4', two, swapped, 2, 10)):
             if src:
                 shutil.copy(src, path)
             r = H.build(doc, des, describe, {'path': path}, os.path.join(OUT_DIR, 'import-%s.log' % label))
@@ -57,7 +70,7 @@ def main(args):
             if not V.run(label, r, des, first=label == 'v1', want=want, may_replace=('Board', 'Board body')):
                 break
             o = out[label]
-            V.expect(o['bodies'] == 1, '%s: the board has %d bodies, not 1' % (label, o['bodies']))
+            V.expect(o['bodies'] == count, '%s: the board has %d bodies, not %d' % (label, o['bodies'], count))
             V.expect(abs(o['volume'] - volume) < 1e-3, '%s: the board is %.3f cm³, not %d' % (label, o['volume'], volume))
             V.expect(o['parent'] == 'Holder', '%s: the board sits in %s, not Holder' % (label, o['parent']))
             V.expect(occ.component.name == 'Board', '%s: the part is named %s, not Board' % (label, occ.component.name))
