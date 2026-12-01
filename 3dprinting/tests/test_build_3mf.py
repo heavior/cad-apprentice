@@ -351,8 +351,18 @@ class B(Case):
         notzip = os.path.join(d, 'notzip.3mf')
         with open(notzip, 'w') as f:
             f.write('not a zip')
+        # Bed corners out of order: the outline crosses itself.
+        twisted = os.path.join(d, 'twisted.3mf')
+        with zipfile.ZipFile(TEMPLATE_3MF) as zi, zipfile.ZipFile(twisted, 'w', zipfile.ZIP_DEFLATED) as zo:
+            for i in zi.infolist():
+                data = zi.read(i.filename)
+                if i.filename == 'Metadata/project_settings.config':
+                    js = json.loads(data)
+                    js['printable_area'] = ['0x0', '256x256', '0x256', '256x0']
+                    data = json.dumps(js, indent=4).encode()
+                zo.writestr(i, data)
         lines = []
-        for ref in (plain, notzip, os.path.join(d, 'missing.3mf')):
+        for ref in (plain, notzip, os.path.join(d, 'missing.3mf'), twisted):
             with self.subTest(ref=os.path.basename(ref)):
                 out = os.path.join(d, 'out.3mf')
                 r = build_with(fake, out, stls, settings_from=ref, tmp=tmp)

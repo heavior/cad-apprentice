@@ -59,8 +59,12 @@ def xml_text(value):
     return unescape(value, {'&quot;': '"', '&apos;': "'"})
 
 
+def bed_outline(settings):
+    return [tuple(map(float, p.split('x'))) for p in re.search(r'"printable_area":\s*\[([^\]]*)\]', settings).group(1).replace('"', '').split(',')]
+
+
 def bed_size(settings):
-    xs, ys = zip(*(map(float, p.split('x')) for p in re.search(r'"printable_area":\s*\[([^\]]*)\]', settings).group(1).replace('"', '').split(',')))
+    xs, ys = zip(*bed_outline(settings))
     return max(xs), max(ys)
 
 
@@ -84,6 +88,13 @@ def read_settings(ref):
                  'project and has no settings to copy' % ref)
     if not re.search(r'"printable_area":\s*\[', settings):
         sys.exit('--settings-from %s: its settings have no printable_area (bed size)' % ref)
+    # The corners must go round the bed in order. Out of order, the outline crosses itself and Bambu
+    # Studio finds no object fully inside it on every plate but the first, then slices plate 1 again
+    # for each of them, with no error.
+    pts = bed_outline(settings)
+    if any(a[0] != b[0] and a[1] != b[1] for a, b in zip(pts, pts[1:] + pts[:1])):
+        sys.exit('--settings-from %s: its printable_area %s does not go round the bed corner by corner, '
+                 'so Bambu Studio would see no plate but the first' % (ref, ['%gx%g' % p for p in pts]))
     return settings
 
 

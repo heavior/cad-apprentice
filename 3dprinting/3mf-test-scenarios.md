@@ -121,7 +121,9 @@ The scripts:
   `--down` on a part inside an object.
 - **B19** **(gap)** A reference `.3mf` with no `project_settings.config` (a plain 3MF from another
   program): today a `KeyError` after Bambu Studio has already run, and the temp folder stays.
-  Expected: the reference is checked first, a clear error, nothing written.
+  Expected: the reference is checked first, a clear error, nothing written. The same for a
+  reference whose `printable_area` lists the bed corners out of order (Bambu Studio would slice
+  plate 1 again in place of every other plate, with no error).
 - **B20** Plate pictures: only plate 1 has them, and Bambu Studio's slice (§ 1) doesn't complain
   about the missing ones.
 - **B21** No `--approved`, or a blank one: a clear error naming the flag, before Bambu Studio runs,
