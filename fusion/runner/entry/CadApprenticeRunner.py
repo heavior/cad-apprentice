@@ -18,7 +18,7 @@ def run(context):
         exec(compile(open(code, encoding='utf-8').read(), code, 'exec'), scope)
         scope['start'](context)
     except:
-        with open(LOG, 'a') as f:
+        with open(LOG, 'a', encoding='utf-8') as f:
             f.write('%s entry failed:\n%s\n' % (time.strftime('%H:%M:%S'), traceback.format_exc()))
 
 

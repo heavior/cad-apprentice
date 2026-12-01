@@ -92,7 +92,8 @@ class LiveLog(list):
     # watched with tail -f instead of waiting blind for the end. While one is open, every Fusion call is timed.
     def __init__(self, path):
         list.__init__(self)
-        self._file = open(path, 'w')
+        # utf-8: Fusion's Python writes ascii by default, and a line with a § or a ° would stop the run.
+        self._file = open(path, 'w', encoding='utf-8')
         self._now = os.open(path + '.now', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
         if not _logs:
             _thread[0] = threading.get_ident()

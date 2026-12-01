@@ -28,7 +28,7 @@ def note_once(what):
 
 
 def note(line):
-    with open(os.path.join(RUN, 'runner.log'), 'a') as f:
+    with open(os.path.join(RUN, 'runner.log'), 'a', encoding='utf-8') as f:
         f.write('%s %s\n' % (time.strftime('%H:%M:%S'), line))
 
 
