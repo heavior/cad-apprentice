@@ -2,7 +2,7 @@
 # A build script says what should exist, in timeline order. Rerunning it updates
 # the design and leaves alone anything this library didn't create.
 
-import hashlib, itertools, json, os, random, re, threading, time
+import contextlib, hashlib, itertools, json, os, random, re, threading, time
 import adsk.core, adsk.fusion
 import sys
 sys.modules.pop(__name__ + '.precheck', None)  # Fusion keeps Python running between scripts: drop the last run's copy too.
@@ -57,12 +57,13 @@ def _timed(f, what):
         try:
             out = f(*args, **kwargs)
             ok = True
-            return out
         finally:
             _inside[0] = False
             took = time.time() - t0
             if took >= 1:
                 log.progress('    Fusion %s: %s %.1f s' % (what, 'done in' if ok else 'failed after', took))
+        _check_limits()  # A step over its time limit stops at its next Fusion call, not at its end.
+        return out
     return call
 
 
@@ -135,13 +136,17 @@ def progress(log, line):
 class slow:
     # Names a stretch of work in the log: a step, a save, a trial. A line before says what's next; one
     # after gives the time when it took a second or more. Each Fusion call is timed on its own anyway
-    # (LiveLog); this says what the calls were for.
-    def __init__(self, log, what):
+    # (LiveLog); this says what the calls were for. With seconds, the stretch also has a time limit
+    # (class limit): use it for a script's own checks, which aren't steps.
+    def __init__(self, log, what, seconds=None, why=None):
         self.log, self.what = log, what
+        self.limit = limit(what, seconds, why, 'a higher seconds= and a why=') if seconds else None
 
     def __enter__(self):
         progress(self.log, self.what)
         self.t0 = time.time()
+        if self.limit:
+            self.limit.__enter__()
         return self
 
     def __exit__(self, kind, err, tb):
@@ -150,6 +155,78 @@ class slow:
             progress(self.log, '%s: failed after %.1f s' % (self.what, took))
         elif took >= 1:
             progress(self.log, '%s: done in %.1f s' % (self.what, took))
+        if self.limit:
+            self.limit.__exit__(kind, err, tb)
+
+
+# Time limits (fusion/rules.md § Speed). Every step gets STEP_SECONDS, or what the script passes as
+# Builder(step_seconds=) for a slow computer, unless the script allows it more with
+# Builder.allow(seconds, why). A step or stretch over its limit stops the run at its next Fusion call
+# (while a LiveLog is open), or else at its end. A call already running can't be stopped, so a single
+# slow call ends first. Moving the timeline marker doesn't count (not_counted): it costs more the
+# longer the timeline is, and no step can make it cheaper.
+STEP_SECONDS = 2
+# For each limited step or stretch running now, innermost last:
+# [what, deadline, seconds, why, fired, how to give it more time, seconds not counted]
+_limits = []
+_paused = [0]  # not_counted blocks open now
+
+
+class TooSlow(Exception):
+    pass
+
+
+def _too_slow(lim):
+    what, deadline, seconds, why, fired, more = lim[:6]
+    lim[4] = True  # Once: the run's own going back calls Fusion too.
+    return TooSlow('%s: over its time limit of %g s%s. Look for a faster way first (fusion/rules.md § Speed). '
+                   'Only if there is none, give it more time with %s'
+                   % (what, seconds, ' (allowed: %s)' % why if why else '', more))
+
+
+def _check_limits():
+    if _paused[0]:
+        return
+    now = time.time()
+    for lim in _limits:
+        if now > lim[1] and not lim[4]:
+            raise _too_slow(lim)
+
+
+class limit:
+    # A with block that stops the run when the work inside takes longer than seconds.
+    def __init__(self, what, seconds, why=None, more='b.allow(seconds, why)'):
+        self.lim = [what, 0, seconds, why, False, more, 0]
+
+    def __enter__(self):
+        self.t0 = time.time()
+        self.lim[1] = self.t0 + self.lim[2]
+        _limits.append(self.lim)
+        return self
+
+    def __exit__(self, kind, err, tb):
+        self.took = time.time() - self.t0 - self.lim[6]
+        _limits.remove(self.lim)
+        # Caught here: plain Python with no Fusion call after the deadline, and a TooSlow that code
+        # inside caught and dropped (a constraint attempt that logs and goes on). fired doesn't matter.
+        if kind is None and self.took > self.lim[2]:
+            raise _too_slow(self.lim)
+
+
+class not_counted:
+    # A with block whose time the limits running now leave out: it is still timed and logged.
+    def __enter__(self):
+        self.t0 = time.time()
+        _paused[0] += 1
+        return self
+
+    def __exit__(self, kind, err, tb):
+        _paused[0] -= 1
+        if not _paused[0]:
+            took = time.time() - self.t0
+            for lim in _limits:
+                lim[1] += took
+                lim[6] += took
 
 
 def set_param(log, p, expr):
@@ -344,6 +421,8 @@ def _attr(entity, name):
     # Hand-made timeline items can be types with no attributes at all.
     try:
         a = entity.attributes.itemByName(GROUP, name)
+    except TooSlow:
+        raise
     except:
         return None
     return a.value if a else None
@@ -602,11 +681,25 @@ class component_scope:
         self.b.current_group = self.outer_group
 
 
+class allow_scope:
+    def __init__(self, builder, seconds, why):
+        self.b, self.entry = builder, (seconds, why)
+
+    def __enter__(self):
+        self.b.allowed.append(self.entry)
+        return self
+
+    def __exit__(self, kind, err, tb):
+        self.b.allowed.pop()
+
+
 class Builder:
     # go_back_to: the version a failed run goes back to, when the tab isn't that version plus hand
     # changes. A clean run passes the version from before its wipe (wipe() returns it).
-    def __init__(self, design, doc=None, log=None, go_back_to=None):
+    # step_seconds: every step's time limit, when this computer needs more than STEP_SECONDS.
+    def __init__(self, design, doc=None, log=None, go_back_to=None, step_seconds=None):
         self.des, self.doc = design, doc
+        self.step_seconds = step_seconds or STEP_SECONDS
         self.root = design.rootComponent
         self.comp = self.root  # Where the next step goes. A component() block changes it.
         self.warned_top = False
@@ -632,7 +725,7 @@ class Builder:
         self.group_states = {g.name: g.isCollapsed for g in self.tl.timelineGroups}
         self.closed_groups = open_groups(self.tl)
         if self.tl.markerPosition < self.tl.count:
-            with self._slow('marker to the end'):
+            with self._marker('marker to the end'):
                 self.tl.moveToEnd()  # A part whose step is rolled past can't be read, so it would look hand-made.
         self.known = {}
         self.retired = []
@@ -673,10 +766,29 @@ class Builder:
         self.renamed = {}  # old name -> new name, from every was= this run
         self.names_kept = []
         self.hand_kept = []
+        self.allowed = []  # (seconds, why) from allow() blocks, innermost last
+        self.step_times = []  # (seconds, step name, its limit, why), for the slowest-step line
 
     # Indented, so the work sits under the step it is for in the progress file.
     def _slow(self, what):
         return slow(self.log, '    ' + what)
+
+    # A marker move: logged like _slow, but left out of the step's time limit (not_counted).
+    @contextlib.contextmanager
+    def _marker(self, what):
+        with not_counted(), self._slow(what):
+            yield
+
+    # A with block: each step inside it may take up to seconds instead of STEP_SECONDS. why says what
+    # makes it slow and why no faster way works; the run logs it with the step's time. seconds is on the
+    # STEP_SECONDS scale, so a slow computer's step_seconds raises it by the same factor: the script's
+    # allowances work on any computer.
+    def allow(self, seconds, why):
+        if not (isinstance(why, str) and why.strip()):
+            raise Exception('allow(%s): say why the steps need the extra time' % seconds)
+        if seconds <= STEP_SECONDS:
+            raise Exception('allow(%s): every step already gets %g s' % (seconds, STEP_SECONDS))
+        return allow_scope(self, seconds * self.step_seconds / STEP_SECONDS, why)
 
     # A with block: the steps inside it go in a timeline group with this name.
     def group(self, name):
@@ -692,7 +804,7 @@ class Builder:
             self.log.append('%s: a part design has no subcomponents, so this stays in the top component' % name)
             return self.comp
         if key in self.known:
-            with self._slow('marker to the end'):
+            with self._marker('marker to the end'):
                 self.tl.moveToEnd()  # A part can't be read while an earlier edit has the timeline rolled back before it.
         make = lambda: self.comp.occurrences.addNewComponent(adsk.core.Matrix3D.create())
         return self.step(key, name, make).component
@@ -873,10 +985,10 @@ class Builder:
 
     def _cursor(self):
         if self.prev is not None:
-            with self._slow('marker after %s' % self.prev.name):
+            with self._marker('marker after %s' % self.prev.name):
                 self.prev.timelineObject.rollTo(False)
         else:
-            with self._slow('marker to the start'):
+            with self._marker('marker to the start'):
                 self.tl.moveToBeginning()
 
     # Fusion's own errors don't say which step they came from (C1).
@@ -961,6 +1073,13 @@ class Builder:
     # moved(ent): why the step must be made again though its spec is the same, or None. A sketch on another
     # plane is one: the plane is the script's choice at run time, not part of the spec.
     def step(self, key, name, make, update=None, spec=(), uses=(), edit_after=False, swap=False, read=None, moved=None, fixed=()):
+        seconds, why = self.allowed[-1] if self.allowed else (self.step_seconds, None)
+        with limit(name, seconds, why) as lim:
+            out = self._step(key, name, make, update, spec, uses, edit_after, swap, read, moved, fixed)
+        self.step_times.append((lim.took, name, seconds, why))
+        return out
+
+    def _step(self, key, name, make, update, spec, uses, edit_after, swap, read, moved, fixed):
         precheck.read_ahead(self.read_files, self.visited, self.log)  # A5: a key mistake stops the run before Fusion does work on that file
         if key in self.visited:
             raise Exception('step %s is used twice' % key)
@@ -982,6 +1101,10 @@ class Builder:
         ent = self.known.get(key)
         if ent is not None and not ent.isValid:
             ent = None  # Fusion removed it along with a step it depended on.
+        if ent is not None and _attr(ent, 'key') is None and ent.timelineObject.isRolledBack:
+            # A part past the marker hides its tags, as if made by hand. The marker goes past it to read them.
+            with self._marker('marker after %s' % ent.name):
+                ent.timelineObject.rollTo(False)
         if ent is not None:
             self._check_component(ent, name)
             if _attr(ent, 'fp') not in (None, fp) and self._same_but_renamed(key, spec, _attr(ent, 'fp')):
@@ -1029,7 +1152,7 @@ class Builder:
                 if misplaced:
                     self._cursor()  # Its old spot is before what it now takes geometry from.
                 else:
-                    with self._slow('marker after %s' % ent.name):
+                    with self._marker('marker after %s' % ent.name):
                         ent.timelineObject.rollTo(False)
                 ent.name = ent.name + ' (old)'
                 ent.attributes.add(GROUP, 'retired', '1')
@@ -1043,7 +1166,7 @@ class Builder:
                 done = True
             elif update and not misplaced and not stuck:
                 try:
-                    with self._slow('marker %s %s' % ('after' if edit_after else 'before', ent.name)):
+                    with self._marker('marker %s %s' % ('after' if edit_after else 'before', ent.name)):
                         ent.timelineObject.rollTo(not edit_after)
                     with self._slow('edit %s' % name):
                         update(ent)
@@ -1052,12 +1175,14 @@ class Builder:
                     self.counts['updated'] += 1
                     self.touched.append(('updated', name, why))
                     done = True
+                except TooSlow:
+                    raise  # Over its limit is not a failed edit: replacing it would only cost more.
                 except Exception as err:
                     self.log.append('could not edit %s in place, replacing it: %s' % (name, str(err).split(' - ')[-1].strip()))
             if not done:
                 self._refuse_if_not_last(ent, name)
                 after = self._built_after(ent)
-                with self._slow('marker after %s' % ent.name):
+                with self._marker('marker after %s' % ent.name):
                     ent.timelineObject.rollTo(False)
                 with self._slow('delete %s, to make it again' % ent.name):
                     ent.deleteMe()
@@ -1097,10 +1222,10 @@ class Builder:
             name, make, fp, uses, prev_key, self.comp, read = self.made[k]
             before = self.known.get(prev_key) if prev_key else None
             if before is not None and before.isValid:
-                with self._slow('marker after %s' % before.name):
+                with self._marker('marker after %s' % before.name):
                     before.timelineObject.rollTo(False)
             else:
-                with self._slow('marker to the start'):
+                with self._marker('marker to the start'):
                     self.tl.moveToBeginning()
             try:
                 with self._slow('make %s again' % name):
@@ -1217,7 +1342,7 @@ class Builder:
     # Read with the marker at the end: a part whose step is rolled past can't be read, so the
     # script's own parts looked hand-made and blocked the replace.
     def _refuse_if_not_last(self, ent, name):
-        with self._slow('marker to the end'):
+        with self._marker('marker to the end'):
             self.tl.moveToEnd()
         after = [it.name for it in timeline_items(self.tl)[ent.timelineObject.index + 1:] if not _attr(it.entity, 'key')]
         if after:
@@ -1231,7 +1356,7 @@ class Builder:
         except RuntimeError:
             if not s.timelineObject.isRolledBack:
                 return None
-        with self._slow('marker after %s' % s.name):
+        with self._marker('marker after %s' % s.name):
             s.timelineObject.rollTo(False)
         try:
             return s.referencePlane
@@ -1760,8 +1885,9 @@ class Builder:
     # other contact with faces it didn't copy; 'adjust' (or adjust=True) works each copy out on its own,
     # for copies that land differently (one runs off an edge, hits a hole or joins another body). In
     # Autodesk's 3x3 pattern of a join, Optimized made 3 columns and Identical left 8 of 9 as separate
-    # bodies. fusion/rules.md rule 32.
-    def rect_pattern(self, key, name, bodies, axis1, n1, d1, axis2, n2, d2, adjust=False, compute=None, spec=(), uses=()):
+    # bodies. symmetric: the n1 copies spread both ways along axis1, centered on the original (3 copies
+    # d1 apart sit at -d1, 0, +d1), so one pattern of 2n - 1 replaces a row each way. fusion/rules.md rule 32.
+    def rect_pattern(self, key, name, bodies, axis1, n1, d1, axis2, n2, d2, symmetric=False, adjust=False, compute=None, spec=(), uses=()):
         rp = self.comp.features.rectangularPatternFeatures
         how, how_said, how_fixed = _compute(compute, adjust)
 
@@ -1774,6 +1900,7 @@ class Builder:
         def make():
             ri = rp.createInput(as_collection(), axis1, vi(n1), vi(d1), adsk.fusion.PatternDistanceType.SpacingPatternDistanceType)
             ri.setDirectionTwo(axis2, vi(n2), vi(d2))
+            ri.isSymmetricInDirectionOne = symmetric
             if how is not None:
                 ri.patternComputeOption = how
             return rp.add(ri)
@@ -1789,14 +1916,18 @@ class Builder:
                 f.directionTwoEntity = axis2
             f.quantityOne.expression, f.distanceOne.expression = n1, d1
             f.quantityTwo.expression, f.distanceTwo.expression = n2, d2
+            if f.isSymmetricInDirectionOne != symmetric:
+                f.isSymmetricInDirectionOne = symmetric
             if how is not None:
                 f.patternComputeOption = how
 
         def read(f):
-            return '%s;%s;%s;%s' % (f.quantityOne.expression, f.distanceOne.expression, f.quantityTwo.expression, f.distanceTwo.expression)
+            # ';symmetric' only when set, so patterns built before symmetric= read as they did.
+            return '%s;%s;%s;%s%s' % (f.quantityOne.expression, f.distanceOne.expression, f.quantityTwo.expression, f.distanceTwo.expression,
+                                      ';symmetric' if f.isSymmetricInDirectionOne else '')
 
         # The bodies and axes count too: before, a change to them did nothing (C1).
-        said = (n1, d1, n2, d2, bodies, _axis_name(axis1), _axis_name(axis2), spec) + how_said
+        said = (n1, d1, n2, d2, bodies, _axis_name(axis1), _axis_name(axis2), spec) + how_said + (('symmetric',) if symmetric else ())
         return self.step(key, name, make, update, spec=said, uses=uses, read=read, fixed=how_fixed)
 
     # ---- Construction geometry. Each follows what it is built on; an edit sets it again. ----
@@ -2232,7 +2363,7 @@ class Builder:
     def _bring_up(self, key, name):
         ent = self.known.get(key)
         if ent is not None and ent.isValid and ent.timelineObject.index >= self.tl.markerPosition:
-            with self._slow('marker after %s' % name):
+            with self._marker('marker after %s' % name):
                 ent.timelineObject.rollTo(False)
 
     # A joint that puts one where two is. one and two are functions that give a side: a
@@ -2261,7 +2392,8 @@ class Builder:
             j.offset.expression = offset or '0 cm'
             j.angle.expression = angle or '0 deg'
             j.isFlipped = flip
-            j.timelineObject.rollTo(False)  # Edited with the marker before it, marked with the marker after.
+            with self._marker('marker after %s' % j.name):
+                j.timelineObject.rollTo(False)  # Edited with the marker before it, marked with the marker after.
 
         def read(j):
             return '%s;%s;%s;%s' % (_motion_of(j), j.offset.expression, j.angle.expression, j.isFlipped)
@@ -2287,7 +2419,8 @@ class Builder:
             if not _same_entities([j.occurrenceOne, j.occurrenceTwo], [_get(one), _get(two)]):
                 raise Exception('it joins other parts now')
             _set_motion(j, motion, axis, *([self._joint_side(at)] if at is not None else []))
-            j.timelineObject.rollTo(False)
+            with self._marker('marker after %s' % j.name):
+                j.timelineObject.rollTo(False)
 
         self._bring_up(key, name)
         return self.step(key, name, make, update, spec=(one, two, motion, axis, at, spec), uses=uses, read=_motion_of)
@@ -2754,7 +2887,7 @@ class Builder:
     def abort(self, why):
         self.log.append('STOPPED: %s' % why)
         try:
-            with self._slow('marker to the end'):
+            with self._marker('marker to the end'):
                 self.tl.moveToEnd()
             self._restore_groups()
         except Exception as err:
@@ -2763,7 +2896,7 @@ class Builder:
 
     # Puts the marker back at the end and checks every feature, hand-made ones included.
     def finish(self):
-        with self._slow('marker to the end'):
+        with self._marker('marker to the end'):
             self.tl.moveToEnd()
         self._remove_retired()
         self._remove_dropped()
@@ -2773,7 +2906,7 @@ class Builder:
         lost = [k for k in self.visited if not self.known[k].isValid]
         if lost:
             self._rebuild(lost, 'a step the script dropped', 'deleted with a step the script dropped or replaced')
-            with self._slow('marker to the end'):
+            with self._marker('marker to the end'):
                 self.tl.moveToEnd()
         self._remove_dropped_params()
         for f, body_name in self.names_later:
@@ -2781,11 +2914,19 @@ class Builder:
                 f.bodies.item(0).name = body_name
         with self._slow('regroup'):
             self._regroup()
-        with self._slow('marker to the end'):
+        with self._marker('marker to the end'):
             self.tl.moveToEnd()
         self._restore_groups()
         c = self.counts
         self.log.append('steps: %d same, %d created, %d updated, %d replaced, %d removed' % (c['same'], c['created'], c['updated'], c['replaced'], c['removed']))
+        if self.step_times:
+            took, name, seconds, why = max(self.step_times, key=lambda t: t[0])
+            line = 'slowest step: %s, %.1f s of its %g s' % (name, took, seconds)
+            if why:
+                line += ' (allowed: %s)' % why
+            if took > self.step_seconds / 2:  # Even under its limit, the slowest step gets a look.
+                line += '. Over %g s: look for a faster way (fusion/rules.md § Speed)' % (self.step_seconds / 2)
+            self.log.append(line)
         for what, name, why in self.touched:
             self.log.append('  %s %s: %s' % (what, name, why))
         for item in self.params_set:

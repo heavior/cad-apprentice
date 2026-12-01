@@ -3,7 +3,7 @@
 # A copy that differs gets a parameter here, not a second version in the script.
 import os, re
 import adsk.core, adsk.fusion
-from . import slow, timeline_items
+from . import slow, timeline_items, TooSlow
 
 
 # ---------- Numbers and points ----------
@@ -44,6 +44,8 @@ def trying(refused):
     def attempt(label, fn):
         try:
             return fn()
+        except TooSlow:
+            raise  # Over the step's time limit, not a refused constraint.
         except Exception as err:
             refused.append('%s (%s)' % (label, str(err).split(' - ')[-1].strip()))
     return attempt
@@ -171,17 +173,40 @@ def main_body(comp, name):
 # color is its own part, and where two parts overlap the slicer has to pick one. Parts made by a cut
 # with keep_tools only touch, which gives a shared volume of 0.
 # Pass bodies as seen from the top (occurrence.bRepBodies) when they sit in different parts.
-def overlaps(bodies, tol=1e-6):
+def boxes(bodies):
+    # Each body's bounding box as (min x, y, z, max x, y, z) in cm, read from Fusion once. Comparing
+    # these in Python is much faster than asking Fusion for two boxes per pair.
+    out = []
+    for x in bodies:
+        bb = x.boundingBox
+        out.append((bb.minPoint.x, bb.minPoint.y, bb.minPoint.z, bb.maxPoint.x, bb.maxPoint.y, bb.maxPoint.z))
+    return out
+
+
+def boxes_meet(a, b):
+    return all(a[i] <= b[i + 3] and b[i] <= a[i + 3] for i in range(3))
+
+
+def overlaps(bodies, tol=1e-6, others=None):
+    # Pairs of bodies that share volume, as (name, name, volume in cm3). With others, each of bodies
+    # against each of others instead of bodies against each other.
     tb = adsk.fusion.TemporaryBRepManager.get()
+    box = boxes(bodies)
+    if others is None:
+        pairs = [(i, j) for i in range(len(bodies)) for j in range(i + 1, len(bodies))]
+        other, other_box = bodies, box
+    else:
+        other, other_box = others, boxes(others)
+        pairs = [(i, j) for i in range(len(bodies)) for j in range(len(others))]
     found = []
-    for i, a in enumerate(bodies):
-        for b in bodies[i + 1:]:
-            if not a.boundingBox.intersects(b.boundingBox):
-                continue
-            x = tb.copy(a)
-            tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType)
-            if x.volume > tol:
-                found.append((a.name, b.name, x.volume))
+    for i, j in pairs:
+        if not boxes_meet(box[i], other_box[j]):
+            continue
+        a, b = bodies[i], other[j]
+        x = tb.copy(a)
+        tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType)
+        if x.volume > tol:
+            found.append((a.name, b.name, x.volume))
     return found
 
 

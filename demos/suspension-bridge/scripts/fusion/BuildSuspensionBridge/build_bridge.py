@@ -15,10 +15,10 @@
 # at Z = 0. The first tower stands on Y = 0, the second on Y = main_span_length. Every component is
 # built in place, so no occurrence is moved.
 
-import math, os, traceback
+import contextlib, math, os, traceback
 import adsk.core, adsk.fusion
 import cad_apprentice
-from cad_apprentice import tag, tagged, thin
+from cad_apprentice import tag, tagged, thin, deferred
 from cad_apprentice.helpers import (p3, box, report_sketch, sketch_tools, to_sk, axis, projected, rectangle_n, along, keep_along,
                                    flat_face, face_edges, main_body, loose_pieces, every_profile, camera, planes_off,
                                    hide_sketches, saved_design, wipe, sketch_pictures, report)
@@ -562,27 +562,29 @@ def draw_corbels(s, front, comp, um, out):
     z_ax = axis(s, comp.zConstructionAxis)
     xc = -g['road_width'] / 2
     o, h = g['tower_portal_strut_end_bracket_step_out_length'], g['tower_portal_strut_end_bracket_step_height']
-    for prefix, bottom, _, A in DETAILED_STRUTS:
-        zb, xf = g[bottom], xc + g[A] / 2
-        pts = [(xc, zb), (xf + 3 * o, zb), (xf + 3 * o, zb - h), (xf + 2 * o, zb - h), (xf + 2 * o, zb - 2 * h),
-               (xf + o, zb - 2 * h), (xf + o, zb - 3 * h), (xc, zb - 3 * h)]
-        p = [s.sketchPoints.add(to_sk(s, x, 0, z)) for x, z in pts]
-        lines = rectangle_n(s, p)
-        label = prefix + ' corbel'
-        attempt(label + ' top on the leg centre', lambda: gc.addCoincident(p[0], centre))
-        attempt(label + ' bottom on the leg centre', lambda: gc.addCoincident(p[7], centre))
-        for j in range(7):
-            attempt('%s line %d straight' % (label, j), lambda: keep_along(s, lines[j], X if j % 2 == 0 else Z))
-        size(label + ' top height', lambda: dims.addDistanceDimension(s.originPoint, p[0], along(s, Z), to_sk(s, xc - 0.3, 0, zb / 2)), bottom)
-        size(label + ' top step', lambda: dims.addDistanceDimension(p[0], p[1], along(s, X), to_sk(s, xf, 0, zb + 0.1)), '%s / 2 + 3 * tower_portal_strut_end_bracket_step_out_length' % A)
-        for j in range(1, 6):
-            way, expr = (Z, 'tower_portal_strut_end_bracket_step_height') if j % 2 else (X, 'tower_portal_strut_end_bracket_step_out_length')
-            q = s.sketchToModelSpace(p[j].geometry)
-            size('%s step %d' % (label, j), lambda: dims.addDistanceDimension(p[j], p[j + 1], along(s, way), to_sk(s, q.x + 0.15, 0, q.z - 0.15)), expr)
-        m = [s.sketchPoints.add(to_sk(s, -x, 0, z)) for x, z in pts]
-        rectangle_n(s, m)
-        for j in range(8):
-            attempt('%s point %d mirrored on the +X leg' % (label, j), lambda: gc.addSymmetry(p[j], m[j], z_ax))
+    # 3 corbels of 16 points and 7 dimensions each: one solve at the end, not one per dimension.
+    with deferred(s):
+        for prefix, bottom, _, A in DETAILED_STRUTS:
+            zb, xf = g[bottom], xc + g[A] / 2
+            pts = [(xc, zb), (xf + 3 * o, zb), (xf + 3 * o, zb - h), (xf + 2 * o, zb - h), (xf + 2 * o, zb - 2 * h),
+                   (xf + o, zb - 2 * h), (xf + o, zb - 3 * h), (xc, zb - 3 * h)]
+            p = [s.sketchPoints.add(to_sk(s, x, 0, z)) for x, z in pts]
+            lines = rectangle_n(s, p)
+            label = prefix + ' corbel'
+            attempt(label + ' top on the leg centre', lambda: gc.addCoincident(p[0], centre))
+            attempt(label + ' bottom on the leg centre', lambda: gc.addCoincident(p[7], centre))
+            for j in range(7):
+                attempt('%s line %d straight' % (label, j), lambda: keep_along(s, lines[j], X if j % 2 == 0 else Z))
+            size(label + ' top height', lambda: dims.addDistanceDimension(s.originPoint, p[0], along(s, Z), to_sk(s, xc - 0.3, 0, zb / 2)), bottom)
+            size(label + ' top step', lambda: dims.addDistanceDimension(p[0], p[1], along(s, X), to_sk(s, xf, 0, zb + 0.1)), '%s / 2 + 3 * tower_portal_strut_end_bracket_step_out_length' % A)
+            for j in range(1, 6):
+                way, expr = (Z, 'tower_portal_strut_end_bracket_step_height') if j % 2 else (X, 'tower_portal_strut_end_bracket_step_out_length')
+                x, z = pts[j]  # Where the point was put: inside deferred(), reading it back gives nothing new.
+                size('%s step %d' % (label, j), lambda: dims.addDistanceDimension(p[j], p[j + 1], along(s, way), to_sk(s, x + 0.15, 0, z - 0.15)), expr)
+            m = [s.sketchPoints.add(to_sk(s, -x, 0, z)) for x, z in pts]
+            rectangle_n(s, m)
+            for j in range(8):
+                attempt('%s point %d mirrored on the +X leg' % (label, j), lambda: gc.addSymmetry(p[j], m[j], z_ax))
     report_sketch(s, refused, out)
 
 
@@ -1284,28 +1286,27 @@ def describe(b):
                                uses=['tower_side_sketch', 'anchor_sketch'])
             side = deck_body(b, comp, 'side_deck', side_sk, SIDE_DECK)
         with b.group('Side span deck · truss'):
-            # One hole unit and one rib halfway along, each repeated along the road both ways.
+            # One hole unit and one rib halfway along, each repeated along the road both ways in one
+            # symmetric pattern of 2n - 1 (a row each way cut what the first row cut again: 3 s).
             holes_sk = b.sketch('side_truss_holes_sketch', 'Side span truss holes', lambda: comp.yZConstructionPlane,
                                 lambda s: draw_holes(s, side_frame(side_sk), um, out, SIDE_PANEL), spec=(sizes, draw_holes, draw_truss_unit, side_frame),
                                 uses=['side_deck_sketch'])
             b.extrude('side_truss_holes', 'Side span truss holes cut', holes_sk, Cut, symmetric=THROUGH, participants=side,
                       profile=every_profile, uses=['side_deck_roadway'])
             road = tagged(side_sk, 'side_road')
-            for k, sign in enumerate(('', '-')):
-                b.rect_pattern('side_truss_holes_row_%d' % (k + 1), 'Side span truss holes row, %s' % ('one way', 'other way')[k],
-                               lambda: [b.known['side_truss_holes']], road, SIDE_UNITS, sign + '2 * ' + SIDE_PANEL,
-                               comp.xConstructionAxis, '1', 'deck_truss_vertical_spacing', uses=['side_truss_holes'])
+            b.rect_pattern('side_truss_holes_row', 'Side span truss holes row',
+                           lambda: [b.known['side_truss_holes']], road, '2 * (%s) - 1' % SIDE_UNITS, '2 * ' + SIDE_PANEL,
+                           comp.xConstructionAxis, '1', 'deck_truss_vertical_spacing', symmetric=True, uses=['side_truss_holes'])
             rib_sk = b.sketch('side_rib_sketch', 'Side span floor rib', lambda: comp.yZConstructionPlane,
                               lambda s: draw_rib(s, side_frame(side_sk), um, out), spec=(sizes, draw_rib, side_frame), uses=['side_deck_sketch'])
             b.extrude('side_rib', 'Side span floor rib extrude', rib_sk, Join, symmetric='road_width', participants=side,
-                      uses=['side_truss_holes_row_1', 'side_truss_holes_row_2'])
-            for k, sign in enumerate(('', '-')):
-                b.rect_pattern('side_rib_row_%d' % (k + 1), 'Side span floor ribs, %s' % ('one way', 'other way')[k],
-                               lambda: [b.known['side_rib']], road, RIBS % (SIDE_HALF, SIDE_PANEL), sign + SIDE_PANEL,
-                               comp.xConstructionAxis, '1', 'deck_truss_vertical_spacing', uses=['side_rib'])
+                      uses=['side_truss_holes_row'])
+            b.rect_pattern('side_rib_row', 'Side span floor ribs',
+                           lambda: [b.known['side_rib']], road, '2 * (%s) - 1' % (RIBS % (SIDE_HALF, SIDE_PANEL)), SIDE_PANEL,
+                           comp.xConstructionAxis, '1', 'deck_truss_vertical_spacing', symmetric=True, uses=['side_rib'])
             side_mid = b.offset_plane('side_deck_middle', 'Side deck mid-span plane', comp.xZConstructionPlane, 'main_span_length / 2', along=1)
             b.mirror('side_deck_far', 'Side span deck at the far end', side, lambda: side_mid, body_name=SIDE_DECK_FAR,
-                   uses=['side_rib_row_1', 'side_rib_row_2', 'side_deck_middle'])
+                   uses=['side_rib_row', 'side_deck_middle'])
 
     # Main-span deck, printed in 4 sections.
     with b.component('main_deck', DECK) as comp:
@@ -1402,9 +1403,14 @@ def describe(b):
                     b.combine('%ss_%s' % (part, key), '%ss, %s: trimmed to the comb' % (part.capitalize(), label),
                               lambda target=target, key=key: b.body(target + key), lambda comb=comb: [b.body(comb)], Intersect,
                               uses=[target + key] + ['%s_%s' % (comb, row) for row, _, _ in lay['rows']])
-                b.combine('cable_%s_hung' % key, 'Hangers and bands joined to the %s cable' % label, lambda key=key: b.body('cable_' + key),
-                          lambda key=key: [one_body(b, 'hangers_' + key), one_body(b, 'bands_' + key)], Join, body_name=body,
-                          uses=['cable_' + key, 'hangers_' + key, 'bands_' + key])
+                # Already one join of three bodies, but on the main span it joins a 750-face cable to every
+                # hanger and band at once: 2.8-2.9 s, so 5 s (1.5 times, rounded up). The side span's
+                # (192 faces) stays under 1 s.
+                with (b.allow(5, 'one join of the main cable (750 faces) with all its hangers and bands; '
+                                 'already one join of three bodies, no cheaper way found') if key == 'main' else contextlib.nullcontext()):
+                    b.combine('cable_%s_hung' % key, 'Hangers and bands joined to the %s cable' % label, lambda key=key: b.body('cable_' + key),
+                              lambda key=key: [one_body(b, 'hangers_' + key), one_body(b, 'bands_' + key)], Join, body_name=body,
+                              uses=['cable_' + key, 'hangers_' + key, 'bands_' + key])
         with b.group('Main cables · copies'):
             b.mirror('cable_side_far', 'Main cable, far side span', lambda: [one_body(b, 'cable_side_hung')], lambda: cable_mid, body_name=CABLE_SIDE_FAR,
                    uses=['cable_side_hung', 'cable_middle'])

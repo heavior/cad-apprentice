@@ -53,6 +53,21 @@ The rules every step follows:
   rebuild every time. Pass a function that finds it, or its name. A set is fine; it is sorted first.
 - **Expressions** like `'wall * 4'` or `'2 mm'` work wherever a size or angle goes. Parameter values
   are not part of the fingerprint, since Fusion recalculates those itself.
+- **Every step has a time limit** of `cad_apprentice.STEP_SECONDS` (2 s), or
+  `Builder(..., step_seconds=N)` for a slow computer. Moving the timeline marker isn't counted. A step
+  over it stops the run at its next Fusion call while a `LiveLog` is open, or else at the step's end.
+  First look for a faster way ([fusion/rules.md § Speed](../rules.md#speed)). Only a step that can't
+  be made faster gets more: about 1.5 times its slowest time, rounded up, with the reason. The seconds
+  are the time at the default 2 s limit, and scale with `step_seconds`:
+
+  ```python
+  with b.allow(45, 'imports a STEP board of 1349 bodies: the import alone takes 30 s'):
+      b.import_step(...)
+  ```
+
+  A script's own check or export that isn't a step gets a limit the same way:
+  `with cad_apprentice.slow(log, 'what', seconds=N, why='...'):`. These seconds don't scale with
+  `step_seconds`.
 
 ## Supported steps
 
@@ -88,7 +103,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `move(key, name, bodies, x, y, z)` | a move | distances, bodies | scenarios |
 | `turn(key, name, bodies, axis, angle)` | a move that rotates about an axis | angle | `test_features.py` |
 | `copy(key, name, body, body_name=None)` | a copy of a body | replaced | `test_features.py` |
-| `rect_pattern(key, name, bodies, axis1, n1, d1, axis2, n2, d2, adjust=False, compute=None)` | a rectangular pattern | counts, spacing, bodies, both directions (an edge counts by which edge it is). `compute` is `'identical'`, `'optimized'` or `'adjust'` ([rules.md rule 32](../rules.md)); a new one replaces the step. Left out (or `adjust=True`), nothing changes on designs built before it: Fusion's API default is Adjust, the slowest | `test_features.py`, scenarios |
+| `rect_pattern(key, name, bodies, axis1, n1, d1, axis2, n2, d2, symmetric=False, adjust=False, compute=None)` | a rectangular pattern | counts, spacing, bodies, both directions (an edge counts by which edge it is), symmetric. With `symmetric=True` the n1 copies in direction one spread both ways, centered on the original: n1 in total, not n1 each way. `compute` is `'identical'`, `'optimized'` or `'adjust'` ([rules.md rule 32](../rules.md)); a new one replaces the step. Left out (or `adjust=True`), nothing changes on designs built before it: Fusion's API default is Adjust, the slowest | `test_features.py`, scenarios |
 | `circular_pattern(key, name, items, axis, n, angle='360 deg', symmetric=False, adjust=False, compute=None)` | a circular pattern | count, angle, items, symmetric. With `symmetric=True` the angle covers both sides together, so double a one-side angle. A new axis or a new `compute` (see `rect_pattern`) replaces it | `test_features.py` |
 | `path_pattern(key, name, items, path, n, spacing, chain=True, compute=None)` | a pattern along a path | count, spacing. New items, a new path, a new `chain` or a new `compute` (see `rect_pattern`) replaces it | `test_features.py` |
 | `mirror(key, name, items, plane, combine=False, body_name=None, compute=None)` | a mirror | plane, items, body name. Turning `combine` on or off, or a new `compute` (see `rect_pattern`), replaces it | `test_features.py` |
@@ -128,7 +143,7 @@ More on some of these:
   constraint, `sizer` one dimension set to an expression), faces and bodies
   (`flat_face`, `face_edges`, `main_body`, `loose_pieces`), pictures (`camera`, `planes_off`,
   `hide_sketches`, `sketch_pictures`: each sketch alone, square on), the log's closing `report` (sketches,
-  timeline health, bodies, favorites), STL files (`write_stl`), bodies that overlap (`overlaps`: pairs and the shared volume, for multicolor parts) and the saved design (`saved_design`, `wipe`,
+  timeline health, bodies, favorites), STL files (`write_stl`), bodies that overlap (`overlaps`: pairs and the shared volume, for multicolor parts; `others=` checks one set against another; each box is read from Fusion once) and the saved design (`saved_design`, `wipe`,
   `order_favorites`). Import what
   you need: `from cad_apprentice.helpers import mm, p3, sketch_tools`.
 - **`tag(entity, name)` and `tagged(sketch, name)`** mark a sketch point or curve so another sketch
@@ -211,6 +226,14 @@ code.
   thread is timed, and the timers come off when the log closes. `with cad_apprentice.slow(log,
   'what'):` names a stretch of work in the log, so the timings say what the calls were for.
   `set_param(log, p, expr)` and `catch_up(log)` (for `adsk.doEvents()`) do it in one line.
+- **Time limits:** each step runs under its limit (`STEP_SECONDS` or `step_seconds=`, or more inside
+  `b.allow`, whose seconds scale with `step_seconds`). Marker moves the library makes go in
+  `cad_apprentice.not_counted()`: logged, but left out of the limit. Once the time is up, the next
+  Fusion call raises `TooSlow`, so the run stops and goes back. Without a `LiveLog`, Fusion calls
+  aren't watched, so the step stops at its end. A call that has started can't be stopped, so the run
+  stops when it ends. Code that catches `TooSlow` and goes on doesn't save the step: it still stops at
+  its end. `finish()` logs the slowest step: "slowest step: Cells, 1.4 s of its 2 s", with a note to
+  look for a faster way when it took over half the step limit.
 
 ## The parameter test
 
@@ -345,6 +368,9 @@ done was saved.
 | `the parameter test has no test X` | a typo in `tests=` or the mode | use ends, steps, extremes or random |
 | `X: the sketch has N profiles and no profile= was given` | the step takes the first profile, and which one is first can change when a value changes | pass `profile=` that picks by a point inside or by area ([rules](../rules.md) 13) |
 | `parameter X: nothing in the design uses it` | no feature or sketch dimension uses it, even through other parameters; Python may read its value, but Fusion never does | use it in a feature or dimension, or drop it. A favorite gets "its Customize slider does nothing" ([rules](../rules.md) 9) |
+| `X: over its time limit of N s` | the step, or a `slow(..., seconds=N)` stretch, took longer than its limit | make it faster ([rules](../rules.md#speed) § Speed); only if that can't be done, give it more with `b.allow(seconds, why)` or a higher `seconds=` |
+| `allow(N): say why the steps need the extra time` | `b.allow` without a reason | say what makes the step slow |
+| `allow(N): every step already gets 2 s` | `b.allow` with no more than the default | drop the `allow` |
 | `the design's units are not mm` | a bare number in an expression is read in the design's units | set mm at the start of `describe()`, as the template does |
 
 ### Messages from Fusion
@@ -400,9 +426,10 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
    next design copies it. Put it in the library instead ([Adding a step type](#adding-a-step-type)).
 5. **One copy of each helper.** Before copying a function from another design script, move it into
    helpers.py. A copy that differs gets a parameter there, not a second version.
-6. **Read the timings.** The log says "done in N s" after every Fusion call that took a second or more. Spend
-   effort on the slowest steps, for example a big sketch that a small change redraws whole. Do it after
-   every run, and change the design where it can be built more simply (fusion/rules.md rule 33).
+6. **Read the timings.** The log says "done in N s" after every Fusion call that took a second or more,
+   and a step over its time limit stops the run. Spend effort on the slowest steps, for example a big
+   sketch that a small change redraws whole. Do it after every run, and change the design where it can
+   be built more simply ([fusion/rules.md § Speed](../rules.md#speed)).
    Those timings are for the script's calls. For how long Fusion takes to recompute each feature,
    `adsk.core.Application.get().executeTextCommand('fusion.DumpFeaturesByComputeTime')` returns one line
    per feature: design, feature, seconds, health.

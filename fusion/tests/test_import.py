@@ -1,8 +1,9 @@
 # STEP import, built by the library. Three STEP files are written first from throwaway boxes. Run 1
 # imports the first into a component, run 2 changes nothing, run 3 swaps the file on disk for the
 # second, which must import it again. Run 4 swaps in a file of two parts, like a board and its chips,
-# which comes in as one part with both bodies. Each run also checks the script can read the bodies as
-# soon as import_step returns. Run through the CadApprenticeRunner add-in:
+# which comes in as one part with both bodies. Run 5 changes a block made just before the import, so
+# the marker sits before the board when its step comes, and the board must stay as it is. Each run also
+# checks the script can read the bodies as soon as import_step returns. Run through the CadApprenticeRunner add-in:
 # {"id": "import", "file": "tests/test_import.py", "args": {}}
 import os, shutil, tempfile
 import adsk.core, adsk.fusion
@@ -40,6 +41,9 @@ def write_box_step(path, w, d, h, parts=1):
 
 def describe(b, v):
     with b.component('holder', 'Holder'):
+        xy = b.comp.xYConstructionPlane
+        sk = b.sketch('block_sketch', 'Block sketch', lambda: xy, rect((-3, 0, 0), (-3 + v['block'], 1, 0)), spec=(v['block'],))
+        b.extrude('block', 'Block', sk, New, distance='0.5 cm', body_name='Block')
         occ = b.import_step('board', 'Board', v['path'])
         # The script reads the bodies straight away, as a design does to place the board.
         v['seen'] = occ.component.bRepBodies.count
@@ -58,11 +62,12 @@ def main(args):
     doc, des = H.new_tab()
     try:
         swapped = {'Board': 'replaced', 'Board body': 'replaced'}
-        for label, src, want, count, volume in (('v1', None, None, 1, 4), ('v2', None, None, 1, 4), ('v3', big, swapped, 1, 6),
-                                                ('v4', two, swapped, 2, 10)):
+        for label, src, want, count, volume, block in (('v1', None, None, 1, 4, 1), ('v2', None, None, 1, 4, 1),
+                                                       ('v3', big, swapped, 1, 6, 1), ('v4', two, swapped, 2, 10, 1),
+                                                       ('v5', None, {'Block sketch': 'updated', 'Block': 'updated'}, 2, 10, 2)):
             if src:
                 shutil.copy(src, path)
-            v = {'path': path}
+            v = {'path': path, 'block': block}
             r = H.build(doc, des, describe, v, os.path.join(OUT_DIR, 'import-%s.log' % label))
             b = r.get('builder')
             occ = b.known.get('board') if b else None

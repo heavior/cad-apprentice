@@ -12,13 +12,16 @@ says.
    fails. On `BROKEN` and `STOPPED` the design has already gone back to its last saved version.
 2. **Read `fusion/rules.md` before you change the script,** and follow it. Many fixes are in its
    Features that survive parameter changes and Fusion facts that cost time.
-3. **A run that never started:** check the runner with `tests/ping.py`, as `fusion/tests/README.md`
+3. **A step over its time limit** ("X: over its time limit of N s"): make the step cheaper first, as
+   `fusion/rules.md` § Speed says. Give it more time with `b.allow(seconds, why)` only when there is
+   no faster way.
+4. **A run that never started:** check the runner with `tests/ping.py`, as `fusion/tests/README.md`
    says. If it doesn't answer, follow Running a script in `fusion/rules.md`. If the add-in isn't
    there at all, use the cad-apprentice-setup skill.
-4. **Fix the design's own script,** unless the library is at fault. Then follow the cad-apprentice
+5. **Fix the design's own script,** unless the library is at fault. Then follow the cad-apprentice
    skill's [Evolving the library](../cad-apprentice/SKILL.md#evolving-the-library), and run the
    library tests.
-5. **Run it again in the same mode** and read the log and the pictures.
-6. **Tell the person** in a line what broke and what you changed.
+6. **Run it again in the same mode** and read the log and the pictures.
+7. **Tell the person** in a line what broke and what you changed.
 
 A failure that cost time in a new way goes into `fusion/lib/README.md` § Faster iterations.

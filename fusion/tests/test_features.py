@@ -244,6 +244,12 @@ def describe(b, v):
     b.axis('cs_ax', 'Symmetric row axis', 'line', lambda: b.known['cs_ax_sk'].sketchCurves.item(0), uses=['cs_ax_sk'])
     b.circular_pattern('cs_row', 'Symmetric row', lambda: [b.known['cs_hole']], lambda: b.known['cs_ax'], v['cs_n'], '90 deg',
                        symmetric=True, compute='identical', uses=['cs_hole', 'cs_ax'])
+    # A symmetric rect pattern: n copies in total, centered on the original, not n each way.
+    block('rs', 'Rect symmetric plate', (54, -3, 0), (60, 3, 0), '0.5 cm')
+    b.extrude('rs_hole', 'Rect symmetric hole', b.sketch('rs_hole_sk', 'Rect symmetric hole sketch', lambda: xy, circle(57, 0, 0, 0.2)),
+              OPS['cut'], distance='0.5 cm', participants=lambda: [b.body('rs')], uses=['rs'])
+    b.rect_pattern('rs_row', 'Rect symmetric row', lambda: [b.known['rs_hole']], comp.xConstructionAxis, v['rs_n'], '1 cm',
+                   comp.yConstructionAxis, '1', '1 cm', symmetric=True, compute='identical', uses=['rs_hole'])
 
     block('hp', 'Hole plate', (22, -8, 0), (26, -6, 0), '2 cm')
     b.offset_plane('hp_top', 'Hole plate top', xy, '2 cm')
@@ -280,7 +286,7 @@ V1 = dict(top='block_h', tilt='30 deg', ring='270 deg', rod='0.4 cm', loft='6 cm
           cmb_op='join', cmb_name='Combined', cmb_keep=False, p2_hollow=None, p2_name='Pipe', p3_op='new', pp_item='bead', pp_path='path_sk',
           sc_body='cube2', sc_pt=0, sp_body='sp_a', mir_join=False, mir_name='Mirror copy', pg2_axis='z_axis', pg2_adjust=True,
           rp_adjust=True, rp2_dir='x', h3=('counterbore', '0.5 cm'), only_a=True, tap='1 cm', turn='30 deg', copy_src='peg',
-          shell_side=False, sweep_name='Swept bar', cp_compute='identical', cs_n='3')
+          shell_side=False, sweep_name='Swept bar', cp_compute='identical', cs_n='3', rs_n='3')
 V2 = dict(top='block_h * 1', tilt='45 deg', ring='180 deg', rod='0.5 cm', loft='7 cm', hole='0.25 cm', head='0.6 cm',
           pegs='6', beads='4', wall='0.3 cm', grow='2', split='mid',
           cham='1.5 mm', cham2=('1.5 mm', '0.5 mm'), cham_a=('2 mm', '45 deg'),
@@ -289,7 +295,7 @@ V2 = dict(top='block_h * 1', tilt='45 deg', ring='180 deg', rod='0.5 cm', loft='
           cmb_op='cut', cmb_name='Combined 2', cmb_keep=True, p2_hollow='0.1 cm', p2_name='Pipe 2', p3_op='cut', pp_item='peg', pp_path='path2_sk',
           sc_body='cube3', sc_pt=1, sp_body='sp_b', mir_join=True, mir_name='Mirror joined', pg2_axis='ring_ax', pg2_adjust=False,
           rp_adjust=False, rp2_dir='y', h3=('simple', None), only_a=False, tap='1.2 cm', turn='60 deg', copy_src='bead',
-          shell_side=True, sweep_name='Swept bar 2', cp_compute='adjust', cs_n='5')
+          shell_side=True, sweep_name='Swept bar 2', cp_compute='adjust', cs_n='5', rs_n='5')
 
 # What v2 should touch: every step whose own values changed, and the ones built on them. Each is
 # "updated" (edited in place); the ones in MAY_REPLACE may be replaced instead, if the log says why.
@@ -299,7 +305,7 @@ EXPECT_V2 = dict.fromkeys(['Block top', 'Block middle', 'Tilted plane', 'Ring', 
                            'Chamfer distance and angle', 'Fillet constant', 'Fillet chord length', 'Fillet variable radius',
                            'Thin tube', 'Combine', 'Pipe hollow', 'Pipe cut', 'Beads 2', 'Scaled 2', 'Split 2', 'Mirror 2', 'Pegs 2',
                            'Rect pattern adjust', 'Rect pattern edge', 'Hole 3', 'Participants cut', 'Taper', 'Turn',
-                           'Symmetric row'], 'updated')
+                           'Symmetric row', 'Rect symmetric row'], 'updated')
 EXPECT_V2['Copy'] = 'replaced'  # a copy has nothing to edit
 EXPECT_V2['Compute row'] = 'replaced'  # a new compute option makes the pattern again
 MAY_REPLACE = ('Combine', 'Pipe hollow', 'Pipe cut', 'Beads 2', 'Scaled 2', 'Split 2', 'Mirror 2', 'Pegs 2', 'Rect pattern adjust',
@@ -318,7 +324,8 @@ def expected(v):
                fil_chord_f=v['chord'], fil_var_f=','.join(v['var'][:2] + tuple('%s@%s' % (r, at) for at, r in v['var'][2])),
                tube='1 cm,%s,%s' % v['thin'], cmb_b='2 cm', p2='0.6 cm', p3='0.4 cm', beads2='3;0.8 cm', scale2='2',
                pegs2='2;360 deg', rp_src='0.5 cm', rp2_src='0.5 cm', rp='2;1 cm;1;1 cm', rp2='3;1 cm;1;1 cm', hp='2 cm',
-               hole3='0.3 cm', tap=v['tap'], turn=v['turn'], cp_row='3;1 cm;1;1 cm', cs_row=v['cs_n'] + ';90 deg')
+               hole3='0.3 cm', tap=v['tap'], turn=v['turn'], cp_row='3;1 cm;1;1 cm', cs_row=v['cs_n'] + ';90 deg',
+               rs_row=v['rs_n'] + ';1 cm;1;1 cm;symmetric')
     return out
 
 
@@ -440,6 +447,14 @@ def model_checks(bl, des, v, label, t):
     check(abs(plate.volume - (18 - n * hole)) < 1e-4, 'Symmetric plate volume %.4f: not %d holes through it' % (plate.volume, n))
     y = plate.physicalProperties.centerOfMass.y
     check(abs(y) < 1e-4, 'Symmetric plate balances at y %.4f, not 0: the holes are not spread to both sides' % y)
+    f = k['rs_row']
+    check(f.isSymmetricInDirectionOne and f.patternComputeOption == Identical, 'Rect symmetric row: symmetric %s, compute option %s'
+          % (f.isSymmetricInDirectionOne, f.patternComputeOption))
+    plate = bl.body('rs')
+    n = int(v['rs_n'])
+    check(abs(plate.volume - (18 - n * hole)) < 1e-4, 'Rect symmetric plate volume %.4f: not %d holes in total' % (plate.volume, n))
+    x = plate.physicalProperties.centerOfMass.x
+    check(abs(x - 57) < 1e-4, 'Rect symmetric plate balances at x %.4f, not 57: the holes are not centered on the first' % x)
 
 
 health = H.timeline_health  # test_edit_in_place imports it from here

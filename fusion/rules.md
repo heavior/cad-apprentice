@@ -7,6 +7,81 @@ add facts, but it can't drop a rule here.
 steps, how a run works and how to read a failed one. To add a step or a helper to the library, follow
 [the skill's Evolving the library](../skills/cad-apprentice/SKILL.md#evolving-the-library).
 
+## Speed
+
+Speed comes first. A slow step costs time on every run after it, and a run that sits for minutes
+looks the same as one that hangs. These rules come before all the others.
+
+- **Every step has a time limit.** The library gives each step 2 s (`cad_apprentice.STEP_SECONDS`).
+  A step that goes over stops the run at its next Fusion call, with an error that names the step and
+  its limit ("Cells: over its time limit of 2 s"), and the run goes back like any failed run. A
+  Fusion call that has started can't be stopped, so the run stops when that call ends. Fusion calls
+  are watched only while a `LiveLog` is open; without one, a step over its limit stops at its end.
+  - **Moving the timeline marker doesn't count.** The library moves it before and after some steps,
+    and the move costs more the longer the timeline is, whatever the step does. The log still times
+    each move ("marker after Board: done in 4.1 s").
+  - **On a slow computer, raise the limit for the whole script,** not step by step:
+    `cad_apprentice.Builder(des, doc, out, step_seconds=4)`. Each `b.allow` below scales with it
+    (`allow(5, ...)` gives 10 s at `step_seconds=4`), so a script's allowances work on any computer.
+- **A step over its limit gets a review at once,** before any other work. Read these speed rules
+  again, then rule 14 (small sketches), rule 24 (one fixed body), rule 29 (3D patterns, not sketch
+  copies), rule 32 (cheap patterns) and [lib/README.md § Faster iterations](lib/README.md#faster-iterations),
+  looking for a quick fix. Make the step cheaper and run again.
+- **Only a step that can't be made faster gets more time,** and no more than it needs: about 1.5
+  times its slowest time in the logs, rounded up. Wrap it in `with b.allow(seconds, why):`. The
+  seconds are the time at the default 2 s limit; `step_seconds` scales them. `why`
+  says what makes it slow and why no faster way works, for example
+  `b.allow(45, 'imports a STEP board of 1349 bodies: the import alone takes 30 s')`. The log repeats it, so the
+  next person can judge it again.
+- **A script's own slow work gets a limit too.** A check or an export that isn't a step goes in
+  `with cad_apprentice.slow(log, 'what', seconds=N, why='...'):`, which stops the run the same way.
+  These seconds don't scale with `step_seconds`.
+- **The slowest step gets a look on every run.** The log's `slowest step:` line names it with its
+  time and limit. When it took more than half the step limit (1 s by default), look for a faster way
+  as above, even under its limit.
+- **On every run, look for slow features and make them cheaper.** The log says "done in N s" for
+  each step and Fusion call that took a second or more. After each run, read those lines and name
+  any feature that takes far longer than others like it, or longer than its share of the run. Then
+  ask why Fusion works hard on it, and whether the design can give it less to do: a smaller sketch
+  (rule 14), a 3D pattern instead of sketch copies (rule 29), one symmetric row set to Identical
+  (rule 32), one fixed body instead of a list (rule 24), a cut into a plain block instead of into a
+  part already full of holes. Change the design when the shape stays the same, and say what got
+  faster. If the fix would change the shape, propose it with the timings instead.
+  - **A feature in error is slow too.** Fusion retries it on every compute
+    ([forum, Autodesk](https://forums.autodesk.com/t5/fusion-support-forum/ridiculously-slow/td-p/9892755)).
+  - **Use the fewest features for the shape.** In that thread, 84 features did what 2 would. This
+    doesn't override small sketches (rule 14) or one fillet per radius (rule 30).
+  - **Split into print pieces near the end of the timeline,** one expert's advice. In their ship
+    model, 83 of the 87 slowest features were Splits, though most were deck and bulkhead splits, not
+    the print sections ([forum](https://forums.autodesk.com/t5/fusion-support-forum/slow-performance-and-using-components/td-p/9982720)).
+  - **While tuning big sizes, lower the counts of small details** (flutes, bands) with their
+    parameters, and put them back before the full test. Don't move features in the timeline for
+    this: that clashes with rules 11 and 30, and a reorder needs a clean rebuild (rule 27).
+
+**Long scripts log as they go.** Write each line to the log file the moment it
+happens, with the time, using `cad_apprentice.LiveLog(path)` as the log list. Then a run can be watched
+with `tail -f` and a slow run told apart from a hung one. A log written only at the end left a
+15-minute trial run with no way to see progress.
+
+- **Say what's next before each slow step**, with `cad_apprentice.progress(log, 'trial x = 2: starting')`.
+  The library already does this for every step it builds. When Fusion freezes or crashes, the last
+  line names the step it died in, and the lines above show what got done.
+
+**Every Fusion call is timed.** While a log is open, the library times every call into Fusion's API,
+so nobody has to guess which calls are slow. A call that takes a second or more gets a line, for
+example "Fusion Parameter.expression =: done in 4.2 s". The call running right now is kept in the
+log's `.now` file, so when a run hangs, `run` names the exact call it is stuck in. Without this, a test
+row that once sat for 4.7 hours left one line in its log, the row's name at 05:57, and nothing told
+which of its parameter sets Fusion was stuck in.
+
+- Only the run's own calls are timed, not the runner add-in's. A call made inside another call counts
+  as part of the outer one.
+- The timers come off when the log closes, and the runner takes them off after every run.
+- `with cad_apprentice.slow(log, 'what'):` names a stretch of work in the log ("what", then "what:
+  done in 4.2 s"), so the timings say what the calls were for. Use it around a group of calls, such as
+  one trial or one export. Don't add it inside a step's draw function: that changes the step's
+  fingerprint, and the next run would rebuild it.
+
 ## Working with the person
 
 1. **Be autonomous.** Work out what you can and write down your assumptions. The person can confirm them later.
@@ -40,7 +115,9 @@ steps, how a run works and how to read a failed one. To add a step or a helper t
    changes or on every round.
    **Editable documents are scarce.** A personal Fusion plan has only a few slots for editable documents, so
    every new saved design uses one up. A test run saves at most one new design and reuses it. A
-   `night` run saves none: it leaves its tab open for the person to save by hand.
+   `night` run saves none: it leaves its tab open for the person to save by hand. The runner marks that
+   tab as the run's, so it doesn't stop the next run. Any other unsaved tab does: ask the person to save
+   or close it. Once they say it may be lost, name it in the request's `"unsaved_ok"` list.
 5. **Keep the screen free.** The person works on the same computer. Use background clicks first. If one gets
    refused, click yourself, then stop acting at once, so the screen is theirs until the next click. Don't act while a script runs. Run as
    few iterations as you can. **Ask for full control once, before the first run, and hold it the whole
@@ -238,30 +315,6 @@ steps, how a run works and how to read a failed one. To add a step or a helper t
     without saving, reopens the last saved version, and reports what broke. If the person changed a
     parameter by hand, the script keeps that value and says so.
 
-**Long scripts log as they go.** Write each line to the log file the moment it
-happens, with the time, using `cad_apprentice.LiveLog(path)` as the log list. Then a run can be watched
-with `tail -f` and a slow run told apart from a hung one. A log written only at the end left a
-15-minute trial run with no way to see progress.
-
-- **Say what's next before each slow step**, with `cad_apprentice.progress(log, 'trial x = 2: starting')`.
-  The library already does this for every step it builds. When Fusion freezes or crashes, the last
-  line names the step it died in, and the lines above show what got done.
-
-**Every Fusion call is timed.** While a log is open, the library times every call into Fusion's API,
-so nobody has to guess which calls are slow. A call that takes a second or more gets a line, for
-example "Fusion Parameter.expression =: done in 4.2 s". The call running right now is kept in the
-log's `.now` file, so when a run hangs, `run` names the exact call it is stuck in. Without this, a test
-row that once sat for 4.7 hours left one line in its log, the row's name at 05:57, and nothing told
-which of its parameter sets Fusion was stuck in.
-
-- Only the run's own calls are timed, not the runner add-in's. A call made inside another call counts
-  as part of the outer one.
-- The timers come off when the log closes, and the runner takes them off after every run.
-- `with cad_apprentice.slow(log, 'what'):` names a stretch of work in the log ("what", then "what:
-  done in 4.2 s"), so the timings say what the calls were for. Use it around a group of calls, such as
-  one trial or one export. Don't add it inside a step's draw function: that changes the step's
-  fingerprint, and the next run would rebuild it.
-
 **No silent failures anywhere.** This goes for the library and for every Fusion script.
 
 - Something wrong stops the run with an error that names the step and what's wrong. Example: a step
@@ -407,6 +460,8 @@ These rules come from fixing that.
       cut: two rows of truss holes from the middle took 295 s, one symmetric pattern of 2n − 1 copies
       made the same part in 0.1 s (`circular_pattern(..., symmetric=True)`). Its total angle or length
       covers both sides, so double the one-side value, or the copies crowd in and split the part.
+      `rect_pattern(..., symmetric=True)` does the same along a line: n copies in total, centered on
+      the original, so n copies each way become one pattern of 2n − 1.
     - **Pattern the feature, not sketch geometry.** Draw one copy, make its feature, pattern the
       feature. A sketch pattern makes the solver carry every copy ([forum](https://forums.autodesk.com/t5/fusion-design-validate-document/understanding-fusion-360-bottlenecks/m-p/6467830), rule 14).
     - **Pattern the cut or join, not bodies a combine then uses** (rule 24). In one forum honeycomb,
@@ -436,25 +491,6 @@ These rules come from fixing that.
     Read the timings: a pattern that takes more than a few seconds is the first place to look. Try
     Identical and check the volume, face count and body count are the same as under Adjust. Keep it
     only if they are.
-33. **On every run, look for slow features and make them cheaper.** The log says "done in N s" for
-    each step that took a second or more. After each run, read those lines and name any feature that
-    takes far longer than others like it, or longer than its share of the run. Then ask why Fusion
-    works hard on it, and whether the design can give it less to do: a smaller sketch (rule 14), a
-    3D pattern instead of sketch copies (rule 29), one symmetric row set to Identical (rule 32), one
-    fixed body instead of a list (rule 24), a cut into a plain block instead of into a part already
-    full of holes. Change the design when the shape stays the same, and say what got faster. If the
-    fix would change the shape, propose it with the timings instead.
-    - **A feature in error is slow too.** Fusion retries it on every compute
-      ([forum, Autodesk](https://forums.autodesk.com/t5/fusion-support-forum/ridiculously-slow/td-p/9892755)).
-    - **Use the fewest features for the shape.** In that thread, 84 features did what 2 would. This
-      doesn't override small sketches (rule 14) or one fillet per radius (rule 30).
-    - **Split into print pieces near the end of the timeline,** one expert's advice. In his ship
-      model, 83 of the 87 slowest features were Splits, though most were deck and bulkhead splits, not
-      the print sections ([forum](https://forums.autodesk.com/t5/fusion-support-forum/slow-performance-and-using-components/td-p/9982720)).
-    - **While tuning big sizes, lower the counts of small details** (flutes, bands) with their
-      parameters, and put them back before the full test. Don't move features in the timeline for
-      this: that clashes with rules 11 and 30, and a reorder needs a clean rebuild (rule 27).
-
 ## Running a script
 
 **The runner is the default.** After step 1, run

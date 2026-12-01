@@ -10,12 +10,30 @@
 # JSON goes to run/bad/. Any error in this file is written as the request's result, so nothing is
 # picked up again and again (once, 109 times in 3 minutes). An id names a folder in run/results/ that is
 # cleared, so only a plain name is taken: letters, digits, '.', '-' and '_'.
+# Nothing runs while a tab has unsaved changes, with two exceptions. A tab a run opened and left
+# unsaved (a night run leaves its tab for the person to look at) is marked with that run's id and
+# doesn't stop the next run, as long as it has never been saved. And a request can name, in
+# "unsaved_ok" (a list), unsaved tabs the person has said may be lost.
 import json, os, re, shutil, sys, time, traceback
+import adsk.fusion
 
 KIT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 LIB = os.path.join(KIT, 'lib')
 TESTS = os.path.join(KIT, 'tests')
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
+
+
+LEFT_BY = ('cad_apprentice', 'left by run')
+
+
+def left_by(d):
+    # The id of the run that left this tab open and unsaved, or None.
+    try:
+        des = adsk.fusion.Design.cast(d.products.itemByProductType('DesignProductType'))
+        a = des.attributes.itemByName(*LEFT_BY) if des else None
+        return a.value if a else None
+    except:
+        return None
 
 
 def plain(rid):
@@ -31,7 +49,36 @@ def tabs(app):
             fid = d.dataFile.id if d.dataFile else None
         except RuntimeError as err:
             fid = 'unknown: %s' % err
-        out.append({'name': d.name, 'file': fid, 'modified': d.isModified})
+        out.append({'name': d.name, 'file': fid, 'modified': d.isModified, 'saved': d.isSaved, 'left_by': left_by(d)})
+    return out
+
+
+def docs(app):
+    return [app.documents.item(i) for i in range(app.documents.count)]
+
+
+def opened_before(d, before):
+    # Fusion's objects compare by what they stand for, not by the Python wrapper.
+    for x in before:
+        try:
+            if d == x:
+                return True
+        except:
+            pass
+    return False
+
+
+def mark_left(app, rid, ok, before):
+    # Marks the unsaved tabs this run opened, so they don't stop the next run. Not a tab open before
+    # the run, and not one the person opened while it ran. Only a tab never saved: changes a run left
+    # in a saved design still stop the next run.
+    out = []
+    for d in docs(app):
+        if d.isModified and not d.isSaved and d.name not in ok and not left_by(d) and not opened_before(d, before):
+            des = adsk.fusion.Design.cast(d.products.itemByProductType('DesignProductType'))
+            if des:
+                des.attributes.add(LEFT_BY[0], LEFT_BY[1], rid)
+                out.append(d.name)
     return out
 
 
@@ -107,10 +154,18 @@ def run(app, name, rid, req, active, results, resumed=False):
     result = {'id': rid, 'request': req, 'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'tabs_before': tabs(app)}
     t0 = time.time()
     # A crash or forced quit loses every unsaved tab, so nothing runs while one of the person's has changes.
-    unsaved = [t['name'] for t in result['tabs_before'] if t['modified']]
-    if unsaved:
+    before = docs(app)
+    ok = req.get('unsaved_ok') or []
+    # A tab a run left counts only while it has never been saved: once saved, it is the person's.
+    unsaved = [t['name'] for t in result['tabs_before']
+               if t['modified'] and not (t['left_by'] and not t['saved']) and t['name'] not in ok]
+    if not (isinstance(ok, list) and all(isinstance(x, str) for x in ok)):
         result['status'] = 'refused'
-        result['error'] = 'tabs with unsaved changes: %s' % ', '.join(unsaved)
+        result['error'] = '"unsaved_ok" must be a list of tab names, not %r' % (ok,)
+    elif unsaved:
+        result['status'] = 'refused'
+        result['error'] = ('tabs with unsaved changes: %s. Save or close them, or once the person says they may be lost, '
+                           'name them in the request\'s "unsaved_ok"' % ', '.join(unsaved))
     else:
         try:
             if LIB not in sys.path:
@@ -143,6 +198,11 @@ def run(app, name, rid, req, active, results, resumed=False):
         except:
             result['unwrap_error'] = traceback.format_exc()
     result['seconds'] = round(time.time() - t0, 1)
+    if result['status'] != 'refused':
+        try:
+            result['left_open'] = mark_left(app, rid, ok, before)
+        except:
+            result['left_open'] = traceback.format_exc()
     try:
         result['tabs_after'] = tabs(app)
     except:

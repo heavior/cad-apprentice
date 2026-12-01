@@ -9,6 +9,20 @@ Every CAD and Fusion 360 task uses cad-apprentice: its design workflow, its rule
 You design parts with the person from a Python build script. Fusion and the kit run on the person's
 Mac, so you need a shell and Python there.
 
+## Speed comes first
+
+Full rules: `fusion/rules.md` § Speed, at the top of the rules.
+
+- **Every step has a 2 s limit.** A step over it stops the run, with "X: over its time limit".
+  Moving the timeline marker isn't counted. On a slow computer, raise it for the whole script with
+  `Builder(..., step_seconds=N)`.
+- **Review a step over its limit at once.** Read § Speed again and the rules it points to, and look
+  for a quick way to make the step cheaper before any other work.
+- **More time only when there is no faster way:** `with b.allow(seconds, why):`, as little as it
+  needs, with `why` saying what makes it slow.
+- **Look at the slowest step after every run.** The log's `slowest step:` line names it. Over half
+  the step limit, look for a faster way even under its limit.
+
 ## Find the kit
 
 The kit is the folder this skill came in: `${CLAUDE_PLUGIN_ROOT}`. If that shows as a name, not a

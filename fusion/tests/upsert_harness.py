@@ -35,15 +35,16 @@ def design_of(doc):
     return adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
 
 
-def build(doc, des, describe, v, log_path, save_note=None, go_back_to=None):
+def build(doc, des, describe, v, log_path, save_note=None, go_back_to=None, step_seconds=None):
     # One run of the script: a Builder, describe(b, v), finish(). Returns what the checks need.
     log = cad_apprentice.LiveLog(log_path)
     t0 = time.time()
     r = {'ok': False, 'error': None}
     b = None
     try:
-        # Passed only when set, so the same tests also run on a library from before go_back_to.
-        b = cad_apprentice.Builder(des, doc, log, **({'go_back_to': go_back_to} if go_back_to is not None else {}))
+        # Passed only when set, so the same tests also run on a library from before go_back_to and step_seconds.
+        kw = {k: x for k, x in (('go_back_to', go_back_to), ('step_seconds', step_seconds)) if x is not None}
+        b = cad_apprentice.Builder(des, doc, log, **kw)
         r['builder'] = b
         describe(b, v)
         r['ok'] = b.finish()
