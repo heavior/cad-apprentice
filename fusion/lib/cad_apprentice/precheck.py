@@ -24,7 +24,7 @@ STEPS = {'component', 'step', 'plane', 'sketch', 'extrude', 'combine', 'fillet',
          'move', 'turn', 'copy', 'rect_pattern',
          'offset_plane', 'angled_plane', 'mid_plane', 'axis', 'point', 'revolve', 'sweep', 'pipe', 'loft', 'hole',
          'mirror', 'circular_pattern', 'path_pattern', 'split_body', 'shell', 'scale', 'remove',
-         'joint', 'as_built_joint'}
+         'joint', 'as_built_joint', 'import_step'}
 MARK = '# twice-ok:'
 ROUND_FIRST = '# round-first-ok:'
 

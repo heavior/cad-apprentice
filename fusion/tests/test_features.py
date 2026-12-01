@@ -191,7 +191,7 @@ def describe(b, v):
     b.extrude('cmb_b', 'Combine tool', b.sketch('cmb_b_sk', 'Combine tool sketch', lambda: xy, circle(25, 7, 0, 1)), New,
               distance='2 cm', body_name='Combine tool')
     b.combine('cmb', 'Combine', lambda: b.body('cmb_a'), lambda: [b.body('cmb_b')], OPS[v['cmb_op']], body_name=v['cmb_name'],
-              uses=['cmb_a', 'cmb_b'])
+              keep_tools=v['cmb_keep'], uses=['cmb_a', 'cmb_b'])
 
     b.sketch('p2_path', 'Hollow pipe path', lambda: xz, line((22, 0, 5), (26, 0, 5)))
     b.pipe('p2', 'Pipe hollow', lambda: [b.known['p2_path'].sketchCurves.item(0)], '0.6 cm', New, hollow=v['p2_hollow'],
@@ -277,7 +277,7 @@ V1 = dict(top='block_h', tilt='30 deg', ring='270 deg', rod='0.4 cm', loft='6 cm
           cham='1 mm', cham2=('1 mm', '2 mm'), cham_a=('1 mm', '30 deg'),
           round='1 mm', chord='1 mm', var=('1 mm', '3 mm', (('0.5', '2 mm'),)), thin=('1 mm', 'center'),
           ring_axis='z_axis', sweep_path='path_sk', simple=('0.2 cm', '0.5 cm'), sink=('0.2 cm', '0.6 cm', '90 deg'),
-          cmb_op='join', cmb_name='Combined', p2_hollow=None, p2_name='Pipe', p3_op='new', pp_item='bead', pp_path='path_sk',
+          cmb_op='join', cmb_name='Combined', cmb_keep=False, p2_hollow=None, p2_name='Pipe', p3_op='new', pp_item='bead', pp_path='path_sk',
           sc_body='cube2', sc_pt=0, sp_body='sp_a', mir_join=False, mir_name='Mirror copy', pg2_axis='z_axis', pg2_adjust=True,
           rp_adjust=True, rp2_dir='x', h3=('counterbore', '0.5 cm'), only_a=True, tap='1 cm', turn='30 deg', copy_src='peg',
           shell_side=False, sweep_name='Swept bar', cp_compute='identical', cs_n='3')
@@ -286,7 +286,7 @@ V2 = dict(top='block_h * 1', tilt='45 deg', ring='180 deg', rod='0.5 cm', loft='
           cham='1.5 mm', cham2=('1.5 mm', '0.5 mm'), cham_a=('2 mm', '45 deg'),
           round='2 mm', chord='2 mm', var=('2 mm', '4 mm', (('0.3', '1 mm'), ('0.7', '3 mm'))), thin=('2 mm', 'side2'),
           ring_axis='ring_ax', sweep_path='path2_sk', simple=('0.25 cm', '0.7 cm'), sink=('0.25 cm', '0.7 cm', '82 deg'),
-          cmb_op='cut', cmb_name='Combined 2', p2_hollow='0.1 cm', p2_name='Pipe 2', p3_op='cut', pp_item='peg', pp_path='path2_sk',
+          cmb_op='cut', cmb_name='Combined 2', cmb_keep=True, p2_hollow='0.1 cm', p2_name='Pipe 2', p3_op='cut', pp_item='peg', pp_path='path2_sk',
           sc_body='cube3', sc_pt=1, sp_body='sp_b', mir_join=True, mir_name='Mirror joined', pg2_axis='ring_ax', pg2_adjust=False,
           rp_adjust=False, rp2_dir='y', h3=('simple', None), only_a=False, tap='1.2 cm', turn='60 deg', copy_src='bead',
           shell_side=True, sweep_name='Swept bar 2', cp_compute='adjust', cs_n='5')
@@ -366,6 +366,11 @@ def model_checks(bl, des, v, label, t):
     check(bl.body('cmb').name == v['cmb_name'], 'Combine body is named %s, not %s' % (bl.body('cmb').name, v['cmb_name']))
     vol = bl.body('cmb').volume
     check(vol > 9 if v['cmb_op'] == 'join' else vol < 9, 'Combine volume %.3f does not fit a %s' % (vol, v['cmb_op']))
+    check(f.isKeepToolBodies == v['cmb_keep'], 'Combine keeps its tools: %s, not %s' % (f.isKeepToolBodies, v['cmb_keep']))
+    if v['cmb_keep']:
+        tool = [x for x in f.parentComponent.bRepBodies if x.name == 'Combine tool']
+        check(len(tool) == 1, 'Combine kept its tool, but there are %d bodies named Combine tool' % len(tool))
+        check(not tool or not helpers.overlaps([bl.body('cmb'), tool[0]]), 'Cut with the tool kept: the two still overlap')
     f = k['p2']
     check(f.isHollow == bool(v['p2_hollow']), 'Pipe hollow: isHollow is %s' % f.isHollow)
     check(bl.body('p2').name == v['p2_name'], 'Pipe hollow body is named %s, not %s' % (bl.body('p2').name, v['p2_name']))

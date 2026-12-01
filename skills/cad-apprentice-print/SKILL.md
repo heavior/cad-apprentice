@@ -13,7 +13,8 @@ Read `3dprinting/rules.md` in the kit folder and follow it. In short:
 - **The person sees the design first.** Show pictures of the finished design and wait for their OK
   before any STL, `.3mf` or test-print offer. Both `.3mf` scripts refuse to run without
   `--approved "<their words>"`.
-- **One STL per printable part,** each with a filament chosen by its job or its color. Write the
+- **One STL per printable part,** each with a filament chosen by its job or its color. A multicolor
+  part is one STL per color, joined in the `.3mf` with `--object` and `--filament`. Write the
   choice down in the project README.
 - **After the first build, update the `.3mf`, never rebuild it.** The person's own settings in Bambu
   Studio must survive a new design iteration.

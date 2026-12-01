@@ -160,9 +160,9 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
 '''
 
 
-def build_with(bambu, out, stls, down=None, settings_from=None, tmp=None, raw_down=()):
+def build_with(bambu, out, stls, down=None, settings_from=None, tmp=None, raw_down=(), extra=()):
     """build_3mf.py with its BAMBU pointed at another program, in its own TMPDIR."""
-    args = [out, '--approved', 'test run'] + list(stls)
+    args = [out, '--approved', 'test run'] + list(stls) + list(extra)
     for part, face in (down or {}).items():
         args += ['--down', '%s=%s' % (part, face)]
     for d in raw_down:
@@ -263,8 +263,8 @@ class B(Case):
         open(empty, 'w').close()
         out = os.path.join(d, 'out.3mf')
         r = build_with(BAMBU, out, [empty], tmp=tmp)
-        # Bambu Studio's own words for it, seen on 2.07: "Loading of a model file failed."
-        self.assertCleanError(r, out, tmp, words=['Loading of a model file failed'])
+        # Bambu Studio's own words for it, seen on 2.07: "The input is an empty file".
+        self.assertCleanError(r, out, tmp, words=['empty file'])
         # An open mesh: Bambu Studio loads it, so it must build or fail cleanly.
         opened = write_stl(os.path.join(d, 'open.stl'), open_cube())
         out2 = os.path.join(d, 'open.3mf')
@@ -302,7 +302,45 @@ class B(Case):
                   % (comp_turns, item_turns, '; '.join(notes)))
 
     def test_B18_filament_per_part(self):
-        self.skipTest('skipped: the --filament option is not built (plan § 5)')
+        d = workdir('b18')
+        # Three colors of one print (a frame, an inlay on it, a strip along one edge) and a loose cube.
+        stls = stl_set(d, [('frame', box(30, 30, 4)), ('inlay', box(10, 10, 2, 10, 10, 4)), ('strip', box(30, 5, 3, 0, 0, 4)),
+                           ('cube', box(20, 20, 20))])
+        out = os.path.join(d, 'b18.3mf')
+        r = build(out, stls, extra=['--object', 'pendant=frame,inlay,strip', '--filament', 'inlay=2', '--filament', 'strip=2'])
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        p = S.Project(out)
+        s = p.summary()
+        self.assertEqual([pl['name'] for pl in s['plates']], ['pendant', 'cube'])
+        oid = s['plates'][0]['instances'][0][0]
+        o = s['objects'][oid]
+        self.assertEqual(o['name'], 'pendant')
+        self.assertEqual([(prt['meta'].get('name'), prt['meta'].get('extruder')) for prt in o['parts']],
+                         [('frame', '1'), ('inlay', '2'), ('strip', '2')])
+        cube = s['objects'][s['plates'][1]['instances'][0][0]]
+        self.assertEqual((cube['name'], cube['extruder']), ('cube', '1'))
+        # Each part moved by the same amount as the others: they still sit where the STLs put them.
+        item = [i for i in p.items if i['objectid'] == oid][0]
+        shifts = []
+        for prt, stl in zip(o['parts'], stls):
+            w = S.stats(p.world_tris(item, part=prt['id']))
+            st = S.stats(S.read_stl(stl))
+            shifts.append([w['min'][k] - st['min'][k] for k in range(3)])
+        for sh in shifts[1:]:
+            for a, b in zip(sh, shifts[0]):
+                self.assertAlmostEqual(a, b, delta=0.01, msg='parts moved apart: %s' % shifts)
+        self.assertAlmostEqual(o['items'][0]['world']['lowest'], 0, delta=0.01)
+        notes = ['one object of 3 parts on filaments 1, 2, 2, offsets kept', self.assertSlices(out, 'b18')]
+        # Clean errors: a slot the settings don't have, a part that isn't there, and --down on a part inside an object.
+        d2, tmp, fake, mark = self.gap_setup('b18-errors')
+        stls2 = stl_set(d2, [('frame', box(30, 30, 4)), ('inlay', box(10, 10, 2, 10, 10, 4))])
+        out2 = os.path.join(d2, 'out.3mf')
+        for extra, words in ((['--filament', 'inlay=3'], ['3', '2 filament']), (['--object', 'p=frame,ghost'], ['ghost']),
+                             (['--object', 'p=frame,inlay', '--down', 'inlay=+z'], ['inside object p'])):
+            with self.subTest(extra=extra):
+                r = build_with(fake, out2, stls2, tmp=tmp, extra=extra)
+                notes.append(self.assertCleanError(r, out2, tmp, mark, words=words))
+        self.note('; '.join(notes))
 
     def test_B19_reference_without_settings(self):
         d, tmp, fake, mark = self.gap_setup('b19')

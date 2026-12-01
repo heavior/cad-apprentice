@@ -23,11 +23,15 @@ look.
    (like a stand-in for a bought part) and preview copies (a second copy placed only for the
    picture). Print one of each unique part, and write down how many the person needs of each.
 2. **Export each part as its own STL,** named after the part (`frame.stl`), in the project's
-   `stl/` folder. One body per STL. Export with the library's `write_stl`, which always uses Fusion's
+   `stl/` folder. One body per STL. A multicolor part gets one STL per color, holding all the
+   bodies of that color. Export with the library's `write_stl`, which always uses Fusion's
    High mesh refinement; the code check stops any other way.
 3. **Give each part a filament, by its job or its color.** Examples:
    - A part that takes load or heat (a holder, a clip) may want PETG; a show part, matte PLA.
-   - A two-color part is two bodies, each with its own filament.
+   - A multicolor part is one STL per color. In the `.3mf` they become one object, a part per color,
+     each with its own filament: `build_3mf.py --object pendant=white,black --filament black=2`.
+     The colors must not overlap ([fusion/rules.md](../fusion/rules.md) rule 12). `update_3mf.py`
+     on such an object is untested: a new color STL may come in as an object of its own on filament 1.
    - Fit-test pieces print in the same filament as the real parts, or the test tells nothing.
    - Before the full print, suggest test prints for what's risky: fits, tolerances, thin or tricky
      features. The person decides whether to design them ([fusion/rules.md § Test prints](../fusion/rules.md#test-prints)).
@@ -174,17 +178,19 @@ project instead.
 
 What it does, and why:
 
-1. Runs Bambu Studio's command line (`--export-3mf`, `--arrange 1`) to turn the STLs into objects.
-   It puts them all on **one plate**, even with `--allow-multicolor-oneplate` left off.
+1. Runs Bambu Studio's command line (`--export-3mf`, with an assemble list from
+   `--load-assemble-list`) to turn the STLs into objects. The parts named in one `--object` become
+   one object, each part where its STL puts it. Bambu Studio puts every object on **one plate**.
 2. Its system presets (`--load-settings` with the X1C machine, process and filament `.json` files)
    **don't pull in their parent presets**. The result had a 200 × 200 mm bed, 100 mm height and
    the wrong start G-code. So the script throws those settings away and copies
-   `Metadata/project_settings.config` from the template, or from `--settings-from`. Every part
-   uses filament 1.
-3. Edits the files inside the zip: one `<plate>` per part in `Metadata/model_settings.config`, named
-   after the part, and each part's `transform` in `3D/3dmodel.model` moved to the middle of its
+   `Metadata/project_settings.config` from the template, or from `--settings-from`. Each part
+   uses filament 1 unless `--filament PART=N` says another slot; the settings must hold that many
+   filaments.
+3. Edits the files inside the zip: one `<plate>` per object in `Metadata/model_settings.config`, named
+   after the object, and each object's `transform` in `3D/3dmodel.model` moved to the middle of its
    plate. Plates sit one bed plus a fifth apart, in rows of ⌈√n⌉, as Bambu Studio lays them out.
-4. `--down PART=FACE` turns a part so that face lies on the plate (step 4 of the job above).
+4. `--down OBJECT=FACE` turns an object (a joined one turns as a whole) so that face lies on the plate (step 4 of the job above).
 
 Only plate 1 gets pictures from the command line; Bambu Studio draws the rest when it opens.
 

@@ -6,7 +6,7 @@ in the same overnight session as the
 meant to work is in [3dprinting/rules.md](rules.md).
 
 The scripts:
-- **`build_3mf.py`** (this folder): STLs in, a Bambu Studio project out, one plate per part,
+- **`build_3mf.py`** (this folder): STLs in, a Bambu Studio project out, one plate per object (a part, or parts joined with `--object`),
   settings copied from one of the person's projects. Exists.
 - **`update_3mf.py`** (this folder): swaps new meshes into a project the person has tuned,
   keeping everything else (3dprinting/rules.md § Updating the 3MF). Built after this plan was
@@ -68,7 +68,7 @@ The scripts:
 3. **Mesh kept:** each part's volume and size match its STL (turned, if `--down` was given), within
    0.01 mm and 0.1 % volume.
 4. **Settings copied:** `Metadata/project_settings.config` is byte for byte the reference's.
-5. **Filament:** every part uses filament 1 (today's rule).
+5. **Filament:** every part uses filament 1, unless `--filament` names another slot (B18).
 6. **Names:** object names have no `.stl`; plate names match the parts.
 7. **Opens:** the zip is valid, and every file that `[Content_Types].xml` and the `_rels` files name
    is there.
@@ -109,11 +109,15 @@ The scripts:
   thrown away, the error says only that the command failed, and the temp folder stays behind.
   Expected: Bambu Studio's last lines in the error, and the temp folder removed.
 - **B17** **(gap)** The object offset is read, but not any turn Bambu Studio's command line puts in
-  an object's transform. `--arrange 1` is always on; check whether it ever turns a part (a long
-  bar is the likely case); if so, sizes and centres come out wrong. Expected: the full transform is used.
-- **B18** **(gap)** Every part gets filament 1, but the job (3dprinting/rules.md step 3) gives
-  each part a filament. Expected: an option like `--filament PART=N`, with filament N taken from
-  the reference project. Writing the option is a new feature: build it only if the person said yes (§ 5).
+  an object's transform. The objects go in through an assemble list with no arrange, so the
+  command line shouldn't turn them. The test looks at Bambu Studio's own `--arrange 1` with a long
+  bar, then builds with a stand-in that turns every part. If a turn is missed, sizes and centres
+  come out wrong. Expected: the full transform is used.
+- **B18** A multicolor object: `--object pendant=frame,inlay,strip` with `--filament inlay=2` and
+  `--filament strip=2`, plus a loose cube. Expected: two plates (pendant, cube); the pendant's parts
+  named after their STLs on filaments 1, 2, 2, still placed as their STLs put them; the cube on
+  filament 1. Clean errors for a slot the settings don't hold, a part that isn't in the list, and
+  `--down` on a part inside an object.
 - **B19** **(gap)** A reference `.3mf` with no `project_settings.config` (a plain 3MF from another
   program): today a `KeyError` after Bambu Studio has already run, and the temp folder stays.
   Expected: the reference is checked first, a clear error, nothing written.
@@ -185,8 +189,7 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 ## 4. Order
 
 1. The summary helper and the § 2 checks, proved on B1.
-2. The **(gap)** scenarios B13–B17 and B19. Fix each in `build_3mf.py`, one commit per ID. B18
-   is skipped (§ 5).
+2. The **(gap)** scenarios B13–B17 and B19. Fix each in `build_3mf.py`, one commit per ID.
 3. The rest of B.
 4. The U group, alone (§ 1). With Bambu Studio open they can't run, and each is listed as a
    skip, "Bambu Studio is open". A failure is fixed in `update_3mf.py`, one commit per ID.
@@ -216,6 +219,5 @@ must-ask ones.
 
 | Question | Default |
 |---|---|
-| B18: add a filament per part (`--filament PART=N`)? | No, skipped |
 | Which project is the reference for settings? | `template_3mf/`, as in 3dprinting/rules.md; the `B11_REF_3MF` file for B11 |
 | Quit Bambu Studio before bed? | Must be quit (§ 1); the person does it |

@@ -254,6 +254,7 @@ The agent's steps are in [3dprinting/rules.md](3dprinting/rules.md).
 - **Moving and copying:** move, rotate, copy, scale, rectangular pattern, circular pattern, pattern
   along a path, mirror.
 - **Joints:** joint (rigid, revolute, slider), as-built joint.
+- **Bought parts:** STEP import (a circuit board, a motor), swapped in when the file changes.
 - **Anything else:** a custom step, and taking over a feature you made by hand.
 
 The full list with every option is in [lib/README.md](fusion/lib/README.md).

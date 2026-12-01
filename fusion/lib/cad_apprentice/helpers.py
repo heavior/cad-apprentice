@@ -167,6 +167,24 @@ def main_body(comp, name):
     return max(found, key=lambda x: x.volume) if found else None
 
 
+# Pairs of bodies that overlap, as (name, name, cm³ shared). A multicolor print needs none: each
+# color is its own part, and where two parts overlap the slicer has to pick one. Parts made by a cut
+# with keep_tools only touch, which gives a shared volume of 0.
+# Pass bodies as seen from the top (occurrence.bRepBodies) when they sit in different parts.
+def overlaps(bodies, tol=1e-6):
+    tb = adsk.fusion.TemporaryBRepManager.get()
+    found = []
+    for i, a in enumerate(bodies):
+        for b in bodies[i + 1:]:
+            if not a.boundingBox.intersects(b.boundingBox):
+                continue
+            x = tb.copy(a)
+            tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType)
+            if x.volume > tol:
+                found.append((a.name, b.name, x.volume))
+    return found
+
+
 def loose_pieces(des, names=None):
     # Components with more than one body: a cut broke a piece off, or a join missed one. names: only those.
     return ['%s: %d bodies' % (c.name, c.bRepBodies.count) for c in des.allComponents

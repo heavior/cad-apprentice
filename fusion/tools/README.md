@@ -83,9 +83,9 @@ it, so the add-in never reads half a file.
 For the Bambu Studio print project. They need Bambu Studio installed. How to use them in a design
 round: [../../3dprinting/rules.md](../../3dprinting/rules.md).
 
-- **[build_3mf.py](../../3dprinting/build_3mf.py)** makes a new `.3mf` from STLs, one plate per part,
+- **[build_3mf.py](../../3dprinting/build_3mf.py)** makes a new `.3mf` from STLs, one plate per object,
   with the settings of a template project. It won't overwrite a `.3mf` that exists.
-  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--down PART=-y] a.stl b.stl ...`
+  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--object NAME=PART,PART] [--filament PART=N] [--down OBJECT=-y] a.stl b.stl ...`
   `--settings-from` takes the settings from another project instead of the template folder,
   `3dprinting/template_3mf/`.
 - **[update_3mf.py](../../3dprinting/update_3mf.py)** swaps new STLs into an existing `.3mf` and

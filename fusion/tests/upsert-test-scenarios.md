@@ -415,7 +415,7 @@ Not needed: computer use (the runner needs no clicks, and a locked screen defeat
 | Commits | One per fixed scenario ID, pushed at the end |
 | Stop time | 6:45, before the 7:00 morning routine |
 | How permissions are granted (§ 5) | Bypass permissions mode |
-| 3MF B18: add a filament per part (`--filament PART=N`)? | No; every part stays on filament 1 |
+| 3MF B18: add a filament per part (`--filament PART=N`)? | Yes, with `--object` to join color parts into one object |
 | A label change in the script (C1, C8) vs a hand rename (J1) | Default: the library stores the last name it set; a feature whose name differs from it was renamed by hand and keeps that name |
 | A trial leaves the unsaved tab broken for good | Default: close it, rebuild in a new tab, list it |
 | Pull conflict at 6:45 | Default: commits stay local, listed in the report |

@@ -1379,8 +1379,10 @@ class Builder:
                          fixed=(('participants', bool(participants)),))
 
     # Joins, cuts or intersects: tools() (a list of bodies) into target() (one body). operation is a
-    # FeatureOperations value; a new one replaces the step. body_name names the result.
-    def combine(self, key, name, target, tools, operation, body_name=None, spec=(), uses=()):
+    # FeatureOperations value; a new one replaces the step. body_name names the result. keep_tools
+    # leaves the tool bodies in place: a cut with them kept makes parts that touch with no gap and no
+    # overlap, one per color of a multicolor print.
+    def combine(self, key, name, target, tools, operation, body_name=None, keep_tools=False, spec=(), uses=()):
         cf = self.comp.features.combineFeatures
 
         def as_collection():
@@ -1392,6 +1394,7 @@ class Builder:
         def make():
             ci = cf.createInput(target(), as_collection())
             ci.operation = operation
+            ci.isKeepToolBodies = keep_tools
             f = cf.add(ci)
             if body_name:
                 f.bodies.item(0).name = body_name
@@ -1407,11 +1410,51 @@ class Builder:
             old = f.toolBodies
             if sorted(x.entityToken for x in new) != sorted(old.item(i).entityToken for i in range(old.count) if old.item(i)):
                 f.toolBodies = new
+            if f.isKeepToolBodies != keep_tools:
+                f.isKeepToolBodies = keep_tools
             if body_name:
                 self._name_body(f, body_name)
 
-        return self.step(key, name, make, update, spec=(operation, target, tools, body_name, spec), uses=uses,
+        return self.step(key, name, make, update, spec=(operation, target, tools, body_name, keep_tools, spec), uses=uses,
                          fixed=(('operation', operation),))
+
+    # A STEP file (a bought part, a circuit board from KiCad) as a component of its own inside the
+    # current one, named name, where the file puts it. Place it with a joint, like any part. A file
+    # that changes on disk is imported again: the old copy and the steps built on it are replaced.
+    # Fusion makes two timeline steps, the part and its base feature (the bodies, named "name body"),
+    # inside a group of its own; the group is taken apart so the library can group them its way.
+    def import_step(self, key, name, path, spec=(), uses=()):
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isfile(path):
+            raise Exception('%s: no STEP file at %s' % (name, path))
+        with open(path, 'rb') as f:
+            digest = hashlib.sha1(f.read()).hexdigest()[:12]
+        im = adsk.core.Application.get().importManager
+
+        def make():
+            o = im.createSTEPImportOptions(path)
+            o.isViewFit = False
+            groups = self.tl.timelineGroups.count
+            with self._slow('import %s' % os.path.basename(path)):
+                occs = im.importToTarget2(o, self.comp)
+            if occs is None or occs.count != 1:
+                for i in range(occs.count if occs else 0): occs.item(i).deleteMe()
+                raise Exception('%s: importing %s gave %d parts, not 1' % (name, path, occs.count if occs else 0))
+            for g in [self.tl.timelineGroups.item(i) for i in range(groups, self.tl.timelineGroups.count)]:
+                g.deleteMe(False)  # False: the group goes, its steps stay
+            occ = adsk.fusion.Occurrence.cast(occs.item(0))
+            occ = occ.nativeObject or occ  # Fusion returns it as seen from the top; the tags go on the part itself
+            occ.component.name = name
+            return occ
+
+        occ = self.step(key, name, make, spec=(path, digest, spec), uses=uses, fixed=(('STEP file', digest),))
+        outer, self.comp = self.comp, occ.component  # the base feature sits inside the new part
+        try:
+            self.step(key + '_body', name + ' body', lambda: occ.component.features.baseFeatures.item(0),
+                      spec=(digest,), uses=(key,))
+        finally:
+            self.comp = outer
+        return occ
 
     # Each set is (edges, radius) for a constant radius, (edges, 'chord', length) for a chord length, or
     # (edges, 'variable', start, end) for a radius that changes along the edge. A variable set can add

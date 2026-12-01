@@ -151,6 +151,11 @@ steps, how a run works and how to read a failed one. To add a step or a helper t
     - **Model half of a symmetric part and mirror it as the last step of that part's component,**
       but only where a symmetric extrude or pattern doesn't already do it; those are cheaper
       ([forum](https://forums.autodesk.com/t5/fusion-support-forum/slow-performance-and-using-components/td-p/9982720)).
+    - **A multicolor print is one component per color,** each with that color's bodies. Model a
+      color part, then cut it from the part it sits in with `combine(..., keep_tools=True)`: the
+      cut keeps the tool, so the two touch with no gap and never overlap. Where two colors overlap,
+      the slicer picks one. Check that `helpers.overlaps(bodies)` returns nothing for bodies of
+      different colors. Export one STL per color ([3dprinting/rules.md](../3dprinting/rules.md) step 2).
     - **One drawing per kind of joint.** Every part that joins another uses the same drawn joint,
       test pieces included, so there is one fit to tune and one place to fix it.
 

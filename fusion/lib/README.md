@@ -81,7 +81,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `pipe(key, name, path, size, operation, hollow=None, participants=None, body_name=None, chain=True)` | a pipe | size, path, wall, participants, body name. A new operation, a wall added or taken away, or dropping `participants` replaces it | `test_features.py` |
 | `loft(key, name, sections, operation, participants=None, body_name=None)` | a loft | sections, also redrawn or moved to another sketch. A different number of sections, or dropping `participants`, replaces it | `test_features.py`, `test_edit_in_place.py` |
 | `hole(key, name, points, diameter, depth=None, kind='simple', head=None)` | simple, counterbore or countersink holes | diameter, depth, head. A new kind, or a depth changed to or from through all, replaces it | `test_features.py` (all three kinds) |
-| `combine(key, name, target, tools, operation, body_name=None)` | join, cut or intersect | target, tools, body name. A new operation replaces it | `test_features.py`, scenarios C |
+| `combine(key, name, target, tools, operation, body_name=None, keep_tools=False)` | join, cut or intersect; `keep_tools=True` keeps the tool bodies, as for a multicolor cut | target, tools, body name, keep tools. A new operation replaces it | `test_features.py`, scenarios C |
 | `fillet(key, name, sets)` | a fillet; each set is `(edges, r)`, `(edges, 'chord', length)` or `(edges, 'variable', start, end, mids)` | radius, chord, variable radii and mid points, edges, two sets at once | `test_features.py`, `test_edit_in_place.py` (G4) |
 | `chamfer(key, name, sets)` | a chamfer; each set is `(edges, d)`, `(edges, 'two', d1, d2)` or `(edges, 'angle', d, angle)` | distances, angle, edges. A set that changes kind is replaced | `test_features.py` |
 | `base_body(key, name, make_body, body_name=None)` | a base feature holding a body you make with the API | replaced | scenarios (model) |
@@ -98,6 +98,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `remove(key, name, body)` | a remove | replaced | `test_features.py` |
 | `joint(key, name, one, two, motion='rigid', axis='z', offset=None, angle=None, flip=False)` | a joint between two parts; `motion` = `'rigid'`, `'revolute'` or `'slider'` | sides, motion, axis, offset, angle, flip | `test_joints.py` |
 | `as_built_joint(key, name, one, two, motion='rigid', axis='z', at=None)` | an as-built joint between two occurrences; `at` is needed unless rigid | motion, axis, `at`. Other parts replace it | `test_joints.py` |
+| `import_step(key, name, path)` | a part from a STEP file, in the current part, where the file puts it; Fusion adds a second step, the base feature `name body`. Place it with a joint | replaced when the file's contents change: the old part goes and the new one comes in at its spot | `test_import.py` |
 | `step(key, name, make, update=None, ...)` | anything else: `make()` builds it, `update(feature)` edits it | whatever `update` sets | every test |
 | `take_over(key, name, ent)` | tags a feature that is already there, so the script owns it from now on | — | scenario J6 |
 
@@ -127,7 +128,7 @@ More on some of these:
   constraint, `sizer` one dimension set to an expression), faces and bodies
   (`flat_face`, `face_edges`, `main_body`, `loose_pieces`), pictures (`camera`, `planes_off`,
   `hide_sketches`, `sketch_pictures`: each sketch alone, square on), the log's closing `report` (sketches,
-  timeline health, bodies, favorites), STL files (`write_stl`) and the saved design (`saved_design`, `wipe`,
+  timeline health, bodies, favorites), STL files (`write_stl`), bodies that overlap (`overlaps`: pairs and the shared volume, for multicolor parts) and the saved design (`saved_design`, `wipe`,
   `order_favorites`). Import what
   you need: `from cad_apprentice.helpers import mm, p3, sketch_tools`.
 - **`tag(entity, name)` and `tagged(sketch, name)`** mark a sketch point or curve so another sketch
