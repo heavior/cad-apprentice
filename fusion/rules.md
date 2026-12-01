@@ -208,6 +208,11 @@ which of its parameter sets Fusion was stuck in.
 11. **Print-ready edges.** An edge that sits on the build plate gets a 45° chamfer, not a round. A
     round there starts as a flat overhang. Put the chamfer in the timeline before the fillets. Rounds
     on vertical edges print fine ([Makers Muse](https://www.youtube.com/watch?v=XTvBOGgx48I)).
+    - Good practice, not a rule: after the chamfer, round both of its edges with a small fillet, so
+      the edge feels soft. On the plate side the round turns through 45°, so it rises only
+      r × (1 − cos 45°), about 0.12 mm for r = 0.4 mm: under one 0.2 mm layer, so the chamfer still
+      carries the overhang. Pick the edges by the chamfer feature's own faces (`feature.faces`), not
+      by position.
 12. **Work in components, and build one component at a time.** Do no work in the top component if the
     design allows subcomponents. Sketches, features and bodies go in a subcomponent, and each distinct
     part gets its own where that makes sense. The library does this with
