@@ -254,7 +254,8 @@ which of its parameter sets Fusion was stuck in.
     fail on the printer or not fit:
     - fits and tolerances: studs, sockets, slots, snap fits, holes for pins or screws, a part that
       must hold another;
-    - thin walls, small ledges, sharp overhangs and long bridges;
+    - thin walls, small ledges, sharp overhangs and long bridges (and see if a redesign removes the
+      support they need: [3dprinting/rules.md § Design for printing without supports](../3dprinting/rules.md#design-for-printing-without-supports));
     - small, detailed or unusual features.
 
     For each one, suggest a small test-print part that prints in minutes and tests only that one

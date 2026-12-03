@@ -11,6 +11,25 @@ from [fusion/rules.md](../fusion/rules.md), which covers designing.
 - **Don't ask what's in the AMS.** Give each different filament the next slot, 1, 2, 3 and on, and
   the person matches them to the real spools in Bambu Studio.
 
+## Design for printing without supports
+
+**Is it for 3D printing?** If the context or the person's notes don't settle whether a design will
+be 3D printed, ask before the first design round. A part made some other way (cut, milled, bought,
+look only) doesn't need this section.
+
+When it will be printed, **look for overhangs and places that need support on every design round**,
+not only when the STL is exported:
+
+- Pick the build-plate face first ([fusion/rules.md](../fusion/rules.md) rule 11), then check every
+  face that points down in that orientation.
+- Flag each spot that would need support: a flat ceiling, a ledge or hook sticking out, an overhang
+  steeper than about 45° from vertical, a long bridge, a hole lying on its side, a round bottom edge.
+- **Reduce supports by redesign, then by orientation.** Common fixes: a 45° chamfer under a ledge
+  instead of a flat underside, a teardrop or diamond top on a sideways hole, splitting the part into
+  pieces that each print flat, a sacrificial layer over a counterbore, a shorter bridge.
+- Say which spots are left that still need support and why, so the person can decide. Don't change
+  the part's shape or function without their OK; offer the fix with what it changes.
+
 ## The job
 
 **First, the person sees the design.** Unless they say otherwise, show them the finished design
