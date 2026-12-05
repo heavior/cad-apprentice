@@ -22,8 +22,8 @@ Options:
   - `saved` updates the saved design and saves a new version. The normal round.
   - `clean` wipes the saved design's timeline and builds it all again. For big changes.
   - `check` is `saved`, plus a rerun that should change nothing, plus the parameter test.
-  - `night` builds in a new tab and does the same checks, but never saves. Save the tab by hand if
-    you like it.
+  - `night` builds in a new tab and does the same checks, never saves, and closes the tab at the
+    end, pass or fail. The pictures, STLs and log stay on disk.
   - `check:width,height` (or `night:...`) runs the parameter test on those parameters only.
   - `probe:FILE` runs a throwaway test script once, in place of the design. The entry file then sets
     `mode.txt` back to `saved`.

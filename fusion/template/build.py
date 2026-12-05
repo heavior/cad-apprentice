@@ -6,8 +6,8 @@
 # MODE: 'new' builds in a new tab and saves it as a new design; for the first build only. 'saved'
 # updates the saved design and saves a new version: the normal round. 'clean' wipes the saved design's
 # timeline and builds it all again. 'check' is 'saved' plus a rerun that should change nothing and the
-# parameter test; 'night' builds in a new tab and does the same checks, but never saves: save the tab
-# by hand if you like it. 'check:width,height' tries only those parameters;
+# parameter test; 'night' builds in a new tab and does the same checks, never saves, and closes the tab at
+# the end, pass or fail. 'check:width,height' tries only those parameters;
 # 'check:random=50' adds 50 random sets (fusion/lib/README.md, The parameter test).
 # The API works in centimetres. Sizes in expressions are in mm.
 import os, traceback
@@ -95,6 +95,19 @@ def stls(des, out):
 
 
 def run(context):
+    made = {}
+    try:
+        build(context, made)
+    finally:
+        # A night run's tab is only a test: its pictures, STLs and log are on disk, so it closes unsaved,
+        # pass or fail. Open tabs pile up and slow Fusion down (user, 2026-12-04).
+        doc = made.get('doc')
+        if MODE == 'night' and doc is not None and doc.isValid and not doc.isSaved:
+            doc.close(False)
+            open(LOG, 'a').write('night: tab closed, unsaved\n')
+
+
+def build(context, made):
     out = cad_apprentice.LiveLog(LOG)
     app = adsk.core.Application.get()
     b = go_back = None
@@ -111,6 +124,7 @@ def run(context):
                 raise Exception('%s is already saved in %s; run saved, or rename it first' % (SAVED_DOC, app.data.activeProject.name))
             with cad_apprentice.slow(out, 'new tab'):
                 doc = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
+            made['doc'] = doc
             des = adsk.fusion.Design.cast(app.activeProduct)
             des.designType = adsk.fusion.DesignTypes.ParametricDesignType
         b = cad_apprentice.Builder(des, doc, out, go_back_to=go_back)
@@ -131,7 +145,7 @@ def run(context):
                 doc.saveAs(SAVED_DOC, app.data.activeProject.rootFolder, 'Built by the %s script.' % NAME, '')
             out.append('saved as %s in %s' % (SAVED_DOC, app.data.activeProject.name))
         else:
-            out.append('night: not saved; the tab stays open, save it by hand if you like it')
+            out.append('night: not saved; the tab closes at the end')
         if MODE in ('check', 'night'):
             out.append('--- rerun, should change nothing')
             b = cad_apprentice.Builder(des, doc, out)

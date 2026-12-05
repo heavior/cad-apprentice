@@ -309,8 +309,8 @@ already seen. Those run first.
   the set, then all high again set from all low, which fails too) and 3 random sets with a logged seed. A range on a formula is refused, and a later Builder
   reads the ranges back from the design.
 - **L6** `Builder.back_to_saved()` after a trial: the value is back, but the tab still counts as
-  changed. It closes the tab without saving and opens the saved version: one tab of the design, the
-  same version, nothing unsaved, the design as it was.
+  changed. It closes the tab without saving and leaves it closed: no tab of the design, the same
+  version. Opened again, the saved design is as it was. `reopen=True` opens it again itself.
 
 ### M. Logging
 - **M1** Every LiveLog line has a time and is written right away.

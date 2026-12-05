@@ -1675,8 +1675,8 @@ def l5(S):
 @scenario
 def l6(S):
     # Builder.back_to_saved(), the last call after the parameter test. A trial puts its value back, but
-    # Fusion still counts the tab as changed. It closes the tab without saving and opens the saved
-    # version: one tab of the design, the same version, the design as it was, and nothing unsaved.
+    # Fusion still counts the tab as changed. It closes the tab without saving and leaves it closed:
+    # no tab of the design, the same version. Opened again, the design is as it was.
     doc, des, fid, r = saved_first(S)
     n = H.latest_version(fid)
     before = H.snapshot(des)
@@ -1690,10 +1690,14 @@ def l6(S):
         b.back_to_saved()
     finally:
         log.close()
-    S.expect(any('went back to the last saved version, %d' % n in l for l in log), 'went back to version %d: %s' % (n, log[-3:]))
+    S.expect(any('closed the test tab without saving' in l for l in log), 'closed the test tab: %s' % log[-3:])
     S.expect(not doc.isValid, 'the changed tab is closed')
+    open_tabs = [d for d in H.app.documents if d.isValid and H.file_of(d) and H.file_of(d).id == fid]
+    S.expect(not open_tabs, 'no tab of the design is left open: %d' % len(open_tabs))
     S.expect(H.latest_version(fid) == n, 'nothing saved: %d, was %d' % (H.latest_version(fid), n))
-    doc, des = H.reopened(S, fid)
+    doc = H.app.documents.open(H.app.data.findFileById(fid))
+    S.tabs.append(doc)
+    des = H.design_of(doc)
     if not S.expect(des is not None, 'the saved version is open'):
         return
     tabs = [d for d in H.app.documents if d.isValid and H.file_of(d) and H.file_of(d).id == fid]

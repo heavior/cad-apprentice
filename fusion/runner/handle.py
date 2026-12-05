@@ -11,7 +11,7 @@
 # picked up again and again (once, 109 times in 3 minutes). An id names a folder in run/results/ that is
 # cleared, so only a plain name is taken: letters, digits, '.', '-' and '_'.
 # Nothing runs while a tab has unsaved changes, with two exceptions. A tab a run opened and left
-# unsaved (a night run leaves its tab for the person to look at) is marked with that run's id and
+# unsaved (a night run of an older design, or one that crashed before closing it) is marked with that run's id and
 # doesn't stop the next run, as long as it has never been saved. And a request can name, in
 # "unsaved_ok" (a list), unsaved tabs the person has said may be lost.
 import json, os, re, shutil, sys, time, traceback

@@ -160,7 +160,7 @@ The Builder's other methods, for the end of a run and for checks:
 | `save(note)` | saves a version, only when the run changed something |
 | `abort(why)` | after an error: logs `STOPPED` and goes back to the last save |
 | `trials(...)` | the parameter test ([Running it](#running-it)) |
-| `back_to_saved()` | after the test: closes the tab without saving and reopens the saved version |
+| `back_to_saved(reopen=False)` | after the test: closes the tab without saving; `reopen=True` opens the saved version again |
 | `problems()`, `warnings()` | timeline steps with an error, or a warning, as `name: message` |
 | `unresolved()` | the library's sketches that aren't fully constrained |
 | `foreign()` | the timeline steps the library didn't make |
@@ -283,6 +283,9 @@ random, and the log says `no range for ...`. A formula is never tried.
 
 ### Running it
 
+- **One tab for the whole test:** every trial changes the parameters live in the design the run just
+  built, and Fusion recomputes it in place. No trial rebuilds the design or opens a tab, so a whole
+  test run, build, rerun and every trial, lives in one tab.
 - **What fails a trial:** a new error or warning, a sketch that is no longer fully constrained, a
   sketch that didn't solve, a value Fusion refuses, or a problem from `more(des)`. A sketch that
   can't solve a new value keeps its old shape and warns only on itself: its timeline step stays
@@ -292,9 +295,10 @@ random, and the log says `no range for ...`. A formula is never tried.
   returns False, and the caller aborts. Failed trials are in `b.trials_failed` and the log.
 - **Afterwards, `b.back_to_saved()`:** the values are back, but Fusion still counts the tab as
   changed. Left like that, closing it pops up Fusion's "Unsaved changes" dialog, and the runner
-  refuses the next run. `back_to_saved()` closes the tab without saving and reopens the saved
-  version. Call it last, after the test passes or is stopped: the design and tab objects are stale
-  after it. The template does this.
+  refuses the next run. `back_to_saved()` closes the tab without saving: the saved design is as it
+  was, and test tabs left open slow Fusion down. `reopen=True` opens the saved version again. Call it
+  last, after the test passes or is stopped: the design and tab objects are stale after it. The
+  template does this.
 - **Arguments:** `tests=('ends', 'steps', 'extremes')` picks the stages, in order; add `'random'`
   for random sets, with `runs=20` and `seed=` (the time if left out). `values=[(name, value), ...]`
   tries a name at these values instead of its range. `skip=[...]` names parameters not to try; give

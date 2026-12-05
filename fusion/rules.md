@@ -115,8 +115,11 @@ which of its parameter sets Fusion was stuck in.
    changes or on every round.
    **Editable documents are scarce.** A personal Fusion plan has only a few slots for editable documents, so
    every new saved design uses one up. A test run saves at most one new design and reuses it. A
-   `night` run saves none: it leaves its tab open for the person to save by hand. The runner marks that
-   tab as the run's, so it doesn't stop the next run. Any other unsaved tab does: ask the person to save
+   `night` run saves none, and it closes its own tab, unsaved, at the end, pass or fail: its pictures,
+   STLs and log are on disk, and test tabs left open pile up and slow Fusion down. To keep a design,
+   run `saved` or `new`. A `check` run's parameter test closes its tab too, unsaved, once the test is
+   done (`back_to_saved()`): the saved design is as it was. A design written before this change leaves
+   its tab open: close it unsaved after the run. Any other unsaved tab stops the next run: ask the person to save
    or close it. Once they say it may be lost, name it in the request's `"unsaved_ok"` list (`fusion_outputs.py run --unsaved-ok TAB`).
 5. **Keep the screen free.** The person works on the same computer. Use background clicks first. If one gets
    refused, click yourself, then stop acting at once, so the screen is theirs until the next click. Don't act while a script runs. Run as
@@ -367,6 +370,8 @@ These rules come from fixing that.
 
 19. **Give every plain value a range, and test across it, but not on every run.** Every parameter
     that is a plain value, not a formula, gets `range=` and `step=`: the values it is meant to take.
+    The test changes the values live in the one tab the run built, never by building again from
+    scratch: one tab for all of a run's tests.
     - **Guess the range when you make the parameter,** save it in the script and go on with the
       design. Don't stop to ask. When the iteration is ready, list the new ranges with the pictures
       and offer the person a review.

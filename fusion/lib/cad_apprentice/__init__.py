@@ -2586,8 +2586,13 @@ class Builder:
 
     # Grounds a part where it is, so it can't be dragged. One base part per design; join the rest to it
     # (fusion/rules.md rule 12). occ is an occurrence, or a function that finds it. Grounding is not a
-    # timeline step, so it has no key; a part ungrounded by hand is grounded again.
+    # timeline step, so it has no key; a part ungrounded by hand is grounded again. While the marker
+    # is rolled back, as it is partway through a rerun, Fusion reads a grounded part as not grounded,
+    # so the marker goes to the end first: else every rerun said it grounded the part again.
     def ground(self, occ):
+        if self.tl.markerPosition != self.tl.count:
+            with self._marker('marker to the end'):
+                self.tl.moveToEnd()
         o = _get(occ)
         if not o.isGrounded:
             o.isGrounded = True
@@ -2927,11 +2932,21 @@ class Builder:
 
     # After the parameter test. Every trial put its values back, but Fusion still counts the tab as
     # changed: closing it asks the person to save, and the runner refuses its next run. So this closes
-    # the tab without saving and opens the saved version again. Call it last: des and doc are stale
-    # afterwards. Never raises, like _go_back.
-    def back_to_saved(self):
+    # the tab without saving: the saved design is as it was, and test tabs left open slow Fusion down.
+    # reopen=True opens the saved version again, for a person who wants it on screen. Call it last:
+    # des and doc are stale afterwards. Never raises, like _go_back.
+    def back_to_saved(self, reopen=False):
         self.log.append('parameter test done: closing its unsaved changes')
-        self._go_back()
+        if reopen:
+            self._go_back()
+            return
+        saved = bool(self.doc and self.doc.dataFile)
+        try:
+            with self._slow('close the tab without saving'):
+                _close(self.doc)
+            self.log.append('closed the test tab without saving' + ('; the saved design is as it was' if saved else ''))
+        except Exception as err:
+            self.log.append('COULD NOT CLOSE the test tab: %s. Close it without saving.' % err)
 
     # Something raised partway through: logs STOPPED, puts the marker and groups back, and goes back
     # to the last saved version.
