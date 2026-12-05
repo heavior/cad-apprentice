@@ -245,9 +245,9 @@ Bambu Studio.
 - **Printer-aware design: fewer supports.** On every design round the agent looks for flat
   ceilings, ledges, steep overhangs and sideways holes. It changes the design first, then turns the
   part, and asks before changing the shape.
-- **Printer-aware design: test prints.** Small test parts that check a fit, a tolerance or a thin
-  wall before the full print, plus calibration pieces that try several values side by side. You
-  decide which to print.
+- **Printer-aware design: test prints.** The agent helps you create test parts that check a fit, a
+  tolerance or a thin wall before the full print, and calibration pieces that try several values side
+  by side. You decide which to print.
 - **Multicolor prints, easy to create.** The color part is cut out of the part it sits in, with no
   gap. The agent checks for overlaps and gives each part its filament.
 - **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
