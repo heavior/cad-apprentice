@@ -75,6 +75,11 @@ look.
      together, or everything on one plate, whatever suits the parts and the print. `build_3mf.py`
      puts one part on each plate; regroup after it when another layout fits better.
    - Name each plate after what's on it.
+   - **Every print setting the person names goes into the `.3mf` the same turn** (infill, walls,
+     supports, layer height), not only into a README or a listing. Then read it back from
+     `Metadata/project_settings.config`, or the part's own settings, before saying the project is
+     ready. A rear fender came out at 15% infill after the person asked for 100%, because the 100%
+     was only written down (2026-12-04).
    - Save it in the project folder, next to `stl/`, named after the project (`<project>.3mf`), with no trademarks in the name ([fusion/rules.md](../fusion/rules.md) rule 9).
 
 ## Updating the 3MF after the design changes
