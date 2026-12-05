@@ -248,8 +248,9 @@ Bambu Studio.
 - **Printer-aware design: test prints.** The agent helps you create test parts that check a fit, a
   tolerance or a thin wall before the full print, and calibration pieces that try several values side
   by side. You decide which to print.
-- **Multicolor prints, easy to create.** Each color is exported as a single part, even when it has
-  several bodies, or as separate parts if you ask. The agent checks that no two colors overlap.
+- **Multicolor prints, easy to create.** Each color is exported as a single part (even multi-body)
+  or multiple parts (if you ask). The agent checks for no overlaps/collisions between different
+  colors.
 - **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
   the same plastic in another color, with no split part.
 
