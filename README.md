@@ -237,8 +237,7 @@ Once you approve the design, the agent can build a 3D print project for it, a
 OrcaSlicer, PrusaSlicer and UltiMaker Cura all open 3MF, but so far the skill has been tested only with
 Bambu Studio.
 
-- **Creates the project.** Every part goes in with its count, filament and orientation. Parts stay
-  out of the corner of the plate that the printer keeps clear.
+- **Creates the project.** Every part goes in with its count, filament and orientation.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
   export and re-import them by hand.
 - **Keeps your changes.** Change settings, scale, rotation or copies in your slicer. The agent keeps
