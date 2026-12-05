@@ -36,6 +36,8 @@ agent's rules are in [fusion/rules.md](fusion/rules.md).
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design builds with no warnings. Each value is set, checked and put back, with no rebuild
   ([Testing your design](#testing-your-design)).
+- **Parts stay put.** Every part is grounded or held by a joint, so a stray drag in Fusion can't
+  move it. After each build, the agent lists any part that can still be dragged.
 
 ### Faster agentic work
 
@@ -235,13 +237,22 @@ Once you approve the design, the agent can build a 3D print project for it, a
 OrcaSlicer, PrusaSlicer and UltiMaker Cura all open 3MF, but so far the skill has been tested only with
 Bambu Studio.
 
-The agent keeps that project up to date between iterations. You change what you like in your
-slicer: settings, scale, how each part is turned, extra copies. After the next design change, the
-agent swaps in the new parts and keeps all of that. No exporting and re-importing by hand.
-
-**Test prints.** Before the full print, the agent suggests small parts to test what's risky: a fit,
-a tolerance, a thin wall. When the right value isn't known yet, it offers a calibration piece that
-tries several values side by side. You decide whether to make them.
+- **Creates the project.** Every part goes in with its count, filament and orientation. Parts stay
+  out of the corner of the plate that the printer keeps clear.
+- **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
+  export and re-import them by hand.
+- **Keeps your changes.** Change settings, scale, rotation or copies in your slicer. The agent keeps
+  all of it on every update.
+- **Printer-aware design: fewer supports.** On every design round the agent looks for flat
+  ceilings, ledges, steep overhangs and sideways holes. It changes the design first, then turns the
+  part, and asks before changing the shape.
+- **Printer-aware design: test prints.** Small test parts that check a fit, a tolerance or a thin
+  wall before the full print, plus calibration pieces that try several values side by side. You
+  decide which to print.
+- **Multicolor prints, easy to create.** The color part is cut out of the part it sits in, with no
+  gap. The agent checks for overlaps and gives each part its filament.
+- **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
+  the same plastic in another color, with no split part.
 
 The agent's steps are in [3dprinting/rules.md](3dprinting/rules.md).
 
