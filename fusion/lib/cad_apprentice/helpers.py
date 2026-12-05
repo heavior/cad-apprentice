@@ -326,7 +326,20 @@ def saved_design(app, out, name, file_id=None):
     # file_id (a lineage urn) picks one file exactly, for when two files share the name: the newest is
     # then not always the right one (seen with two "Suspension bridge" files).
     # Only the exact name: a run for "Bracket" must never update, or clean, "Bracket holder".
-    files = [f for f in app.data.activeProject.rootFolder.dataFiles if f.name == name]
+    try:
+        files = [f for f in app.data.activeProject.rootFolder.dataFiles if f.name == name]
+    except RuntimeError as e:
+        # Fusion's data panel sometimes can't be read ("InternalValidationError : group", seen
+        # 2026-12-04), though the design is open in a tab. Then the open tab is the saved design.
+        for d in app.documents:
+            try:
+                same = d.dataFile and d.dataFile.name == name and (not file_id or d.dataFile.id == file_id)
+            except RuntimeError:
+                same = False
+            if same:
+                out.append('the project list could not be read (%s); using the open tab %s' % (e, d.name))
+                return d
+        raise
     if file_id:
         files = [f for f in files if f.id == file_id]
     if not files:
