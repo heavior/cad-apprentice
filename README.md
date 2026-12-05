@@ -415,8 +415,5 @@ endorse it. Their names belong to their owners. The 3D print template
 (`3dprinting/template_3mf/`) holds printer, print and filament settings saved by Bambu Studio,
 with Bambu Lab's profile names.
 
-The suspension bridge demo is a model after the Golden Gate Bridge. It is not connected with or
-endorsed by the Golden Gate Bridge, Highway and Transportation District.
-
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse
 this project. Other names are the trademarks of their owners.
