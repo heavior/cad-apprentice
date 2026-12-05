@@ -183,6 +183,26 @@ a filament change, and a modifier inside one object. Then the STLs change and th
   from. A new part is added: its file holds only its own object, no object id is used twice,
   alpha keeps its modifier, and the project slices.
 
+### R. `ranges_3mf.py`: colour bands by height
+Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and save copies in
+`run/`; R6 starts the command line, which then only gets as far as its refusal. The base project:
+`tall` (20 × 20 × 40 mm) and `small` (a 10 mm cube), built by `build_3mf.py`.
+
+- **R1** The parts are listed in the order of `model_settings.config`, with their heights.
+- **R2** Slot 1 white, slot 2 pink like slot 1, two bands on `tall`: the ranges file holds them
+  on range object 1 with filament 2. Slot 2 is slot 1's filament; slot 1 keeps everything but its
+  colour; every printer and process setting stays; no other file in the zip changes.
+- **R3** A band on `small` goes on range object 2, and `tall`'s stay.
+- **R4** Bands that overlap, a slot the project doesn't have, a part with no such name, a
+  `--filament` slot past the last: each stops it.
+- **R5** `--clear tall` with no other bands: the ranges file goes.
+- **R6** The command line: no `--approved` stops it, the file byte for byte the same. With
+  Bambu Studio open it refuses the same way; quit, it saves with a backup.
+- **R7** The striped project slices, and plate 1's G-code changes to filament 2.
+  *Found in the first run:* copying slot 1 into slot 2 copied `printable_area` too (4 points, 2
+  filaments), and the bed lost its shape: "One of the plate is empty". `make_template.py` now
+  copies only the settings Bambu Studio's filament profiles name.
+
 ### T. `make_template.py`: the template's filaments
 - **T1** `--filament 1=OTHER.3mf:1` copies one filament slot's settings from another project: every
   `filament_*` setting of slot 1 changes to the other project's, slot 2 and every non-filament
@@ -193,14 +213,14 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 
 1. The summary helper and the § 2 checks, proved on B1.
 2. The **(gap)** scenarios B13–B17 and B19. Fix each in `build_3mf.py`, one commit per ID.
-3. The rest of B.
+3. The rest of B, then R.
 4. The U group, alone (§ 1). With Bambu Studio open they can't run, and each is listed as a
    skip, "Bambu Studio is open". A failure is fixed in `update_3mf.py`, one commit per ID.
 5. Results in `<kit>/3dprinting/tests/run/results/`, and a short section in the night's morning
    report.
 
 These need no Fusion, so in the overnight session they run while Fusion is busy, or first, if
-the Fusion runner isn't ready. One at a time: B, then U.
+the Fusion runner isn't ready. One at a time: B, R, then U.
 
 ## 5. Permissions and questions
 

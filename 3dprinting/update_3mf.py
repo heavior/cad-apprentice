@@ -187,6 +187,45 @@ def check_xml(files, orig, new_names):
     return out
 
 
+def refuse_if_studio(path):
+    """Stops the run while any Bambu Studio is running. Writing under an open project loses the
+    person's newest changes when they save it again. Any running Bambu Studio counts: one they opened
+    the file in has no path in its command line."""
+    ps = subprocess.run(['ps', '-axwwo', 'pid=,command='], capture_output=True, text=True).stdout
+    busy = [l.split()[0] for l in ps.splitlines() if 'BambuStudio.app/Contents/MacOS/BambuStudio' in l]
+    if busy:
+        sys.exit('Bambu Studio is running (pid %s) and may have %s open. Ask the person to save and quit it first.' % (', '.join(busy), path))
+
+
+def read_3mf(path):
+    """The zip's file names in order, and each file: text for the XML and config files, else bytes."""
+    with zipfile.ZipFile(path) as z:
+        order = [i.filename for i in z.infolist()]
+        return order, {n: z.read(n).decode() if n.endswith(('.model', '.config', '.xml', '.rels')) else z.read(n) for n in order}
+
+
+def save_3mf(path, order, files):
+    """Backs the project up, then writes the files in this order. Returns the backup's path.
+    The backup is taken just before the file changes, and only when it does. It goes in a
+    .backups/ folder next to the project, so it lasts until the person deletes it."""
+    backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
+    os.makedirs(backups, exist_ok=True)
+    stem = os.path.join(backups, '%s-%s' % (os.path.splitext(os.path.basename(path))[0], time.strftime('%Y%m%d-%H%M%S')))
+    # Never over an older backup: two updates in one second, or a file of the same name elsewhere.
+    backup, n = stem + '.3mf', 1
+    while os.path.exists(backup):
+        n += 1
+        backup = '%s-%d.3mf' % (stem, n)
+    shutil.copy2(path, backup)
+    full = os.path.abspath(path)
+    tmp = full + '.tmp'
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
+        for n in order:
+            z.writestr(n, files[n])
+    os.replace(tmp, full)
+    return backup
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -207,16 +246,8 @@ def main():
     for part in down:
         if part not in known:
             sys.exit('--down %s: no part named %s. The parts are: %s' % (part, part, ', '.join(known)))
-    full = os.path.abspath(path)
-    # Writing under an open project loses the person's newest changes when they save it again. Any
-    # running Bambu Studio counts: one they opened the file in has no path in its command line.
-    ps = subprocess.run(['ps', '-axwwo', 'pid=,command='], capture_output=True, text=True).stdout
-    busy = [l.split()[0] for l in ps.splitlines() if 'BambuStudio.app/Contents/MacOS/BambuStudio' in l]
-    if busy:
-        sys.exit('Bambu Studio is running (pid %s) and may have %s open. Ask the person to save and quit it first.' % (', '.join(busy), path))
-    with zipfile.ZipFile(path) as z:
-        order = [i.filename for i in z.infolist()]
-        files = {n: z.read(n).decode() if n.endswith(('.model', '.config', '.xml', '.rels')) else z.read(n) for n in order}
+    refuse_if_studio(path)
+    order, files = read_3mf(path)
     orig = dict(files)
     model, ms = files['3D/3dmodel.model'], files['Metadata/model_settings.config']
     comps = {}  # object id -> its components: (tag, attrs)
@@ -431,22 +462,7 @@ def main():
     if problems:
         sys.exit('not saved, %s is left as is: the updated project does not read back right:\n  %s'
                  % (path, '\n  '.join(problems)))
-    # The backup is taken just before the file changes, and only when it does. It goes in a
-    # .backups/ folder next to the project, so it lasts until the person deletes it.
-    backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
-    os.makedirs(backups, exist_ok=True)
-    stem = os.path.join(backups, '%s-%s' % (os.path.splitext(os.path.basename(path))[0], time.strftime('%Y%m%d-%H%M%S')))
-    # Never over an older backup: two updates in one second, or a file of the same name elsewhere.
-    backup, n = stem + '.3mf', 1
-    while os.path.exists(backup):
-        n += 1
-        backup = '%s-%d.3mf' % (stem, n)
-    shutil.copy2(path, backup)
-    tmp = full + '.tmp'
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
-        for n in order:
-            z.writestr(n, files[n])
-    os.replace(tmp, full)
+    backup = save_3mf(path, order, files)
     print('saved %s (backup: %s)' % (path, backup))
 
 

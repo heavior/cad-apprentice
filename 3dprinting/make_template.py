@@ -15,7 +15,7 @@ OUT defaults to 3dprinting/template_3mf/. An OUT ending in .3mf gets a zipped pr
 packs the template back into one file. --filament puts filament M of OTHER.3mf into slot N
 (both counted from 1), for when FROM has the wrong filament there. Filament 1 is Bambu PLA Basic.
 """
-import json, os, re, shutil, subprocess, sys, zipfile
+import glob, json, os, re, shutil, subprocess, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, 'template_3mf')
@@ -32,6 +32,34 @@ SLOT_KEYS = {'filament_colour', 'filament_multi_colour', 'filament_colour_type',
              'flush_volumes_matrix'}
 
 
+# Bambu Studio's own filament profiles name every filament setting.
+PROFILES = '/Applications/BambuStudio.app/Contents/Resources/profiles'
+_FILAMENT_KEYS = None
+
+
+def filament_keys():
+    """Every setting a filament profile can hold. The length of a list doesn't tell: the bed outline
+    (printable_area, 4 points) and the per-nozzle speeds are as long as a project's filament list
+    when it has 2 or 4 filaments. Copied as filament settings, they broke the bed (seen 2026-12-04).
+    Without Bambu Studio's profiles, only the settings named filament_*."""
+    global _FILAMENT_KEYS
+    if _FILAMENT_KEYS is None:
+        _FILAMENT_KEYS = set()
+        for f in glob.glob(os.path.join(PROFILES, '*', 'filament', '**', '*.json'), recursive=True):
+            try:
+                with open(f) as fh:
+                    _FILAMENT_KEYS |= set(json.load(fh))
+            except (OSError, ValueError):
+                pass
+        if not _FILAMENT_KEYS:
+            print('note: no Bambu Studio filament profiles in %s; copying only the filament_* settings' % PROFILES)
+    return _FILAMENT_KEYS
+
+
+def is_filament_key(k):
+    return k in filament_keys() if filament_keys() else k.startswith('filament_')
+
+
 def swap_filament(cfg, n, other, m):
     """Puts filament m of the other project's settings into slot n. Lists are one value per filament,
     or a fixed number per filament (two for X1C nozzle variants)."""
@@ -41,7 +69,7 @@ def swap_filament(cfg, n, other, m):
     changed, skipped = [], []
     for k, v in cfg.items():
         o = other.get(k)
-        if k in SLOT_KEYS or not isinstance(v, list) or not v or not isinstance(o, list) or not o:
+        if k in SLOT_KEYS or not is_filament_key(k) or not isinstance(v, list) or not v or not isinstance(o, list) or not o:
             continue
         if len(v) % count or len(o) % other_count or len(v) // count != len(o) // other_count:
             if k.startswith('filament_') and len(v) != len(o):

@@ -1,6 +1,6 @@
 """Run every 3MF test in the plan's order and write the results (3dprinting/3mf-test-scenarios.md § 4).
 
-Order: B, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
+Order: B, R, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
 own run/ folder) is read at the start and at the end of the run; one that changed in between is
 listed and fails the run.
 
@@ -50,7 +50,7 @@ class Recorder(unittest.TextTestResult):
         old = self.by_test.get(test.id())
         if old and RANK[old['status']] >= RANK[status]:
             return
-        m = re.match(r'test_([BUP]\d+)', name)
+        m = re.match(r'test_([BRUP]\d+)', name)
         self.by_test[test.id()] = {'id': m.group(1) if m else name, 'test': name, 'status': status,
                                    'why': why, 'note': common.NOTES.get(name, '')}
 
@@ -88,7 +88,7 @@ class Recorder(unittest.TextTestResult):
             r = self.by_test.get(tid)
             if r is None:
                 name = tid.split('.')[-1]
-                m = re.match(r'test_([BUP]\d+)', name)
+                m = re.match(r'test_([BRUP]\d+)', name)
                 holder = [h for h in self.holders if re.search(r'\((\S+)\)', h[0]) and tid.startswith(re.search(r'\((\S+)\)', h[0]).group(1) + '.')]
                 status, why = (holder[0][1], holder[0][2]) if holder else ('error', 'no result recorded')
                 r = {'id': m.group(1) if m else name, 'test': name, 'status': status, 'why': why}
@@ -132,7 +132,7 @@ def skip_rows(modules, why):
     rows = []
     for t in tests_in(load(modules)):
         name = t.id().split('.')[-1]
-        m = re.match(r'test_([BUP]\d+)', name)
+        m = re.match(r'test_([BRUP]\d+)', name)
         rows.append({'id': m.group(1) if m else name, 'test': name, 'status': 'skip', 'why': why, 'note': ''})
     return rows
 
@@ -145,6 +145,9 @@ def main():
     if out['bambu_before']:
         log.write('Bambu Studio is running: %s\n' % out['bambu_before'])
     out['rows'] += run(['test_build_3mf'], log, out)
+    # R runs with Bambu Studio open too: it saves through its functions, and checks the command
+    # line's refusal when it can't save through it.
+    out['rows'] += run(['test_ranges_3mf'], log, out)
     # U only with no Bambu Studio running: update_3mf.py refuses then (§ 1).
     busy = bambu_running()
     if busy:
@@ -155,7 +158,7 @@ def main():
     after = snapshot('after')
     out['projects_changed'] = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
     out['end'] = time.strftime('%Y-%m-%d %H:%M:%S')
-    key = lambda r: ('BPU'.index(r['id'][0]) if r['id'][0] in 'BPU' else 3, int(re.sub(r'\D', '', r['id']) or 0))
+    key = lambda r: ('BRPU'.index(r['id'][0]) if r['id'][0] in 'BRPU' else 4, int(re.sub(r'\D', '', r['id']) or 0))
     out['rows'].sort(key=key)
     with open(os.path.join(RESULTS, 'results.json'), 'w') as f:
         json.dump(out, f, indent=1)

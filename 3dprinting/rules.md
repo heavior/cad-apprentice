@@ -66,6 +66,9 @@ look.
    - **A round peg printed lying on its side droops on the bed side.** Give it a flat cut there, at
      a shallow angle, and a base a little narrower than its top. A cut of about 10° and an inset
      of 0.2 mm worked; 45° took too much off.
+   - **A long part turned corner to corner must stay out of the bed's keepout.** Bambu beds keep a
+     corner clear (`bed_exclude_area` in the project's settings, 18 × 28 mm at 0,0 on the X1C).
+     Of the two diagonals, pick the one whose ends miss that corner (a rear fender, 2026-12-04).
 5. **Build the `.3mf` project** with all parts, their counts, filaments and orientation, then open it
    in Bambu Studio for the person to look at. They send it to the printer themselves. Use the script below.
    - **Group parts onto plates by judgement:** one part per plate, similar parts
@@ -131,6 +134,38 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
 - **`open -a BambuStudio <file>` starts a new window every time.** Once, three were left
   open on the same file. Before opening it, check `pgrep -fl BambuStudio`. If it's already
   open, ask to quit it, as in § Building the 3MF.
+
+## Colour bands by height
+
+A part printed on its side can get stripes across its print height: Bambu Studio's height range
+modifiers print one stretch of the part's height with another filament. Like the update, this
+changes the person's tuned project in place, so Bambu Studio must be quit first.
+
+```
+python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf
+python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their words>" \
+    --filament 1=#FFFFFF --filament 2=#F5A9C8:like=1 \
+    --range rear_fender:14.4-29.4=2 --range rear_fender:70.6-85.6=2
+```
+
+- With no change asked, it lists the filament slots and each part's height and bands.
+- `--range PART:MIN-MAX=N`: heights in mm from the plate up. All bands of one part are given in one
+  run; they replace that part's old ones. `--clear PART` takes them away.
+- `--filament N=#RRGGBB:like=M` makes slot N the same filament as slot M in another colour, so a
+  stripe prints in the same plastic as the rest. Only filament settings are copied, as Bambu
+  Studio's own filament profiles name them: some printer and process lists (the bed outline, the
+  per-nozzle speeds) have as many values as there are filaments and were once copied by mistake,
+  which left a bed Bambu Studio couldn't slice on.
+- **Work the heights out from the design**, not by eye: where the part sits on the plate and which
+  model axis is the print height. Keep a feature one colour by starting the band past it, and past
+  its rounds (the fender's clamp: the ring plus the 2 mm round).
+- Bambu Studio keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
+  of the objects in `Metadata/model_settings.config`, not by object id.
+- It refuses while Bambu Studio runs, backs the file up to `.backups/`, and reads everything back
+  before saving, as `update_3mf.py` does. It refuses bands that overlap, a slot the project doesn't
+  have and a part it can't find, and warns on a band outside the part.
+- An `update_3mf.py` run keeps the bands: it never touches that file. If the part's height changes,
+  work the bands out again.
 
 ## Getting the 3MF ready to publish
 
@@ -214,7 +249,7 @@ What it does, and why:
 Only plate 1 gets pictures from the command line; Bambu Studio draws the rest when it opens.
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
-`build_3mf.py` and `update_3mf.py`.
+`build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`.
 
 ## Open questions
 
