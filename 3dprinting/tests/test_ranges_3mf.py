@@ -74,6 +74,7 @@ class Ranges(Case):
         self.assertEqual(cfg['filament_colour'][:2], ['#FFFFFF', PINK])
         self.assertEqual(cfg['filament_settings_id'][1], old['filament_settings_id'][0])
         self.assertEqual(cfg['filament_type'][1], cfg['filament_type'][0])
+        self.assertEqual(cfg['filament_ids'][1], cfg['filament_ids'][0])  # Once kept the old filament's id.
         # Only slot 2's filament settings and the two colours change: the bed, the process and the
         # printer stay (printable_area was once copied as a filament setting, which broke the bed).
         for k, v in old.items():

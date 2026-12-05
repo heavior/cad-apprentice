@@ -53,6 +53,9 @@ def filament_keys():
                 pass
         if not _FILAMENT_KEYS:
             print('note: no Bambu Studio filament profiles in %s; copying only the filament_* settings' % PROFILES)
+        # A profile names its id filament_id; a project keeps them as filament_ids. Left out, a pink PLA
+        # copied over a PETG slot kept the PETG id (2026-12-04).
+        _FILAMENT_KEYS.add('filament_ids')
     return _FILAMENT_KEYS
 
 
