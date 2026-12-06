@@ -17,6 +17,9 @@ looks the same as one that hangs. These rules come before all the others.
   its limit ("Leg extrude: over its time limit of 2 s"), and the run goes back like any failed run. A
   Fusion call that has started can't be stopped, so the run stops when that call ends. Fusion calls
   are watched only while a `LiveLog` is open; without one, a step over its limit stops at its end.
+  - **Run with nothing heavy beside it.** Another job on the machine (an image render, a router) slows
+    Fusion, and a step fails its limit for no fault of its own ("Button notches: over its time limit of
+    4 s" passed in 2.3 s once the other job was gone). Start a run only when the machine is free.
   - **Moving the timeline marker doesn't count.** The library moves it before and after some steps,
     and the move costs more the longer the timeline is, whatever the step does. The log still times
     each move ("marker after Leg extrude: done in 4.1 s").
