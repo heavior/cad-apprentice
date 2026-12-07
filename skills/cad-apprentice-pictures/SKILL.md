@@ -53,10 +53,15 @@ says. If it isn't set up yet, use the cad-apprentice-setup skill first.
 When the design is shared with its settings (a listing's sliders, for example), make pictures that
 show what each setting changes, in the order a maker goes through them:
 
-1. **Measure:** what they measure on their own thing (the bike, the shelf), drawn on that thing.
+1. **Measure:** what they measure on their own thing (the bike, the shelf), drawn on that thing in
+   views they'd recognise: the whole thing or a plain crop of it, not a close-up cut. Show each
+   size in the view where they'd measure it (a hole and its height from the side it's drilled
+   from, an offset at the point it's measured from). When a size is printed on the thing (a tire's
+   54-406), show where to read it and which number goes in which setting.
 2. **Choose:** what they pick to taste (length, width, how far off, the gaps).
-3. **Fine-tune:** the rest (bolt and nut sizes, rounds, test pieces). Settings with nothing to point
-   at can go in a plain list at the bottom.
+3. **Fine-tune:** the rest (bolt and nut sizes, rounds, test pieces). Mark it optional when the
+   defaults fit the common hardware, and say which hardware that is and how to check the fit
+   first (a test piece). Settings with nothing to point at can go in a plain list at the bottom.
 
 Two or three pictures are fine when one would be crowded; group by step, never one per setting.
 
