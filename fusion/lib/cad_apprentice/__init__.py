@@ -293,17 +293,26 @@ def trial_values(expr):
     return [('%g %s' % (round(n * f, 4), unit)).strip() for f in (0.8, 1.25)]
 
 
-# Two sizes from the parameter test match: the total volume within 1 mm3 for each body, as _body_changes
-# allows each body, anything else equal. A big design's total drifts a few mm3 on a recompute that
-# changes nothing (217 million mm3 off by 2.8, 2026-12-06), which is rounding, not a broken model.
-def _same_size(a, b):
+# How far a body's volume may drift on a recompute that changes nothing: 0.01% of it, at least 1 mm3.
+# Fusion's booleans land a little differently on the same inputs: a 72,715 mm3 fender piece came back
+# 5.9 mm3 off, flipping between two values from one recompute to the next, its sketches unchanged
+# (2026-12-06). That is rounding, not a broken model.
+def _allow(volume):
+    return max(1, abs(volume) * 1e-4)
+
+
+# Two sizes from the parameter test match: the total volume within tol (by default 1 mm3 for each body;
+# the parameter test passes the sum of _allow over the bodies), anything else equal. A big design's total
+# drifts a few mm3 on a recompute that changes nothing (217 million mm3 off by 2.8, 2026-12-06).
+def _same_size(a, b, tol=None):
     a, b = (a if isinstance(a, tuple) else (a,)), (b if isinstance(b, tuple) else (b,))
-    tol = max(1, a[1]) if len(a) > 1 and isinstance(a[1], int) else 1
+    if tol is None:
+        tol = max(1, a[1]) if len(a) > 1 and isinstance(a[1], int) else 1
     return len(a) == len(b) and all(abs(x - y) <= tol if isinstance(x, float) else x == y for x, y in zip(a, b))
 
 
 # What differs between two Builder.bodies() lists, as plain lines: a body gone or new, a volume more than
-# 1 mm3 off, a box corner more than 0.01 mm off. Like the library tests' compare (tests/upsert_harness.py).
+# _allow off, a box corner more than 0.01 mm off. Like the library tests' compare (tests/upsert_harness.py).
 def _body_changes(a, b):
     na, nb = ['/'.join(x[:2]) for x in a], ['/'.join(x[:2]) for x in b]
     if na != nb:
@@ -315,7 +324,7 @@ def _body_changes(a, b):
         return ['gone: %s' % ', '.join(gone)] * bool(gone) + ['new: %s' % ', '.join(new)] * bool(new)
     out = []
     for n, x, y in zip(na, a, b):
-        if abs(x[2] - y[2]) > 1:
+        if abs(x[2] - y[2]) > _allow(x[2]):
             out.append('%s: volume %.1f mm3, was %.1f' % (n, y[2], x[2]))
         if any(abs(p - q) > 0.01 for p, q in zip(x[3], y[3])):
             out.append('%s: moved, box %s, was %s' % (n, list(y[3]), list(x[3])))
@@ -2738,6 +2747,10 @@ class Builder:
         base = set(self.problems() + self.warnings() + self.unresolved())
         start = size(self.des)
         start_bodies = self.bodies()
+        # A copied body's name lives on the body, not the feature: when a put-back makes Fusion remake the
+        # body, it can come back as "<source> (1)" with the same shape (seen after "all low, then all high").
+        copy_names = [(f, i, f.bodies.item(i).name) for c in self.des.allComponents
+                      for f in c.features.copyPasteBodies if f.isValid for i in range(f.bodies.count)]
         self.trials_failed = []
         self.trials_held = {}  # name -> (lowest, highest) value that works, from the ends stage
         self.log.append('parameter test: %s, %d parameters, size %s' % (', '.join(tests), len(params), start))
@@ -2782,6 +2795,10 @@ class Builder:
                 for n, old in reversed(olds):
                     ps.itemByName(n).expression = old
                 adsk.doEvents()
+            for f, i, name in copy_names:
+                if f.isValid and f.bodies.count > i and f.bodies.item(i).name != name:
+                    self.log.append('  Fusion renamed the copy %s to %s on the way back; named it back' % (name, f.bodies.item(i).name))
+                    f.bodies.item(i).name = name
             what = label if len(changes) == 1 else '%s (%s)' % (label, ', '.join('%s = %s' % x for x in changes))
             self.log.append('trial %s: %s' % (label, 'FAILED: ' + '; '.join(bad) if bad else 'ok'))
             if bad:
@@ -2790,7 +2807,7 @@ class Builder:
                 self.trials_failed.append('%s: %s' % (what, '; '.join(bad)))
             now, broke = size(self.des), [x for x in self.problems() if x not in base]
             moved = _body_changes(start_bodies, self.bodies())
-            if broke or moved or not _same_size(now, start):
+            if broke or moved or not _same_size(now, start, sum(_allow(x[2]) for x in start_bodies)):
                 self.log.append('DID NOT COME BACK after %s: size %s, was %s%s%s' % (what, now, start, ', errors: %s' % broke if broke else '',
                                                                                   ', bodies: %s' % '; '.join(moved[:10]) if moved else ''))
                 raise Lost()
