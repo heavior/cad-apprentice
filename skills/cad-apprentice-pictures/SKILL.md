@@ -48,14 +48,26 @@ says. If it isn't set up yet, use the cad-apprentice-setup skill first.
 - **Plain words on public pictures,** not parameter names, and no trademarks.
 - **A render must match the printed model closely.** Retake old renders after the design changes.
 
-## A picture of the settings
+## Pictures of the settings
 
-When the design is shared with its settings (a listing's sliders, for example), make one picture
-that shows what each setting changes:
+When the design is shared with its settings (a listing's sliders, for example), make pictures that
+show what each setting changes, in the order a maker goes through them:
 
-- **One picture for all the settings,** never one per setting or per group. Draw every setting of
-  one part on a single copy of it, and put the other parts' settings on the same picture.
-- **A big bold label next to each dimension:** the setting's plain name, its default and its
-  range.
-- Take the renders and cut views with Fusion, then add the labels on top with an image library
+1. **Measure:** what they measure on their own thing (the bike, the shelf), drawn on that thing.
+2. **Choose:** what they pick to taste (length, width, how far off, the gaps).
+3. **Fine-tune:** the rest (bolt and nut sizes, rounds, test pieces). Settings with nothing to point
+   at can go in a plain list at the bottom.
+
+Two or three pictures are fine when one would be crowded; group by step, never one per setting.
+
+- **Start from the maker, not the parameter list.** Each picture answers "what do I do now?", with a
+  one-line heading that says it.
+- **Real renders of the model,** cut where the setting is hidden, and in the same views the maker
+  will see on their own part.
+- **A big bold label for each setting:** its plain name, its default and its range, and a short
+  note on where to measure. Labels go in columns beside the view, each with a thin leader to its
+  dimension, never on top of the model or of each other. Pick the label order so leaders cross as
+  little as they can.
+- **Put them in the gallery,** after the renders, not only in the text.
+- Take the views from the model's mesh or from Fusion, then add the labels with an image library
   such as Pillow.
