@@ -54,13 +54,27 @@ class Ranges(Case):
         return orig, read_3mf(path)[1]
 
     def test_R1_heights_and_order(self):
-        """The parts are listed in model_settings order with their heights over the plate."""
+        """The parts are listed in build item order with their heights over the plate."""
         files = read_3mf(self.base)[1]
         objs = R.objects(files)
         self.assertEqual([n for _, n in objs], ['tall', 'small'])
         hz = R.heights(files)
         self.assertAlmostEqual(hz[objs[0][0]][1] - hz[objs[0][0]][0], 40, 3)
         self.assertAlmostEqual(hz[objs[1][0]][1] - hz[objs[1][0]][0], 10, 3)
+
+    def test_R1b_order_from_build_items(self):
+        """The range numbers follow the build items, not model_settings: with model_settings saved in
+        the other order (as Bambu Studio may save it), tall is still range object 1."""
+        files = read_3mf(self.base)[1]
+        ms = files['Metadata/model_settings.config']
+        blocks = re.findall(r'\s*<object id="\d+">.*?</object>', ms, re.S)
+        self.assertEqual(len(blocks), 2)
+        ms = ms.replace(blocks[0] + blocks[1], blocks[1] + blocks[0])
+        files['Metadata/model_settings.config'] = ms
+        self.assertIn('value="small"', ms.split('</object>')[0])  # the swap took
+        self.assertEqual([n for _, n in R.objects(files)], ['tall', 'small'])
+        want = R.change(files, args(ranges={'tall': [(10, 15, 2)]}))
+        self.assertEqual(list(want), [1])
 
     def test_R2_stripes(self):
         """Two bands on tall: the ranges file holds them on range object 1, filament 2; slot 2 is slot 1's

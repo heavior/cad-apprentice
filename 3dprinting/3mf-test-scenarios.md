@@ -188,7 +188,8 @@ Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and 
 `run/`; R6 starts the command line, which then only gets as far as its refusal. The base project:
 `tall` (20 × 20 × 40 mm) and `small` (a 10 mm cube), built by `build_3mf.py`.
 
-- **R1** The parts are listed in the order of `model_settings.config`, with their heights.
+- **R1** The parts are listed in the order of the build items in `3D/3dmodel.model`, with their heights.
+  With `model_settings.config` saved in the other order, `tall` is still range object 1 (R1b).
 - **R2** Slot 1 white, slot 2 pink like slot 1, two bands on `tall`: the ranges file holds them
   on range object 1 with filament 2. Slot 2 is slot 1's filament; slot 1 keeps everything but its
   colour; every printer and process setting stays; no other file in the zip changes.

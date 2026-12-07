@@ -38,12 +38,19 @@ SETTINGS = 'Metadata/project_settings.config'
 
 
 def objects(files):
-    """The project's objects in the order Bambu Studio keeps them: [(object id, name)]. The ranges file
-    counts objects from 1 in this order, not by their ids (seen in projects saved by Bambu Studio:
-    object 5 alone is range object 1; objects 2 and 3 are range objects 1 and 2)."""
-    ms = files['Metadata/model_settings.config']
-    return [(oid, xml_text(re.search(r'key="name" value="([^"]*)"', body).group(1)))
-            for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S)]
+    """The project's objects in the order Bambu Studio numbers them: [(object id, name)]. The ranges file
+    counts objects from 1 in the order of the build items in 3D/3dmodel.model, not by their ids and not
+    in model_settings.config's order, which Bambu Studio may save shuffled (seen 2026-12-07: a saved
+    project listed back_piece first in model_settings, but its slice used the stripes of range objects
+    1 and 2 on forward_piece and back_piece, the first two build items)."""
+    names = {oid: xml_text(re.search(r'key="name" value="([^"]*)"', body).group(1))
+             for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', files['Metadata/model_settings.config'], re.S)}
+    order = []
+    for t in re.findall(r'<item [^>]*/>', files['3D/3dmodel.model']):
+        oid = attrs(t)['objectid']
+        if oid in names and oid not in order:
+            order.append(oid)
+    return [(oid, names[oid]) for oid in order]
 
 
 def heights(files):
