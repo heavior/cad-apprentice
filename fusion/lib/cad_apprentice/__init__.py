@@ -293,10 +293,13 @@ def trial_values(expr):
     return [('%g %s' % (round(n * f, 4), unit)).strip() for f in (0.8, 1.25)]
 
 
-# Two sizes from the parameter test match: numbers within 1 mm3, anything else equal.
+# Two sizes from the parameter test match: the total volume within 1 mm3 for each body, as _body_changes
+# allows each body, anything else equal. A big design's total drifts a few mm3 on a recompute that
+# changes nothing (217 million mm3 off by 2.8, 2026-12-06), which is rounding, not a broken model.
 def _same_size(a, b):
     a, b = (a if isinstance(a, tuple) else (a,)), (b if isinstance(b, tuple) else (b,))
-    return len(a) == len(b) and all(abs(x - y) <= 1 if isinstance(x, float) else x == y for x, y in zip(a, b))
+    tol = max(1, a[1]) if len(a) > 1 and isinstance(a[1], int) else 1
+    return len(a) == len(b) and all(abs(x - y) <= tol if isinstance(x, float) else x == y for x, y in zip(a, b))
 
 
 # What differs between two Builder.bodies() lists, as plain lines: a body gone or new, a volume more than
