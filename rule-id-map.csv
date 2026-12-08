@@ -1,0 +1,59 @@
+old,new,file
+fusion rule 1,BASIC-1,rules/basics.md
+fusion rule 2,BASIC-2,rules/basics.md
+fusion rule 3,FUSION-10,fusion/rules.md
+fusion rule 4,BASIC-3 FUSION-11 FUSION-12 FUSION-13,rules/basics.md fusion/rules.md
+fusion rule 5,FUSION-14,fusion/rules.md
+fusion rule 6,BASIC-4 BASIC-5 DESIGN-15 DESIGN-16,rules/basics.md rules/design.md
+fusion rule 7,TEST-1,rules/testing.md
+fusion rule 8,DESIGN-1,rules/design.md
+fusion rule 9,DESIGN-2 to DESIGN-13 FUSION-15,rules/design.md fusion/rules.md
+fusion rule 10,FUSION-16,fusion/rules.md
+fusion rule 11,PRINT-1,rules/printing.md
+fusion rule 12,FUSION-17 DESIGN-17,fusion/rules.md rules/design.md
+fusion rule 13,FUSION-18,fusion/rules.md
+fusion rule 14,FUSION-19,fusion/rules.md
+fusion rule 15,FUSION-20,fusion/rules.md
+fusion rule 16,FUSION-21,fusion/rules.md
+fusion rule 17,FUSION-22,fusion/rules.md
+fusion rule 18,FUSION-23,fusion/rules.md
+fusion rule 19,TEST-4,rules/testing.md
+fusion rule 20,BASIC-6,rules/basics.md
+fusion rule 21,FUSION-25,fusion/rules.md
+fusion rule 22,FUSION-26,fusion/rules.md
+fusion rule 23,FUSION-27,fusion/rules.md
+fusion rule 24,FUSION-28,fusion/rules.md
+fusion rule 25,FUSION-29,fusion/rules.md
+fusion rule 26,FUSION-30,fusion/rules.md
+fusion rule 27,FUSION-31,fusion/rules.md
+fusion rule 28,DESIGN-14,rules/design.md
+fusion rule 29,FUSION-32,fusion/rules.md
+fusion rule 30,FUSION-33,fusion/rules.md
+fusion rule 31,TEST-5,rules/testing.md
+fusion rule 32,FUSION-34,fusion/rules.md
+fusion § Speed (bullets 1-6),FUSION-1 to FUSION-6,fusion/rules.md
+fusion § Speed: long scripts log as they go,FUSION-7,fusion/rules.md
+fusion § Speed: every Fusion call is timed,FUSION-8,fusion/rules.md
+fusion rule 1: runner sub-bullet,FUSION-9,fusion/rules.md
+fusion § Read the script ahead (precheck),FUSION-24,fusion/rules.md
+fusion § No silent failures,BASIC-7,rules/basics.md
+fusion § Test prints,TEST-2 TEST-3,rules/testing.md
+fusion § Running a script,FUSION-35,fusion/rules.md
+fusion § Gallery pictures,FUSION-36,fusion/rules.md
+fusion § Fusion facts (18 bullets in order),FUSION-37 to FUSION-54,fusion/rules.md
+3dprinting: don't ask what's in the AMS,BAMBU-1,3dprinting/rules.md
+3dprinting: is it for 3D printing?,DESIGN-18,rules/design.md
+3dprinting: overhangs and supports every round,PRINT-2,rules/printing.md
+3dprinting: first the person sees the design,BAMBU-2,3dprinting/rules.md
+3dprinting § The job steps 1-5,BAMBU-3 to BAMBU-7,3dprinting/rules.md
+3dprinting: a round peg on its side droops (in the orientation step),PRINT-3,rules/printing.md
+3dprinting: every print setting goes into the .3mf,BAMBU-8,3dprinting/rules.md
+3dprinting § Updating the 3MF,BAMBU-9,3dprinting/rules.md
+3dprinting: 70 mm on a by-object plate,BAMBU-10,3dprinting/rules.md
+3dprinting: open -a starts a new window,BAMBU-11,3dprinting/rules.md
+3dprinting: colour band heights from the design,BAMBU-12,3dprinting/rules.md
+3dprinting § Getting the 3MF ready to publish,BAMBU-13,3dprinting/rules.md
+3dprinting: remake the settings template,BAMBU-14,3dprinting/rules.md
+3dprinting: do it all in the background,BAMBU-15,3dprinting/rules.md
+"3dprinting: ask, then quit Bambu Studio",BAMBU-16,3dprinting/rules.md
+"3dprinting: autosave, don't ask about saving",BAMBU-17,3dprinting/rules.md

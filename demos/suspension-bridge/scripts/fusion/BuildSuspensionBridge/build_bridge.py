@@ -1,10 +1,11 @@
 # Builds the suspension bridge through the shared cad_apprentice library, so running it again
-# updates the design and keeps what it didn't make. Plan, sources and parameters: ../../../README.md.
+# updates the design and keeps what it didn't make. Plan and parameters: ../../../README.md.
+# Where the real bridge's numbers come from: ../../../sources.md.
 # How to write steps, and how to read a failed run: cad-apprentice/fusion/lib/README.md.
 # MODE comes from the entry file. 'saved' updates the newest saved design in place and saves a new
 # version of it: the normal round. 'check' does the same plus a rerun that should change nothing and
 # the parameter test. 'new' builds in a new tab and saves it as a new design; only when an update in
-# place can't work (fusion/rules.md rule 4). 'night' builds in a new tab like 'new', then does the
+# place can't work (rule FUSION-11). 'night' builds in a new tab like 'new', then does the
 # rerun and the parameter test, but never saves.
 # The parameter test runs across RANGES, quick stages first (lib README "The parameter test").
 # 'check:width,height' tries only those parameters, 'check:extremes' only the all-low and all-high
@@ -44,12 +45,12 @@ CABLE_MAIN = 'Main cable (main span)'
 CABLE_SIDE = 'Main cable (side span)'
 CABLE_SIDE_FAR = 'Main cable (far side span)'
 
-# Marks a parameter people tune. Favorites are plain values, never formulas (fusion/rules.md rule 9).
+# Marks a parameter people tune. Favorites are plain values, never formulas (rule DESIGN-3).
 FAV = True
 # The side-span deck along the bridge: tower 1's leg face to the anchor block's inner face.
 SIDE_RUN = '(side_span_length - anchor_block_length - tower_leg_tier_2_along_length / 2)'
 # One foot of the real bridge, at model size. The real tower is 702 ft from the pier top (el. 44)
-# to the top (el. 746), README "Heights and spans".
+# to the top (el. 746), sources.md "Heights and spans".
 F = 'real_bridge_foot_model_length'
 CELL = 'tower_leg_cell_size'
 # A height above the first portal strut's bottom: real feet above it (strut 1 bottom is at 332 ft,
@@ -67,13 +68,13 @@ PARAMS = [
     # 0.0449 on the real bridge (9 cells of 3.5 ft on 702 ft). A higher share on a lower tower makes a
     # lower but bulkier bridge.
     ('leg_thickness_share', '0.045', '', 'tower leg width at its base, as a share of the tower height: higher for a bulkier tower. Capped so the legs leave the road free', FAV),
-    # Scale. Heights below are real elevations less the pier top (el. 44 ft), README tables.
+    # Scale. Heights below are real elevations less the pier top (el. 44 ft), sources.md tables.
     (F, 'tower_height / 702', 'mm', 'one foot of the real bridge at model size: 702 ft of real tower'),
     # The cap: a road narrower than 1.4 leg widths leaves no room between the legs (rule found in the
     # range tests: road at least tower_height / 16 with legs tower_height / 22 wide).
     ('tower_leg_base_width', 'min(leg_thickness_share * tower_height; road_width / 1.4)', 'mm', 'leg width across the road at its base; every leg, strut and pier size along the bridge follows from it'),
     (CELL, 'tower_leg_base_width / 9', 'mm', 'one steel cell of the legs: the real legs are 9 cells of 3 ft 6 in across at the base'),
-    # Struts, bottom and top, above the pier top: real elevation less 44 ft. README "Strut heights".
+    # Struts, bottom and top, above the pier top: real elevation less 44 ft. sources.md "Strut heights".
     # Strut along length and the bracing bar end height are design choices.
     ('tower_pier_strut_top_height', '16 * %s' % F, 'mm', 'bottom strut on the pier: top'),
     ('tower_brace_middle_strut_bottom_height', '88 * %s' % F, 'mm', 'strut across the middle of the bracing: bottom'),
@@ -110,7 +111,7 @@ PARAMS = [
     # At the base 15 x 5, 9 x 7 and 4 x 9 cells (Plate VI); the same rule up the leg is a design choice.
     ('tower_leg_cross_three_bars_middle_bar_length_share', '0.6', '', 'stepped-cross leg, 3 bars: middle bar length along the bridge, as a share of the tier length (Plate VI: 9 of 15 cells), rounded to half a cell'),
     ('tower_leg_cross_three_bars_widest_bar_length_share', '0.27', '', 'stepped-cross leg, 3 bars: widest bar length along the bridge, as a share of the tier length (Plate VI: 4 of 15 cells), rounded to half a cell'),
-    ('tower_leg_cross_two_bars_widest_bar_length_share', '0.5', '', 'stepped-cross leg, 2 bars: widest bar length along the bridge, as a share of the tier length, rounded to half a cell; my choice'),
+    ('tower_leg_cross_two_bars_widest_bar_length_share', '0.5', '', 'stepped-cross leg, 2 bars: widest bar length along the bridge, as a share of the tier length, rounded to half a cell; a design choice'),
     # Portal strut faces: plain ledges top and bottom, sawtooth flutes in the upper band, a recessed
     # panel below (HAER photo 12). Flute spacing from the 1:400 model; the other sizes are design choices.
     # Each detail is a share of the strut height, so it keeps its look at any tower size.
@@ -150,10 +151,10 @@ PARAMS = [
     ('tower_pier_height', '44 * %s' % F, 'mm', 'pier under each tower: water to the pier top'),
     ('tower_pier_across_width', 'road_width + 12 * %s' % CELL, 'mm', 'pier across the road'),
     ('tower_pier_along_length', '22 * %s' % CELL, 'mm', 'pier along the bridge'),
-    # Side spans: 1125.41 ft to the main span's 4200 ft on the real bridge, README "Heights and spans".
+    # Side spans: 1125.41 ft to the main span's 4200 ft on the real bridge, sources.md "Heights and spans".
     ('side_span_share', '0.268', '', 'side span, from a tower to the outer end of its anchor block, as a share of the main span'),
     ('side_span_length', 'side_span_share * main_span_length', 'mm', 'tower centre to the outer end of the anchor block'),
-    # Deck: README "Heights and spans" and "Cables, hangers, deck". The road at the anchor is a design choice.
+    # Deck: sources.md "Heights and spans" and "Cables, hangers, deck". The road at the anchor is a design choice.
     ('deck_road_at_main_span_middle_height', '222.7 * %s' % F, 'mm', 'road top at mid-span'),
     ('deck_side_span_road_at_anchor_block_height', '174 * %s' % F, 'mm', 'side-span road top at the anchor block'),
     ('deck_truss_depth', '25 * %s' % F, 'mm', 'deck depth: stiffening truss, 25 ft'),
@@ -178,10 +179,10 @@ PARAMS = [
     ('deck_railing_lip_height_share', '0.8', '', 'side wall top above the road (the railing lip), as a share of the slab thickness. Capped so the lip stays under the main cable'),
     ('deck_sidewalk_curb_height_share', '0.3', '', 'sidewalk top above the road, as a share of the slab thickness'),
     ('deck_sidewalk_curb_height', 'deck_sidewalk_curb_height_share * deck_slab_thickness', 'mm', 'sidewalk top above the road'),
-    ('deck_sidewalk_width', '10 * %s' % F, 'mm', 'sidewalk width, 10 ft (GGB)'),
+    ('deck_sidewalk_width', '10 * %s' % F, 'mm', 'sidewalk width, 10 ft on the real bridge'),
     ('deck_main_span_road_arc_radius', '((main_span_length - tower_leg_tier_2_along_length)^2 / 4 + (deck_road_at_main_span_middle_height - deck_road_at_tower_height)^2) / (2 * (deck_road_at_main_span_middle_height - deck_road_at_tower_height))',
      'mm', 'main span road arc radius, from the road heights at the towers and at mid-span'),
-    # Anchor blocks and cables. Cable diameter and low point from the README; anchor sizes and the cable's anchor height are design choices.
+    # Anchor blocks and cables. Cable diameter and low point from sources.md; anchor sizes and the cable's anchor height are design choices.
     # Capped at a quarter of the side span, so a short span keeps some deck between tower and anchor.
     ('anchor_block_length_share', '0.73', '', 'anchor block along the bridge, as a share of the pier\'s length along the bridge'),
     ('anchor_block_length', 'min(anchor_block_length_share * tower_pier_along_length; side_span_length / 4)', 'mm', 'anchor block along the bridge'),
@@ -193,7 +194,7 @@ PARAMS = [
     # tower to anchor block, with no plain stretch left at either end.
     ('deck_side_span_truss_vertical_spacing', '%s / (4 * floor(%s / (4 * deck_truss_vertical_spacing)) + 2)' % (SIDE_RUN, SIDE_RUN), 'mm',
      'side span truss: a vertical about every 25 ft, stretched so whole panels fill the span'),
-    # Hangers 50 ft apart, at every second truss vertical (README "Cables, hangers, deck"). The real
+    # Hangers 50 ft apart, at every second truss vertical (sources.md "Cables, hangers, deck"). The real
     # 2-11/16 in ropes would be 0.05 mm at this size, too thin to see, so the hanger and band sizes are design choices.
     ('hanger_diameter_share', '0.46', '', 'hanger (vertical cable) thickness, as a share of the main cable diameter; display only'),
     ('hanger_diameter', 'hanger_diameter_share * main_cable_diameter', 'mm', 'hanger (vertical cable) thickness; display only'),
@@ -206,7 +207,7 @@ PARAMS = [
 ]
 
 # Ranges for the parameter test and the slicer's sliders: name -> (low, high, step), for the person
-# to review (fusion/rules.md rule 19). Every other parameter is a formula. Each range is sized so its
+# to review (rule TEST-4). Every other parameter is a formula. Each range is sized so its
 # ends work alone and with every other range at the same end. tower_height's ends come from test runs;
 # the other limits are worked out from the design's sizes, and the parameter test checks them.
 # - tower_height starts at 133 mm, the lowest value tested to work, and goes up to 781 mm: a 100 mm
@@ -215,7 +216,7 @@ PARAMS = [
 #   which leaves room between them; road_clearance never takes more than 0.6 of the height from
 #   the road to the leg top, which leaves room for the struts above it; and the railing lip never takes
 #   more than 0.6 of the room under the cable bands at mid-span, which leaves the middle hangers room.
-# - Details are shares of a parent size (rule 9). Their ranges keep each detail fitting its parent:
+# - Details are shares of a parent size (rule DESIGN-4). Their ranges keep each detail fitting its parent:
 #   - the portal strut panel sits under the flutes, between the ledges: with the fluted share, ledges
 #     and borders all at the top end it keeps 0.05 of the strut height;
 #   - the 3 end bracket steps stick out at most 0.36 of the strut height each side, which leaves the
@@ -225,7 +226,7 @@ PARAMS = [
 #   - the curb's top share stays under the railing lip's lowest, so the sidewalk never rises above the
 #     lip; a hanger stays thinner than the main cable.
 # - Shares can make a part thinner than the nozzle lays one line on a small bridge. That's allowed: the
-#   build and the test log those parts as THIN, and nothing fails (rule 9).
+#   build and the test log those parts as THIN, and nothing fails (rule DESIGN-5).
 RANGES = {
     'tower_height': ('133 mm', '781 mm', '1 mm'),
     'road_width': ('16 mm', '100 mm', '0.2 mm'),
@@ -258,7 +259,7 @@ RANGES = {
 }
 assert set(RANGES) <= {p[0] for p in PARAMS}, 'RANGES names a parameter PARAMS lacks'
 
-# A slicer's Customize panel lists the favorites in the order the design made them.
+# A customizer lists the favorites in the order the design made them.
 FAV_ORDER = ['tower_height', 'road_width', 'main_span_length', 'road_clearance', 'leg_thickness_share']
 assert sorted(FAV_ORDER) == sorted(n for n, *rest in PARAMS if rest[3:]), 'FAV_ORDER must list every favorite once'
 OLD_NAMES = {}
@@ -1327,7 +1328,7 @@ def describe(b):
             b.extrude('main_truss_holes', 'Main span truss holes cut', holes_sk, Cut, symmetric=THROUGH, participants=deck,
                       profile=every_profile, uses=['main_deck_roadway'])
             # One symmetric row, not one row each way: the second row cut holes into a deck the first had
-            # already cut, 295 s against 0.1 s for this (fusion/rules.md rule 32). Identical gives the same deck.
+            # already cut, 295 s against 0.1 s for this (rule FUSION-34). Identical gives the same deck.
             # A symmetric pattern's angle covers both sides.
             units = HOLE_UNITS % MAIN_HALF
             b.circular_pattern('main_truss_holes_row', 'Main span truss holes row',
@@ -1365,7 +1366,7 @@ def describe(b):
             b.pipe('cable_main', 'Main cable, main span', lambda: tagged(cable_sk, 'main_curve'), 'main_cable_diameter', New, body_name=CABLE_MAIN, chain=False, uses=['cable_sketch'])
             b.pipe('cable_side', 'Main cable, side span', lambda: tagged(cable_sk, 'side_line'), 'main_cable_diameter', New, body_name=CABLE_SIDE, chain=False, uses=['cable_sketch'])
             cable_mid = b.offset_plane('cable_middle', 'Cable mid-span plane', comp.xZConstructionPlane, 'main_span_length / 2', along=1)
-        # The hangers and their cable bands, joined to the cable they hang from (README "Cables, hangers, deck").
+        # The hangers and their cable bands, joined to the cable they hang from (sources.md "Cables, hangers, deck").
         main_occ, side_occ = b.known['main_deck'], b.known['side_deck']
         for key, label, curve, sk, top, occ, deck_key, body in (
                 ('main', 'main span', 'main_curve', deck_sk, 'main_top', main_occ, 'main_deck_sketch', CABLE_MAIN),
@@ -1375,7 +1376,7 @@ def describe(b):
             with b.group('Main cables · hangers, %s' % label):
                 # The web hangs from a thin core inside the cable, so it stays one body. A comb trims it to the
                 # hangers: a core a little thicker than the web's, with a tall tooth at each hanger. The comb
-                # is one body at any hanger count, so no step lists the hangers (fusion/rules.md rule 24).
+                # is one body at any hanger count, so no step lists the hangers (rule FUSION-28).
                 b.pipe('web_core_' + key, 'Hanger web core, %s' % label, core, '0.5 * main_cable_diameter', New,
                        body_name='Hangers, %s' % label, chain=False, uses=['cable_sketch'])
                 web_sk = b.sketch('web_%s_sketch' % key, 'Hanger web, %s' % label, lambda: cable_plane,
@@ -1522,7 +1523,7 @@ def name_sections(des, out):
 
 
 # Details that can print thinner than one nozzle line on a small bridge. Logged as THIN after the
-# build and each trial, never failed (fusion/rules.md rule 9).
+# build and each trial, never failed (rule DESIGN-5).
 THIN_WATCH = ['tower_portal_strut_flute_depth', 'tower_portal_strut_ledge_height',
               'tower_portal_strut_panel_side_border_width', 'tower_portal_strut_panel_top_bottom_border_height',
               'tower_portal_strut_panel_depth', 'tower_portal_strut_end_bracket_step_height',
@@ -1616,7 +1617,7 @@ def run(context):
         if MODE in ('saved', 'check', 'clean'):
             b.save(SAVE_NOTE)
         elif MODE == 'new':
-            # A first build is saved as a new design (fusion/rules.md rule 4).
+            # A first build is saved as a new design (rule FUSION-11).
             with cad_apprentice.slow(out, 'save as %s' % SAVED_DOC):
                 doc.saveAs(SAVED_DOC, app.data.activeProject.rootFolder, 'Built by the bridge script.', '')
             out.append('saved as %s in %s' % (SAVED_DOC, app.data.activeProject.name))

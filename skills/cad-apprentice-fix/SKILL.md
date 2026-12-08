@@ -10,7 +10,7 @@ says.
 
 1. **Read the log from the bottom.** Look up its last lines in `fusion/lib/README.md` § When a run
    fails. On `BROKEN` and `STOPPED` the design has already gone back to its last saved version.
-2. **Read `fusion/rules.md` before you change the script,** and follow it. Many fixes are in its
+2. **Read `fusion/rules.md` and `rules/design.md` before you change the script,** and follow them. Many fixes are in `fusion/rules.md` §
    Features that survive parameter changes and Fusion facts that cost time.
 3. **A step over its time limit** ("X: over its time limit of N s"): make the step cheaper first, as
    `fusion/rules.md` § Speed says. Give it more time with `b.allow(seconds, why)` only when there is

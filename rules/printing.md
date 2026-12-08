@@ -1,0 +1,172 @@
+# Rules: Design for 3D printing
+
+How to shape a part so it prints well: the edges on the build plate, overhangs and supports, the
+print problems the agent fixes on its own, strength, fits, joining parts, and small details. Read
+this file only when the part will be 3D printed (rule DESIGN-18). Every rule in [design.md](design.md) still holds. Getting a finished design into a slicer
+project is a separate step: [3dprinting/rules.md](../3dprinting/rules.md) for Bambu Studio. Each
+rule's ID is PRINT and a number. The index, the rules that win and the map of rule IDs are in
+[rules.md](../rules.md).
+
+## Edges
+
+- PRINT-1. **Print-ready edges.** An edge that sits on the build plate gets a 45° chamfer, not a
+  round. A round there starts as a flat overhang. Put the chamfer in the timeline before the fillets.
+  Rounds on vertical edges print fine.
+  - This is good practice, not a rule. After the chamfer, round its upper edge, where it meets the
+    wall, with a small fillet so the edge feels soft. Leave the edge on the plate side sharp: a round
+    there is the flat overhang the chamfer was for. Pick the edges by the chamfer feature's own faces
+    (`feature.faces`) and the wall faces they meet, not by position. Where the chamfer chain stops at
+    another feature, leave the end edges out, or the fillet fails at the chain's ends.
+
+## Overhangs and supports
+
+- PRINT-2. **Look for overhangs and places that need support on every design round,** not only when
+  the STL is exported:
+  - Pick the build-plate face first (rules DESIGN-19, PRINT-1), then check every face that points
+    down in that orientation.
+  - Flag each spot that would need support: a flat ceiling, a ledge or hook sticking out, an overhang
+    steeper than about 45° from vertical, a bridge longer than about 10 mm (under 5 mm rarely
+    sags), a hole lying on its side, a round bottom edge.
+  - A hole that must be exact (a shaft, a bearing, a pin) prints roundest with its axis vertical.
+    One that has to lie on its side gets the teardrop or diamond top below.
+  - **Reduce supports by redesign, then by orientation.** Common fixes: a 45° chamfer under a ledge
+    instead of a flat underside, a teardrop or diamond top on a sideways hole, splitting the part
+    into pieces that each print flat, a sacrificial layer over a counterbore, a shorter bridge.
+  - Say which spots are left that still need support and why, so the person can decide. Don't change
+    the part's shape or function without their OK; offer the fix with what it changes.
+- PRINT-3. **A round peg printed lying on its side droops on the bed side.** Give it a flat cut there,
+  at a shallow angle, and a base a little narrower than its top. A cut of about 10° and an inset of
+  0.2 mm worked; 45° took too much off.
+
+## Fixes
+
+- PRINT-4. **Fix a print problem yourself when the fix changes nothing the person picked.** At the
+  default sizes, a wall thinner than one printed line where nothing asks for thin (rule DESIGN-5), a
+  hole too small to print round, or an overhang a chamfer removes (rule PRINT-2): fix it, then say
+  what changed in the status line. "Picked" means anything in the spec, a size the person gave, the
+  looks they approved and the logged decisions (rule BASIC-9). Bring the person only a real trade-off,
+  a fix that costs something they care about. This never covers a fit: a clearance is never guessed
+  (rule DESIGN-13). At the ends of a range, a thin wall stays a warning (rule DESIGN-5), and a range that
+  fails is narrowed or the design fixed (rule TEST-4).
+
+## Strength
+
+- PRINT-5. **Lay the part so its layers run along the load.** A print is weakest between its layers:
+  in one test a PLA bar printed lying flat held 63 MPa, the same bar standing up 31 MPa. So when
+  picking the build-plate face (rule DESIGN-19), also ask where the part gets pulled, bent or
+  clamped, and lay it so those forces run along the layers, not across them. A hook, clip or arm
+  lies flat; a pin or axle lies on its side. When the face that saves supports (rule PRINT-2) and
+  the face for strength differ, show both and let the person pick. A part loaded two ways can be
+  split into pieces that each print their strong way.
+- PRINT-6. **A part that carries load gets thick walls, not pockets.** A print's strength is in its
+  walls; inside them is sparse infill. A wall that carries load gets at least about 1.2 mm, three
+  printed lines on a 0.4 mm nozzle (1.35 mm). Don't pocket or hollow it to save plastic: the walls
+  around a pocket can cost more than the infill they replace (one test: the pocketed box came out
+  heavier). Like rule DESIGN-5, a thinner wall is a warning, not a block.
+
+## Fits
+
+- PRINT-7. **Make fits that forgive the printer.** Printed sizes change with the printer, nozzle,
+  filament and even its color, and holes come out small (often 0.2–0.5 mm). Where one part takes
+  another, prefer a shape that gives a little over one that needs an exact size:
+  - A press fit goes in a hex or square hole, or on crush ribs (used once) or grip fins (can come
+    apart again), not a plain round hole.
+  - A slot beside a bore lets it spread; a thin wall lets it flex.
+  - The leading edge of a peg, tab, lid or hole gets a chamfer, so the parts find their way in.
+  These change the shape, so offer them first (rule PRINT-2's last point). The fit's size is still
+  never guessed (rule DESIGN-13). Offer a fit gauge (rule TEST-3, the person decides): a small
+  print of the joint's own drawing (rule DESIGN-17) at several clearances, printed in the real
+  filament and lying the way the part will. Guides put working clearances between about 0.1 and
+  0.6 mm, so the gauge's coarse row covers that range; the gauge picks the value, not the guides.
+  When the person skips the gauge, the model keeps the spec size and the README marks the fit "not
+  verified". Every clearance says whether
+  it is per side or on the diameter: the guides mix the two.
+
+## Joining parts
+
+How often the part comes apart (rule DESIGN-25) picks the joint. Every hole size below is a starting
+range for the fit gauge (rule PRINT-7), never the value itself.
+
+- PRINT-8. **Pick the joint by how often it comes apart.**
+  - Never: glue (rule PRINT-15), or a split with a keyed joint (rule PRINT-14).
+  - A few times: a screw straight into the plastic (rule PRINT-9) or into a nut in a pocket (rule
+    PRINT-11). In tests an M3 straight into PETG took as hard a pull as an insert before it came
+    out (118 kg against 119 kg), but it spun loose when turned about a third as hard (1 Nm against
+    about 3 Nm).
+  - Often: a heat-set insert (rule PRINT-10).
+  - By hand, no tools: a snap (rule PRINT-13) or magnets (rule PRINT-16).
+  - Printed threads only in big sizes (M6 and up); smaller ones strip or split. A big printed thread,
+    like a lid's, gets a chamfered start.
+  - A screw hole runs with its axis vertical when it can, so the layers wrap around it. A hole along
+    the layers can split them apart, comes out small at the top, and needs the teardrop or peaked
+    top from rule PRINT-2.
+  - A screw's clearance hole starts from the standard size (ISO 273 "normal": 3.4 mm for M3, 4.5 mm
+    for M4), checked in the gauge. A counterbore that faces the build plate gets the sacrificial
+    layers from rule PRINT-2.
+- PRINT-9. **A screw straight into the plastic.** Use a screw made for plastic (a thread-forming
+  screw for plastics), not a wood or sheet-metal screw, which cuts the outer walls apart.
+  - The pilot hole is smaller than the screw. Makers' tables for molded plastic give about 0.8 × the
+    screw's diameter; printed holes come out small, so print guides go larger. For M3 the gauge
+    covers about 2.4–3.0 mm; a hole in a side wall sits at the low end, one with its axis vertical at
+    the high end. Brittle plastic gets a larger hole.
+  - The thread grips about 2 × the screw's diameter deep, and the hole runs deeper than the screw's
+    tip.
+  - The boss around it is at least 2 × the screw's diameter across; one guide for printed parts asks
+    3 ×. Ribs tie a tall boss to the nearest wall.
+  - A small chamfer or counterbore at the mouth keeps the boss from cracking and guides the screw in.
+  - Say in the README that it holds a few times only, and that more walls around the hole in the
+    slicer make it stronger.
+- PRINT-10. **A heat-set insert.** Take the hole size from the insert maker's table, then check it in
+  the gauge: printed holes come out small, so one M3 insert sat best in a hole drawn 4.2 mm for a
+  4.0 mm spec.
+  - The hole is a straight bore (no taper, unless the insert is tapered), blind, and about 1 mm
+    deeper than the insert, so the screw can't push the insert out the bottom. No chamfer at its
+    mouth: rule PRINT-7's lead-in chamfer doesn't apply here.
+  - At least about 1.6–2 mm of wall around the insert; an insert maker asks for a boss 2–3 × the
+    insert's outside diameter across.
+  - Put the insert in the far part, the one the screw pulls toward, so pulling presses the insert
+    deeper, not out. The screw's hole in the near part is smaller than the insert's face.
+- PRINT-11. **A nut in a pocket.** Draw the pocket from the nut's size, across the flats and its
+  height, and check it in the gauge (guides start about 0.2 mm over). Put the pocket on the far
+  side, so pulling presses the nut into the plastic: there it held about twice as much as a nut
+  slid in from the side (166 kg against 86 kg in one test). A slot from the side runs to the nearest edge. Say how the nut
+  stays in while the part goes together: a snug pocket, a drop of glue, or sealed in by a print
+  pause.
+- PRINT-12. **Alignment pins.** A printed pin lies on its side, never standing up, with a flat along
+  it (a D or a square) so it prints flat and can't turn; a fin in a slot is a stronger option. A
+  bought steel pin, or a piece of 1.75 mm filament glued in (the gauge from about 1.9 mm), works
+  when the pin must be thin; under about 2 mm a printed pin breaks (rule PRINT-17). The pin's tip
+  and the hole's mouth get a chamfer (one guide uses the first 1–2 mm). A hole for a pin that must be exact runs with its axis vertical
+  (rule PRINT-2).
+- PRINT-13. **A snap fit bends along the layers.** Print the snap arm lying flat, never standing up.
+  Give it room to bend (a long, thin arm with nothing solid behind the hook), a round at its root at
+  least half the arm's thickness, a taper toward the tip, a width of at least about 5 mm, and a way
+  to let go (a tab a finger can push). PLA is brittle for a snap used often; say so when the
+  filament is PLA. The gap at the hook is a fit (rule PRINT-7).
+- PRINT-14. **Split a part with a keyed joint.** Split a part when that saves supports or puts a
+  flat face on the build plate, even when it would fit whole; then a failed print costs one piece.
+  Each cut face goes down on the plate. The pieces meet in a keyed joint (pins, a tongue and groove,
+  a dovetail), never a flat cut that can slide, and the key is off-center so it goes together only
+  one way (rule DESIGN-22). Give a glued joint more glue area (a lap, a deep socket, a tongue).
+- PRINT-15. **Glue by plastic, and leave room for it.** Name the glue in the README:
+  - Thin superglue (CA) for a close fit in PLA, PETG, ABS or ASA; it is weak to peeling and twisting.
+  - Epoxy for gaps of about 0.5 mm and up.
+  - Acetone welds ABS and ASA only; nothing a hobbyist has dissolves PETG; model cement doesn't
+    hold PLA or PETG.
+  - Glued faces are flat, scuffed and clamped. A joint drawn at zero gap traps the glue: leave a
+    chamfer or a small channel where it can go.
+- PRINT-16. **Magnets.** Draw the pocket from the measured magnet, not its listed size, and check it
+  in the gauge (guides start 0.1–0.2 mm over on the diameter for a pressed-in magnet, 0.3 mm for one
+  sealed in and glued). A magnet sealed inside needs a print
+  pause before the layer that closes the pocket: make the pocket's depth a whole number of layers,
+  and nothing may stick up above the top, or the nozzle knocks it out. Name the pause layer in the
+  README. An open pocket gets a chamfer at its rim. Where two magnets must attract, mark the side
+  that faces out.
+
+## Small details
+
+- PRINT-17. **Make text and small details big enough to print.** Raised or cut letters get strokes
+  at least about 1 mm wide and at least about 0.5 mm of height or depth, in a bold plain font. Put
+  text on a top face or a side wall, not on the face on the build plate. A pin or post thinner than
+  about 2 mm breaks easily: make it thicker or use a bought pin. Like rule DESIGN-5, a smaller
+  detail is a warning, not a block.

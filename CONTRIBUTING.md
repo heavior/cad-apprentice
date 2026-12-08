@@ -1,6 +1,6 @@
 # Contributing to cad-apprentice
 
-Thanks for helping. Bug reports, fixes, new step types and doc fixes are all welcome.
+Thanks for helping. Bug reports, fixes, new step types, rule fixes and doc fixes are all welcome.
 
 ## Report a problem
 
@@ -15,8 +15,25 @@ private about your design.
    your copy of the kit.
 2. Keep the change general. Shapes, sizes and names from your own design stay in your design's
    script; only steps, helpers and checks that other designs can use go into the library.
-3. Run the tests that cover what you changed (below).
-4. Open a pull request. Say what the change does and which design needed it.
+3. **A rule** has an ID: its file's prefix and a number, like DESIGN-5. Code cites it. The prefix is a
+   word a reader knows at a glance (BASIC, DESIGN, FUSION, PRINT), never a clipped code like DES. A new
+   rule takes the next free number in its file, and the table in [rules.md](rules.md) lists each prefix. First
+   read the older rules on the same topic, and change or merge any the new rule clashes with in the
+   same change, so no two rules say different things.
+   - **Self-contained, no links.** A rule holds everything needed to follow it and links to no outside
+     page. Agents then work from the rule alone, which keeps them fast and cuts web requests during a
+     design or an audit. Each number still has a source, or the rule says "not verified"; the source
+     goes in `sources/<file>.md`, named like the rule file (`rules/design.md` → `sources/design.md`,
+     `fusion/rules.md` → `sources/fusion.md`), with the rules it backs. Links to other files in the
+     kit are fine.
+   - **No copying.** Before you send a new rule or a change, check that no wording is copied from a
+     source, in the rule or in a sources file. Put it in your own words; quote nothing. Error messages
+     a tool prints are fine to quote: they are what the agent will see.
+   - **No names** of companies, people, products or part numbers in a rule: say "a forum expert" or
+     "the maker's blog". Names go only in the sources files. The tools the kit drives are the
+     exception: Fusion, Bambu Studio and the printer and filaments its settings template is made for.
+4. Run the tests that cover what you changed (below).
+5. Open a pull request. Say what the change does and which design needed it.
 
 ## Run the tests
 

@@ -1,0 +1,89 @@
+# Rules: Basics
+
+Every CAD job, in any CAD tool: working with the person, pictures, the person's verdict, the stages
+of a job, the person's decisions, sourced numbers and no silent failures. The index, the rules that win and the map of rule IDs are in [rules.md](../rules.md).
+
+## Working with the person
+
+- BASIC-1. **Be autonomous.** Work out what you can and write down your assumptions. The person can
+  confirm them later. Don't ask about the obvious next step of a request. Do it. Asked to check where
+  the original has fillets, add them too.
+  - **Don't stop for a go-ahead on your own plan.** When the person asks for a change and you've
+    worked out how, build it, test it and show the results. Pictures and a proposal come with the
+    work, not instead of it.
+- BASIC-2. **Sketch before CAD.** Before building anything, show a picture of how you understand the
+  task and ask only the most important questions.
+- BASIC-3. **Never edit or save another design without being asked.** Open tabs and files can hold the
+  person's unsaved work. A new design you built yourself is different: save it when the work is
+  checked, without asking. How that works in Fusion is rule FUSION-11.
+- BASIC-4. **Show pictures with every iteration.** Each iteration comes with renders that show the
+  feedback was handled, and sketch pictures when sketches changed. Text doesn't work as well as
+  visuals for these tasks. When the design comes from the person's photos, overlay it on them to
+  check the angles.
+- BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no
+  `.3mf`, no test-print offers and no commit until the person says the design is right. The first
+  build is a draft for them to judge.
+- BASIC-6. **Do only the work the change needs.** Speed matters. If a run didn't touch a part or a
+  sketch, don't recapture its pictures or re-export its STL. Rebuild the whole design only when an
+  edit in place can't do it (rule FUSION-31). Say in the status line what was skipped, so the person
+  knows what's stale.
+
+## No silent failures
+
+- BASIC-7. **No silent failures anywhere.** This goes for the library and for every build script.
+  - Something wrong stops the run with an error that names the step and what's wrong. Example: a
+    step whose `uses` names a step that doesn't exist, or comes later, stops the run. Before, it was
+    skipped, and the step would never pick its geometry again.
+  - Something skipped on purpose writes a log line that says what and why.
+  - Never `except: pass`. A caught error goes into the log, even when the run carries on.
+  - A check that can't be done says so, rather than passing.
+
+## Stages
+
+- BASIC-8. **A job goes through light stages, each ending with pictures and the person's OK.** CAD
+  jobs are short, so the stages are few and none needs its own audit:
+  1. **Sketch and spec** (rule BASIC-2): a picture of the idea and a short spec at the top of the
+     project README: what the part does, the sizes the person gave, what it fits on or in, how it
+     will be made (rule DESIGN-18) and, for a print, the printer and filament. Mark each size the person didn't give as a guess. The person confirms it
+     before the first build.
+  2. **Build rounds:** each round is a build with pictures and the person's verdict (rules BASIC-4,
+     BASIC-5).
+  3. **Approved:** the person says the design is right. Then the full checks run (rule TEST-1), and the
+     parameter test when the design has favorites (rule TEST-4).
+  4. **Print prep** ([3dprinting/rules.md](../3dprinting/rules.md)).
+  5. **Publish,** when the person wants it, after a clean audit ([rules/audit.md](audit.md)).
+
+  The "Where it stands" line in the project README names the stage (rule DOC-2). A small change to an
+  approved design skips the spec: one build round, then the checks again. Going back a stage is fine;
+  say so in the status line.
+
+## The person's decisions
+
+- BASIC-9. **Keep a log of the person's decisions: `decisions.md` in the project folder.** Start it in
+  the first chat about the design, and keep it to the end.
+  - **Only the person's decisions.** Not the agent's own choices (those go in the README's "Why it's
+    like this" with their reason), and not open questions. A decision is something the person said
+    yes, no or "this one" to: a size, a shape, a look, a filament, a waiver, a departure from a rule.
+  - **Each entry has:** the date and time; the context (what was being decided and why it came up); the
+    options; each option's trade-offs, with numbers and sources where there are any; the person's
+    reason; and the decision, in the person's own words when there are some.
+  - **Read it before asking.** Never ask again what it already decides, unless the person brings it
+    up.
+  - **Challenge a decision only when another option is clearly much better,** because a fact changed or
+    a new option came up, not to ask the same question again. Then show the old entry, the new option
+    and both sides' trade-offs. If the person decides again, add a new entry and mark the old one
+    "replaced by" the new one; never edit an old entry.
+  - **The person may break a rule on purpose,** for now or for good. A logged decision is the person's
+    call, not a mistake: the audit counts it and doesn't call it an error (rule AUDIT-4).
+  - **Never write a decision the person didn't make.** When an older design has no log, start one from
+    what the chat, the notes and the commits record, with the source of each entry, and say what isn't
+    known.
+
+## Sourced numbers
+
+- BASIC-10. **Every number has a source, or says it has none.** A size, a clearance, a time or a weight,
+  in a rule, a project document or a message to the person, comes from: the person, a measurement on
+  this design, a test print, a page (in the rule's sources file, [sources/](../sources/README.md)), or a
+  rule. Without one, it says "not verified". A number worked out from others says "arithmetic"; a
+  conclusion drawn from facts without a test says "inference". Never invent a number to fill a gap:
+  ask, measure, or leave it open. For fits this is rule DESIGN-13.

@@ -80,7 +80,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 
 | Method | Makes | Edits in place | Tested in |
 | --- | --- | --- | --- |
-| `param(name, expr, unit, comment, favorite=False, was=None, range=None, step=None)` | a user parameter; `favorite` stars it for MakerWorld's Customize; `was` gives its old name (or names), so a rename keeps the parameter; `range=(low, high)` and `step` give the values it may take ([Ranges](#ranges)) | value, comment, star, range. A value changed by hand is kept | scenarios B |
+| `param(name, expr, unit, comment, favorite=False, was=None, range=None, step=None)` | a user parameter; `favorite` stars it as one of the model's controls (rule DESIGN-3); `was` gives its old name (or names), so a rename keeps the parameter; `range=(low, high)` and `step` give the values it may take ([Ranges](#ranges)) | value, comment, star, range. A value changed by hand is kept | scenarios B |
 | `component(key, name)` (a `with` block) | a part; blocks can nest | — | `test_components.py`, scenarios I |
 | `group(name)` (a `with` block) | a timeline group | — | scenarios H |
 | `sketch(key, name, plane, draw)` | a sketch drawn by `draw(sketch)` | never: redrawn whole, and the steps that use it are repointed | scenarios D, every test |
@@ -103,7 +103,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `move(key, name, bodies, x, y, z)` | a move | distances, bodies | scenarios |
 | `turn(key, name, bodies, axis, angle)` | a move that rotates about an axis | angle | `test_features.py` |
 | `copy(key, name, body, body_name=None)` | a copy of a body | replaced | `test_features.py` |
-| `rect_pattern(key, name, bodies, axis1, n1, d1, axis2, n2, d2, symmetric=False, adjust=False, compute=None)` | a rectangular pattern | counts, spacing, bodies, both directions (an edge counts by which edge it is), symmetric. With `symmetric=True` the n1 copies in direction one spread both ways, centered on the original: n1 in total, not n1 each way. `compute` is `'identical'`, `'optimized'` or `'adjust'` ([rules.md rule 32](../rules.md)); a new one replaces the step. Left out (or `adjust=True`), nothing changes on designs built before it: Fusion's API default is Adjust, the slowest | `test_features.py`, scenarios |
+| `rect_pattern(key, name, bodies, axis1, n1, d1, axis2, n2, d2, symmetric=False, adjust=False, compute=None)` | a rectangular pattern | counts, spacing, bodies, both directions (an edge counts by which edge it is), symmetric. With `symmetric=True` the n1 copies in direction one spread both ways, centered on the original: n1 in total, not n1 each way. `compute` is `'identical'`, `'optimized'` or `'adjust'` ([rule FUSION-34](../rules.md)); a new one replaces the step. Left out (or `adjust=True`), nothing changes on designs built before it: Fusion's API default is Adjust, the slowest | `test_features.py`, scenarios |
 | `circular_pattern(key, name, items, axis, n, angle='360 deg', symmetric=False, adjust=False, compute=None)` | a circular pattern | count, angle, items, symmetric. With `symmetric=True` the angle covers both sides together, so double a one-side angle. A new axis or a new `compute` (see `rect_pattern`) replaces it | `test_features.py` |
 | `path_pattern(key, name, items, path, n, spacing, chain=True, compute=None)` | a pattern along a path | count, spacing. New items, a new path, a new `chain` or a new `compute` (see `rect_pattern`) replaces it | `test_features.py` |
 | `mirror(key, name, items, plane, combine=False, body_name=None, compute=None)` | a mirror | plane, items, body name. Turning `combine` on or off, or a new `compute` (see `rect_pattern`), replaces it | `test_features.py` |
@@ -113,7 +113,7 @@ comes after it. Every step also takes `spec=()` (extra values that should count 
 | `remove(key, name, body)` | a remove | replaced | `test_features.py` |
 | `joint(key, name, one, two, motion='rigid', axis='z', offset=None, angle=None, flip=False)` | a joint between two parts; `motion` = `'rigid'`, `'revolute'` or `'slider'` | sides, motion, axis, offset, angle, flip | `test_joints.py` |
 | `as_built_joint(key, name, one, two, motion='rigid', axis='z', at=None)` | an as-built joint between two occurrences; `at` is needed unless rigid | motion, axis, `at`. Other parts replace it | `test_joints.py` |
-| `ground(occ)` | grounds a part where it is; not a timeline step, so no key. One base part per design ([rules](../rules.md) 12) | a part ungrounded by hand is grounded again | `test_joints.py` |
+| `ground(occ)` | grounds a part where it is; not a timeline step, so no key. One base part per design (rule [FUSION-17](../rules.md)) | a part ungrounded by hand is grounded again | `test_joints.py` |
 | `import_step(key, name, path)` | a part from a STEP file, in the current part, where the file puts it, with a second step, the base feature `name body`. A file of many parts (a board and its chips) comes in as one part: every body, with its color, named after the part it was in. Returns the part, with its bodies ready to read (to find where the file put it). Place it with a joint | replaced when the file's contents change: the old part goes and the new one comes in at its spot | `test_import.py` |
 | `step(key, name, make, update=None, ...)` | anything else: `make()` builds it, `update(feature)` edits it | whatever `update` sets | every test |
 | `take_over(key, name, ent)` | tags a feature that is already there, so the script owns it from now on | — | scenario J6 |
@@ -199,7 +199,7 @@ code.
   inside a group. Keep a part's loose steps before or after its groups, not between them.
 - **Parameters:** a value changed by hand since the last run is kept and reported. A parameter the
   library made and the script no longer lists is removed once nothing uses it. A favorite that is a
-  formula stops the run: MakerWorld's Customize can't show it.
+  formula stops the run: a customizer can't show it.
 - **Removed steps:** a step dropped from the script is deleted on the next run. Features the library
   didn't make are never deleted. A step Fusion deletes along with a removed one is made again at its
   spot in the same run. So is one it deletes along with a replaced step; the log calls it replaced,
@@ -240,18 +240,18 @@ code.
 ## The parameter test
 
 `b.trials()` sets parameters to test values, lets Fusion recompute, then puts them back
-([fusion/rules.md](../rules.md) rule 19). Run it after a save, so a broken design can go back. The
+([rules/testing.md](../../rules/testing.md) rule TEST-4). Run it after a save, so a broken design can go back. The
 template runs it in the `check` and `night` modes.
 
 ### Ranges
 
 Every plain-value parameter gets a range: the values it is meant to take, low to high in steps. Guess
 it, generously, when you make the parameter, and offer the person a review when the iteration is
-ready ([rules](../rules.md) 19).
+ready (rule [TEST-4](../../rules/testing.md)).
 `b.param('width', '40 mm', 'mm', 'block width', True, range=('20 mm', '80 mm'), step='5 mm')`. A bare
 number takes the parameter's unit, and a count with no unit steps by 1 if `step` is left out. The
-test tries values from the range, and the same numbers are the favorites' slider limits on
-MakerWorld's Customize page.
+test tries values from the range, and the same numbers are the favorites' slider limits in a
+customizer.
 
 The library saves each range in the design (an attribute named `range.<name>`), so a later run, or a
 `check:` run of one parameter, still knows it. A changed range counts as a change and is saved. The
@@ -318,7 +318,7 @@ random, and the log says `no range for ...`. A formula is never tried.
 
 ### Thin parts
 
-A detail sized as a share of a parent part ([rules](../rules.md) 9) can print thinner than one
+A detail sized as a share of a parent part (rule [DESIGN-4](../../rules/design.md)) can print thinner than one
 nozzle line on a small model. That can be fine, so [thin.py](cad_apprentice/thin.py) only reports it.
 `watch = thin.Watch(names, out)` takes the mm parameters to watch. `watch(des, label)` logs
 `THIN (under 0.4 mm) label: name 0.21 mm, ...` when any is under 0.4 mm. Call it after the build
@@ -341,12 +341,12 @@ done was saved.
 | `STOPPED: <why>`, with a traceback above it | the script or the library raised partway through | the traceback's last line names the step; see the tables below |
 | a traceback and no `STOPPED` | it failed before the Builder existed, for example opening the saved design | read the traceback's last line |
 | `WARNINGS: ...` | features that warn but don't stop the run | fix them anyway: a warned feature looks fine until someone opens it |
-| `still loose: ...` under a sketch | the sketch is not fully constrained | constrain the points listed ([rules](../rules.md) 13 and 26) |
+| `still loose: ...` under a sketch | the sketch is not fully constrained | constrain the points listed (rules [FUSION-18 and FUSION-30](../rules.md)) |
 | `RERUN CHANGED SOMETHING` | the second run of `check` changed steps, so a step's inputs differ between runs | the `steps:` line above names them; look for inputs that change each run |
-| `TRIAL FAILED: name = value: ...` | the design breaks at that value | fix the design for a value a person would reasonably pick, else narrow the range to just inside what works (rules 19, 31) |
-| `RANGE TOO WIDE: name works from A to B` | an end of the range fails | fix the design if a person would reasonably pick that value, else narrow the range to A to B; tell the person which ([rules](../rules.md) 19) |
+| `TRIAL FAILED: name = value: ...` | the design breaks at that value | fix the design for a value a person would reasonably pick, else narrow the range to inside what works (rules TEST-4, TEST-5) |
+| `RANGE TOO WIDE: name works from A to B` | an end of the range fails | fix the design if a person would reasonably pick that value, else narrow the range to A to B; tell the person which (rule [TEST-4](../../rules/testing.md)) |
 | `the ends stage failed, so ... did not run` | the test stopped early, on purpose | fix the failures above, then run `check` again |
-| `DID NOT COME BACK after name = value` | the trial lost a reference that stayed lost. `bodies:` names each body that moved, changed size, or was gone or renamed after the old values went back, even when the totals match | usually rule 23, 24 or 30 below |
+| `DID NOT COME BACK after name = value` | the trial lost a reference that stayed lost. `bodies:` names each body that moved, changed size, or was gone or renamed after the old values went back, even when the totals match | usually rule FUSION-27, FUSION-28 or FUSION-33 below |
 
 ### Messages from the library
 
@@ -354,7 +354,7 @@ done was saved.
 | --- | --- | --- |
 | `step X uses Y, but no step before it has that key` | a typo in `uses`, or Y comes later in `describe()` | fix the name or the order |
 | `step X is used twice` | two steps have the same key | give one a new key |
-| `favorite X = ... is a formula` | MakerWorld's Customize shows only plain values | give the numbers their own parameter and make the favorite plain |
+| `favorite X = ... is a formula` | a customizer shows only plain values | give the numbers their own parameter and make the favorite plain |
 | `Fusion refused parameter X ... the name may be taken by a function` | the name clashes with one of Fusion's functions, like `floor` | rename the parameter |
 | `parameter X can't change its unit` | something uses it, and the API can't change a unit | use a new name |
 | `parameter X can't be renamed to Y: the design already has both` | both names exist | ask the person which to delete by hand |
@@ -372,25 +372,25 @@ done was saved.
 | `parameter X: the range A to B is not a whole number of S steps` | the step doesn't fit the range | change the step or an end |
 | `parameter X = V is not one of the range's values` | the value is outside the range or between steps | move the value, or widen the range |
 | `the parameter test has no test X` | a typo in `tests=` or the mode | use ends, steps, extremes or random |
-| `X: the sketch has N profiles and no profile= was given` | the step takes the first profile, and which one is first can change when a value changes | pass `profile=` that picks by a point inside or by area ([rules](../rules.md) 13) |
-| `parameter X: nothing in the design uses it` | no feature or sketch dimension uses it, even through other parameters; Python may read its value, but Fusion never does | use it in a feature or dimension, or drop it. A favorite gets "its Customize slider does nothing" ([rules](../rules.md) 9) |
+| `X: the sketch has N profiles and no profile= was given` | the step takes the first profile, and which one is first can change when a value changes | pass `profile=` that picks by a point inside or by area (rule [FUSION-18](../rules.md)) |
+| `parameter X: nothing in the design uses it` | no feature or sketch dimension uses it, even through other parameters; Python may read its value, but Fusion never does | use it in a feature or dimension, or drop it. A favorite gets "its slider in a customizer does nothing" (rule [DESIGN-7](../../rules/design.md)) |
 | `X: over its time limit of N s` | the step, or a `slow(..., seconds=N)` stretch, took longer than its limit | make it faster ([rules](../rules.md#speed) § Speed); only if that can't be done, give it more with `b.allow(seconds, why)` or a higher `seconds=` |
 | `allow(N): say why the steps need the extra time` | `b.allow` without a reason | say what makes the step slow |
 | `allow(N): every step already gets 2 s` | `b.allow` with no more than the default | drop the `allow` |
-| `FREE PARTS, neither grounded nor joined` | a part isn't grounded and no joint, as-built joint or rigid group holds it to a grounded part or its own component, so a drag moves it | ground one base part with `b.ground()` and join the rest ([rules](../rules.md) 12). `b.free_parts()` gives the list |
+| `FREE PARTS, neither grounded nor joined` | a part isn't grounded and no joint, as-built joint or rigid group holds it to a grounded part or its own component, so a drag moves it | ground one base part with `b.ground()` and join the rest (rule [FUSION-17](../rules.md)). `b.free_parts()` gives the list |
 | `the design's units are not mm` | a bare number in an expression is read in the design's units | set mm at the start of `describe()`, as the template does |
 
 ### Messages from Fusion
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| `No target body` on a pattern | the pattern's first copy misses every body | cut the pattern out of a big sheet body first (rule 21) |
-| `All tool bodies are lost` | a later cut split a tool body in two | make the tool bigger than the part (rule 23) |
-| a combine or chamfer breaks, or picks the wrong edge, when a count changes | a list of bodies or edges that grows with a parameter | pattern the feature and combine one fixed body (rule 24) |
-| a round or chamfer loses its edges when a cut changes | it comes after the cut that changes | put edge features before such cuts (rule 30) |
-| bodies named `Name (2)` | a cut split the part | use the biggest, report the rest as loose pieces (rule 25) |
-| `multiple target` errors after many renames | editing in place can't match the steps | run `clean` (rule 27) |
-| a sketch takes minutes, or holes come out solid | many overlapping copies in one sketch | draw one copy and pattern it in 3D (rule 29) |
+| `No target body` on a pattern | the pattern's first copy misses every body | cut the pattern out of a big sheet body first (rule FUSION-25) |
+| `All tool bodies are lost` | a later cut split a tool body in two | make the tool bigger than the part (rule FUSION-27) |
+| a combine or chamfer breaks, or picks the wrong edge, when a count changes | a list of bodies or edges that grows with a parameter | pattern the feature and combine one fixed body (rule FUSION-28) |
+| a round or chamfer loses its edges when a cut changes | it comes after the cut that changes | put edge features before such cuts (rule FUSION-33) |
+| bodies named `Name (2)` | a cut split the part | use the biggest, report the rest as loose pieces (rule FUSION-29) |
+| `multiple target` errors after many renames | editing in place can't match the steps | run `clean` (rule FUSION-31) |
+| a sketch takes minutes, or holes come out solid | many overlapping copies in one sketch | draw one copy and pattern it in 3D (rule FUSION-32) |
 
 ### Messages from the tools
 
@@ -428,7 +428,7 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
    key counts too: `saved` deletes the old step only at the end, so the marker first computes it once
    more, on top of the new one. On the suspension bridge, two old one-way truss rows left in behind one new
    symmetric row held Fusion at full CPU for over half an hour. Suggest `clean` for that; a clean run
-   deletes hand edits, so ask first ([rules.md](../rules.md) rule 4).
+   deletes hand edits, so ask first ([fusion/rules.md](../rules.md) rule FUSION-12).
 4. **Library methods, not custom steps.** A step written inside a design script has no test, and the
    next design copies it. Put it in the library instead ([Adding a step type](#adding-a-step-type)).
 5. **One copy of each helper.** Before copying a function from another design script, move it into
@@ -440,19 +440,19 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
    Those timings are for the script's calls. For how long Fusion takes to recompute each feature,
    `adsk.core.Application.get().executeTextCommand('fusion.DumpFeaturesByComputeTime')` returns one line
    per feature: design, feature, seconds, health.
-7. **Keep the reruns small.** Small sketches (fusion/rules.md rule 14) and exact `uses` lists, so a change
+7. **Keep the reruns small.** Small sketches (rule FUSION-19) and exact `uses` lists, so a change
    reruns only the steps that depend on it.
    A sketch with many lines and dimensions draws faster inside `with deferred(s):`, which holds
    Fusion's solve and profiles until the block ends. 60 dimensioned rectangles drew 2.7 times faster,
    with the same profiles. Read nothing inside the block that needs the solve, like
    profiles or where a point moved to.
 8. **Ask for the screen once.** Full control and keep-awake at the start of the session, held to the end
-   (fusion/rules.md rule 5). The runner needs neither to run a script; they are for clicks and checks in
+   (rule FUSION-14). The runner needs neither to run a script; they are for clicks and checks in
    Fusion's window.
 9. **Fix older scripts when you next touch them.** Scripts written before the checks can fail them, some with
    dozens of problems. Fix them on their next iteration, or pass
    `--no-check` for a one-off rerun.
-10. **Make patterns cheap** (fusion/rules.md rule 32). Pattern the feature, not sketch geometry or bodies
+10. **Make patterns cheap** (rule FUSION-34). Pattern the feature, not sketch geometry or bodies
     a combine then uses. Two rows out from the middle, one each way, become one symmetric pattern: on
     the suspension bridge that took a 295 s row to 0.1 s. Try `compute='identical'` on a slow pattern
     and keep it only if the volume and face count match Adjust's; it cut the floor ribs from 11.7 s to

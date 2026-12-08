@@ -230,7 +230,7 @@ def describe(b, v):
     b.rect_pattern('rp', 'Rect pattern adjust', lambda: [b.body('rp_src')], comp.xConstructionAxis, '2', '1 cm',
                    comp.yConstructionAxis, '1', '1 cm', adjust=v['rp_adjust'], uses=['rp_src'])
 
-    # Patterns of a feature, not bodies (fusion/rules.md rule 32): a row of holes with a compute option,
+    # Patterns of a feature, not bodies (rule FUSION-34): a row of holes with a compute option,
     # and a symmetric circular row, whose angle covers both sides.
     block('cp', 'Compute plate', (40, 0, 0), (46, 2, 0), '0.5 cm')
     b.extrude('cp_hole', 'Compute hole', b.sketch('cp_hole_sk', 'Compute hole sketch', lambda: xy, circle(41, 1, 0, 0.2)),

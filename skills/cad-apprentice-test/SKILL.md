@@ -14,7 +14,7 @@ In the kit folder:
 
 1. `README.md` § Testing your design: what the test does and how the person asks for it.
 2. `fusion/lib/README.md` § The parameter test: ranges, the stages, and the modes that pick them.
-3. `fusion/rules.md`, before you change the design. Follow it.
+3. `rules/testing.md` and `fusion/rules.md`, before you change the design. Follow them.
 
 ## Run it
 

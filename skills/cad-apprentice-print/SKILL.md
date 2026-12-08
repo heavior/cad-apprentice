@@ -8,7 +8,8 @@ description: Get a finished cad-apprentice design in Autodesk Fusion (Fusion 360
 Find the kit as the cad-apprentice skill's [Find the kit](../cad-apprentice/SKILL.md#find-the-kit)
 says. If it isn't set up yet, use the cad-apprentice-setup skill first.
 
-Read `3dprinting/rules.md` in the kit folder and follow it. In short:
+Read `rules/printing.md` (design for printing) and `3dprinting/rules.md` (the Bambu Studio steps) in
+the kit folder and follow them. In short:
 
 - **The person sees the design first.** Show pictures of the finished design and wait for their OK
   before any STL, `.3mf` or test-print offer. Both `.3mf` scripts refuse to run without

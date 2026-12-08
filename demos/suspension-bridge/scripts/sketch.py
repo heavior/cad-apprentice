@@ -3,7 +3,7 @@
 Run:
     uvx --with matplotlib python <kit>/demos/suspension-bridge/scripts/sketch.py
 
-Real sizes are in feet and elevations in feet above water, as in the project README. They are
+Real sizes are in feet and elevations in feet above water, as in the project's sources.md. They are
 scaled so the tower (pier top to saddle top) is TOWER_HEIGHT mm. Writes PNGs to sketches/.
 """
 from pathlib import Path
@@ -16,11 +16,11 @@ import numpy as np
 
 OUT = Path(__file__).resolve().parent.parent / "sketches"
 
-# The two Customize favorites (mm)
+# The two favorites (mm)
 TOWER_HEIGHT = 150.0
 ROAD_WIDTH = None                # None = true to scale (90 ft)
 
-# Real bridge (ft, elevations above water), README § The real bridge
+# Real bridge (ft, elevations above water), sources.md § The real bridge
 EL_PIER = 44.0
 EL_TOP = 746.0                   # saddle top
 EL_LEG_TOP = 727.0               # leg steel under the saddle (Plate IX, read)
@@ -35,7 +35,7 @@ HANGER_PITCH = 50.0
 CELL = 3.5
 CABLE_D = 36.375 / 12
 
-# Struts: (bottom, top) elevations, README § Strut heights (model column)
+# Struts: (bottom, top) elevations, sources.md § Strut heights (model column)
 STRUTS = [(706, 727), (600, 632), (488, 522), (376, 408)]
 ROAD_STRUT = (210, 225)
 MID_STRUT = (132, 144)

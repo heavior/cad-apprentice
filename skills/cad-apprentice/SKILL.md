@@ -54,9 +54,16 @@ In the kit folder, read in this order:
 1. `README.md`: what the kit does and how a design goes.
 2. `fusion/lib/README.md`, before you write or change any script: how a build script is built, every
    step type, how a run works and how to read a failed one.
-3. `fusion/rules.md`: the rules for every CAD job. Follow them. They cover working with the person,
-   sketches, parameters, the timeline, build scripts and running them.
-4. Once a design is approved for printing, use the cad-apprentice-print skill.
+3. `rules.md`: the index of the rules, the ones that win when two pull apart, and which file to
+   read for what.
+4. The shared rules, for every CAD job: `rules/basics.md`, `rules/design.md`, `rules/testing.md` and
+   `rules/project-doc.md`. Follow them. Add `rules/printing.md` only when the part will be 3D printed
+   (rule DESIGN-18 says to ask when that isn't settled).
+5. `fusion/rules.md`: the Fusion rules. Follow them. They cover speed, sketches, the timeline, build
+   scripts and running them.
+6. Picking up an existing design: its `README.md`, `decisions.md` and script first (rule DOC-7).
+7. Once a design is approved for printing, use the cad-apprentice-print skill. Before publishing it,
+   ask for a clean audit by the cad-apprentice-auditor agent (`rules/audit.md`).
 
 Give a project folder as a full path. Keep the person's design projects outside the kit folder.
 
@@ -84,7 +91,7 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 
 ## How a design goes
 
-Follow the workflow in the kit's README.md and fusion/rules.md:
+Follow the workflow in the kit's README.md and the rules:
 
 1. Show your understanding first: a picture of the idea and your questions, before any CAD.
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.

@@ -1,5 +1,5 @@
 # Parameter ranges: the values a plain-value parameter is meant to take, low to high in steps. The
-# parameter test tries them, and the same numbers are the slider limits on MakerWorld's Customize page.
+# parameter test tries them, and the same numbers are the favorites' slider limits in a customizer.
 # Plain Python, no Fusion, so test_ranges.py runs anywhere.
 import re
 

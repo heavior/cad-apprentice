@@ -6,7 +6,7 @@
 #   - one step key written twice in one function, where both can run (step() would stop: "used twice");
 #   - a key in uses= that no step in the script has: a typo, or a step that was renamed;
 #   - a chamfer after a round in one function, on one builder and component: the build-plate chamfer goes before the
-#     rounds (fusion/rules.md rule 11). A chamfer that isn't on the build plate says so in a
+#     rounds (rule PRINT-1). A chamfer that isn't on the build plate says so in a
 #     "# round-first-ok: <why>" comment on its line;
 #   - as a note, not a problem: a function passed to a step that reads a dict by a fixed key
 #     (lambda: g['width']), which the fingerprint can't see;
@@ -19,7 +19,7 @@
 import ast, collections, os, re, sys
 
 # Builder methods whose first argument is the key of a new step.
-# A method added to Builder goes here too, or its keys go unchecked (fusion/rules.md rule 17).
+# A method added to Builder goes here too, or its keys go unchecked (rule FUSION-22).
 STEPS = {'component', 'step', 'plane', 'sketch', 'extrude', 'combine', 'fillet', 'chamfer', 'base_body',
          'move', 'turn', 'copy', 'rect_pattern',
          'offset_plane', 'angled_plane', 'mid_plane', 'axis', 'point', 'revolve', 'sweep', 'pipe', 'loft', 'hole',
@@ -187,7 +187,7 @@ def check(path, known=()):
             for c, bc in found:
                 if c.func.attr == 'chamfer' and c.lineno > a.lineno and not _apart(ba, bc) and ROUND_FIRST not in lines[c.lineno - 1]:
                     problems.append('%s:%d: chamfer %s comes after the round on line %d. The build-plate chamfer goes before '
-                                    'the rounds (fusion/rules.md rule 11); if this one isn\'t on the build plate, say so in a '
+                                    'the rounds (rule PRINT-1); if this one isn\'t on the build plate, say so in a '
                                     '"%s <why>" comment' % (path, c.lineno, ast.unparse(c.args[0]), a.lineno, ROUND_FIRST))
                     break
 

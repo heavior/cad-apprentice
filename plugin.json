@@ -53,13 +53,13 @@
               "description": "Sketches that survive changes",
               "prompt": "My Fusion sketch breaks whenever I change a dimension. How should I set up sketches so the design survives changes?",
               "tools_triggered": "search_design_rules",
-              "expected_behavior": "Finds Fusion rule 13 (a sketch is fully constrained and says what matters) and rule 26 (sketch from what's already there), explains them in plain words and gives their GitHub links."
+              "expected_behavior": "Finds Fusion rule FUSION-18 (a sketch is fully constrained and says what matters) and rule FUSION-30 (sketch from what's already there), explains them in plain words and gives their GitHub links."
             },
             {
               "description": "A fillet that fails after a change",
               "prompt": "In Fusion, my fillet fails every time I change a parameter. What do the CAD Apprentice rules say?",
               "tools_triggered": "search_design_rules",
-              "expected_behavior": "Finds Fusion rule 30 (edge features before the cuts that change) and rule 19 (give every value a range and test across it), suggests moving the fillet before the cut that changes, with links."
+              "expected_behavior": "Finds Fusion rule FUSION-33 (edge features before the cuts that change), suggests moving the fillet before the cut that changes, with links."
             },
             {
               "description": "Getting a part ready to print",

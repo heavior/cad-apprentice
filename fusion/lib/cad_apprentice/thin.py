@@ -1,5 +1,5 @@
 # Parts that may print thinner than one line of the nozzle. Sizes set as shares of a parent part
-# (fusion/rules.md rule 9) can end up very small on a small model. That can be fine, so this only
+# (rule DESIGN-4) can end up tiny on a small model. That can be fine, so this only
 # reports: it never fails a build or a trial. The checks are plain Python, so test_thin.py runs anywhere.
 
 NOZZLE_MM = 0.4  # one line of a 0.4 mm nozzle

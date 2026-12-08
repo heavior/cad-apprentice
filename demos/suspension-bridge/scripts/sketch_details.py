@@ -15,7 +15,7 @@ from sketch import (CELL, DECK_W, DIM, EL_ROAD_TOWER, GHOST, INK, OUT, S, SPACIN
 LIGHT = "#e8836f"                # lit face of a flute
 DARK = "#8e2a1e"                 # shaded face
 
-# Detail sizes (mm). Sources in the README, § Detail sources.
+# Detail sizes (mm). Sources in sources.md, § Detail sizes.
 FLUTE_PITCH = 1.3                # 1:400 model, read: 4.8 mm there
 FLUTE_DEPTH = 0.4                # a design choice: deep enough to print, shallow enough to stay strong
 LEDGE_H = 0.6                    # strut frame ledges, top and bottom; a design choice

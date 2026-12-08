@@ -27,10 +27,10 @@ MAKE_STL = False
 New = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
 Z = (0, 0, 1)
 
-# (name, expression, unit, comment, favorite, (low, high, step)). Favorites show in MakerWorld's
-# Customize and must be plain values, never formulas. Every size the design uses is a parameter here.
+# (name, expression, unit, comment, favorite, (low, high, step)). Favorites are the model's
+# controls in a customizer and must be plain values, never formulas. Every size the design uses is a parameter here.
 # Every plain value gets a range: the values it is meant to take, guessed on the wide side and offered
-# to the person for review (fusion/rules.md rule 19). The parameter test tries them, and they are the
+# to the person for review (rule TEST-4). The parameter test tries them, and they are the
 # favorites' slider limits. A formula gets None.
 PARAMS = [
     ('block_width', '40 mm', 'mm', 'block size along X', True, ('20 mm', '80 mm', '5 mm')),
@@ -38,7 +38,7 @@ PARAMS = [
     ('block_height', '10 mm', 'mm', 'block height', False, ('5 mm', '30 mm', '5 mm')),
     ('block_round_radius', '2 mm', 'mm', 'round on the top edges', False, ('0.5 mm', '4 mm', '0.5 mm')),
 ]
-# The favorites in the order Customize shows them.
+# The favorites in the order a customizer shows them.
 FAV_ORDER = [p[0] for p in PARAMS if p[4]]
 
 
@@ -140,7 +140,7 @@ def build(context, made):
         if MODE in ('saved', 'check', 'clean'):
             b.save(SAVE_NOTE)
         elif MODE == 'new':
-            # A first build is saved as a new design (fusion/rules.md rule 4).
+            # A first build is saved as a new design (rule FUSION-11).
             with cad_apprentice.slow(out, 'save as %s' % SAVED_DOC):
                 doc.saveAs(SAVED_DOC, app.data.activeProject.rootFolder, 'Built by the %s script.' % NAME, '')
             out.append('saved as %s in %s' % (SAVED_DOC, app.data.activeProject.name))

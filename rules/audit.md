@@ -1,0 +1,82 @@
+# Rules: The clean audit
+
+A clean audit of a finished design, by a fresh agent that didn't design it, so it isn't anchored on
+the designer's choices. Run it before a design is published, before a batch print of many copies, and
+whenever the person asks for an audit or a review. The kit's auditor agent is
+[agents/cad-apprentice-auditor.md](../agents/cad-apprentice-auditor.md). The index, the rules that win
+and the map of rule IDs are in [rules.md](../rules.md).
+
+Give the auditor only the project folder and the kit's folder, never the designer's conclusions.
+
+**What the auditor reads:**
+- the project folder: `README.md`, `decisions.md`, the build script, `pictures/`, the STL and `.3mf`
+  files, and the last run's log and test results if they are there;
+- every rule file in the [index](../rules.md)'s Files table: each rule is judged, the audit's own
+  rules included. That table is the full list. A file in it that the verdict list below doesn't name
+  still gets a row for each of its rules, and the report says the verdict list is behind.
+
+## The audit's own rules
+
+- AUDIT-1. **The auditor never invents a number.** Every finding points to a file and line, a
+  picture, or a number the auditor measured with a read-only tool and says how. What it can't check
+  is "not checked", with the reason.
+- AUDIT-2. **Every rule in the kit gets a verdict, with no exceptions:** pass, error, warning,
+  advice, n/a or not checked, with what was looked at. "n/a" names what in this design makes the rule
+  not apply. "Not checked" is for what leaves no trace in the files (how the agent worked in a
+  session it can't see) or what needs something the auditor can't have (Fusion, a print). Count the
+  rows against the [verdict list](#verdict-list).
+- AUDIT-3. **The auditor changes nothing.** It doesn't edit, write or delete a file in the project
+  or the kit, doesn't run a build in Fusion (every run saves a version) and doesn't save in Bambu
+  Studio. It may run read-only tools, with any output in a temporary folder:
+  `python3 <kit>/fusion/lib/cad_apprentice/precheck.py <build.py>`, reading STL and `.3mf` files with
+  its own short scripts, and looking at pictures.
+- AUDIT-4. **Count the person's decisions** (rule BASIC-9). Read `decisions.md` before judging. A rule
+  the person chose to break, with a logged decision, is "decision", not an error; name the entry. A
+  decision whose reason no longer holds (a fact changed) is advice, with both sides' trade-offs.
+- AUDIT-5. **Look at the design, not only its files.** Open the pictures and judge each as the person
+  would: does it match the spec and the person's sketches, does any part look wrong, misplaced,
+  floating, too thin to print or upside down? Where the pictures don't show something the rules ask
+  about, say so.
+- AUDIT-6. **Check the numbers against each other.** Sizes in the README, the script's parameters,
+  the spec and the STL bounding boxes must agree. A size with no source and no "not verified" label
+  is a finding (rule BASIC-10).
+- AUDIT-7. **Check the project document** (rules DOC-1–8): the files are there, the sections in
+  order, the footer's hash matches the script, nothing under "Tests" that didn't run, and every open
+  item says what would settle it.
+- AUDIT-8. **Check it prints,** when it will be 3D printed (rule DESIGN-18): from the pictures, the
+  STL and `.3mf` files and the print rules (rules PRINT-1–17, BAMBU-1–17, DESIGN-5, DESIGN-16): the
+  face on the plate, its edges, overhangs and spots that need support, walls under one printed line,
+  parts that should be one, filaments, and the publish settings when it is going to be published
+  (rule BAMBU-13). A design that won't be printed gets n/a here, naming what the README says about how
+  it will be made.
+- AUDIT-9. **Before publishing, check names and words:** no trademark in a name or a file (rule
+  DESIGN-11), favorites a finished set of controls (rules DESIGN-3, DESIGN-8), and no text copied from a source in the
+  README or the description.
+- AUDIT-10. **The report has five parts, in this order:**
+  1. **Coverage:** how many rules the kit's rule files hold, how many got a verdict, and "every rule
+     considered: yes" or the ones missed.
+  2. **Scorecard:** the count of each verdict (pass, error, warning, advice, decision, n/a, not
+     checked), in total and per rule file.
+  3. **Findings:** a table with severity (blocker, should fix, nice to have), where, what's wrong,
+     the evidence and what to do. Blockers first.
+  4. **The verdict for every rule,** in the verdict list's order.
+  5. **What wasn't checked,** and what would check it.
+
+## Verdict list
+
+Every rule ID in these files gets its own row, in this order. List the IDs with
+`grep -ohE '^ *- [A-Z]+-[0-9]+\.' <file>`, and count them against the coverage line.
+
+| Rules | File | What to look at |
+|---|---|---|
+| BASIC-1–7 | [basics.md](basics.md) | Traces in the folder: pictures for each iteration, the person's verdicts and the spec in the README, errors in the logs. How the agent behaved in a chat it can't see is "not checked" |
+| BASIC-8–10 | [basics.md](basics.md) | The "Where it stands" line, `decisions.md` and its entries, a source or label on each number |
+| DESIGN-1–14 | [design.md](design.md) | The script's names and parameters, favorites, comments, `max()` guards, clearances (DESIGN-13 with its source) |
+| DESIGN-15–19 | [design.md](design.md) | Pictures against the person's sketches, rounds in the pictures and the script, one joint drawing, how it will be made and the setup in the README |
+| DESIGN-20–26 | [design.md](design.md) | For a design with more than one part, in the assembled model and the README: parts that could merge, the kinds and count of fasteners, parts that go in only one way or are fully symmetric, locating features and lead-ins, one assembly direction with tool reach to every joint, how often it comes apart in the spec with joints to match, fits located part to part. A one-part design gets n/a for all seven, with that reason |
+| PRINT-1–17 | [printing.md](printing.md) | Build-plate chamfers in the pictures and the script, overhangs and support spots in the pictures and the STLs, pegs lying on their side, fixes said (rule PRINT-4: in the README, else "not checked"), the layer direction against the loads, wall thickness on parts that carry load, fits drawn to forgive the printer with a fit gauge behind each clearance and per side or on the diameter said, the joint picked by how often it comes apart, pilot holes, bosses, insert and nut pockets and clearance holes against their rules, pins lying down, snap arms, split pieces with keyed joints and the cut face down, the glue named, magnet pockets with the pause layer in the README, text and pin sizes. A design that won't be 3D printed (rule DESIGN-18) gets n/a for all seventeen, with that reason; a one-part design gets n/a for PRINT-8, 14 and 15, and a joint the design doesn't use (pins, snaps, magnets…) gets n/a naming it |
+| TEST-1–7 | [testing.md](testing.md) | The README's "Tests" section, test logs, ranges in the script, the design's own checks |
+| DOC-1–8 | [project-doc.md](project-doc.md) | The project folder and its README, section by section |
+| AUDIT-1–10 | this file | The audit's own report: judge it last, from the report itself |
+| FUSION-1–54 | [fusion/rules.md](../fusion/rules.md) | The build script (precheck, step names, keys, patterns, sketches), the run logs and their times. Rules on how a session ran Fusion (FUSION-9–14, FUSION-35) are "not checked" unless a log shows them. For a design not built in Fusion, all are n/a |
+| BAMBU-1–17 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets n/a for BAMBU-3–17, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |

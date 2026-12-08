@@ -5,7 +5,7 @@ ready for 3D printing. You ask, it builds and shows you pictures, you say what t
 after iteration, until you approve.
 
 It is a skill for AI agents, with a Python library and a set of rules, listed in [What's in it](#whats-in-it). The
-agent's rules are in [fusion/rules.md](fusion/rules.md).
+agent's rules start at [rules.md](rules.md), the index.
 
 **Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported steps](#supported-steps) · [Known limits](#known-limits) ·
@@ -32,7 +32,7 @@ agent's rules are in [fusion/rules.md](fusion/rules.md).
 - **Fully constrained sketches.** Every sketch is fully constrained. Constraints tie sketch objects
   to each other where they can.
 - **Best practices.** The rules say how to build features that survive parameter changes, print
-  well and recompute fast in Fusion ([fusion/rules.md](fusion/rules.md)).
+  well and recompute fast in Fusion ([rules.md](rules.md)).
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design builds with no warnings. Each value is set, checked and put back, with no rebuild
   ([Testing your design](#testing-your-design)).
@@ -218,8 +218,11 @@ the [project README](demos/suspension-bridge/README.md).
 | Part | What it gives the agent | Where |
 | --- | --- | --- |
 | The library | builds the design from a script on the first run and updates it step by step on later runs ("upsert": update a step if it exists, insert it if it doesn't); names everything, saves versions, checks every feature | [fusion/lib/cad_apprentice/](fusion/lib/cad_apprentice/) |
+| Rules for any design | the index and the rules that win, working with you, names and parameters, testing, the project document, the clean audit; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/) |
 | Rules for designing in Fusion | Working with you, sketches, parameters, the timeline, best practices from Autodesk and its forums, lessons from designs that broke | [fusion/rules.md](fusion/rules.md) |
-| Rules for 3D print prep | which parts to print, STLs, a filament for each, the Bambu Studio project | [3dprinting/rules.md](3dprinting/rules.md) |
+| Rules for designing for 3D printing | edges on the build plate, overhangs and supports, print problems the agent fixes itself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text; read only for a part that will be printed | [rules/printing.md](rules/printing.md) |
+| Rules for Bambu Studio print prep | which parts to print, STLs, a filament for each, the Bambu Studio project | [3dprinting/rules.md](3dprinting/rules.md) |
+| Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md) |
 | Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
@@ -254,7 +257,7 @@ Bambu Studio.
 - **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
   the same plastic in another color, with no split part.
 
-The agent's steps are in [3dprinting/rules.md](3dprinting/rules.md).
+The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/rules.md](3dprinting/rules.md).
 
 ## Supported steps
 
@@ -280,7 +283,7 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
   the next run that changes something saves one extra restore point.
 - **Split tool bodies:** when a cut splits a Combine's tool body into pieces, the Combine breaks for
   good once a parameter changes the pieces. Putting the value back doesn't heal it.
-  [Rules 22 and 23](fusion/rules.md) say how to keep tools whole.
+  [Rules FUSION-26 and FUSION-27](fusion/rules.md) say how to keep tools whole.
 - **Big updates are slow.** Editing most steps of a big design in place takes longer than a
   rebuild. Use `clean` mode for those iterations.
 - **Tested on a Mac only.** Nothing here was run on Windows yet.
@@ -291,8 +294,8 @@ Each parameter that is a plain value, not a formula, gets a range and a step in 
 the lowest and highest values it is meant to take, and how far apart the values are. The agent
 guesses each range when it makes the parameter, on the wide side, and keeps working. When the
 iteration is ready, it shows you the new ranges to review. Set a range yourself if you need the
-design to reach certain values. The same ranges and steps are the slider limits on MakerWorld's
-Customize page.
+design to reach certain values. The same ranges and steps are the slider limits in a customizer
+that resizes the finished model.
 
 The parameter test sets parameters to values from their ranges and checks that the design still
 builds with no errors or warnings. Then it puts the values back and checks the design comes back

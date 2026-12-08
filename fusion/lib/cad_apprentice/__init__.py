@@ -567,7 +567,7 @@ def _collection(items):
 # adjust=True. Gives the Fusion value (None leaves Fusion's own, which is Adjust in the API), what goes
 # in the spec and the fixed record. A step that names neither keeps the spec and record it had, so
 # designs built before compute= are not made again. A new compute makes the feature again: Fusion
-# may ignore a change to it on an existing one (fusion/rules.md rule 32).
+# may ignore a change to it on an existing one (rule FUSION-34).
 _COMPUTE = {'identical': 'IdenticalPatternCompute', 'optimized': 'OptimizedPatternCompute', 'adjust': 'AdjustPatternCompute'}
 
 
@@ -844,7 +844,7 @@ class Builder:
         return bodies.item(i)
 
     # Named parameters. A value changed by hand since the last run is kept. A favorite is one people
-    # tune (MakerWorld's Customize shows only favorites), so it must be a plain value, not a formula.
+    # tune (a customizer shows only favorites), so it must be a plain value, not a formula.
     def param(self, name, expr, unit, comment='', favorite=False, was=None, range=None, step=None):
         # was: the parameter's old name, or a list of them (oldest first) after several renames. It is
         # renamed in place, so its value and everything that uses it carry over; Fusion rewrites the
@@ -1904,7 +1904,7 @@ class Builder:
     # for copies that land differently (one runs off an edge, hits a hole or joins another body). In
     # Autodesk's 3x3 pattern of a join, Optimized made 3 columns and Identical left 8 of 9 as separate
     # bodies. symmetric: the n1 copies spread both ways along axis1, centered on the original (3 copies
-    # d1 apart sit at -d1, 0, +d1), so one pattern of 2n - 1 replaces a row each way. fusion/rules.md rule 32.
+    # d1 apart sit at -d1, 0, +d1), so one pattern of 2n - 1 replaces a row each way. Rule FUSION-34.
     def rect_pattern(self, key, name, bodies, axis1, n1, d1, axis2, n2, d2, symmetric=False, adjust=False, compute=None, spec=(), uses=()):
         rp = self.comp.features.rectangularPatternFeatures
         how, how_said, how_fixed = _compute(compute, adjust)
@@ -2478,7 +2478,7 @@ class Builder:
             self.log.append('parameter %s is no longer in the script, but something still uses it' % n)
 
     # The script's parameters that no feature or sketch dimension uses, directly or through other
-    # parameters, as (name, is a favorite). One only Python reads is among them (fusion/rules.md rule 9).
+    # parameters, as (name, is a favorite). One only Python reads is among them (rule DESIGN-7).
     def _unused_params(self):
         ups = self.des.userParameters
         used = {}
@@ -2597,7 +2597,7 @@ class Builder:
                       for s in c.sketches if _attr(s, 'key') and s.healthState != Healthy]
 
     # Grounds a part where it is, so it can't be dragged. One base part per design; join the rest to it
-    # (fusion/rules.md rule 12). occ is an occurrence, or a function that finds it. Grounding is not a
+    # (rule FUSION-17). occ is an occurrence, or a function that finds it. Grounding is not a
     # timeline step, so it has no key; a part ungrounded by hand is grounded again. While the marker
     # is rolled back, as it is partway through a rerun, Fusion reads a grounded part as not grounded,
     # so the marker goes to the end first: else every rerun said it grounded the part again.
@@ -2655,7 +2655,7 @@ class Builder:
         return [s.name for c in self.des.allComponents for s in c.sketches if _attr(s, 'key') and not s.isFullyConstrained]
 
     # The first profile, for a step given no profile=. Which profile is first can change when a value
-    # changes, so a sketch with more than one says so, once per step (fusion/rules.md rule 13).
+    # changes, so a sketch with more than one says so, once per step (rule FUSION-18).
     def _first_profile(self, s, name):
         if s.profiles.count > 1 and name not in self.profile_warned:
             self.profile_warned.append(name)
@@ -2680,7 +2680,7 @@ class Builder:
         bodies = [x for c in self.des.allComponents for x in c.bRepBodies]
         return (round(sum(x.volume for x in bodies) * 1000, 1), len(bodies), sum(x.faces.count for x in bodies))
 
-    # The parameter test (README § Testing your design, fusion/rules.md rule 19). Each trial sets
+    # The parameter test (README § Testing your design, rule TEST-4). Each trial sets
     # parameters and lets Fusion recompute. A new error or warning, a sketch that is no longer fully
     # constrained, a value Fusion refuses, or a problem from more(des) fails the trial. Then the old
     # values go back, and the design must come back the same: no new error, and size(des) as before.
@@ -3032,10 +3032,10 @@ class Builder:
         free = self.free_parts()
         if free:
             self.log.append('FREE PARTS, neither grounded nor joined, so they can be dragged out of place: %s. '
-                            'Ground one base part with b.ground and join the rest (fusion/rules.md rule 12)' % ', '.join(free))
+                            'Ground one base part with b.ground and join the rest (rule FUSION-17)' % ', '.join(free))
         for p, favorite in self._unused_params():
             self.log.append('parameter %s: nothing in the design uses it, so changing it does nothing and the parameter test proves nothing%s'
-                            % (p, '. It is a favorite, so its Customize slider does nothing' if favorite else ''))
+                            % (p, '. It is a favorite, so its slider in a customizer does nothing' if favorite else ''))
         # A bare number in an expression is read in the design's units, so '6' is 6 inches in an inch design.
         if self.des.unitsManager.distanceDisplayUnits != adsk.fusion.DistanceUnits.MillimeterDistanceUnits:
             self.log.append('the design\'s units are not mm, so a bare number in an expression is read in its units: '

@@ -1539,7 +1539,7 @@ def l3(S):
     S.standard(doc, des, v2, r2)
 
     # 2. The holes sit on the back edge and cut it into pieces, and the chamfer on that edge comes
-    # after them, so a count change makes new pieces. Hence fusion/rules.md rule 30: edge features
+    # after them, so a count change makes new pieces. Hence rule FUSION-33: edge features
     # before the cuts that change.
     order = [k for k in M.ORDER if k != 'chamfer']
     after = variant(hole_y='base_d', alt={'chamfer': 'edges'})

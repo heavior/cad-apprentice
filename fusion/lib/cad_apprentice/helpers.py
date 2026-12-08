@@ -249,7 +249,7 @@ def planes_off(des):
 
 def hide_sketches(des, out):
     # Every sketch hidden when the build ends. A sketch point far from the model makes Fusion zoom out to
-    # it (fusion/rules.md rule 14).
+    # it (rule FUSION-19).
     for c in des.allComponents:
         for s in c.sketches:
             s.isVisible = False
@@ -388,7 +388,7 @@ def wipe(doc, des, out, fav_order=(), old_names=None):
 
 
 def order_favorites(des, out, fav_order, old_names=None):
-    # A design keeps the order its parameters were first made in, and MakerWorld's Customize shows the
+    # A design keeps the order its parameters were first made in, and a customizer shows the
     # favorites in that order. With the timeline gone only other parameters use them, so each favorite,
     # in fav_order, is made again at the end with its current value (the person's, if they changed it), and the
     # parameters that used the old one are pointed at the new one. One still under its old_names name

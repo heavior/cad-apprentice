@@ -1,0 +1,135 @@
+# Rules: Design
+
+Every design, in any CAD tool: names, parameters, the favorites people tune, details, edges,
+fits, and parts that go together. Where a rule says how to do it in Fusion, that is the tool the kit supports now; the Fusion-only
+rules are in [fusion/rules.md](../fusion/rules.md). Design for 3D printing is in
+[printing.md](printing.md), read only when the part will be printed (rule DESIGN-18). The index, the
+rules that win and the map of rule IDs are in [rules.md](../rules.md).
+
+## Names
+
+- DESIGN-1. **Name everything.** Sketches, extrusions, fillets, bodies, components, and everything else
+  in the timeline get a name a person can read, like "Mouth corner round", not "Fillet3". Rename the
+  person's features only if they ask.
+
+## Parameters
+
+- DESIGN-2. **Use named parameters.** Thicknesses, dimensions, and angles are named parameters whenever
+  possible, not numbers typed into a feature.
+- DESIGN-3. **What people tune is a favorite, and a favorite is a plain value, never a formula.**
+  The favorites are the finished model's controls: a customizer (a tool that resizes the model from
+  its saved file, without running the script) shows only favorites, and a formula there doesn't
+  work. So a size like
+  `16 * step_h` gets its own count, `step_count = 16` (a favorite), and
+  `total_height = step_count * step_h` stays a formula. Fixed standards, like a thread pitch, are not
+  favorites. Use `b.param(..., favorite=True)`; a favorite with a formula stops the run before
+  anything changes.
+- DESIGN-4. **A detail scales with its parent; tune its share, not its size.** A curb is a share of the
+  slab it sits on, a flute a share of the strut it's cut in. Then a bigger tower doesn't keep tiny
+  fixed-mm details. Only the overall sizes the person picks (height, width, length, clearance) are in
+  mm.
+- DESIGN-5. **Watch for parts that get too thin, don't block them.** Shares times small parents can end
+  up thinner than the process makes well (for a 3D print, about one printed line: about 0.45 mm on a
+  0.4 mm nozzle; the log warns below 0.4 mm). That can be fine, so log it as a warning after each build and test trial, with
+  the thinnest size per trial, and don't fail the run.
+- DESIGN-6. **Keep a derived value off 0 with `max(1; …)`,** with the unit for a length
+  (`max(1 mm; …)`). A `min` cap does the same job at the top. Never clamp a value the person typed in.
+- DESIGN-7. **Every parameter is used.** `finish()` warns about any parameter no feature or sketch uses,
+  even through other parameters: changing it does nothing, so the parameter test proves nothing. A
+  favorite that only Python reads gets a louder warning, because its slider in a customizer does nothing.
+- DESIGN-8. **Make the favorites a finished set of controls from the start,** for whoever tunes the
+  final model: the person, someone they share it with, or a customizer. A customizer lists them as
+  they are, with no way to change it:
+  - **Order: most-used first.** It shows favorites in the order the design tool made them. So the build script
+    makes them in a fixed list: overall size first, then the other big parts, then small details,
+    then fits and clearances last. Add a new favorite at its place in that list, not at the end (`FAV_ORDER` in
+    the template's build.py).
+  - **Name: short plain words.** It shows the name as the label, underscores as spaces:
+    `tower_height`, `peg_fit`, not `tower_total_height_mm`. Unit and detail go in the comment, which
+    shows under it: write it for an outsider (what it changes, its unit, which way is tighter). Notes
+    for us (who measured it, when, why) go in code comments.
+  - Fixing either later means a clean rebuild that re-creates the favorites
+    (`cad_apprentice.order_favorites()` with `OLD_NAMES`) and every exported model file made again.
+- DESIGN-9. **Other names are long and say whose and what.** A name says which part or body it belongs
+  to and what it sets: `test_plate_pegs_length`, not `pegs`. Long is fine.
+- DESIGN-10. **Check the names as an outsider after each design iteration.** Dump the parameter table
+  (name, value, formula, comment) and have a fresh subagent, with no context, say which names it
+  can't explain. Rename those before calling the iteration done.
+- DESIGN-11. **No trademarks in names:** not in parameters, their comments, components, bodies,
+  features, the design, plates or print files. Name the thing, not the brand.
+- DESIGN-12. **When the person's words fit more than one parameter, name the one you'll change** in the
+  status line before building. "Height" can mean the whole part or one feature on it.
+- DESIGN-13. **Never guess a tolerance.** A fit's shrink, grow or clearance starts at 0, the true spec
+  size. Set any other amount only from a number the person gives or one a test piece measured.
+  If a fit seems to need slack, ask them how much. For a hole that takes a bought part (a screw,
+  insert, nut, pin or magnet), the spec size is the maker's or the standard's size; the model holds
+  it until a test piece picks (rule TEST-3), and the joining rules in printing.md only set the
+  range that test piece tries.
+- DESIGN-14. **A rename changes names, never values.** After renaming parameters, diff every value
+  against the old script. Once, a rename doubled a thickness and the person spotted it, not the
+  agent.
+
+## Shapes and edges
+
+- DESIGN-15. **Draw details the way the person's sketch draws them.** A hook, barb or tab copies the
+  shape in their sketch, not a generic shape of your own; and keep the part symmetric across its
+  depth unless they say otherwise. Once, a feature pushed to one face for easy printing broke both.
+- DESIGN-16. **Round the corners where it makes sense, inner ones too,** from the first build. An
+  outside corner gets the inside round plus the wall, so the wall stays even. Points meant to be
+  sharp stay sharp.
+- DESIGN-17. **One drawing per kind of joint.** Every part that joins another uses the same drawn joint,
+  test pieces included, so there is one fit to tune and one place to fix it.
+
+## How it's made, and the setup
+
+- DESIGN-18. **Ask how it will be made.** If the context or the person's notes don't settle it, ask
+  before the first design round: 3D printed, cut, milled, cast, bought, or for looks only. Only when
+  it will be 3D printed, read and follow [printing.md](printing.md) too; otherwise the print rules
+  stay out of the design and out of the talk. Write the answer in the project README's spec (rule
+  BASIC-8).
+- DESIGN-19. **Say the setup before the first line of a build script:** the units (mm), which face sits
+  down (on the build plate, for a print), where the origin is (a corner, the center of the base, a
+  hole) and which axis is up, and what makes it (for a print, the printer, nozzle and layer height).
+  Put it in the status line and in the project README's spec (rule BASIC-8). Model the part the way
+  it sits when it's made, when you can. A sketch the person draws on a picture then turns into
+  numbers without a guess about where zero is.
+
+## Parts that go together
+
+For a design with more than one part. Only when it will be 3D printed, the ways to join printed
+parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets) are in
+[printing.md](printing.md).
+
+- DESIGN-20. **Every part earns its place.** For each part ask four questions: does it move against
+  the part it touches, must it be a different material, must it be separate so something can go
+  in, come out or be serviced, and must it be separate to be made (it won't fit the printer, or it
+  prints stronger or without supports on its own, rules PRINT-5 and PRINT-14)? Four "no" answers:
+  offer to merge it into its neighbour, and say what that costs. Don't merge so far that a part gets hard to make or a part that wears can't be
+  swapped. Brackets, spacers, guides and standoffs often become features of the main part.
+- DESIGN-21. **Few fasteners, few kinds.** Where the load and the need to open it allow, a feature
+  (tab, hook, snap) holds instead of a screw. Where screws stay, use one size and one drive across
+  the design, with only the length changing, standard bought parts, and no loose washers. Screws
+  clamp; tabs, pins and slots set where a part sits.
+- DESIGN-22. **A part goes in only the right way.** Make it fully symmetric if its way round doesn't
+  matter, and clearly asymmetric if it does: a key, a pin off the center line, an uneven hole
+  pattern. No part that almost fits the wrong way, and no mirror pair where one part could serve
+  both sides. Where shape can't say which way, put a mark on the part (a raised or cut arrow or
+  number), not a sticker.
+- DESIGN-23. **A part finds its place before it is fastened.** Tabs, slots, pins or bosses locate it
+  and hold it there, so no one holds a part by hand while the next goes on, and no step lines up more
+  than two parts at once. Every entry gets a chamfer or lead-in so the parts find their way in.
+  One base part carries the locating features the others sit on.
+- DESIGN-24. **It goes together from one side.** Parts go in from one direction, best from the top,
+  in layers, without turning the whole thing over. Every screw, snap and glue joint can be reached
+  in the assembled model with the real tool, a straight line to it, and room for a hand. Check this
+  in the assembled model, not part by part. Write the order and the hardware (size, length, count)
+  in the project README (rule DOC-2).
+- DESIGN-25. **Ask how often it comes apart.** Never, a few times, or often, and whether it must open
+  without tools. Write the answer in the spec (rule BASIC-8); it picks the joints. Where it opens,
+  use joints that come apart again (screws, snaps); glue only what never opens. Parts that wear or
+  need service are reachable, and a cover goes on last. Show on the part how it opens (a slot for a
+  pry tool next to a snap).
+- DESIGN-26. **The loosest fit that works.** Keep a fit tight only where the function needs it.
+  Locate each part from the part it touches, not through a chain of parts, so small errors don't
+  add up. No adjusting at assembly: it fits by design. The fit's size itself still comes from the
+  person or a test piece (rule DESIGN-13).
