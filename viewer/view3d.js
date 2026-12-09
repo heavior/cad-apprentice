@@ -176,9 +176,15 @@ export class View3D {
 
   fit(animate = true) { this.lookAt(this.camera.quaternion.clone(), animate); }
 
-  lookAt(q, animate) {
+  // Fills the view with some parts (their 3D objects), keeping the way it looks at them.
+  fitTo(objs) {
+    const box = new THREE.Box3();
+    for (const o of objs) box.expandByObject(o);
+    if (!box.isEmpty()) this.lookAt(this.camera.quaternion.clone(), true, box);
+  }
+
+  lookAt(q, animate, box = this.visibleBox()) {
     if (!this.free()) return;
-    const box = this.visibleBox();
     const target = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
     let half = 50;
     if (!box.isEmpty()) {

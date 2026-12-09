@@ -118,12 +118,15 @@ it. Full guide: `viewer/README.md`.
 - **After each round,** the page reloads the changed parts by itself. Bring the panel back up when
   the person may have closed it: `preview_start` again is cheap (it reuses the running server). In
   the system browser, don't open a new tab each round.
-- **Name the parts** in `PROJECT_DIR/view.json` when the list in `stl/` isn't clear on its own: a
-  title, names, groups, colors and the key parameters. The tree copies the design's component
-  tree in Fusion, with no groups made up (`viewer/README.md`, "What the agent writes").
-- **Check placement before saying it's right:** a top view, Fit, the parts list folded; then zoom
-  on the part in question. Copies of one component that sit on top of each other were exported
-  from the component instead of each occurrence.
+- **Name the parts** in `PROJECT_DIR/view.json`: a title, names, groups, colors and the key
+  parameters. A design with components needs one, since its tree copies the component tree in
+  Fusion, with no groups made up. Loose STL files need one only when the list in `stl/` isn't
+  clear on its own; group them the way a person reads them best (`viewer/README.md`, "What the
+  agent writes").
+- **Check placement before saying it's right:** take a screenshot of a top view after Fit, with
+  the groups in the parts list folded; then zoom on the part in question. Copies of one component
+  that sit on top of each other were exported from the component: export each through its
+  occurrence.
 - **Wait for notes in the background:** right after opening the page, run
   `python3 <kit>/viewer/serve.py PROJECT_DIR --next-note` in a second background shell. It exits
   with the new notes' paths when the person clicks Done, which wakes you. Read each `.json` first:

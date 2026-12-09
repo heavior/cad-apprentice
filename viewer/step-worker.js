@@ -23,9 +23,9 @@ onmessage = async (e) => {
     if (!r.success) throw new Error('not a readable STEP file');
     const file = readFile(new TextDecoder('latin1').decode(bytes));
     const buffers = [];
-    const tree = (r.root.children ?? []).map((n) => build(n, null, r, file, buffers));
+    const tree = (r.root.children ?? []).map((n) => build(n, null, r, file, buffers)).filter(Boolean);
     if (!buffers.length) throw new Error('no shapes in the file');
-    postMessage({ tree }, buffers);
+    postMessage({ tree, board: file.board }, buffers);
   } catch (err) {
     postMessage({ error: err?.message ?? String(err) });
   }
@@ -54,7 +54,7 @@ function readFile(text) {
     const m = a.match(/^\s*'(?:[^']|'')*'\s*,\s*'((?:[^']|'')*)'\s*,\s*(?:'(?:[^']|'')*'|\$)\s*,\s*#(\d+)\s*,\s*#(\d+)/);
     if (!m) continue;
     if (!placed.has(m[2])) placed.set(m[2], []);
-    placed.get(m[2]).push([m[1].replace(/''/g, "'"), nameOf.get(m[3])]);
+    placed.get(m[2]).push([m[1].replace(/''/g, "'"), nameOf.get(m[3]), m[3]]);
   }
 
   // Colors set on faces and on whole solids.
@@ -106,8 +106,8 @@ function readFile(text) {
     const rep = repOf.get(pdsOf.get(pd));
     const own = rep ? solidsIn(rep).map((sd) => facesOf(sd).length) : [];
     const kids = [];
-    for (const [ref, name] of placed.get(pd) ?? []) {
-      const k = layout(pdOf.get(name), depth + 1);
+    for (const [ref, name, child] of placed.get(pd) ?? []) {
+      const k = layout(child, depth + 1);
       if (!k) return null;
       kids.push({ ref, name, ...k });
     }
@@ -115,6 +115,8 @@ function readFile(text) {
   };
 
   return {
+    // KiCad wrote the file: a board, its parts named for their footprints (the header's FILE_NAME).
+    board: /FILE_NAME\s*\([^;]*kicad/i.test(text.slice(0, 4000)),
     // A sub-assembly the library gave as one part: its meshes (indexes) dealt out to the parts
     // placed in it, as a tree shaped like the library's, or null when the solids don't match.
     split(product, meshes, faceCount) {
@@ -161,6 +163,9 @@ function build(node, ref, r, file, buffers) {
     const names = node.split ? kids.map((k) => k.ref) : file.names(node.name, kids.map((k) => k.name)) ?? [];
     out.children = kids.map((k, i) => build(node.split ? { ...k, split: true } : k, names[i] ?? null, r, file, buffers));
   }
+  if (out.children) out.children = out.children.filter(Boolean);
+  if (!out.children?.length) delete out.children;
+  if (!node.meshes?.length && !out.children) return null;      // an empty component: nothing to show
   if (node.meshes?.length) {
     const shape = merge(node.meshes.map((i) => r.meshes[i]), file.faceColors(node.name, node.meshes.map((i) => r.meshes[i])));
     buffers.push(...Object.values(shape).filter((v) => v?.buffer).map((v) => v.buffer));

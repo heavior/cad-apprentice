@@ -37,6 +37,15 @@ $('zup').onchange = (e) => {
   view.keepZUp = e.target.checked;
 };
 $('fit').onclick = () => view.fit();
+// Double-click a part to fill the view with it. A click then a drag isn't one: the drag turned the view.
+let downAt = [0, 0];
+view.canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+view.canvas.addEventListener('dblclick', (e) => {
+  if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  const r = view.canvas.getBoundingClientRect();
+  const h = view.hit(e.clientX - r.left, e.clientY - r.top);
+  if (h) view.fitTo([h.leaf.obj]);
+});
 $('iso').onclick = () => view.setLook(ISO);
 $('shot').onclick = openComments;
 $('fold-all').onclick = () => {
@@ -105,7 +114,8 @@ function apply(text) {
 
 // Fits the view to the parts once, when the first ones have loaded.
 function fitOnce() {
-  if (fitted || view.bounds.isEmpty() || [...parts.leaves.values()].some((l) => l.loading)) return;
+  // Not while a row is hovered: the parts in the view may be a hidden one shown by the hover.
+  if (fitted || parts.hotSet || view.bounds.isEmpty() || [...parts.leaves.values()].some((l) => l.loading)) return;
   view.fit(false);
   fitted = true;
 }

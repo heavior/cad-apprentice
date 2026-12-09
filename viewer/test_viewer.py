@@ -114,7 +114,7 @@ HELPERS = r'''() => {
   const leaf = (name) => [...viewer.parts.leaves.values()].find((l) => l.name === name);
   const onPage = (q, el) => { const r = el.getBoundingClientRect(); return [r.left + (q.x + 1) / 2 * r.width, r.top + (1 - q.y) / 2 * r.height]; };
   window.T = {
-    V, M, draw, leaf,
+    V, M, draw, leaf, Box: v.bounds.constructor,
     screen(p) { draw(); return onPage(new V(...p).project(v.camera), v.canvas); },     // page px of a world point
     ndc(p) { draw(); return new V(...p).project(v.camera).toArray(); },
     cubeSpot(p) { viewer.cube.frame(true); return onPage(new V(...p).project(viewer.cube.camera), viewer.cube.canvas); },
@@ -229,7 +229,7 @@ class Base(unittest.TestCase):
         fold = self.row(name).locator('.fold')
         if fold.text_content() == '▸':
             fold.click()
-            self.page.mouse.move(1000, 30)          # off the list: a row under the mouse paints its part red
+            self.page.mouse.move(1000, 30)          # off the list: a row under the mouse fades the other parts
 
     def assertNear(self, a, b, tol, msg=None):
         a, b = (a, b) if isinstance(a, (list, tuple)) else ([a], [b])
@@ -323,17 +323,61 @@ class PanelTest(Base):
         self.assertTrue(self.page.is_visible('#parts'))
         self.assertEqual(self.page.inner_text('#fold-all'), '▾')
 
-    def test_row_hover_paints_the_part_red(self):
+    def test_row_hover_fades_the_other_parts(self):
         self.open()
-        look = '() => { const [m, e] = T.leaf("%s").obj.children; return [m.material.color.getHex(), m.material.emissive.getHex(), e.material.color.getHex()]; }' % POST
-        before = self.ev(look)
+        look = '''(n) => { const [m, e] = T.leaf(n).obj.children;
+                    return [m.material.color.getHex(), m.material.opacity, m.material.transparent, e.material.opacity]; }'''
+        before = {n: self.ev(look, n) for n in (PLATE, POST)}
+        self.assertEqual(before[POST][1:], [1, False, 0.55])
         self.row(POST).hover()
-        self.assertEqual(self.ev(look), [0xff1a1a, 0x800000, 0x8a0000], 'red face, lit in shade, red edges')
+        self.assertEqual(self.ev(look, POST), before[POST], 'the hovered part keeps its own look')
+        self.assertEqual(self.ev(look, PLATE), [before[PLATE][0], 0.25, True, 0.15], 'the rest fades')
         self.page.mouse.move(1000, 30)
-        self.assertEqual(self.ev(look), before)
+        self.assertEqual({n: self.ev(look, n) for n in (PLATE, POST)}, before)
         self.row('Arm').hover()
-        self.assertEqual(self.ev('() => ["Bar", "Hook"].map((n) => T.leaf(n).obj.children[0].material.color.getHex())'),
-                         [0xff1a1a, 0xff1a1a])
+        self.assertEqual([self.ev(look, n)[1] for n in (BAR, HOOK, PLATE, POST)], [1, 1, 0.25, 0.25])
+
+    def test_hovering_a_hidden_part_shows_it_see_through(self):
+        self.open()
+        self.row('Arm').locator('.eye').click()
+        self.row('Arm').locator('.eye').click()          # the arm hidden
+        self.page.mouse.move(1000, 30)
+        look = '() => { const o = T.leaf("Bar").obj; return [o.visible, o.children[0].material.opacity]; }'
+        self.assertFalse(self.ev(look)[0])
+        self.row('Arm').hover()
+        self.assertEqual(self.ev(look), [True, 0.4])
+        self.page.mouse.move(1000, 30)
+        self.assertFalse(self.ev(look)[0])
+        self.row('Arm').hover()
+        self.row('Arm').locator('.eye').click()                       # shown, then hidden again with the mouse still there
+        self.row('Arm').locator('.eye').click()
+        self.row('Arm').locator('.eye').click()
+        self.assertEqual(self.ev('() => T.leaf("Bar").state'), 'hidden')
+        self.assertFalse(self.ev(look)[0], 'just hidden: gone at once')
+        self.assertEqual(self.ev('() => T.leaf("Bar").state'), 'hidden', 'hovering changes nothing for good')
+
+    def test_double_click_a_row_or_a_part_fills_the_view_with_it(self):
+        self.open()
+        center = '''(names) => { const b = new T.Box(); for (const n of names) b.expandByObject(T.leaf(n).obj);
+                     return b.getCenter(new T.V()).toArray(); }'''
+        start = self.state()
+        self.row(POST).locator('.name').dblclick()
+        self.wait_look()
+        s = self.state()
+        self.assertNear(s['target'], self.ev(center, [POST]), 0.01)
+        self.assertLess(s['half'], start['half'] * 0.9, 'zoomed in on the post')
+        self.page.click('#fit')
+        self.wait_look()
+        x, y = self.ev('() => T.screen([-20, 0, 50])')                    # the top of the post
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y).path', [x, y]), POST)
+        self.page.mouse.dblclick(x, y)
+        self.wait_look()
+        self.assertNear(self.state()['target'], self.ev(center, [POST]), 0.01)
+        self.page.click('#fit')
+        self.wait_look()
+        self.row('Arm').locator('.name').dblclick()                        # a group: all its parts
+        self.wait_look()
+        self.assertNear(self.state()['target'], self.ev(center, [BAR, HOOK]), 0.01)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -831,6 +875,24 @@ class StepTest(Base):
                           'Board / R_0603 / R3', 'Board / U1 · SOIC-8'])
         self.assertEqual([r['eye'] for r in self.rows() if r['name'] == 'Red board'], ['hidden'])
 
+    def test_hovering_a_hidden_step_file_reads_it_and_shows_it_see_through(self):
+        self.open()
+        read = '() => viewer.parts.files.get("Red board")'
+        self.row('Red board').hover()
+        self.page.mouse.move(1000, 30)                      # gone before the wait: a sweep down the list reads nothing
+        self.page.wait_for_timeout(700)
+        self.assertIsNone(self.ev(read))
+        self.row('Red board').hover()
+        pcb = '() => viewer.parts.leaves.get("Red board / PCB")?.obj?.visible === true'
+        self.until(pcb, timeout=30000)
+        look = '(p) => { const o = viewer.parts.leaves.get(p).obj; return [o.visible, o.children[0].material.opacity]; }'
+        self.assertEqual(self.ev(look, 'Red board / PCB'), [True, 0.4], 'read, then shown see-through')
+        self.assertEqual(self.ev(look, PLATE), [True, 0.25], "the list drawn again after the read kept the hover")
+        self.page.mouse.move(1000, 30)
+        self.assertFalse(self.ev(look, 'Red board / PCB')[0])
+        self.assertEqual(self.ev(look, PLATE), [True, 1])
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("Red board / PCB").state'), 'hidden')
+
     def test_colors_from_the_file(self):
         self.open()
         self.until('() => viewer.parts.leaves.has("Board / PCB")')
@@ -855,15 +917,16 @@ class StepTest(Base):
         self.assertNear(self.ev(WORLD_BOX, 'Arm / ' + BAR), [-5, -20, 48, 5, 30, 56], 1e-4)
         self.assertNear(self.ev('() => viewer.view.bounds.max.z'), 56, 1e-3)
 
-    def test_hover_paints_a_part_inside_red_then_gives_back_its_colors(self):
+    def test_hover_keeps_a_part_insides_colors_and_fades_its_neighbors(self):
         self.open()
         self.until('() => viewer.parts.leaves.get("Board / PCB")?.obj')
-        look = '() => { const m = viewer.parts.leaves.get("Board / PCB").obj.children[0].material; return [m.vertexColors, m.color.getHex()]; }'
+        look = '(p) => { const m = viewer.parts.leaves.get(p).obj.children[0].material; return [m.vertexColors, m.color.getHex(), m.opacity]; }'
         self.unfold('Board')
         self.row('PCB').hover()
-        self.assertEqual(self.ev(look), [False, 0xff1a1a])
+        self.assertEqual(self.ev(look, 'Board / PCB'), [True, 0xffffff, 1], "the file's own colors")
+        self.assertEqual(self.ev(look, 'Board / D1 · LED_5050')[2], 0.25)
         self.page.mouse.move(1000, 30)
-        self.assertEqual(self.ev(look), [True, 0xffffff], "the file's own colors again")
+        self.assertEqual(self.ev(look, 'Board / D1 · LED_5050')[2], 1)
 
     def test_hit_and_hover_name_a_part_inside(self):
         self.open()

@@ -9,7 +9,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
 const EDGE = 0x1d232a;
-const HOT = 0xff1a1a, HOT_GLOW = 0x800000, HOT_EDGE = 0x8a0000;   // a hovered part: red, lit even in shade
+const DIM = 0.25, DIM_EDGE = 0.15;     // while a row is hovered, every other part fades to this
 const NEXT = { shown: 'ghost', ghost: 'hidden', hidden: 'shown', mixed: 'shown' };
 const SAY = { shown: 'Shown', ghost: 'See-through', hidden: 'Hidden', mixed: 'Some shown' };
 const EYE = {
@@ -19,6 +19,7 @@ const EYE = {
 };
 EYE.mixed = EYE.ghost;
 
+const PEEK_WAIT = 400;                 // ms a row stays hovered before its hidden, unloaded parts load
 const BIG = 50 * 2 ** 20;              // bytes; serve.py's BIG_STL: a hidden part this big shows its size
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 const loader = new STLLoader();
@@ -44,7 +45,7 @@ function readStep(url) {
     const w = new Worker('step-worker.js');
     try {
       return await new Promise((ok, fail) => {
-        w.onmessage = (e) => (e.data.error ? fail(new Error(e.data.error)) : ok(e.data.tree));
+        w.onmessage = (e) => (e.data.error ? fail(new Error(e.data.error)) : ok(e.data));
         w.onerror = (e) => { e.preventDefault(); fail(new Error(e.message || 'the STEP reader stopped')); };
         w.postMessage(buf, [buf]);
       });
@@ -54,14 +55,15 @@ function readStep(url) {
   return job;
 }
 
-// A STEP file's tree as parts. A file with sub-assemblies comes from a CAD program: its tree stays
-// as the program has it, in its order, each part under its own name ("Wheel:1"). A flat file, as a
-// board's is, has no tree to follow, so it is grouped to read: parts placed more than once (R1,
-// R2…) in a folded group named for their model, the rest named "U1 · SOIC-8", sorted by name.
-function stepParts(nodes, color) {
+// A STEP file's tree as parts. A CAD program's file keeps its tree as the program has it, in its
+// order, each part under its own name ("Wheel:1"). A board's file (KiCad wrote it), or any flat
+// file, has no tree to follow, so it is grouped to read: parts placed more than once (R1, R2…) in a
+// folded group named for their model, the rest named "U1 · SOIC-8", sorted by name. A footprint
+// with parts of its own keeps them under it.
+function stepParts(nodes, color, board) {
   while (nodes.length === 1 && nodes[0].children && !nodes[0].ref) nodes = nodes[0].children;   // the file's top assembly is the part itself
   nodes = nodes.map(placement);
-  return nodes.some((n) => n.children) ? cadTree(nodes, color) : boardList(nodes, color);
+  return board || !nodes.some((n) => n.children) ? boardList(nodes, color) : cadTree(nodes, color);
 }
 
 // A placement and the unnamed wrappers under it, as one part; "=>[0:1:1:23]" is a label, not a name.
@@ -83,7 +85,7 @@ function boardList(nodes, color) {
   for (const n of nodes) if (n.ref) many.set(n.name, (many.get(n.name) ?? 0) + 1);
   const out = [], groups = new Map();
   for (const n of nodes) {
-    const part = { shape: n.shape, color };
+    const part = n.children ? { children: cadTree(n.children.map(placement), color) } : { shape: n.shape, color };
     if (n.ref && many.get(n.name) > 1) {
       if (!groups.has(n.name)) { groups.set(n.name, { name: n.name, children: [], fold: true }); out.push(groups.get(n.name)); }
       groups.get(n.name).children.push({ ...part, name: n.ref });
@@ -106,6 +108,13 @@ export class Parts {
   constructor(view, list, { changed }) {
     this.view = view;
     this.list = list;                  // the panel element the tree goes in
+    // A row made new under the mouse never hears it leave, and nor does the list then: the page does.
+    const off = () => { if (this.hotSet) { this.hotRow = null; this.hover([], false); } };
+    addEventListener('mousemove', (e) => {
+      this.mouse = list.contains(e.target) ? [e.clientX, e.clientY] : null;
+      if (!e.target.closest?.('.row')) off();
+    });
+    document.documentElement.addEventListener('mouseleave', () => { this.mouse = null; off(); });
     this.changed = changed;            // called after a mesh loads or a part's state changes
     this.tree = [];
     this.leaves = new Map();           // path → leaf
@@ -139,7 +148,7 @@ export class Parts {
           if (f?.tree) {           // read: a group of its parts, folded the first time
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
-            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
+            const node = { path, name, children: walk(stepParts(f.tree, color, f.board), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
@@ -183,7 +192,7 @@ export class Parts {
     for (const leaf of this.leaves.values()) if (leaf.path === path) leaf.loading = 'reading STEP…';
     this.draw();
     try {
-      f.tree = await readStep(`project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`);
+      ({ tree: f.tree, board: f.board } = await readStep(`project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`));
       f.v = v;
       f.error = null;
     } catch (e) {
@@ -196,7 +205,8 @@ export class Parts {
 
   // ----- meshes -----
   async load(leaf) {
-    if (leaf.state === 'hidden') return;
+    // A hidden part waits until it's shown, or until its row is hovered (if its file isn't too big).
+    if (leaf.state === 'hidden' && (!this.peeks(leaf) || leaf.size > BIG)) return;
     if (leaf.step) { if (leaf.v) this.read(leaf.path, leaf.step, leaf.v); else { leaf.error = 'File not found'; this.draw(); } return; }
     if (leaf.shape) {                  // a part of a STEP file that has been read
       if (leaf.meshV === leaf.v && leaf.obj) return;
@@ -271,34 +281,57 @@ export class Parts {
     leaf.obj = null;
   }
 
-  // Shown, see-through or hidden, and the hover color: solid red, so one part stands out among hundreds.
+  // Shown, see-through or hidden. While a row is hovered, its parts keep their own colors and every
+  // other part fades, so one part stands out among hundreds; a hidden one shows see-through.
   paint(leaf) {
     if (!leaf.obj) return;
     const [mesh, edges] = leaf.obj.children;
     const ghost = leaf.state === 'ghost';
-    leaf.obj.visible = leaf.state !== 'hidden';
-    mesh.material.vertexColors = leaf.vcol && !leaf.hot;
-    mesh.material.color.setHex(leaf.hot ? HOT : leaf.vcol ? 0xffffff : leaf.color);
-    mesh.material.transparent = ghost;
-    mesh.material.opacity = ghost ? (leaf.hot ? 0.45 : 0.2) : 1;
-    mesh.material.depthWrite = !ghost;
-    mesh.material.emissive.setHex(leaf.hot ? HOT_GLOW : 0);
-    mesh.material.needsUpdate = true;
-    mesh.renderOrder = ghost ? 1 : 0;
-    edges.material.color.setHex(leaf.hot ? HOT_EDGE : EDGE);
-    edges.material.opacity = leaf.hot ? 0.9 : ghost ? 0.18 : 0.55;
+    const hot = this.isHot(leaf);
+    const faint = !!this.hotSet && !hot;
+    const peek = this.peeks(leaf);
+    leaf.obj.visible = leaf.state !== 'hidden' || peek;
+    const see = ghost || faint || peek;
+    if (mesh.material.vertexColors !== leaf.vcol || mesh.material.transparent !== see) mesh.material.needsUpdate = true;   // these change the shader
+    mesh.material.vertexColors = leaf.vcol;
+    mesh.material.color.setHex(leaf.vcol ? 0xffffff : leaf.color);
+    mesh.material.transparent = see;
+    mesh.material.opacity = ghost ? (hot ? 0.45 : 0.2) : faint ? DIM : peek ? 0.4 : 1;
+    mesh.material.depthWrite = !(ghost || faint || peek);
+    mesh.material.emissive.setHex(0);
+    mesh.renderOrder = ghost || faint || peek ? 1 : 0;
+    edges.material.color.setHex(EDGE);
+    edges.material.opacity = faint ? DIM_EDGE : ghost ? 0.18 : peek ? 0.3 : 0.55;
     edges.renderOrder = mesh.renderOrder;
     this.view.dirty = true;
   }
 
   set(leaves, state) {
+    // Parts hidden with the eye stay hidden while the mouse is still on their row.
+    this.justHid = state === 'hidden' ? new Set(leaves.map((l) => l.path)) : null;
     for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();
   }
 
   hover(leaves, on) {
-    for (const leaf of leaves) { leaf.hot = on; this.paint(leaf); }
+    // By path: a hidden STEP file read on hover brings new parts that count as hovered too.
+    this.hotSet = on && leaves.length ? new Set(leaves.map((l) => l.path)) : null;
+    if (!on) this.justHid = null;
+    for (const leaf of this.leaves.values()) this.paint(leaf);
+    clearTimeout(this.peekWait);
+    if (on && leaves.some((l) => l.state === 'hidden' && !l.obj))
+      this.peekWait = setTimeout(() => { for (const leaf of leaves) if (leaf.state === 'hidden' && this.hotSet) this.load(leaf); }, PEEK_WAIT);
+  }
+
+  // A hidden part in the hovered row shows see-through, unless the eye hid it a moment ago.
+  peeks(leaf) { return leaf.state === 'hidden' && this.isHot(leaf) && !this.justHid?.has(leaf.path); }
+
+  // The part, or the STEP file it was read from, is in the hovered row.
+  isHot(leaf) {
+    if (!this.hotSet) return false;
+    for (let p = leaf.path; p; p = p.includes(' / ') ? p.slice(0, p.lastIndexOf(' / ')) : '') if (this.hotSet.has(p)) return true;
+    return false;
   }
 
   // ----- what the note needs -----
@@ -316,9 +349,8 @@ export class Parts {
 
   // ----- the tree in the panel -----
   draw() {
-    // The rows are made new, and a row under the mouse then never hears it leave: drop the glow.
-    for (const leaf of this.leaves.values()) if (leaf.hot) { leaf.hot = false; this.paint(leaf); }
     const rows = [];
+    const hotLeaves = new Map();
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
     const stateOf = (leaves) => (leaves.every((l) => l.state === leaves[0].state) ? leaves[0].state : 'mixed');
     const row = (node, depth) => {
@@ -356,12 +388,26 @@ export class Parts {
       if (node.error) el.append(Object.assign(document.createElement('span'), { className: 'bad', textContent: '!', title: node.error }));
       if (!node.children && node.state === 'hidden' && node.size > BIG && !node.obj)
         el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `${Math.round(node.size / 1e6)} MB` }));
-      el.onmouseenter = () => this.hover(leaves, true);
-      el.onmouseleave = () => this.hover(leaves, false);
+      el.dataset.path = node.path;
+      el.onmouseenter = () => { this.hotRow = node.path; this.hover(leaves, true); };
+      el.onmouseleave = () => { this.hotRow = null; this.hover(leaves, false); };
+      el.ondblclick = (e) => {          // fills the view with the part, or with all the parts in a group
+        if (e.target.closest('button')) return;
+        getSelection().removeAllRanges();
+        this.view.fitTo(leaves.map((l) => l.obj).filter(Boolean));
+      };
       rows.push(el);
+      hotLeaves.set(node.path, leaves);
       if (node.children && !this.folded.has(node.path)) for (const c of node.children) row(c, depth + 1);
     };
     for (const node of this.tree) row(node, 0);
     this.list.replaceChildren(...rows);
+    // The new rows never heard the mouse come in. Keep the hover if the mouse is still on the same
+    // row, with its parts as they are now (a STEP file read brings new ones); else drop it.
+    if (!this.hotSet) return;
+    const under = this.mouse && document.elementFromPoint(...this.mouse)?.closest('.row');
+    const keep = under && under.dataset.path === this.hotRow && hotLeaves.get(this.hotRow);
+    if (keep) this.hover(keep, true);
+    else { this.hotRow = null; this.hover([], false); }
   }
 }

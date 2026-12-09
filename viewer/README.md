@@ -56,13 +56,16 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 - **Zoom:** the wheel or a trackpad pinch, toward the mouse.
 - **Views:** the box at the bottom right. Click a face, edge or corner of the cube; the face, edge
   or corner under the mouse lights up first. **Fit** (or F) fits the shown parts, **ISO** (or I) looks from the
-  front right corner, above.
+  front right corner, above. Double-click a shown part, or a row in the parts list, to fill the
+  view with it; a group's row fits all its parts.
 - **Keep Z up:** a checkbox in the same box, off at the start. When on, Z points up on the screen at
   every moment, while dragging and with the 3D mouse.
 - **Parts:** the list at the top left follows the project's tree; the arrow by the title folds it.
   The eye next to each part or group switches it from shown to see-through to hidden. Hovering a
-  row paints its parts red in the view, so one part stands out among hundreds. Hovering a part in
-  the view names it.
+  row fades every other part to 25%, so its parts stand out among hundreds in their own colors; a
+  hidden part shows see-through while its row is hovered. One that hasn't loaded yet loads once the
+  mouse rests on its row a moment (a STEP file is read then), unless its file is over 50 MB.
+  Hovering a part in the view names it.
 - **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
   always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
@@ -117,9 +120,9 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   design has no tree (loose STL files, a board) group the parts the way a person reads them best.
 - Each part has a `name` and one of `stl`, `step` or `children`; a group needs at least one part.
 - **Copies of one component** (Button 2, 3, 4 placed from Button 1) each need their STL in their
-  own place. Export each copy through its occurrence. If two copies' STL files come out the same,
-  the export took the component and every copy sits at the first one's spot: give each copy its
-  own `at` and `turn`.
+  own place. Export each copy through its occurrence (`helpers.write_stl` takes one). If two
+  copies' STL files come out the same, the export took the component and every copy sits at the
+  first one's spot: export them again, each through its occurrence.
 - `color` is optional; parts without one get colors in turn. A STEP part keeps the colors in its
   file unless it has one.
 - `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
