@@ -23,6 +23,7 @@ BUILD_3MF = str(Path(__file__).resolve().parents[2] / '3dprinting' / 'build_3mf.
 # OpenSCAD names a few colors that the pictures' and the viewer's light background would hide.
 VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
 OVERLAP_MM3 = 0.01  # two colors may touch; a shared volume over this is an overlap
+TOUCH_MM = 0.05     # two parts may touch: shared space less deep than this on average is a touch, not a clash
 # The colors of a part must add up to the whole part within this share (or 0.5 mm³ on small parts).
 # 1e-3 let a 728 mm³ knob in an unlisted color slip past a 1000 cm³ part.
 ADD_UP_SHARE = 1e-4
@@ -234,6 +235,49 @@ def overlap_problems(done, workdir, timeout=scad.TIMEOUT, jobs=None):
         else:
             out.append('%s: %s and %s share %.2f mm³; two filaments cannot fill one spot (rule SCAD-7)' % (p, a, b, v))
     return out
+
+
+def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None):
+    """Every pair of parts where they sit in the "all" view, intersected: problem lines for each pair
+    sharing over OVERLAP_MM3 and more than TOUCH_MM deep, or one the check couldn't run (rule SCAD-7).
+    Parts printed apart that share space in "all" don't fit together."""
+    by = {}
+    for t in view:
+        if t['result'].ok and t['part'] != 'all':
+            by.setdefault(t['part'], []).append(t)
+    pairs = list(itertools.combinations(sorted(by), 2))
+
+    def one(x):
+        a, b = x
+        fd, w = tempfile.mkstemp(suffix='.scad', dir=workdir)
+        os.close(fd)
+        imp = lambda ts: 'union() { %s }' % ' '.join('import(%s);' % json.dumps(os.path.abspath(t['stl'])) for t in ts)
+        with open(w, 'w') as f:
+            f.write('intersection() { %s %s }\n' % (imp(by[a]), imp(by[b])))
+        out = w[:-5] + '.stl'
+        try:
+            r = scad.run(w, out, timeout=timeout)
+            if r.empty:
+                return None
+            if not r.ok:
+                return 'could not check whether parts %s and %s overlap: %s (rule SCAD-7)' % (a, b, r.why())
+            v = abs(mesh.volume(out))
+            # How deep the shared space goes on average: a slab d deep has volume d·A/2 for surface A.
+            # Parts that only touch (an eps into each other) share a thin skin, below what a printer makes.
+            ar = mesh.area(out)
+            deep = 2 * v / ar if ar else 0.0
+            if v > OVERLAP_MM3 and deep > TOUCH_MM:
+                return ('parts %s and %s share %.2f mm³, about %.2f mm deep, where they sit in "all": printed '
+                        'apart they would not fit, printed together the slicer gives that space to one of them. '
+                        'Cut a socket in one for the other, or move it clear (rule SCAD-7)' % (a, b, v, deep))
+            return None
+        finally:
+            for f in (w, out):
+                if os.path.exists(f):
+                    os.remove(f)
+
+    with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
+        return [x for x in ex.map(one, pairs) if x]
 
 
 def command_3mf(done, out3mf, approved='<their words>', lay=None):

@@ -255,6 +255,9 @@ def main():
             if not t['result'].ok:
                 log('PROBLEM: the "all" view of %s: %s' % (t['part'], t['result'].why()))
                 failed.append('the "all" view of %s: %s' % (t['part'], t['result'].why()))
+        for p in scad_parts.part_overlaps(view, out, timeout=a.timeout, jobs=a.jobs):
+            log('PROBLEM: ' + p)
+            failed.append(p)
         step('view', s)
     if mode != 'stl' and not failed:
         s = time.time()

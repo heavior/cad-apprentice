@@ -124,6 +124,20 @@ class Checks(Folder):
         done = scad_parts.export(p, os.path.join(self.dir, 'out'))
         self.assertEqual(scad_parts.overlaps(done, self.dir), [])
 
+    def test_parts_sharing_space_in_all(self):
+        # A peg sunk 2 mm into its base where they sit in "all": printed apart, the peg won't fit.
+        # A lid sunk only a hair (0.01 mm) into the base touches it, which is fine.
+        body = ('in_part("base") paint("white") cube([width, 10, 10]);\n'
+                'in_part("peg") paint("white") translate([2, 2, 8]) cube([4, 4, 10]);\n'
+                'in_part("lid") paint("white") translate([10, 0, 9.99]) cube([10, 10, 2]);')
+        p = self.write('d.scad', design(TOP, body, parts='"base", "peg", "lid"',
+                                        colors='["base", ["white"]], ["peg", ["white"]], ["lid", ["white"]]'))
+        view = scad_parts.export_view(p, os.path.join(self.dir, 'view'))
+        found = scad_parts.part_overlaps(view, self.dir)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('parts base and peg share 32.00 mm³', found[0])
+        self.assertIn('rule SCAD-7', found[0])
+
     def test_one_color_part_painted_another_color(self):
         # One color in colors, so the part is exported whole; the paint check still catches a computed color.
         body = 'in_part("box") paint(str("bl", "ue")) cube([width, 10, 10]);'

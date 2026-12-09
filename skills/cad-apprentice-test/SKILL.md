@@ -31,7 +31,11 @@ Look up the log's last lines in `fusion/lib/README.md` § When a run fails.
 - A value a person would reasonably pick must work: fix the design for it.
 - For an edge case no one will use, narrow the range instead of making the design more complex.
 - Never narrow a range the person set without asking.
-- Run the test again after each fix. Show the person what you chose with the next iteration.
+- After a fix, rerun only what failed: in Fusion `--mode check:<the failing parameters>`; in
+  OpenSCAD `scad_run.py <name>.scad stl -D name=value ...` with the failing set's values (its
+  `TRIAL FAILED` line lists them). Run the whole test once more after the last fix of a batch, not
+  after each one: a full test is the slowest step there is. Show the person what you chose with the
+  next iteration.
 
 ## OpenSCAD
 

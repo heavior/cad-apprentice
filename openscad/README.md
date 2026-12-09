@@ -126,9 +126,10 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `assert failed` | One of the design's own checks. The values broke a limit the design knows about |
 | `the model is empty` | A part drew nothing: an `in_part` name not in `parts`, or a switch that removes it all |
 | `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-17) |
-| `2 separate pieces, expected 1` | Parts that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
+| `2 separate pieces, expected 1` | Bodies that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
 | `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
+| `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear (rule SCAD-7) |
 | `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
 | `SLOW: part X takes N s` | Not a failure, but a Customize site may give up. Make it quicker before publishing |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |

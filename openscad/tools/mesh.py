@@ -20,6 +20,17 @@ def volume(path):
     return v
 
 
+def area(path):
+    # The surface area of the mesh in mm².
+    a = 0.0
+    for p, q, r in stl_check.read(path):
+        u = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
+        v = (r[0] - p[0], r[1] - p[1], r[2] - p[2])
+        a += 0.5 * ((u[1] * v[2] - u[2] * v[1]) ** 2 + (u[2] * v[0] - u[0] * v[2]) ** 2
+                    + (u[0] * v[1] - u[1] * v[0]) ** 2) ** 0.5
+    return a
+
+
 def bad_edges(path, n=3, digits=5):
     """Where the first n bad edges are: [(kind, (x, y, z), (x, y, z))], kind 'open' or 'same way'.
     Matches stl_check's counting, so a failed check can say where to look."""

@@ -308,7 +308,7 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
             if rec['script'] != sha:
                 open_items.append('The script changed after the %s (%s), so its result may not hold now.' % (what.lower(), rec['date']))
         L += ['', 'Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding '
-              'up to the part, no two colors sharing space, and the pictures. Details in `out/run.log`.', '']
+              'up to the part, no two colors or parts sharing space, and the pictures. Details in `out/run.log`.', '']
         if not test:
             open_items.append('The parameter test has not run: `scad_run.py %s.scad check`.' % stem)
 

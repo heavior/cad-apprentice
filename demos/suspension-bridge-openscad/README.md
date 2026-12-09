@@ -12,7 +12,7 @@ file or the part names. It is a model for looks, not a print.
 
 ![suspension_bridge, iso view, Z up](pictures/suspension_bridge_iso.png)
 
-*Iso view, Z up. Overall 29.1 × 1377.8 × 159.7 mm (from the last render).*
+*Iso view, Z up. Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
 
 **Spec and setup:**
 
@@ -38,7 +38,7 @@ A `night` run at 2026-12-09 00:03 passed with 0 of 135 trials failed; its log wa
 later runs, so only the latest test run (`night`) is on file (see Tests). The names were made clearer twice
 ([decisions.md](decisions.md) § 17 and § 18) and `check` ran again after each.
 
-Next: the person's verdict on the pictures and on decisions 1–18, then whether it gets printed
+Next: the person's verdict on the pictures and on decisions 1–23, then whether it gets printed
 (and if so, how: [decisions.md](decisions.md) § 16).
 <!-- /hand -->
 
@@ -48,11 +48,11 @@ Open `suspension_bridge.scad` in OpenSCAD and change these in the Customizer, or
 
 | Parameter | What it changes | Default | Range | Unit | Pictures at the ends |
 |---|---|---|---|---|---|
-| `tower_height` | Tower height, pier top to the top of the cable saddle (mm) | 150 | 133 to 781, step 1 | mm | low (28.0 × 1377.8 × 141.6 mm):<br><img src="pictures/range/tower_height_low_iso.png" alt="tower_height low" width="220"><br>high (52.9 × 1377.8 × 831.6 mm):<br><img src="pictures/range/tower_height_high_iso.png" alt="tower_height high" width="220"> |
-| `road_width` | Road width: the tower legs and the main cables are this far apart, centre to centre (mm) | 19.2 | 16 to 100, step 0.2 | mm | low (25.9 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_width_low_iso.png" alt="road_width low" width="220"><br>high (109.9 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_width_high_iso.png" alt="road_width high" width="220"> |
-| `main_span_length` | Main span: tower centre to tower centre (mm) | 897 | 300 to 1800, step 1 | mm | low (29.1 × 460.8 × 159.7 mm):<br><img src="pictures/range/main_span_length_low_iso.png" alt="main_span_length low" width="220"><br>high (29.1 × 2764.8 × 159.7 mm):<br><img src="pictures/range/main_span_length_high_iso.png" alt="main_span_length high" width="220"> |
-| `road_clearance` | Free height over the road inside each tower, up to the first strut (mm) | 27.3 | 10 to 150, step 0.1 | mm | low (29.1 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_clearance_low_iso.png" alt="road_clearance low" width="220"><br>high (29.1 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_clearance_high_iso.png" alt="road_clearance high" width="220"> |
-| `leg_thickness_share` | Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road) | 0.045 | 0.03 to 0.085, step 0.005 | share | low (27.2 × 1377.8 × 159.7 mm):<br><img src="pictures/range/leg_thickness_share_low_iso.png" alt="leg_thickness_share low" width="220"><br>high (36.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_high_iso.png" alt="leg_thickness_share high" width="220"> |
+| `tower_height` | Tower height, pier top to the top of the cable saddle (mm) | 150 | 133 to 781, step 1 | mm | low (28.0 × 1377.8 × 141.7 mm):<br><img src="pictures/range/tower_height_low_iso.png" alt="tower_height low" width="220"><br>high (52.9 × 1377.8 × 832.3 mm):<br><img src="pictures/range/tower_height_high_iso.png" alt="tower_height high" width="220"> |
+| `road_width` | Road width: the tower legs and the main cables are this far apart, centre to centre (mm) | 19.2 | 16 to 100, step 0.2 | mm | low (25.9 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_width_low_iso.png" alt="road_width low" width="220"><br>high (109.9 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_width_high_iso.png" alt="road_width high" width="220"> |
+| `main_span_length` | Main span: tower centre to tower centre (mm) | 897 | 300 to 1800, step 1 | mm | low (29.1 × 460.8 × 159.9 mm):<br><img src="pictures/range/main_span_length_low_iso.png" alt="main_span_length low" width="220"><br>high (29.1 × 2764.8 × 159.9 mm):<br><img src="pictures/range/main_span_length_high_iso.png" alt="main_span_length high" width="220"> |
+| `road_clearance` | Free height over the road inside each tower, up to the first strut (mm) | 27.3 | 10 to 150, step 0.1 | mm | low (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_low_iso.png" alt="road_clearance low" width="220"><br>high (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_high_iso.png" alt="road_clearance high" width="220"> |
+| `leg_thickness_share` | Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road) | 0.045 | 0.03 to 0.085, step 0.005 | share | low (27.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_low_iso.png" alt="leg_thickness_share low" width="220"><br>high (36.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_high_iso.png" alt="leg_thickness_share high" width="220"> |
 
 *Pictures: iso view, Z up; the size under each is the whole design's box.*
 
@@ -121,7 +121,7 @@ This is the slowest part: about 2 s at the defaults.
 
 ![cables](pictures/part_cables_iso.png)
 
-*Iso view, Z up. 20.1 × 1377.1 × 112.2 mm.*
+*Iso view, Z up. 20.1 × 1377.1 × 112.3 mm.*
 
 Colors: black.
 
@@ -135,7 +135,7 @@ The three parts sit where they belong on the bridge, so together they make the w
 ## Why it's like this
 
 <!-- hand: why -->
-Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 20 are the agent's
+Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 23 are the agent's
 calls, made while the person was asleep; none is the person's own yet.
 
 - **The spec, favorites, ranges and real-bridge sizes are the Fusion demo's** (§ 1), so the two demos
@@ -148,10 +148,14 @@ calls, made while the person was asleep; none is the person's own yet.
 - **A cap on the leg** (§ 5) so every mix of the ranges keeps a side deck.
 - **Detail shares in the Hidden tab** (§ 6), so the five favorites stand alone in the Customizer.
 - **No build plate** (§ 7): the parts stay in place on the bridge.
-- **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15, 19, 20): each came from a failed
+- **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15, 19, 20, 21): each came from a failed
   parameter trial or review and is described there. § 19 caps the flute depth so thin legs with deep
   flutes keep a solid strut; the Fusion demo has the same formula with no cap. § 20 moves two faces
-  0.01 mm off the leg, so the towers are clean as binary STL too, the kind slicers write.
+  0.01 mm off the leg, so the towers are clean as binary STL too, the kind slicers write. § 21 does
+  the same for the struts and the cable tops when one parameter sits at one end and the rest at the other.
+- **The cable sits in sockets** (§ 22): the towers and the deck cut out the cable's ends, so the three
+  parts touch without sharing space (rule SCAD-7). The saddle's top block is always wider than the
+  cable, with a groove open on top, so a tall tower on a narrow road keeps its saddle in one piece (§ 23).
 - **Names an outsider could read** (rule DESIGN-10, § 17 and § 18): the Hidden names it misread are
   renamed, and so are the short inner names; the model renders the same.
 - **Sharp edges everywhere but the saddle** (rule DESIGN-16): it is a model to look at, and at this
@@ -167,11 +171,11 @@ calls, made while the person was asleep; none is the person's own yet.
 
 | Part | Filament | Size (mm) | Volume (cm³) | Pieces |
 |---|---|---|---|---|
-| towers | red | 29.1 × 908.2 × 150.0 | 26.0 | 2 |
+| towers | red | 29.1 × 908.2 × 150.0 | 26.1 | 2 |
 | deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 |
-| cables | black | 20.1 × 1377.1 × 112.2 | 2.0 | 2 |
+| cables | black | 20.1 × 1377.1 × 112.3 | 2.0 | 2 |
 
-*From the last run, 2026-12-09 01:54. Grams and time come from a slicer, not from here.*
+*From the last run, 2026-12-09 14:50. Grams and time come from a slicer, not from here.*
 
 <!-- hand: printing -->
 Not printed and not prepared for print: no `.3mf` (the task asked for none). The round's STLs in
@@ -181,10 +185,10 @@ print would need the deck in sections; that is not designed.
 
 ## Tests
 
-- **Last run:** 2026-12-09 01:54, `night` mode, passed, 266 s, script `dfc40cc70cf0`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
-  - Parameter test: stages ends, steps, extremes, random; 133 trials, 0 failed.
+- **Last run:** 2026-12-09 14:50, `night` mode, passed, 498 s, script `f78d05f015bf`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
+  - Parameter test: stages ends, steps, extremes, random; 191 trials, 0 failed.
 
-Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors sharing space, and the pictures. Details are in `out/run.log`, which each run writes locally (not kept in git).
+Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors or parts sharing space, and the pictures. Details in `out/run.log`.
 
 ## Not done or not checked
 
@@ -201,4 +205,4 @@ Every run checks: the fail-fast lint, a clean solid for each part and color, the
 
 ---
 
-Script hash: `dfc40cc70cf0` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.
+Script hash: `f78d05f015bf` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.

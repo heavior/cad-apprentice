@@ -257,3 +257,53 @@ the person's earlier approved spec. Its numbers and sources are in
 - **Decision:** the road block runs to `deck_end + eps` at each end, and the balcony underside ends at
   `xf + eps`, `eps` lower. The 8 review sizes are clean in binary and ASCII. 40 random sizes of the
   five favorites, 3 parts each, are clean in binary (120 builds).
+
+## 21. Struts a hair longer, side cables drawn where they sit, a ball on each tower top (2026-12-09 14:40, agent's call)
+
+- **Context:** the kit's parameter test now also puts each parameter at one end and the rest at the
+  other (extremes, "corners"). 11 of those sets failed in binary STL. Towers: with the leg's middle
+  bar at its low share, the bar rounds to exactly 5 cells, the same length as the struts and the
+  brackets, so their end faces lay in one plane and left points 1e-9 mm apart. Cables, 14 sets with
+  the span at its longest: the far side cable was the near one mirrored, so its ball at the far tower
+  top landed 1e-13 mm off the main cable's ball. Once that was gone, two cable pieces meeting at a
+  shallow angle on one ball still crossed under 1.2e-4 mm apart, and at y = 1800 that is the
+  smallest step a 32-bit number can take, so binary STL merged them.
+- **Options:** change the cell rounding; move the struts a hair; draw the cables as one swept tube;
+  draw the far cable directly and put a wider ball where the cable bends.
+- **Reason:** the struts grow by 0.02 mm (two `eps`), which no one sees, and no bar can land on their
+  faces. A swept tube is a rewrite; a ball as wide as the hanger bands, where the cable rests on the
+  saddle, takes both cable ends inside it and reads as the saddle's clamp.
+- **Decision:** `strut_along = 5 * cell + 0.02`; the side cables are drawn at both ends without
+  `mirror()`; a `band_d` ball sits at each tower top. The failing sets now have 0 merged triangles.
+
+## 22. Sockets for the cable in the towers and the deck (2026-12-09 14:40, agent's call)
+
+- **Context:** the kit now intersects each pair of parts where they sit in "all" (rule SCAD-7). The
+  cables shared 7.3 mm³ with the deck, about 0.15 mm deep (the cable's ends in the anchor blocks,
+  each hanger's foot `eps` into the railing), and 3.2 mm³ with the towers, about 0.26 mm deep (the
+  cable on the saddles). Printed together, the slicer gives that space to one color; printed apart,
+  the cable would not sit down.
+- **Options:** cut sockets for the cable in the towers and the deck; cut the cable short at every
+  face; leave it, since it is a display model not split for print.
+- **Reason:** sockets keep the cable whole, and one module, `cable_ends()`, draws the pieces that
+  sit in other parts, so the cable and its sockets are the same shape by construction.
+- **Decision:** the towers and the deck cut `cable_ends()` out; the hangers start on the railing top.
+  The parts now share under 0.01 mm³. The towers still stand `eps` into the deck (0.02 mm deep),
+  which counts as touching.
+
+## 23. A saddle block wider than the cable, and an open groove on top (2026-12-09 14:42, agent's call)
+
+- **Context:** the night run after § 22 failed 3 random sets, tower height 544, 623 and 781: each
+  tower came out in 5 pieces. The legs stop growing at `road_width / 1.4`, but the cable grows with
+  the tower, so at those heights the cable (2.35 mm at 544) was wider than the saddle's top block
+  (2.28 mm). Where the cable runs down from the tower top, its socket cut under the block's top
+  corners and left them loose.
+- **Options:** cap the cable at what the saddle holds; widen the block to fit the cable; stop cutting
+  sockets in the towers.
+- **Reason:** a thinner cable changes the look at every size; without sockets the cable and towers
+  share space again (§ 22). A block always wider than the cable changes nothing at the defaults'
+  look and only grows where it was too thin.
+- **Decision:** the top block is at least the ball (`band_d`) plus a 0.4 mm wall each side, and the
+  cover under it widens to match; the towers' socket opens upward into a groove, so nothing of the
+  saddle sits over the cable. The towers are 2 pieces at 133, 150, 500, 544, 623 and 781, and at
+  781 with the narrowest road and thinnest legs.

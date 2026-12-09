@@ -83,7 +83,10 @@ strut_h = portal[0][1] - portal[0][0];       // the strut face details are share
 tier_across = cell * [9, 7.5, 6, 4.5, 3];
 tier_along = cell * [15, 13, 11, 9, 7];
 tier_top = [road_strut[1], portal[0][1], portal[1][1], portal[2][1], leg_top];
-strut_along = 5 * cell;                      // struts and bracing bars along the bridge (Fusion demo)
+// Struts and bracing bars along the bridge: 5 cells (Fusion demo) plus a hair (0.02, two eps), so their
+// faces never lie in the plane of a leg bar's end: the bars round to half cells, and a bar of exactly 5
+// cells left points 1e-9 mm apart that a binary STL merges into broken edges (decision 21).
+strut_along = 5 * cell + 0.02;               // fixed-ok: two eps, the hair above
 brace_end = 3 * cell;                        // how far up (or down) the leg a bracing bar's end reaches past the strut (Fusion demo)
 
 // Portal strut face details: shares of the strut height (Fusion demo, sources.md "Detail sizes").
@@ -122,6 +125,11 @@ cable_anchor = 206 * ft;                     // cable centre where it enters the
 hanger_d = hanger_thickness_share * cable_d;
 band_len = 2 * cable_d;
 band_d = 1.4 * cable_d;
+// The saddle block the cable lies in: the ball plus a wall each side. The legs stop growing at
+// road_width / 1.4 while the cable grows with the tower, so a tall tower on a narrow road had a block
+// narrower than its cable, and the socket cut its top into loose slivers (decision 23).
+saddle_wall = 0.4;
+saddle_top_across = max(tier_across[4] / 2, band_d + 2 * saddle_wall);  // fixed-ok: tier 5, the top
 // The railing top above the road, capped at 0.6 of the room under the bands at mid-span so the middle hangers keep a length.
 railing_h = min(railing_height_share * slab_h, 0.6 * (cable_mid - band_d / 2 - road_at_middle));
 
@@ -163,6 +171,7 @@ if (part == "towers" || part == "all") {
     echo("WALL", "portal strut behind its panels", strut_along - 2 * flute_depth);
     echo("WALL", "portal strut flute and panel depth", flute_depth);
     echo("WALL", "portal strut ledge", ledge_h);
+    echo("WALL", "saddle wall beside the cable", (saddle_top_across - band_d) / 2);
     echo("WALL", "portal strut panel side border", side_border);
     echo("WALL", "portal strut panel top and bottom border", panel_tb_border);
     echo("WALL", "portal strut bracket step height", bracket_step_h);
@@ -295,10 +304,10 @@ module saddle() {
         // A hair wider than the leg top, so its sides never lie in the same plane as the leg's sides. The
         // round has a fixed count of flat faces, so the cover is the same shape at every size and the
         // block always cuts its round in the same places (a size-dependent count broke it at one size).
-        cuboid([tier_across[4] + 2 * eps, tier_along[4] + 2 * eps, saddle_cover_h + eps],  // fixed-ok: tier 5, the top
+        cuboid([max(tier_across[4], saddle_top_across) + 2 * eps, tier_along[4] + 2 * eps, saddle_cover_h + eps],  // fixed-ok: tier 5, the top
                rounding = saddle_round_r, edges = TOP, anchor = BOTTOM, $fn = 32);           // fixed-ok: 8 flat faces per quarter round, a mesh setting
     translate([0, 0, leg_top + saddle_cover_h / 2])
-        cuboid([tier_across[4] / 2, tier_along[4] / 2, tower_height - leg_top - saddle_cover_h / 2], anchor = BOTTOM);  // fixed-ok: tier 5
+        cuboid([saddle_top_across, tier_along[4] / 2, tower_height - leg_top - saddle_cover_h / 2], anchor = BOTTOM);  // fixed-ok: tier 5
 }
 
 // One tower, centred on y = 0, standing on its pier top at z = 0.
@@ -402,15 +411,49 @@ module cable_line(pts) for (i = [0:len(pts) - 2]) hull() {
 
 // A hanger from the railing lip up to the cable, with a band round the cable at its top.
 module hanger(row) {
-    box([-hanger_d / 2, row[0] - hanger_d / 2, row[3] - eps], [hanger_d / 2, row[0] + hanger_d / 2, row[1]]);  // fixed-ok: list index into a hanger row
+    // From the railing top, not a hair into it: the railing is another part, and parts never share space (rule SCAD-7).
+    box([-hanger_d / 2, row[0] - hanger_d / 2, row[3]], [hanger_d / 2, row[0] + hanger_d / 2, row[1]]);  // fixed-ok: list index into a hanger row
     translate([0, row[0], row[1]]) rotate([atan(row[2]) - 90, 0, 0]) cylinder(d = band_d, h = band_len, center = true);
 }
 
-// The first side span's cable, from its anchor to the tower top, with its hangers and bands.
-module side_cable() {
-    cable_line([[0, -cable_run, cable_anchor], [0, 0, tower_height]]);
-    for (row = side_hanger_rows) hanger(row);
+// The first side span's hangers and bands; the cable itself is in cable().
+module side_hangers() for (row = side_hanger_rows) hanger(row);
+
+// The cable pieces that sit in the towers and the anchor blocks: the side cables, the main cable's first
+// and last pieces, and a band-wide ball where the cable bends over each tower top. The towers and the deck
+// cut these out as sockets, so the parts touch without sharing space (rule SCAD-7, decision 22). The side
+// cables are drawn where they sit, not mirrored: a mirrored ball at the far tower top lands 1e-13 mm off
+// the main cable's ball, and a binary STL merges those points into broken edges. The ball is wider than
+// the cable because two cable pieces meeting at a shallow angle on one ball cross so close that float32
+// points at the far tower merge; the wider ball takes both ends inside it (decision 21).
+module cable_ends() {
+    $fs = cable_d / 6;
+    first = main_hanger_rows[0];
+    last = main_hanger_rows[len(main_hanger_rows) - 1];
+    cable_line([[0, -cable_run, cable_anchor], [0, 0, tower_height], [0, first[0], first[1]]]);  // fixed-ok: list index into a hanger row
+    cable_line([[0, last[0], last[1]], [0, main_span_length, tower_height],  // fixed-ok: list index into a hanger row
+                [0, main_span_length + cable_run, cable_anchor]]);
+    for (y = [0, main_span_length]) translate([0, y, tower_height]) sphere(d = band_d);
 }
+
+// The towers' socket: cable_ends() opened upward by band_d, a groove the cable lies in, so no corner of
+// the saddle is left above the cable where it runs down from the tower top (decision 23). The deck keeps
+// the closed socket: nothing of it sits above the cable.
+module tower_sockets() {
+    $fs = cable_d / 6;
+    up = [0, 0, band_d];
+    first = main_hanger_rows[0];
+    last = main_hanger_rows[len(main_hanger_rows) - 1];
+    ends = [[[0, -cable_run, cable_anchor], [0, 0, tower_height], [0, first[0], first[1]]],  // fixed-ok: list index into a hanger row
+            [[0, last[0], last[1]], [0, main_span_length, tower_height],  // fixed-ok: list index into a hanger row
+             [0, main_span_length + cable_run, cable_anchor]]];
+    for (pts = ends, i = [0:len(pts) - 2]) hull()
+        for (q = [pts[i], pts[i + 1]], z = [0, 1]) translate(q + z * up) sphere(d = cable_d);
+    for (y = [0, main_span_length], z = [0, 1]) hull() translate([0, y, tower_height] + z * up) sphere(d = band_d);
+}
+
+// Both cables where they sit: x = 0 moved out to each side of the road.
+module cable_places() both_sides([1, 0, 0]) translate([road_width / 2, 0, 0]) children();
 
 // One main cable at x = 0, with its hangers and bands, from anchor to anchor.
 module cable() render() {
@@ -419,20 +462,27 @@ module cable() render() {
     cable_line(concat([[0, 0, tower_height]], [for (row = main_hanger_rows) [0, row[0], row[1]]],  // fixed-ok: list index into a hanger row
                       [[0, main_span_length, tower_height]]));
     for (row = main_hanger_rows) hanger(row);
-    side_cable();
-    far_end() side_cable();
+    cable_ends();
+    side_hangers();
+    far_end() side_hangers();
 }
 
 // Every part where it sits on the bridge.
-in_part("towers") paint("red") {
-    tower();
-    translate([0, main_span_length, 0]) tower();
+in_part("towers") paint("red") difference() {
+    union() {
+        tower();
+        translate([0, main_span_length, 0]) tower();
+    }
+    cable_places() tower_sockets();
 }
-in_part("deck") paint("gray") {
-    main_deck();
-    side_end();
-    far_end() side_end();
-    pier();
-    translate([0, main_span_length, 0]) pier();
+in_part("deck") paint("gray") difference() {
+    union() {
+        main_deck();
+        side_end();
+        far_end() side_end();
+        pier();
+        translate([0, main_span_length, 0]) pier();
+    }
+    cable_places() cable_ends();
 }
-in_part("cables") paint("black") both_sides([1, 0, 0]) translate([road_width / 2, 0, 0]) cable();
+in_part("cables") paint("black") cable_places() cable();

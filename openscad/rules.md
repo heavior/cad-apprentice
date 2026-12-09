@@ -39,10 +39,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
   `colors = [...]`, `$color_only = "";` and `$part_only = "";`, plus `pieces = [...]` when a part is
   meant to print as more than one body. The tools set these with `-D`; they are never parameters, so
-  the test never tries them. Lint fails a switch that sits in a visible tab. One exception: when a
-  person downloading the design should get one part at a time, move `part` to a visible tab as a
-  dropdown of "all" and then every part, in the order of `parts`:
-  `part = "all"; // [all, box, lid]`. Lint checks the list against `parts`. The parameter test still
+  the test never tries them. Lint fails a switch that sits in a visible tab. One exception: when the
+  request says a person can pick, print or export the parts one at a time, or a person downloading
+  the design should get one part at a time, move `part` to a visible tab as a dropdown of "all" and
+  then every part, in the order of `parts`: `part = "all"; // [all, box, lid]`. Lint checks the list against `parts`. The parameter test still
   never tries it, and MakerWorld still exports what "all" shows (rule SCAD-24).
 
 ## Parts and colors
@@ -63,7 +63,11 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-7. **Cut a second color out of the first; colors never overlap.** Where two colors fill the
   same space, the slicer has to pick one. Cut a pocket in the first color with `difference()` and fill
   it with the second. Don't paint a cutter: its color can stay on the cut face and in the 3MF. The kit
-  intersects each pair of colors and fails over 0.01 mm³.
+  intersects each pair of colors and fails over 0.01 mm³. Parts follow the same rule where they sit
+  in "all": a part sunk into another won't fit when they print apart, and when they print together
+  the slicer gives the shared space to one of them. Cut a socket in one for the other, or move it
+  clear. Parts may touch: the kit intersects each pair of parts once per round, at the defaults, and
+  fails shared space deeper than 0.05 mm on average, so an `eps` of contact passes.
 - SCAD-8. **A part's colors add up to the part.** The kit checks that the volumes of a part's color
   meshes add up to the whole part's volume. A body left unpainted shows in every color's export; a
   color missing from `colors` drops out of the print. For printing at home, the kit loads one STL per
