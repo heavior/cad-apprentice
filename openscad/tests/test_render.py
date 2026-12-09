@@ -241,6 +241,12 @@ class Round(Folder):
         self.assertTrue(views)
         scene = read_text(os.path.join(self.dir, 'out', 'scene.scad'))
         self.assertNotIn('color("white")', scene, 'white on the white background')
+        self.assertNotIn(os.path.abspath(self.dir), scene, 'no full paths: they hold the account name')
+        self.assertNotIn('import("/', scene, 'no full paths: they hold the account name')
+        moved = os.path.join(self.dir, 'out', 'moved.png')
+        r = subprocess.run(['openscad', '-o', moved, os.path.join(self.dir, 'out', 'scene.scad')],
+                           capture_output=True, text=True, timeout=300, cwd=os.path.expanduser('~'))
+        self.assertTrue(os.path.exists(moved), 'the scene loads from any folder: ' + r.stderr[-400:])
         r = run('stl', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)

@@ -153,12 +153,14 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
 
 
 def picture_scene(view, scene):
-    """Writes a .scad that imports the view STLs in their colors: clean pictures, no preview speckles."""
+    """Writes a .scad that imports the view STLs in their colors: clean pictures, no preview speckles.
+    Paths are relative to the scene file, so it holds no account name and still loads when the folder moves."""
+    here = os.path.dirname(os.path.abspath(scene))
     with open(scene, 'w') as f:
         for t in view:
             if not (t['result'].ok and os.path.exists(t['stl'])):
                 continue
-            imp = 'import(%s);' % json.dumps(os.path.abspath(t['stl']))
+            imp = 'import(%s);' % json.dumps(os.path.relpath(os.path.abspath(t['stl']), here))
             c = VIEW_COLORS.get(t['color'].lower(), t['color']) if t['color'] else None
             f.write(('color(%s) %s\n' % (json.dumps(c), imp)) if c else imp + '\n')
     return scene
