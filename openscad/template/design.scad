@@ -24,8 +24,8 @@ colors = [["box", ["white", "red"]], ["lid", ["white"]]];
 $color_only = "";  // "" = every color; set by the kit to export one filament at a time
 $part_only = "";   // "" = every part; set by the kit to show one part where it sits in "all"
 
-wall = 2;              // range 1.2:0.4:4  side and floor thickness, mm. wall
-lid_thickness = 2;     // range 1.2:0.4:4  thickness of the lid's top plate, mm. wall
+wall = 2;              // range 1.2:0.4:4  side and floor thickness, mm
+lid_thickness = 2;     // range 1.2:0.4:4  thickness of the lid's top plate, mm
 lid_lip = 4;           // range 2:1:8  how far the lid's lip reaches into the box, mm
 fit_gap = 0;           // range 0:0.05:0.4  space on each side between the lip and the box, mm. Starts at 0 (rule DESIGN-13): set it from a test print
 corner_share = 0.15;   // range 0:0.05:0.3  corner rounding as a share of the shorter side
@@ -36,8 +36,8 @@ part_gap = 10;         // range 5:5:30  space between the box and the lid in the
 rounding = corners == "round" ? corner_share * min(width, depth) : 0;
 stripe_h = stripe_share * height;
 lip_wall = wall - fit_gap;                  // the lid lip's own thickness
-plate_chamfer = min(0.6, wall / 2);         // 45° at the build plate (rule PRINT-1). fixed-ok: 0.6 mm is about two layers, a design choice
-lead_in = min(0.6, lip_wall / 2);           // 45° on the lip's top edge so the lid finds the box. fixed-ok: same choice
+plate_chamfer = min(0.6, wall / 2);         // 45 degrees at the build plate (rule PRINT-1). fixed-ok: 0.6 mm is about two layers, a design choice
+lead_in = min(0.6, lip_wall / 2);           // 45 degrees on the lip's top edge so the lid finds the box. fixed-ok: same choice
 eps = 0.01;                                 // fixed-ok: a cut reaches this far past a face so it cuts cleanly
 $fa = 6; $fs = 0.4;   // smooth enough to print, quick to render (rule SCAD-12)
 
@@ -60,14 +60,14 @@ module paint(c) if ($color_only == "" || $color_only == c) color(c) children();
 // Shows its children when part is p, or when part is "all" (and the kit isn't asking for another part).
 module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p))) children();
 
-// A block w x d x h with corners rounded by r on its upright edges, standing on z = 0.
-// bottom and top cut a 45° chamfer of that size round the bottom or top edge.
+// A block w x d x h with corners rounded by r on its upright edges, centered on the Z axis, standing on z = 0.
+// bottom and top cut a 45 degree chamfer of that size round the bottom or top edge.
 module shell(w, d, h, r, bottom = 0, top = 0) {
     rr = max(r, 0);
     hull() {
-        if (bottom > 0) linear_extrude(eps) rect([w - 2 * bottom, d - 2 * bottom], rounding = max(rr - bottom, 0));
-        up(bottom) linear_extrude(h - bottom - top) rect([w, d], rounding = rr);
-        if (top > 0) up(h - eps) linear_extrude(eps) rect([w - 2 * top, d - 2 * top], rounding = max(rr - top, 0));
+        if (bottom > 0) linear_extrude(eps, center = false) rect([w - 2 * bottom, d - 2 * bottom], rounding = max(rr - bottom, 0), anchor = CENTER);
+        up(bottom) linear_extrude(h - bottom - top, center = false) rect([w, d], rounding = rr, anchor = CENTER);
+        if (top > 0) up(h - eps) linear_extrude(eps, center = false) rect([w - 2 * top, d - 2 * top], rounding = max(rr - top, 0), anchor = CENTER);
     }
 }
 

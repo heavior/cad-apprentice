@@ -23,7 +23,7 @@ The project folder is the one the .scad is in. It writes:
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
-import argparse, difflib, json, os, shutil, sys, time
+import argparse, difflib, json, os, shlex, shutil, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,7 +119,7 @@ def main():
     ap.add_argument('mode', nargs='?', default='round')
     ap.add_argument('-D', dest='defines', action='append', default=[], metavar='NAME=VALUE')
     ap.add_argument('--jobs', type=int)
-    ap.add_argument('--timeout', type=float, default=600, help='seconds for one part (default 600)')
+    ap.add_argument('--timeout', type=float, default=scad.TIMEOUT, help='seconds for one part (default %d)' % scad.TIMEOUT)
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
@@ -139,12 +139,7 @@ def main():
         print('%d line%s changed since the last round that passed' % (n, '' if n == 1 else 's'))
         return
 
-    defines = []
-    for d in a.defines:
-        k, sep, v = d.partition('=')
-        if not sep:
-            raise SystemExit('-D %s: use -D name=value' % d)
-        defines.append((k.strip(), scad.parse_value(v) if v.strip() not in ('', None) else v))
+    defines = scad.parse_defines(a.defines)
     mode = a.mode
     trials = None
     if mode.startswith(('check', 'night')):
@@ -166,6 +161,7 @@ def main():
         trials['seed'] = replay
 
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
+    OPEN_LOG.append(log)
     if replay is not None:
         log('night: the last random sets failed with seed %d, so this night uses that seed again; a new '
             'seed comes once it passes' % replay)
@@ -183,6 +179,14 @@ def main():
     n, _ = versions(out, path)
     if n is not None:
         log('changed since the last round that passed: %d lines (scad_run.py %s changed)' % (n, a.scad))
+
+    # The round's own pictures go first, so after a failed round (lint included) no old picture passes for
+    # the new design. Close-ups and range pictures are named otherwise and stay.
+    if mode != 'stl':
+        for v in VIEWS:
+            old = os.path.join(project, 'pictures', '%s_%s.png' % (stem, v))
+            if os.path.exists(old):
+                os.remove(old)
 
     # 1. The fail-fast check.
     s = time.time()
@@ -227,8 +231,7 @@ def main():
         log('THIN (under %.1f mm) %s%s %.2f mm (reported only, rule SCAD-15)'
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     probs = scad_parts.problems(done)
-    probs += ['%s: %s and %s share %.2f mm³; two filaments cannot fill one spot (rule SCAD-7)' % x
-              for x in scad_parts.overlaps(done, out)]
+    probs += scad_parts.overlap_problems(done, out, timeout=a.timeout)
     for p in probs:
         log('PROBLEM: ' + p)
         failed.append(p)
@@ -257,7 +260,8 @@ def main():
         pics = os.path.join(project, 'pictures')
         scene = scad_parts.picture_scene(view, os.path.join(out, 'scene.scad'))
         try:
-            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=a.jobs or 4)
+            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=a.jobs or 4,
+                                           timeout=a.timeout)
             log('pictures: %s' % ', '.join(os.path.relpath(m, project) for m, r in made if r.ok))
             for m, r in made:
                 if not r.ok:
@@ -279,7 +283,7 @@ def main():
     if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params)
         log('view.json: %d part%s for the viewer (viewer/serve.py %s)'
-            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', os.path.relpath(project)))
+            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', shlex.quote(os.path.relpath(project))))
 
     # 4. The parameter test.
     test = None
@@ -314,5 +318,27 @@ def main():
     sys.exit(1 if failed or stopped else 0)
 
 
+OPEN_LOG = []   # the run's log once it is open, so an error anywhere still ends it with its last line
+
+
+def end_log(e):
+    """An error stopped the run after its log was opened: write the line the log always ends with."""
+    log = OPEN_LOG[0]
+    if log.f.closed:
+        return
+    if isinstance(e, KeyboardInterrupt):
+        log('interrupted (Ctrl-C)')
+        log('STOPPED')
+    else:
+        log('CHECK FAILED: %s' % (e if isinstance(e, SystemExit) else '%s: %s' % (type(e).__name__, e)))
+        log('CHECK FAILED')
+    log.close()
+
+
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except BaseException as e:
+        if OPEN_LOG and not (isinstance(e, SystemExit) and e.code in (0, 1, None)):
+            end_log(e)
+        raise

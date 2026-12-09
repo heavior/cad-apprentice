@@ -94,8 +94,9 @@ lines changed and `changed` mode shows them.
 
 Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a
 `check` or `night` run the parameter test steps around them instead of the file's values.
-`--jobs N` sets how many OpenSCAD runs go at once; `--timeout S` is the limit for one part
-(600 s by default).
+`--jobs N` sets how many OpenSCAD runs go at once; `--timeout S` is the limit for one render
+(600 s by default, the same in every tool). `--quiet` keeps the screen to the summary; run.log
+still gets every line.
 
 ### The parameter test
 
@@ -139,11 +140,11 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 |---|---|
 | `scad_lint.py design.scad [--publish]` | The fail-fast check alone. `--publish` adds the rules for a Customize site |
 | `scad_params.py design.scad` | Every parameter: value, tab, range, favorite or not |
-| `scad_parts.py design.scad OUTDIR` | Parts and colors to STL, with the checks and the 3MF command |
-| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ...]` | Pictures, or a close-up from a camera point. Shoot the round's `out/scene.scad` (its STLs, in color) rather than the design |
-| `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes the same words as `scad_run.py` |
+| `scad_parts.py design.scad OUTDIR [-D name=value]` | Parts and colors to STL, with the checks and the 3MF command |
+| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ... --name close_x] [--part P] [--size 1600x1200] [--timeout S] [-D name=value]` | Pictures, or a close-up from a camera point. Shoot the round's `out/scene.scad` (its STLs, in color) rather than the design |
+| `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes the same words as `scad_run.py` |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
-| `project_doc.py design.scad [--check]` | Writes the project document, or says whether it is stale |
+| `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL |
 
 ## The project document

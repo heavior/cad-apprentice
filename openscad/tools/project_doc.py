@@ -10,7 +10,7 @@ Run scad_run.py first: the document reads its out/last-run.json, out/last-test.j
 Usage: project_doc.py design.scad [--no-pictures] [--view iso] [--jobs N]
        project_doc.py design.scad --check      exit 1 when README.md is stale or a section is missing
 """
-import argparse, json, os, re, sys
+import argparse, json, os, re, shutil, sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -129,7 +129,7 @@ def range_pictures(path, project, favorites, lay, view_name, jobs, timeout):
                 view, tag = v
                 scene = scad_parts.picture_scene(view, os.path.join(work, tag + '.scad'))
                 png = os.path.join(pics, tag + '_' + view_name + '.png')
-                r, _ = scad_pictures.shoot(scene, png, view_name)
+                r, _ = scad_pictures.shoot(scene, png, view_name, timeout=timeout)
                 shots.append((label, png if r.ok else None, size))
                 if not r.ok:
                     info['failed'].append('picture %s: %s' % (os.path.basename(png), r.why()))
@@ -150,7 +150,7 @@ def part_pictures(path, project, lay, view_name, jobs, timeout):
         mine = [t for t in view if t['part'] == part]
         scene = scad_parts.picture_scene(mine, os.path.join(project, 'stl', 'doc', 'part_%s.scad' % scad_parts.safe(part)))
         png = os.path.join(project, 'pictures', 'part_%s_%s.png' % (scad_parts.safe(part), view_name))
-        r, _ = scad_pictures.shoot(scene, png, view_name)
+        r, _ = scad_pictures.shoot(scene, png, view_name, timeout=timeout)
         out[part] = (png if r.ok else None, shape(mine))
     return out
 
@@ -180,6 +180,8 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=600):
     sha = scad.sha12(path)
     rng, parts_pics, base = {}, {}, None
     if pictures:
+        # Renders from an older version would pile up or be read as current: start from an empty folder.
+        shutil.rmtree(os.path.join(project, 'stl', 'doc'), ignore_errors=True)
         rng, base = range_pictures(path, project, favorites, lay, view_name, jobs, timeout)
         parts_pics = part_pictures(path, project, lay, view_name, jobs, timeout)
     open_items = []
@@ -358,7 +360,7 @@ def main():
     ap.add_argument('--no-pictures', action='store_true')
     ap.add_argument('--view', default='iso', choices=sorted(scad_pictures.VIEWS))
     ap.add_argument('--jobs', type=int)
-    ap.add_argument('--timeout', type=float, default=600)
+    ap.add_argument('--timeout', type=float, default=scad.TIMEOUT)
     a = ap.parse_args()
     if a.check:
         probs = check(a.scad)

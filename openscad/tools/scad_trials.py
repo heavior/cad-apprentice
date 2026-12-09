@@ -62,7 +62,7 @@ class Stop(Exception):
 
 
 class Test:
-    def __init__(self, path, log, jobs=None, timeout=300, stop=None, parts=None, base=()):
+    def __init__(self, path, log, jobs=None, timeout=scad.TIMEOUT, stop=None, parts=None, base=()):
         self.path, self.log, self.timeout, self.stop = path, log, timeout, stop
         self.base = list(base)   # -D values of the run: the trials step around these
         self.jobs = jobs or os.cpu_count() or 4
@@ -78,7 +78,7 @@ class Test:
         self.thin_hits = 0
         self.thinnest = None
         self.slowest = (0.0, '')
-        self.work = tempfile.mkdtemp(prefix='scad-trials-')
+        self.work = None     # made when the trials start, removed when they end
 
     def say(self, *a):
         with self.lock:
@@ -114,6 +114,14 @@ class Test:
             for e in scad.echoes(r, 'WALL'):
                 if len(e) >= 2 and isinstance(e[1], (int, float)):
                     walls[str(e[0])] = min(walls.get(str(e[0]), 1e9), e[1])
+        if label in ('all low', 'all high') and self.lay['parts'] != ['all']:
+            # The whole model too, as `all` draws it, once at each end: code that runs only for `all`
+            # gets tried there. No mesh check: parts that sit on each other share faces in `all`.
+            r = scad.run(self.path, os.path.join(d, 'all.stl'), timeout=self.timeout,
+                         defines=[(k, v) for k, v in self.base if k not in {c for c, _ in changes}] + list(changes))
+            took += r.seconds
+            if not r.ok:
+                bad.append('all (the whole model): ' + r.why())
         shutil.rmtree(d, ignore_errors=True)
         bad = merge(bad)
         thin = sorted((v, k) for k, v in walls.items() if v < NOZZLE_MM - 1e-9)
@@ -205,6 +213,7 @@ class Test:
         self.say('parameter test: %s, %d parameters, %d part%s, %d at once' % (
             ', '.join(tests), len(params) + len(no_range) + len(others), len(self.lay['parts']),
             '' if len(self.lay['parts']) == 1 else 's', self.jobs))
+        self.work = tempfile.mkdtemp(prefix='scad-trials-')
         ex = ThreadPoolExecutor(self.jobs)
         stopped = False
         try:
@@ -297,14 +306,14 @@ def main():
     ap.add_argument('scad')
     ap.add_argument('--mode', default='check', help='check, check:NAMES, check:extremes, check:random=N,seed=S, night')
     ap.add_argument('--jobs', type=int)
-    ap.add_argument('--timeout', type=float, default=300)
+    ap.add_argument('--timeout', type=float, default=scad.TIMEOUT, help='seconds for one trial (default %d)' % scad.TIMEOUT)
     ap.add_argument('--log')
     ap.add_argument('--stop')
     ap.add_argument('--skip', default='')
     ap.add_argument('-D', dest='defines', action='append', default=[], metavar='NAME=VALUE')
     a = ap.parse_args()
     m = parse_mode(a.mode)
-    base = [(k.strip(), scad.parse_value(v)) for k, _, v in (d.partition('=') for d in a.defines)]
+    base = scad.parse_defines(a.defines)
     log = scad.Log(a.log or os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out', 'trials.log'))
     t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'), base=base)
     try:

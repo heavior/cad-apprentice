@@ -94,12 +94,14 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 ## Show the design in the viewer
 
 The viewer lets the person turn the model in the browser and send you notes drawn on pictures of
-it. Full guide: `viewer/README.md`.
+it. It is the person's best tool for feedback, so every design uses it, along with the pictures
+(rule BASIC-4): open it with the first round without being asked. "Show me", "a preview" or "let
+me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 
-- **It shows STLs,** so set `MAKE_STL = True` in the build script for build rounds the person looks
-  at in the viewer. These STLs are only for looking; rules BASIC-5 and BAMBU-2 are about STLs for
-  printing. Keep sending pictures with each round too (rule BASIC-4).
-- **Show it in your app's own panel, beside the chat,** after the first `collect`. Use the first
+- **It shows STLs,** so the template's `MAKE_STL = True` stays on in build rounds. These STLs are
+  only for looking; rules BASIC-5 and BAMBU-2 are about STLs for printing. Keep sending pictures
+  with each round too (rule BASIC-4).
+- **Show it in your app's own panel, beside the chat,** with the first round. Use the first
   way your app has, and stay with it for the session:
   1. **Your app starts servers from `.claude/launch.json` and has a tool to open them in its
      preview pane** (the Claude desktop app: `preview_start`). Declare the viewer, then open it by
@@ -141,7 +143,7 @@ it. Full guide: `viewer/README.md`.
 - **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
   (rule BASIC-9), like one said in chat.
 - **When the server stops** (it prints "stopped" after an hour with no page open), stop the
-  `--next-note` watcher too. Start both again when the person wants the viewer.
+  `--next-note` watcher too. Start both again with the next round.
 - **3D mouse:** the viewer needs 3Dconnexion's library for one, and it can't ship with the kit.
   When the server prints "3D mouse: one is plugged in…" as it starts (or `--launch-json` does), or the person asks for 3D
   mouse support, ask them in the chat whether to install it, in one line: it's a one-time
@@ -155,7 +157,7 @@ Follow the workflow in the kit's README.md and the rules:
 
 1. Show your understanding first: a picture of the idea and your questions, before any CAD.
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.
-3. Iterate with pictures, and the viewer when the person uses it. Each iteration is a saved version.
+3. Iterate with pictures and the viewer, both every round. Each iteration is a saved version.
    Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 

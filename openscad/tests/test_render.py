@@ -5,7 +5,7 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import json, os, subprocess, sys, unittest
 
-from helpers import Folder, design, needs_openscad, needs_bosl2, TOOLS
+from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, TOOLS
 import scad, scad_parts, scad_bundle, scad_trials, project_doc, mesh, stl_check
 
 TOP = '''/* [Size] */
@@ -16,6 +16,44 @@ width = 20; // [10:5:40]
 
 def by(done, part, color):
     return next(t for t in done if t['part'] == part and t['color'] == color)
+
+
+class Pictures(Folder):
+    @needs_openscad
+    def test_long_model_fills_the_end_view(self):
+        # A bar ten times longer than wide: the end view used to be a sliver in the middle of the frame.
+        import scad_pictures
+        from PIL import Image
+        p = os.path.join(self.dir, 'bar.scad')
+        with open(p, 'w') as f:
+            f.write('cube([40, 400, 40]);\n')
+        png = os.path.join(self.dir, 'front.png')
+        r, mmpx = scad_pictures.shoot(p, png, 'front')
+        self.assertTrue(r.ok, r.why())
+        im = Image.open(png).convert('RGB')
+        row = [x for x in range(im.width) if im.getpixel((x, im.height // 2)) != (255, 255, 255)]
+        self.assertGreater(len(row), 600, 'the end of the bar fills the frame')
+        self.assertAlmostEqual((max(row) - min(row) + 1) * mmpx, 40, delta=0.5)
+
+    @needs_openscad
+    def test_end_view_never_cut_off_and_bar_below_the_model(self):
+        # A second review found lengths whose first, tiny end view measured a pixel off: at 2620 mm the
+        # model was cut off top and bottom, and at 1400 mm the scale bar sat on the model.
+        import scad_pictures
+        from PIL import Image
+        for length in (1400, 2620):
+            p = os.path.join(self.dir, 'bar%d.scad' % length)
+            with open(p, 'w') as f:
+                f.write('color("red") cube([%d, 20, 20], center = true);\n' % length)
+            png = os.path.join(self.dir, 'side%d.png' % length)
+            r, mmpx = scad_pictures.shoot(p, png, 'side')
+            self.assertTrue(r.ok, r.why())
+            im = Image.open(png).convert('RGB')
+            red = [y for y in range(im.height) for x in range(0, im.width, 8)
+                   if im.getpixel((x, y))[0] > 150 and im.getpixel((x, y))[1] < 100]
+            self.assertGreater(min(red), 5, 'cut off at the top at %d mm' % length)
+            self.assertLess(max(red), im.height - 60, 'the bar strip is under the model at %d mm' % length)
+            self.assertAlmostEqual((max(red) - min(red) + 1) * mmpx, 20, delta=0.5)
 
 
 @needs_bosl2
@@ -85,6 +123,26 @@ class Checks(Folder):
         done = scad_parts.export(p, os.path.join(self.dir, 'out'))
         self.assertEqual(scad_parts.overlaps(done, self.dir), [])
 
+    def test_one_color_part_painted_another_color(self):
+        # One color in colors, so the part is exported whole; the paint check still catches a computed color.
+        body = 'in_part("box") paint(str("bl", "ue")) cube([width, 10, 10]);'
+        p = self.write('d.scad', design(TOP, body))
+        probs = scad_parts.problems(scad_parts.export(p, os.path.join(self.dir, 'out')))
+        self.assertTrue(any('painted "white"' in x for x in probs), probs)
+
+    def test_one_color_part_partly_painted(self):
+        body = ('in_part("box") paint("white") cube([width, 10, 10]);\n'
+                'in_part("box") paint(str("bl", "ue")) translate([0, 20, 0]) cube(10);')
+        p = self.write('d.scad', design(TOP, body))
+        probs = scad_parts.problems(scad_parts.export(p, os.path.join(self.dir, 'out')))
+        self.assertTrue(any('only 2000.0 of its 3000.0' in x for x in probs), probs)
+
+    def test_one_color_part_all_painted(self):
+        p = self.write('d.scad', design(TOP, 'in_part("box") paint("white") cube([width, 10, 10]);'))
+        done = scad_parts.export(p, os.path.join(self.dir, 'out'))
+        self.assertEqual(scad_parts.problems(done), [])
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'out')), ['box.stl'])
+
     def test_two_pieces_flagged(self):
         body = ('in_part("box") paint("white") cube([width, 10, 10]);\n'
                 'in_part("box") paint("white") translate([0, 30, 0]) cube(5);')
@@ -104,7 +162,7 @@ class Bundle(Folder):
     def test_template_with_a_local_include(self):
         # Move the template's model into a helper file, then bundle it back into one file.
         p = self.template()
-        text = open(p, encoding='utf8').read()
+        text = read_text(p)
         self.write('extra.scad', 'module extra_mark() cube(0.01);\n')
         with open(p, 'w', encoding='utf8') as f:
             f.write('include <extra.scad>\n' + text)
@@ -113,16 +171,23 @@ class Bundle(Folder):
                            capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('BUNDLE OK', r.stdout)
-        bundled = open(out, encoding='utf8').read()
+        bundled = read_text(out)
         self.assertIn('module extra_mark()', bundled)
         self.assertNotIn('include <extra.scad>', bundled)
 
     def test_same_model_spots_a_change(self):
         p = self.template()
-        q = self.write('other.scad', open(p, encoding='utf8').read().replace('width = 60;', 'width = 65;'))
+        q = self.write('other.scad', read_text(p).replace('width = 60;', 'width = 65;'))
         self.assertEqual(scad_bundle.same_params(p, p), [])
         self.assertTrue(scad_bundle.same_params(p, q), 'a changed default is a different parameter')
         self.assertTrue(scad_bundle.same_model(p, q, self.dir))
+
+    def test_same_model_with_a_color_switched_off(self):
+        # With the stripe off the red export is blank on both sides: the same model, not a failed render.
+        p = self.template()
+        q = self.write('off.scad', read_text(p).replace('stripe = "yes";', 'stripe = "no";'))
+        self.assertNotEqual(read_text(p), read_text(q))
+        self.assertEqual(scad_bundle.same_model(q, q, self.dir), [])
 
 
 @needs_bosl2
@@ -135,9 +200,9 @@ class Round(Folder):
         self.assertEqual(r.returncode, 0, log)
         self.assertIn('DONE', log)
         out = os.path.join(self.dir, 'out')
-        run = json.load(open(os.path.join(out, 'last-run.json')))
+        run = read_json(os.path.join(out, 'last-run.json'))
         self.assertTrue(run)
-        view = json.load(open(os.path.join(self.dir, 'view.json')))
+        view = read_json(os.path.join(self.dir, 'view.json'))
         self.assertTrue(view)
         for f in ('scene.scad',):
             self.assertTrue(os.path.exists(os.path.join(out, f)), f)
@@ -161,7 +226,7 @@ class Round(Folder):
         self.assertTrue(os.path.exists(os.path.join(self.dir, 'stl', 'box_red.stl')))
         r = run('check:random=3,seed=7')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        test = json.load(open(os.path.join(self.dir, 'out', 'last-test.json')))
+        test = read_json(os.path.join(self.dir, 'out', 'last-test.json'))
         self.assertEqual(test['test']['seed'], 7)
         self.assertTrue(test['passed'])
 
@@ -170,14 +235,14 @@ class Round(Folder):
         run = lambda *a: subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p] + list(a),
                                         capture_output=True, text=True, timeout=900)
         self.assertEqual(run('round', '--quiet').returncode, 0)
-        view = open(os.path.join(self.dir, 'view.json')).read()
+        view = read_text(os.path.join(self.dir, 'view.json'))
         views = sorted(os.listdir(os.path.join(self.dir, 'stl', 'view')))
         self.assertTrue(views)
-        scene = open(os.path.join(self.dir, 'out', 'scene.scad')).read()
+        scene = read_text(os.path.join(self.dir, 'out', 'scene.scad'))
         self.assertNotIn('color("white")', scene, 'white on the white background')
         r = run('stl', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(open(os.path.join(self.dir, 'view.json')).read(), view)
+        self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'stl', 'view'))), views)
         r = run('check:widht')
         self.assertNotEqual(r.returncode, 0)
@@ -193,7 +258,7 @@ class Round(Folder):
                            capture_output=True, text=True, timeout=900)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(r.stdout.strip().splitlines()[-1], 'STOPPED')
-        run = json.load(open(os.path.join(self.dir, 'out', 'last-run.json')))
+        run = read_json(os.path.join(self.dir, 'out', 'last-run.json'))
         self.assertFalse(run['passed'])
         self.assertTrue(run['stopped'])
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', '.last-built.scad')))
@@ -241,6 +306,18 @@ class Trials(Folder):
         self.assertIn('fixed on purpose (fixed-ok), not tried: gap', text)
         self.assertNotIn('gap = ', text)
 
+    def test_all_view_is_tried_at_both_ends(self):
+        # Code that runs only for the whole model breaks at the top of the range: each part alone passes.
+        body = ('in_part("box") paint("white") cube([width, 10, 10]);\n'
+                'if (part == "all") assert(width < 40, "the whole model breaks at 40");')
+        p = self.write('d.scad', design(TOP, body))
+        lines = []
+        t = scad_trials.Test(p, lines.append, jobs=2, timeout=120)
+        t.run(tests=['extremes'])
+        text = '\n'.join(lines)
+        self.assertIn('trial all high: FAILED: all (the whole model)', text)
+        self.assertIn('trial all low: ok', text)
+
     def test_clean_design_passes(self):
         body = 'in_part("box") paint("white") cube([width, 10, 10]);'
         p = self.write('d.scad', design(TOP, body))
@@ -259,7 +336,7 @@ class Doc(Folder):
         with open(readme, 'w', encoding='utf8') as f:
             f.write('# Pen box\n\n<!-- hand: why -->\nTo keep pens.\n<!-- /hand -->\n')
         project_doc.write(p, pictures=False)
-        text = open(readme, encoding='utf8').read()
+        text = read_text(readme)
         self.assertIn('To keep pens.', text)
         self.assertIn(scad.sha12(p), text)
         self.assertEqual([x for x in project_doc.check(p) if 'stale' in x], [])

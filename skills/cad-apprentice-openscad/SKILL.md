@@ -62,6 +62,8 @@ The Fusion rules (`fusion/rules.md`) and the Fusion library don't apply to OpenS
 
 Every round writes `stl/view/` and `view.json`, so the viewer works as in the cad-apprentice
 skill's [Show the design in the viewer](../cad-apprentice/SKILL.md#show-the-design-in-the-viewer).
+Open it after the first round that passes, without being asked, and send the pictures too (rule
+BASIC-4).
 `view.json` is written by the round: don't edit it by hand, since the next round writes it again.
 
 ## Test, document, print, publish
@@ -84,5 +86,5 @@ The same as with Fusion:
    OpenSCAD the picture is a hand sketch, or the pictures of a first rough round with plain shapes
    and no detail, shown as a draft.
 2. After the person confirms, start from the template and build it.
-3. Iterate with pictures, and the viewer when the person uses it. Keep the person's own edits.
+3. Iterate with pictures and the viewer, both every round. Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.

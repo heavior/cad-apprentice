@@ -18,7 +18,6 @@ TAB = re.compile(r'^\s*/\*\s*\[([^\]]*)\]\s*\*/\s*$')
 HEAD = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$')
 RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
 SLIDER = re.compile(r'^\s*\[\s*(-?[0-9.]+)\s*(?::\s*(-?[0-9.]+)\s*)?:\s*(-?[0-9.]+)\s*\]')
-WORDS = re.compile(r'\b(wall|thin)\b')
 
 
 def top_level(text):
@@ -150,9 +149,12 @@ def customizer(path):
     fd, out = tempfile.mkstemp(suffix='.param', prefix='scad-')
     os.close(fd)
     try:
-        r = scad.run(path, out, timeout=60)
+        r = scad.run(path, out)
         if not r.out:
-            raise SystemExit('could not read the Customizer section of %s: %s' % (path, r.why()))
+            why = r.why()
+            if 'was assigned on line' in why:   # OpenSCAD's own words for a name set twice in one scope
+                raise SystemExit('a name is set twice in one scope, so the first value is lost (rule SCAD-2): %s' % why)
+            raise SystemExit('could not read the Customizer section of %s: %s' % (path, why))
         return {p['name']: p for p in json.loads(Path(out).read_text(encoding='utf8')).get('parameters', [])}
     finally:
         if os.path.exists(out):
@@ -171,7 +173,7 @@ def read(path):
             continue
         p = dict(name=a['name'], expr=a['expr'], tab=a['tab'], line=a['line'], caption=a['caption'],
                  favorite=False, value=None, low=None, high=None, step=None, options=None,
-                 wall=bool(WORDS.search(a['comment'] or '')), problem=None, comment=a['comment'])
+                 problem=None, comment=a['comment'])
         try:
             p['value'] = literal(a['expr'])
         except ValueError:
@@ -195,8 +197,11 @@ def read(path):
         else:
             m = RANGE.search(a['comment'] or '')
             if m:
-                lo, st, hi = (float(x) for x in m.groups())
-                p['low'], p['high'], p['step'] = lo, hi, st
+                try:
+                    lo, st, hi = (float(x) for x in m.groups())
+                    p['low'], p['high'], p['step'] = lo, hi, st
+                except ValueError:
+                    p['problem'] = '"%s": each of low:step:high must be a number' % m.group(0)
         if p['low'] is not None and isinstance(p['value'], (int, float)) and not isinstance(p['value'], bool):
             try:
                 check(p)

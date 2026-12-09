@@ -170,10 +170,30 @@ def lint(path, publish=False):
                 add('ERROR', 0, 'paint("%s") is used but "%s" is in no part\'s colors, so it would never be exported' % (c, c))
         for c in sorted(listed - used):
             add('WARNING', names.get('colors', 0), 'color "%s" is in colors but nothing is painted "%s"' % (c, c))
+    # The body of `module paint` is where color() belongs, on one line or several: it runs from the module
+    # line to the end of its first statement (a `;` or the closing `}` back at the module's depth).
+    in_paint, paint_lines = None, set()
     for no, code, raw, depth in lines:
-        if re.search(r'\bcolor\s*\(', code) and not re.match(r'^\s*module\s+paint\b', code):
-            add('WARNING', no, 'color() outside paint(): that part shows in every color export and the colors '
+        if in_paint is None and re.match(r'^\s*module\s+paint\b', code):
+            in_paint = depth
+        if in_paint is not None:
+            paint_lines.add(no)
+            after = depth + code.count('{') - code.count('}')
+            if after == in_paint and (';' in code or '}' in code):
+                in_paint = None
+    for no, code, raw, depth in lines:
+        if re.search(r'\bcolor\s*\(', code) and no not in paint_lines:
+            add('ERROR', no, 'color() outside paint(): that part shows in every color export and the colors '
                 'overlap (rule SCAD-6). Use paint("name")')
+
+    # The kit's switches sit in the Hidden tab (rule SCAD-4): in a visible tab the Customizer would offer them.
+    for a in assigns:
+        if a['name'] in scad.SELECTORS and (a['tab'] or '').lower() != 'hidden' and \
+                (a['tab'] is not None or a['before_module']):
+            # Outside any tab, before the first module, the Customizer shows it under "Parameters".
+            where = 'in tab "%s"' % a['tab'] if a['tab'] is not None else 'above every tab (the Customizer shows it)'
+            add('ERROR', a['line'], '%s is %s: the kit sets it with -D, so it goes under /* [Hidden] */ '
+                '(rule SCAD-4)' % (a['name'], where))
 
     # Parameters (rules SCAD-1, SCAD-3).
     try:
@@ -188,7 +208,7 @@ def lint(path, publish=False):
             add('ERROR', p['line'], '%s %s' % (p['name'], p['problem']))
             continue
         if p['favorite'] and not p['caption']:
-            add('WARNING', p['line'], 'favorite %s has no comment line above it: the Customizer shows a bare name' % p['name'])
+            add('WARNING', p['line'], 'favorite %s has no comment line above it: the Customizer shows a bare name (rule SCAD-1)' % p['name'])
         if scad_params.numeric(p) and p['low'] is None and p['value'] is not None and not fixed(p):
             add('WARNING', p['line'], '%s has no range: the test only tries it a step either side. Add %s (rule SCAD-3)'
                 % (p['name'], '// [low:step:high]' if p['favorite'] else '// range low:step:high'))
@@ -228,6 +248,29 @@ def lint(path, publish=False):
             'a share of one; a fixed one says why with // fixed-ok: <why> (rule SCAD-11)'
             % (len(bare), '' if len(bare) == 1 else 's',
                ', '.join('line %d (%s)' % b for b in bare[:8])))
+    if not any(a['name'] in ('$fa', '$fs', '$fn') for a in assigns):
+        add('WARNING', 0, 'no $fa and $fs at the top, so curves use OpenSCAD\'s coarse defaults. Add '
+            '$fa = 6; $fs = 0.4; (rule SCAD-12)')
+    loose_shapes = []
+    # The code of all lines joined, so a call whose arguments run on to the next line is read whole.
+    starts, joined = [], ''
+    for no, code, raw, depth in lines:
+        starts.append((len(joined), no))
+        joined += code + '\n'
+    for m in re.finditer(r'\b(cube|cylinder|square|linear_extrude|cuboid|cyl|rect)\s*\(', joined):
+        depth, end = 1, m.end()
+        while end < len(joined) and depth:
+            depth += {'(': 1, ')': -1}.get(joined[end], 0)
+            end += 1
+        args = joined[m.end():end - 1]
+        # center= by name, anchor= (BOSL2), or center given by place: cube(10, true), square(s, false).
+        if not re.search(r'\b(center|anchor)\s*=', args) and not re.search(r'(^|,)\s*(true|false)\s*(,|$)', args):
+            no = [n for at, n in starts if at <= m.start()][-1]
+            loose_shapes.append((no, m.group(1)))
+    if loose_shapes:
+        add('NOTE', loose_shapes[0][0], '%d shape%s without center= or anchor=: %s. Say where each one sits '
+            '(rule SCAD-18)' % (len(loose_shapes), '' if len(loose_shapes) == 1 else 's',
+                                ', '.join('line %d (%s)' % b for b in loose_shapes[:8])))
     for no, code, raw, depth in lines:
         m = re.search(r'\$fn\s*=\s*(\d+)', code)
         if m and depth == 0 and int(m.group(1)) > MAX_FN:
@@ -243,7 +286,7 @@ def lint(path, publish=False):
         by_line.setdefault(no, set()).add(mk)
     for no, marks in sorted(by_line.items()):
         for mk in sorted(marks, key='!*%#'.index):
-            add('ERROR' if mk in '!*' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-31)' % (
+            add('ERROR' if mk in '!*%' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-31)' % (
                 mk, {'!': 'only this piece is exported, the rest is dropped', '*': 'this piece is switched off',
                      '%': 'this piece is a ghost, never exported', '#': 'this piece is only highlighted'}[mk]))
 
@@ -266,6 +309,12 @@ def lint(path, publish=False):
             add('ERROR', no, 'import() of a mesh: the Customizer sites take no extra files (rule SCAD-23)')
         if re.search(r'\bsurface\s*\(', code) and publish:
             add('ERROR', no, 'surface() reads a file: the Customizer sites take no extra files (rule SCAD-23)')
+    # Plain ASCII in a file going to the sites (rule SCAD-23).
+    odd = [no for no, raw in enumerate(text.splitlines(), 1) if any(ord(c) > 127 for c in raw)]
+    if odd:
+        add('ERROR' if publish else 'NOTE', odd[0], 'letters outside plain ASCII on line%s %s: a published file '
+            'keeps names and comments in ASCII (rule SCAD-23)' % ('' if len(odd) == 1 else 's',
+                                                                ', '.join(map(str, odd[:8]))))
     if publish and lay and len(lay['parts']) > 1:
         add('NOTE', 0, 'more than one part: MakerWorld exports what part="all" shows, so lay the parts out '
             'flat on the plate there (rule SCAD-24)')

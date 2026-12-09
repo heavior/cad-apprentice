@@ -5,7 +5,8 @@ import json, struct, sys
 
 
 def read(path):
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        data = f.read()
     if len(data) >= 84:
         n = struct.unpack('<I', data[80:84])[0]
         if len(data) == 84 + 50 * n:

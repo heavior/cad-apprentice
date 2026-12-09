@@ -134,11 +134,11 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    The agent writes a build script, runs it in Fusion in the background and sends you pictures of
    the saved design.
 
-4. **Iterate.** Each run comes with pictures. Reply with what to change, draw your notes right on
-   the picture, or edit the design in Fusion yourself. Each iteration is saved as a new version. You
-   can also turn the model in the [viewer](viewer/README.md) and draw your notes on it there. It
-   opens in a panel beside the chat when your agent app has one, else in your browser, and shows
-   each new round by itself. The
+4. **Iterate.** Each run comes with pictures and the [viewer](viewer/README.md), where you turn
+   the model and draw your notes on it. The viewer opens in a panel beside the chat when your agent
+   app has one, else in your browser, and shows each new round by itself. You can also reply with
+   what to change, draw on a picture, or edit the design in Fusion yourself. Each iteration is
+   saved as a new version. The
    agent makes no print files and prints nothing until you say the design is right.
 
    If a run fails and the agent doesn't fix it on its own:

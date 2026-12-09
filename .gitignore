@@ -5,3 +5,6 @@ demos/*/stl/
 demos/*/out/
 __pycache__/
 .DS_Store
+# The viewer's own state in a project (choices it was told, files it has seen)
+demos/*/notes/.told.json
+demos/*/notes/.had

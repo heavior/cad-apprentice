@@ -5,7 +5,7 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import os, unittest
 
-from helpers import Folder, design, cube_triangles, write_stl, TEMPLATE
+from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE
 import json
 import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc
 
@@ -67,7 +67,55 @@ class Lint(Folder):
 
     def test_color_outside_paint(self):
         found = self.lint(design(TOP, BODY + '\nin_part("box") color("white") cube(1);'))
-        self.assertIn('WARNING', levels(found, 'color() outside paint()'))
+        self.assertIn('ERROR', levels(found, 'color() outside paint()'))
+
+    def test_paint_module_over_several_lines(self):
+        # A second review found a correct paint() written over three lines failing lint (rule SCAD-6).
+        one = 'module paint(c) if ($color_only == "" || $color_only == c) color(c) children();\n'
+        several = 'module paint(c)\n    if ($color_only == "" || $color_only == c)\n        color(c) children();\n'
+        braces = 'module paint(c) {\n    if ($color_only == "" || $color_only == c)\n        color(c) children();\n}\n'
+        for text in (several, braces):
+            found = self.lint(design(TOP, BODY).replace(one, text))
+            self.assertEqual(levels(found, 'color() outside paint()'), [], text)
+        # A color() after the paint module still counts.
+        found = self.lint(design(TOP, BODY + '\ncolor("white") cube(1);').replace(one, braces))
+        self.assertIn('ERROR', levels(found, 'color() outside paint()'))
+
+    def test_switch_above_every_tab(self):
+        # Above every tab the Customizer shows a switch under "Parameters" (rule SCAD-4).
+        text = 'part = "all";\n' + design(TOP, BODY).replace('part = "all";\n', '')
+        self.assertIn('ERROR', levels(self.lint(text), 'part is above every tab'))
+
+    def test_center_given_by_place(self):
+        found = self.lint(design(TOP, 'in_part("box") paint("white") cube(width, true);'))
+        self.assertEqual(levels(found, 'without center='), [])
+        found = self.lint(design(TOP, 'in_part("box") paint("white") cube(width);'))
+        self.assertIn('NOTE', levels(found, 'without center='))
+
+    def test_switch_in_a_visible_tab(self):
+        text = TOP + 'part = "all";\n' + design('', BODY).replace('part = "all";\n', '', 1)
+        self.assertIn('ERROR', levels(self.lint(text), 'rule SCAD-4'))
+
+    def test_no_fa_fs(self):
+        self.assertIn('WARNING', levels(self.lint(design(TOP, BODY)), '$fa'))
+        self.assertEqual(levels(self.lint(design(TOP + '$fa = 6; $fs = 0.4;\n', BODY)), '$fa'), [])
+
+    def test_shape_without_center_or_anchor(self):
+        self.assertIn('NOTE', levels(self.lint(design(TOP, BODY)), 'rule SCAD-18'))
+        body = 'in_part("box") paint("white") cube([width, 10, 10], center = true);'
+        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-18'), [])
+
+    def test_anchor_on_the_next_line(self):
+        body = 'in_part("box") paint("white") cube([width, 10, 10],\n    center = true);'
+        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-18'), [])
+
+    def test_template_says_where_shapes_sit(self):
+        self.assertEqual(levels(scad_lint.lint(TEMPLATE), 'rule SCAD-18'), [])
+
+    def test_letters_outside_ascii(self):
+        text = design(TOP.replace('// Width of the box', '// Width of the box, 45\u00b0'), BODY)
+        self.assertIn('NOTE', levels(self.lint(text), 'ASCII'))
+        self.assertIn('ERROR', levels(self.lint(text, publish=True), 'ASCII'))
 
     def test_favorite_without_caption(self):
         found = self.lint(design('/* [Size] */\nwidth = 20; // [10:5:40]\n', BODY))
@@ -115,7 +163,8 @@ class Lint(Folder):
     def test_debug_marks(self):
         body = BODY + '\n!in_part("box") cube(1);\n*in_part("box") cube(1);\n%in_part("box") cube(1);\n#in_part("box") cube(1);'
         found = self.lint(design(TOP, body))
-        self.assertEqual(sorted(levels(found, 'debug mark')), ['ERROR', 'ERROR', 'WARNING', 'WARNING'])
+        # ! * % change what is exported, so they stop the run; # only highlights.
+        self.assertEqual(sorted(levels(found, 'debug mark')), ['ERROR', 'ERROR', 'ERROR', 'WARNING'])
         found = self.lint(design(TOP, body), publish=True)
         self.assertEqual(levels(found, 'debug mark'), ['ERROR'] * 4)
 
@@ -129,7 +178,7 @@ class Lint(Folder):
         self.assertEqual(levels(self.lint(design(TOP, body)), 'debug mark'), [])
 
     def test_debug_mark_after_a_transform(self):
-        body = BODY + '\nin_part("box") translate([1, 0, 0]) *cube(1);\nin_part("box") translate([1, 0, 0])\n  %cube(1);'
+        body = BODY + '\nin_part("box") translate([1, 0, 0]) *cube(1);\nin_part("box") translate([1, 0, 0])\n  #cube(1);'
         self.assertEqual(sorted(levels(self.lint(design(TOP, body)), 'debug mark')), ['ERROR', 'WARNING'])
 
     def test_maths_on_the_next_line_is_not_a_mark(self):
@@ -180,7 +229,6 @@ class Params(unittest.TestCase):
         w = self.p['wall']
         self.assertFalse(w['favorite'])
         self.assertEqual((w['low'], w['high'], w['step']), (1.2, 4.0, 0.4))
-        self.assertTrue(w['wall'])
 
     def test_switches_are_not_parameters(self):
         for name in ('part', 'parts', 'colors', '$color_only', '$part_only'):
@@ -361,6 +409,38 @@ class Pictures(Folder):
         self.assertNotIn(scad_pictures.BACKGROUND, [c for n, c in out.getcolors(10000)])
         self.assertIn((200, 0, 0), [c for n, c in out.getcolors(10000)])
 
+    def test_lines_between_faces_not_around_the_model(self):
+        # Two shades of one part side by side: a dark line where they meet, none on the outer edge.
+        from PIL import Image
+        import scad_pictures
+        im = Image.new('RGB', (100, 100), scad_pictures.BACKGROUND)
+        for x in range(20, 80):
+            for y in range(20, 80):
+                im.putpixel((x, y), (230, 0, 0) if x < 50 else (120, 0, 0))
+        out = scad_pictures.outline(im)
+        self.assertIn((45, 45, 45), [out.getpixel((x, 50)) for x in range(48, 52)])
+        self.assertEqual(out.getpixel((20, 50)), (230, 0, 0))
+        self.assertEqual(out.getpixel((30, 50)), (230, 0, 0))
+        self.assertEqual(out.getpixel((10, 50)), scad_pictures.BACKGROUND)
+
+    def test_small_model_gets_zoomed(self):
+        # A model in the middle tenth of the frame: the camera can go several times closer.
+        from PIL import Image
+        import scad_pictures
+        im = Image.new('RGB', (200, 100), scad_pictures.BACKGROUND)
+        for x in range(95, 105):
+            for y in range(45, 55):
+                im.putpixel((x, y), (0, 0, 0))
+        p = os.path.join(self.dir, 'p.png')
+        im.save(p)
+        k = scad_pictures.fill(p, (200, 100))
+        self.assertTrue(6 < k < 10, k)
+        for x in range(10, 190):
+            for y in range(10, 90):
+                im.putpixel((x, y), (0, 0, 0))
+        im.save(p)
+        self.assertIsNone(scad_pictures.fill(p, (200, 100)), 'a model that fills the frame stays as it is')
+
 
 class Mesh(Folder):
     def test_cube(self):
@@ -460,6 +540,163 @@ class BundleHelpers(unittest.TestCase):
         out, names = scad_bundle.defs_only(text)
         self.assertIn('for (i = [0:n])', out)
         self.assertEqual(names, ['b'])
+
+
+class ViewerByDefault(unittest.TestCase):
+    """Every round shows in the viewer as well as in pictures (rule BASIC-4): no doc makes it optional."""
+    KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+    def read(self, *path):
+        with open(os.path.join(self.KIT, *path), encoding='utf-8') as f:
+            return f.read()
+
+    def test_no_doc_makes_the_viewer_optional(self):
+        for path in (('rules', 'basics.md'), ('skills', 'cad-apprentice', 'SKILL.md'),
+                     ('skills', 'cad-apprentice-openscad', 'SKILL.md'), ('README.md',)):
+            text = ' '.join(self.read(*path).split())
+            for phrase in ('the viewer when the person uses it', 'When the person uses the viewer',
+                           'when the person wants the viewer', 'after the first `collect`'):
+                self.assertNotIn(phrase, text, os.path.join(*path))
+
+    def test_each_skill_iterates_with_both(self):
+        for skill in ('cad-apprentice', 'cad-apprentice-openscad'):
+            self.assertIn('Iterate with pictures and the viewer, both every round',
+                          self.read('skills', skill, 'SKILL.md'), skill)
+
+    def test_fusion_template_writes_viewer_stls(self):
+        self.assertRegex(self.read('fusion', 'template', 'build.py'), r'(?m)^MAKE_STL = True$')
+
+
+
+
+class Failures(Folder):
+    """What happens when a check can't run or an input is wrong (rule BASIC-7): a plain line, never a
+    traceback, never a silent pass."""
+
+    def test_bad_define_value(self):
+        self.assertEqual(scad.parse_defines(['w=3', 'c="sharp"', 'l=[1, 2]', 'u=undef']),
+                         [('w', 3), ('c', 'sharp'), ('l', [1, 2]), ('u', None)])
+        for bad in ('corners=sharp', 'w', 'w=', '=3'):
+            with self.assertRaises(SystemExit) as e:
+                scad.parse_defines([bad])
+            self.assertIn('-D ', str(e.exception))
+
+    def test_bad_range_numbers(self):
+        p = self.write('d.scad', design(TOP, BODY, hidden_extra='gap = 2; // range .:1:5  a gap\n'))
+        found = self.lint_found(p)
+        self.assertIn('ERROR', levels(found, 'must be a number'))
+
+    def lint_found(self, p):
+        from unittest import mock
+        # The parameter read needs OpenSCAD for the favorites; the range is read from the text, so give it none.
+        with mock.patch.object(scad_params, 'customizer', lambda path: {}):
+            return scad_lint.lint(p)
+
+    def test_failed_overlap_run_is_a_problem(self):
+        from unittest import mock
+        r = scad.Result()
+        r.timed_out, r.code, r.seconds = True, -1, 300
+        done = [dict(part='box', color=c, stl=os.path.join(self.dir, c + '.stl'), result=scad.Result())
+                for c in ('white', 'red')]
+        for t in done:
+            t['result'].ok = True
+        with mock.patch.object(scad, 'run', lambda *a, **k: r):
+            probs = scad_parts.overlap_problems(done, self.dir)
+        self.assertEqual(len(probs), 1)
+        self.assertIn('could not check whether white and red overlap', probs[0])
+
+    def test_empty_overlap_is_no_overlap(self):
+        from unittest import mock
+        r = scad.Result()
+        r.empty, r.code = True, 1
+        done = [dict(part='box', color=c, stl=os.path.join(self.dir, c + '.stl'), result=scad.Result())
+                for c in ('white', 'red')]
+        for t in done:
+            t['result'].ok = True
+        with mock.patch.object(scad, 'run', lambda *a, **k: r):
+            self.assertEqual(scad_parts.overlap_problems(done, self.dir), [])
+
+    def test_3mf_command_survives_spaces(self):
+        import shlex
+        done = [dict(part='box', color=None, stl='/a folder/stl/box.stl')]
+        cmd, _ = scad_parts.command_3mf(done, '/a folder/stl/box.3mf', 'looks good', {'colors': {'box': ['white']}})
+        args = shlex.split(cmd)
+        self.assertEqual(args[1], scad_parts.BUILD_3MF)
+        self.assertTrue(os.path.isabs(args[1]) and os.path.exists(args[1]))
+        self.assertIn('/a folder/stl/box.stl', args)
+        self.assertEqual(args[args.index('--approved') + 1], 'looks good')
+
+    def test_summary_file_removed_on_error(self):
+        from unittest import mock
+        import glob, tempfile
+        before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'scad-summary-*')))
+
+        def boom(*a, **k):
+            raise KeyboardInterrupt
+        with mock.patch.object(scad, '_run', boom), self.assertRaises(KeyboardInterrupt):
+            scad.run(os.path.join(self.dir, 'x.scad'), os.path.join(self.dir, 'x.stl'))
+        self.assertEqual(set(glob.glob(os.path.join(tempfile.gettempdir(), 'scad-summary-*'))) - before, set())
+
+    def test_trials_make_no_folder_until_they_run(self):
+        from unittest import mock
+        with mock.patch.object(scad_parts, 'layout', lambda p: {'parts': ['all'], 'colors': {'all': []},
+                                                                  'pieces': {'all': 1}}):
+            t = scad_trials.Test(os.path.join(self.dir, 'x.scad'), lambda *a: None)
+        self.assertIsNone(t.work)
+
+    def test_log_always_ends(self):
+        log = scad.Log(os.path.join(self.dir, 'run.log'), quiet=True)
+        scad_run.OPEN_LOG[:] = [log]
+        try:
+            scad_run.end_log(ValueError('bad thing'))
+        finally:
+            scad_run.OPEN_LOG[:] = []
+        lines = read_text(log.path).splitlines()
+        self.assertEqual(lines[-1], 'CHECK FAILED')
+        self.assertIn('ValueError: bad thing', lines[-2])
+
+    def test_interrupted_log_ends_with_stopped(self):
+        # The last line is exactly DONE, STOPPED or CHECK FAILED, Ctrl-C included.
+        log = scad.Log(os.path.join(self.dir, 'run.log'), quiet=True)
+        scad_run.OPEN_LOG[:] = [log]
+        try:
+            scad_run.end_log(KeyboardInterrupt())
+        finally:
+            scad_run.OPEN_LOG[:] = []
+        self.assertEqual(read_text(log.path).splitlines()[-1], 'STOPPED')
+
+    def test_unknown_view(self):
+        from scad_pictures import shoot_all
+        with self.assertRaises(SystemExit) as e:
+            shoot_all(os.path.join(self.dir, 'x.scad'), self.dir, ['iso', 'frnt'])
+        self.assertIn('frnt', str(e.exception))
+        self.assertIn('front', str(e.exception))
+
+    def test_wrong_openscad_path(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {'OPENSCAD': os.path.join(self.dir, 'no-such-openscad')}):
+            with self.assertRaises(SystemExit) as e:
+                scad.binary()
+        self.assertIn('no such file', str(e.exception))
+
+    def test_openscad_as_a_command_name(self):
+        # OPENSCAD may name a command on PATH (openscad-nightly), not only a file.
+        from unittest import mock
+        tool = self.write('my-openscad', '#!/bin/sh\n')
+        os.chmod(tool, 0o755)
+        env = {'OPENSCAD': 'my-openscad', 'PATH': self.dir + os.pathsep + os.environ.get('PATH', '')}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(os.path.realpath(scad.binary()), os.path.realpath(tool))
+
+    def test_one_timeout_for_every_render(self):
+        # Every render gets the shared timeout when none is given (the README promises it).
+        import inspect, scad_pictures
+        self.assertIsNone(inspect.signature(scad_pictures.shoot).parameters['timeout'].default)
+        from unittest import mock
+        seen = []
+        with mock.patch.object(scad, '_run', lambda r, s, o, d, e, t, *rest: seen.append(t) or r):
+            scad.run(os.path.join(self.dir, 'x.scad'), os.path.join(self.dir, 'x.stl'))
+        self.assertEqual(seen, [scad.TIMEOUT])
 
 
 if __name__ == '__main__':

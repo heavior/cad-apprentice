@@ -114,6 +114,9 @@ def same_model(a, b, work):
         for src in (a, b):
             stl = os.path.join(work, '%s_%s_%d.stl' % (scad_parts.safe(p), scad_parts.safe(c or 'all'), len(out)))
             r = scad.run(src, stl, defines=d)
+            if c and scad_parts.blank(dict(color=c, result=r)):
+                out.append((0.0, None))      # that color is switched off at these values (a stripe set to "no")
+                continue
             if not r.ok:
                 probs.append('%s%s of %s: %s' % (p, ' in %s' % c if c else '', os.path.basename(src), r.why()))
                 break
@@ -121,7 +124,8 @@ def same_model(a, b, work):
             out.append((m['volume'], m['size']))
         if len(out) == 2:
             (va, sa), (vb, sb) = out
-            if abs(va - vb) > max(0.01, 1e-4 * abs(va)) or any(abs(x - y) > 0.01 for x, y in zip(sa, sb)):
+            if (sa is None) != (sb is None) or abs(va - vb) > max(0.01, 1e-4 * abs(va)) \
+                    or any(abs(x - y) > 0.01 for x, y in zip(sa or [], sb or [])):
                 probs.append('part %s%s comes out different: %.2f mm³ %s in the design, %.2f mm³ %s in the copy'
                              % (p, ' in %s' % c if c else '', va, sa, vb, sb))
     return probs

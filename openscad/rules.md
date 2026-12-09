@@ -20,12 +20,14 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   "Parameters". The comment on the line above a parameter is its help text, so every parameter gets
   one. Favorites (rule DESIGN-3) are the visible tabs and come first; everything else goes in
   `/* [Hidden] */`. A visible parameter is a promise that the design holds up across its whole range
-  (rule TEST-5).
+  (rule TEST-5). Lint warns on a favorite with no comment above it, after the Hidden tab, or outside
+  any tab.
 - SCAD-2. **Assign each name once per scope.** A name assigned twice keeps its last value for the
   whole scope, even on the lines above the second assignment: `a = 1; echo(a); a = 2;` prints 2. A
   value set inside `if (...) { }` never reaches the code outside the braces, so write
   `h = tall ? 20 : 10;`. A for loop can't build up a running total; use a function or a list
-  comprehension.
+  comprehension. Lint catches a top-level name set twice; inside a module, OpenSCAD's own warning
+  comes back as rule SCAD-2.
 - SCAD-3. **Every number has a range written next to it.** A favorite is a plain number with
   `// [low:step:high]`: `wall = 2; // [1:0.2:5]`. A value written as a sum, even `12 + 0.5`, never
   reaches the Customizer, and without a range it guesses the step. A hidden value carries
@@ -37,7 +39,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
   `colors = [...]`, `$color_only = "";` and `$part_only = "";`, plus `pieces = [...]` when a part is
   meant to print as more than one body. The tools set these with `-D`; they are never parameters, so
-  the test never tries them.
+  the test never tries them. Lint fails a switch that sits in a visible tab.
 
 ## Parts and colors
 
@@ -51,7 +53,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   `module paint(c) if ($color_only == "" || $color_only == c) color(c) children();`. Never call
   `color()` anywhere else, and list each part's colors in `colors`. With `$color_only = "red"` a run
   outputs only the red bodies, so each filament is exported and checked as its own mesh. A design with
-  one color still paints it, so the export and the pictures work the same way.
+  one color still paints it, so the export and the pictures work the same way. Lint fails `color()`
+  outside `paint()` and a color not in `colors`; the export checks that a one-color part is all
+  painted its color.
 - SCAD-7. **Cut a second color out of the first; colors never overlap.** Where two colors fill the
   same space, the slicer has to pick one. Cut a pocket in the first color with `difference()` and fill
   it with the second. Don't paint a cutter: its color can stay on the cut face and in the 3MF. The kit
@@ -71,18 +75,20 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   `--hardwarnings` each stopped with exit 1. A failed `assert()` exits 1 and writes no file, and so
   does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
   OpenSCAD itself can crash (killed by a signal, no message): in one design's tests, one trial in
-  about 300 crashed and then passed six times out of six. So the kit tries a crashed call once more
-  and logs the crash; two crashes in a row fail the run.
+  about 300 crashed and then passed six times out of six, and 1250 more runs of the same calls, one at
+  a time and ten at a time, never crashed. So the kit tries a crashed call once more and logs the
+  crash; two crashes in a row fail the run.
 - SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
   must stay fixed (a screw's hole, a standard) carries `// fixed-ok: <why>` on its line. The lint
-  shows the rest as notes; it doesn't count a list index (`p[3]`) or `children(3)`. It is a reminder, not a proof: it lets through the plain numbers (0, ±1, 2,
-  0.5, 45, the right angles, 360, 100, 0.01, 0.001), a number next to `*` or `/`, and the top-level
-  lines, where the formulas sit.
+  shows the rest as notes; it doesn't count a list index (`p[3]`) or `children(3)`. It is a reminder,
+  not a proof: it lets through the plain numbers (0, ±1, 2, 0.5, 45, the right angles, 360, 100,
+  0.01, 0.001), a number next to `*` or `/`, and the top-level lines, where the formulas sit.
 - SCAD-12. **Speed: detail from `$fa` and `$fs`, no `minkowski()`, time the heavy end.**
-  - Set `$fa = 6; $fs = 0.4;` at the top. A large `$fn` for the whole file makes a 3 mm hole as heavy
-    as a big ring: in a test, 21 rings with holes at `$fn = 200` gave a 7.9 MB STL, and 1.7 MB with
+  - Set `$fa = 6; $fs = 0.4;` at the top (lint warns when the top sets none of `$fa`, `$fs`, `$fn`).
+    A large `$fn` for the whole file makes a 3 mm hole as heavy as a big ring: in a test, 21 rings
+    with holes at `$fn = 200` gave a 7.9 MB STL, and 1.7 MB with
     `$fa = 6; $fs = 0.4`. Set `$fn` only on one shape that needs an exact side count; a multiple of 4
     keeps flats on the axes.
   - No `minkowski()`. In a test, a plate with 16 holes rendered in 0.07 s, and in 3.5 s once rounded
@@ -107,8 +113,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-16. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
   across it, all low, all high, and random mixes. Each trial renders every part in a fresh process,
-  several at a time. `RANGE TOO WIDE` names where a range stops working; narrow the range or fix the
-  design.
+  several at a time; all low and all high render the whole model (`all`) too. `RANGE TOO WIDE` names
+  where a range stops working; narrow the range or fix the design.
 
 ## Geometry
 
@@ -119,7 +125,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   so wrap a body made of several pieces in `union()` first. Write `center=` or `anchor=` on every
   shape: `cube` sits on its corner, `cylinder` and `linear_extrude` start at z = 0, BOSL2's `cuboid`
   and `cyl` are centered. Name the arguments too: `cylinder(10, 5)` and BOSL2's `cyl(10, 5)` build
-  different shapes.
+  different shapes. Lint lists, as a note, each shape written with neither `center=` nor `anchor=`.
 - SCAD-19. **Size round holes from the outer radius, and fits from a test print.** A circle is a
   polygon inside the true circle, so a hole comes out narrower across the flats. For a fit, use
   `r = r_true / cos(180 / n)` with `n` sides, or BOSL2's `cyl(..., circum = true)`. Printed holes
@@ -129,7 +135,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   but speckles where two faces meet, and its render drops colors. So the kit renders each part and
   color to a mesh first, then pictures a small file that imports those meshes with their colors. The
   flat views (front, top, side) are orthographic with a scale bar, so a sketch drawn on top turns into
-  numbers (rule DOC-4).
+  numbers (rule DOC-4). Each view fills its frame, even the end of a long model, and dark lines mark
+  where faces meet, so steps and struts of one color read apart.
 - SCAD-21. **Round in 2D, then extrude; know the loop and extrude traps.**
   - `offset(r = R) offset(delta = -R)` rounds the outside corners of a profile, and
     `offset(r = -R) offset(delta = R)` the inside ones, cheaply. Hull 2D outlines, not 3D solids.
@@ -150,12 +157,14 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-23. **Publish one file.** `scad_bundle.py` copies the design's own include and use files into
   it, keeps BOSL2's include, and checks that the copy has the same parameters and the same parts. No
   `import()` and no `surface()`: the sites take no extra files. Keep names and comments in plain
-  ASCII; a comment with other letters once broke the old Thingiverse parser without a message.
+  ASCII; a comment with other letters once broke the old Thingiverse parser without a message. Lint
+  notes such lines, and fails them under `--publish`.
 - SCAD-24. **The default and the largest slider values fit one build plate.** An oversized model can
   fail MakerWorld's 3MF; a site worker mentioned about 240 × 235 mm as a working limit (not verified).
   Several parts go side by side on that plate in the "all" view, flat side down. MakerWorld's own
   module names (`mw_plate_1()` and the rest) make a 3MF with one plate per part but remove the STL
-  download; use them only when you mean that, and never as helpers.
+  download; use them only when you mean that, and never as helpers. No tool enforces the fit: read
+  the sizes the round prints, and a model meant only for looks says so in its decisions.
 - SCAD-25. **Before uploading, run `scad_lint.py --publish` and the full range test, and time the
   default.** When the site times out, try a one-line `cube(10);` there first: if that fails too, the
   site is down; wait and retry.
@@ -188,7 +197,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 
 - SCAD-31. **Remove debug marks before any export.** `!` renders only its own piece and drops the
   rest, `*` turns a piece off, `%` shows a ghost that is never exported, and `#` only highlights. A
-  forgotten `!` exports a part of the model with no error.
+  forgotten `!` exports a part of the model with no error. Lint fails `!`, `*` and `%`, since they
+  change what is exported; `#` is a warning until `--publish`, then it fails too.
 
 ## How the shared rules read in OpenSCAD
 

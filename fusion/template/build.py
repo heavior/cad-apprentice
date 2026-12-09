@@ -22,9 +22,9 @@ SAVED_DOC = '__DOC__'
 # A lineage urn, to pick one file when two saved designs share the name. None takes the newest.
 SAVED_ID = None
 SAVE_NOTE = 'Script update.'
-# STLs: True while the person looks at the design in the viewer (viewer/README.md), or once they
-# approved it for printing (3dprinting/rules.md).
-MAKE_STL = False
+# STLs for the viewer, which shows every build round (rule BASIC-4, viewer/README.md). They are only
+# for looking; print STLs come once the person approves the design (3dprinting/rules.md).
+MAKE_STL = True
 New = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
 Z = (0, 0, 1)
 

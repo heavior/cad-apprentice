@@ -11,12 +11,14 @@ Usage: scad_parts.py design.scad OUTDIR [-D name=value ...]
   writes OUTDIR/<part>.stl and OUTDIR/<part>_<color>.stl, checks each, prints a JSON report and the
   build_3mf.py command for the 3MF.
 """
-import argparse, itertools, json, os, re, sys, tempfile
+import argparse, itertools, json, os, re, shlex, sys, tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad, scad_params, mesh
+
+BUILD_3MF = str(Path(__file__).resolve().parents[2] / '3dprinting' / 'build_3mf.py')
 
 # OpenSCAD names a few colors that the pictures' and the viewer's light background would hide.
 VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
@@ -70,7 +72,7 @@ def blank(t):
     return bool(t['color']) and r.empty and not r.timed_out and not r.warnings  # OpenSCAD exits 1 on empty
 
 
-def export(path, outdir, defines=(), timeout=300, jobs=None, colors=True, lay=None):
+def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=True, lay=None):
     """Renders every part, and every color of a part with more than one. Returns a list of dicts:
     part, color (None for the whole part), stl, result (scad.Result), mesh (mesh.check or None)."""
     lay = lay or layout(path)
@@ -93,13 +95,35 @@ def export(path, outdir, defines=(), timeout=300, jobs=None, colors=True, lay=No
             # A color alone may be several pieces (stripes); only the whole part has a piece count.
             want = lay['pieces'][t['part']] if t['color'] is None else None
             t['mesh'] = mesh.check(t['stl'], want)
+            cs = lay['colors'].get(t['part'], [])
+            if colors and t['color'] is None and len(cs) == 1:
+                t['paint'] = one_color(t, cs[0])
         return t
+
+    def one_color(t, c):
+        # A part with one color is exported whole, so check here that all of it is painted that color
+        # (rule SCAD-6): painted another color or left unpainted, the volumes differ.
+        stl = t['stl'][:-4] + '.paint-check.stl'
+        try:
+            r = scad.run(path, stl, defines=t['defines'] + [('$color_only', c)], timeout=timeout)
+            if r.empty:
+                return 'nothing in it is painted "%s", its color in colors (rule SCAD-6)' % c
+            if not r.ok:
+                return 'could not check that it is all painted "%s": %s' % (c, r.why())
+            v, whole = mesh.volume(stl), t['mesh']['volume']
+            if abs(v - whole) > max(0.5, ADD_UP_SHARE * whole):
+                return ('only %.1f of its %.1f mm³ is painted "%s", its color in colors; the rest is painted '
+                        'another color or not at all (rule SCAD-6)' % (v, whole, c))
+            return ''
+        finally:
+            if os.path.exists(stl):
+                os.remove(stl)
 
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
         return list(ex.map(one, todo))
 
 
-def export_view(path, outdir, defines=(), timeout=300, jobs=None, lay=None, done=None):
+def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None):
     """Each part where it sits in the "all" view, one STL per color, for the viewer and the pictures:
     part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh.
     A one-part design reuses the print STLs from done (the same render)."""
@@ -150,6 +174,8 @@ def problems(done):
             out.append('%s: %s' % (what, t['result'].why()))
         elif t['mesh']['problems']:
             out.append('%s: %s' % (what, '; '.join(t['mesh']['problems'])))
+        if t.get('paint'):
+            out.append('%s: %s' % (what, t['paint']))
     by = {}
     for t in done:
         if t['mesh'] or t.get('empty'):
@@ -164,7 +190,7 @@ def problems(done):
     return out
 
 
-def overlaps(done, workdir, timeout=300):
+def overlaps(done, workdir, timeout=scad.TIMEOUT):
     """Every pair of colors in a part, intersected: [(part, a, b, mm³)] for each pair over OVERLAP_MM3."""
     by = {}
     for t in done:
@@ -180,15 +206,31 @@ def overlaps(done, workdir, timeout=300):
             f.write('intersection() { import(%s); import(%s); }\n'
                     % (json.dumps(os.path.abspath(a['stl'])), json.dumps(os.path.abspath(b['stl']))))
         out = w[:-5] + '.stl'
-        r = scad.run(w, out, timeout=timeout)
-        v = mesh.volume(out) if r.out else 0.0
-        for f in (w, out):
-            if os.path.exists(f):
-                os.remove(f)
-        return (p, a['color'], b['color'], abs(v))
+        try:
+            r = scad.run(w, out, timeout=timeout)
+            if r.empty:     # nothing in common: no overlap
+                return (p, a['color'], b['color'], 0.0, '')
+            if not r.ok:    # the check couldn't run: say so, never count it as no overlap (rule BASIC-7)
+                return (p, a['color'], b['color'], None, r.why())
+            return (p, a['color'], b['color'], abs(mesh.volume(out)), '')
+        finally:
+            for f in (w, out):
+                if os.path.exists(f):
+                    os.remove(f)
 
     with ThreadPoolExecutor(os.cpu_count() or 4) as ex:
-        return [x for x in ex.map(one, pairs) if x[3] > OVERLAP_MM3]
+        return [x for x in ex.map(one, pairs) if x[3] is None or x[3] > OVERLAP_MM3]
+
+
+def overlap_problems(done, workdir, timeout=scad.TIMEOUT):
+    """The overlap check's findings as problem lines (rule SCAD-7), a run that failed included."""
+    out = []
+    for p, a, b, v, why in overlaps(done, workdir, timeout):
+        if v is None:
+            out.append('%s: could not check whether %s and %s overlap: %s (rule SCAD-7)' % (p, a, b, why))
+        else:
+            out.append('%s: %s and %s share %.2f mm³; two filaments cannot fill one spot (rule SCAD-7)' % (p, a, b, v))
+    return out
 
 
 def command_3mf(done, out3mf, approved='<their words>', lay=None):
@@ -212,10 +254,11 @@ def command_3mf(done, out3mf, approved='<their words>', lay=None):
             if color:
                 if color not in slots:
                     slots.append(color)
-                fil.append('--filament %s=%d' % (n, slots.index(color) + 1))
+                fil += ['--filament', '%s=%d' % (n, slots.index(color) + 1)]
         if len(names) > 1:
-            objs.append('--object %s=%s' % (safe(part), ','.join(names)))
-    return ' '.join(['python3 3dprinting/build_3mf.py', out3mf, '--approved "%s"' % approved] + objs + fil + files), slots
+            objs += ['--object', '%s=%s' % (safe(part), ','.join(names))]
+    # Every path quoted, so a folder with a space in its name still makes one argument.
+    return shlex.join(['python3', BUILD_3MF, out3mf, '--approved', approved] + objs + fil + files), slots
 
 
 def main():
@@ -224,9 +267,9 @@ def main():
     ap.add_argument('outdir')
     ap.add_argument('-D', action='append', default=[])
     a = ap.parse_args()
-    defines = [(n, scad.parse_value(v)) for n, v in (x.split('=', 1) for x in a.D)]
+    defines = scad.parse_defines(a.D)
     done = export(a.scad, a.outdir, defines)
-    bad = problems(done) + ['%s: %s and %s share %.2f mm³ (rule SCAD-7)' % x for x in overlaps(done, a.outdir)]
+    bad = problems(done) + overlap_problems(done, a.outdir)
     for t in done:
         print(json.dumps({'part': t['part'], 'color': t['color'], 'stl': t['stl'], 'ok': t['result'].ok,
                           'seconds': round(t['result'].seconds, 2),

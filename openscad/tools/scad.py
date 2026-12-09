@@ -12,6 +12,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 APP = '/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD'
 # The selectors every design has in its Hidden tab (rule SCAD-4). They are never tried as parameters.
 SELECTORS = ('part', 'parts', 'colors', 'pieces', '$color_only', '$part_only')
+TIMEOUT = 600  # seconds one render may take before it counts as failed; every tool's default
 
 # The Fusion side's range checks are plain Python; both sides use the same ones.
 sys.path.insert(0, os.path.join(KIT, 'fusion', 'lib', 'cad_apprentice'))
@@ -19,8 +20,15 @@ import ranges  # noqa: E402
 
 
 def binary():
-    # OPENSCAD=path wins, then openscad on PATH, then the Mac app.
-    for p in (os.environ.get('OPENSCAD'), shutil.which('openscad'), APP):
+    # OPENSCAD (a path, or a command on PATH such as openscad-nightly) wins, then openscad on PATH, then the
+    # Mac app. A wrong OPENSCAD stops here, so another version never runs in its place without a word.
+    env = os.environ.get('OPENSCAD')
+    if env and not os.path.exists(env):
+        found = shutil.which(env)
+        if not found:
+            raise SystemExit('OPENSCAD=%s: no such file or command. Fix it or unset OPENSCAD' % env)
+        env = found
+    for p in (env, shutil.which('openscad'), APP):
         if p and os.path.exists(p):
             return p
     raise SystemExit('OpenSCAD not found. Install it (skills/cad-apprentice-setup) or set OPENSCAD=/path/to/openscad')
@@ -91,8 +99,25 @@ def parse_value(text):
     if t == 'undef':
         return None
     j = re.sub(r'\bundef\b', 'null', t)
-    v = json.loads(j)
-    return v
+    try:
+        return json.loads(j)
+    except json.JSONDecodeError:
+        raise ValueError('%s is not an OpenSCAD value' % (t or '(nothing)'))
+
+
+def parse_defines(items):
+    """-D NAME=VALUE flags as (name, value) pairs. A bad one stops the tool with a line saying how to write it."""
+    out = []
+    for d in items:
+        k, sep, v = d.partition('=')
+        try:
+            if not sep or not k.strip():
+                raise ValueError('no "="')
+            out.append((k.strip(), parse_value(v)))
+        except ValueError:
+            raise SystemExit('-D %s: not a value. Write -D name=value; quote text: -D \'%s="text"\''
+                             % (d, k.strip() or 'name'))
+    return out
 
 
 class Result:
@@ -117,7 +142,7 @@ class Result:
             return self.warnings[0]
         if self.empty:
             return 'the model is empty: nothing to render'
-        if self.code and self.code < -1:
+        if self.code and self.code < 0:   # timeouts are caught above by their own flag
             return 'OpenSCAD crashed (signal %d) twice in a row, not a design error the log can name' % -self.code
         if self.code:
             last = [x for x in self.log.splitlines() if x.strip()]
@@ -155,13 +180,21 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
 
     defines: (name, python value) pairs, passed with -D only (never -p/-P, which win over -D).
     render: for a .png, a full render (no colors) instead of the preview (colors).
-    timeout: seconds; the call is stopped and fails when it runs longer.
+    timeout: seconds (TIMEOUT when None); the call is stopped and fails when it runs longer.
     """
     r = Result()
     if os.path.exists(out):
         os.remove(out)
     fd, summary = tempfile.mkstemp(suffix='.json', prefix='scad-summary-')
     os.close(fd)
+    try:
+        return _run(r, scad, out, defines, extra, TIMEOUT if timeout is None else timeout, cwd, render, summary)
+    finally:   # even on Ctrl-C, so no empty summary files pile up in the temp folder
+        if os.path.exists(summary):
+            os.remove(summary)
+
+
+def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
     args = [binary(), '--hardwarnings', '-o', out] + (['--backend=manifold'] if manifold() else [])
     if out.endswith(('.stl', '.png', '.3mf', '.off')):
         args += ['--summary', 'all', '--summary-file', summary]
@@ -176,7 +209,8 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
         if p.returncode < 0:
             # Killed by a signal (a segfault is -11): OpenSCAD itself crashed. In tests it happened once
             # in about 300 trials (each renders every part) and the same call then passed six times out
-            # of six, so try once more before calling it a failure, and keep a note for the log.
+            # of six; 1250 more runs of those calls, alone and ten at a time, never crashed. Rare and not
+            # tied to running in parallel, so try once more before calling it a failure, and keep a note.
             first = p.returncode
             p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
             if p.returncode >= 0:
@@ -212,7 +246,6 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
             r.summary = json.loads(Path(summary).read_text(encoding='utf8'))
         except ValueError:
             pass
-        os.remove(summary)
     if os.path.exists(out):
         r.out = out
     r.ok = not r.timed_out and not r.warnings and not r.empty and r.code == 0 and r.out is not None

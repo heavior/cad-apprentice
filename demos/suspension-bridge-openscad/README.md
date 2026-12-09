@@ -34,10 +34,12 @@ uses a 0.4 mm nozzle.
 <!-- hand: stage -->
 Stage: build rounds (rule BASIC-8). Built while the person was asleep, so every choice is the agent's
 call, logged in [decisions.md](decisions.md), and the person has given no verdict yet. Not printed.
-The `night` run (2026-12-09 00:03) passed with 0 of 135 trials failed. One comment changed after it,
-so `check` ran again on the final file (00:20) and passed with 0 of 113 (see Tests).
+A `night` run at 2026-12-09 00:03 passed with 0 of 135 trials failed; its log was replaced by the
+later runs, so only the latest `check` is on file (see Tests). The names were made clearer twice
+([decisions.md](decisions.md) § 17 and § 18) and `check` ran again after each.
 
-Next: the person's verdict on the pictures and on decisions 1–15, then whether it gets printed.
+Next: the person's verdict on the pictures and on decisions 1–18, then whether it gets printed
+(and if so, how: [decisions.md](decisions.md) § 16).
 <!-- /hand -->
 
 ## How to change it
@@ -50,7 +52,7 @@ Open `suspension_bridge.scad` in OpenSCAD and change these in the Customizer, or
 | `road_width` | Road width: the tower legs and the main cables are this far apart, centre to centre (mm) | 19.2 | 16 to 100, step 0.2 | mm | low (25.9 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_width_low_iso.png" alt="road_width low" width="220"><br>high (109.9 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_width_high_iso.png" alt="road_width high" width="220"> |
 | `main_span_length` | Main span: tower centre to tower centre (mm) | 897 | 300 to 1800, step 1 | mm | low (29.1 × 460.8 × 159.7 mm):<br><img src="pictures/range/main_span_length_low_iso.png" alt="main_span_length low" width="220"><br>high (29.1 × 2764.8 × 159.7 mm):<br><img src="pictures/range/main_span_length_high_iso.png" alt="main_span_length high" width="220"> |
 | `road_clearance` | Free height over the road inside each tower, up to the first strut (mm) | 27.3 | 10 to 150, step 0.1 | mm | low (29.1 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_clearance_low_iso.png" alt="road_clearance low" width="220"><br>high (29.1 × 1377.8 × 159.7 mm):<br><img src="pictures/range/road_clearance_high_iso.png" alt="road_clearance high" width="220"> |
-| `leg_thickness_share` | Tower leg width at its base, as a share of the tower height | 0.045 | 0.03 to 0.085, step 0.005 | share | low (27.2 × 1377.8 × 159.7 mm):<br><img src="pictures/range/leg_thickness_share_low_iso.png" alt="leg_thickness_share low" width="220"><br>high (36.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_high_iso.png" alt="leg_thickness_share high" width="220"> |
+| `leg_thickness_share` | Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road) | 0.045 | 0.03 to 0.085, step 0.005 | share | low (27.2 × 1377.8 × 159.7 mm):<br><img src="pictures/range/leg_thickness_share_low_iso.png" alt="leg_thickness_share low" width="220"><br>high (36.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_high_iso.png" alt="leg_thickness_share high" width="220"> |
 
 *Pictures: iso view, Z up; the size under each is the whole design's box.*
 
@@ -71,6 +73,9 @@ stacked X's with struts between them. A balcony runs round the legs at road leve
 cover sits on each leg top ([decisions.md](decisions.md) § 13 and § 14).
 
 ![One tower, close-up, iso view, Z up](pictures/close_tower.png)
+
+*Close-up for scale: at the defaults the tower is 150 mm tall and its legs are 19.2 mm apart, centre
+to centre.*
 <!-- /hand -->
 
 ![towers](pictures/part_towers_iso.png)
@@ -84,13 +89,16 @@ Colors: red.
 <!-- hand: part:deck -->
 The main deck and two side decks. Each deck is an open truss on both sides, with verticals and
 diagonals, a slab under the road between the side walls, floor ribs under the slab
-([decisions.md](decisions.md) § 10), sidewalks with a curb and a railing lip. Each side deck is joined
+([decisions.md](decisions.md) § 10), sidewalks, and a side wall that rises above the road as the railing. Each side deck is joined
 to its anchor block at the bridge's end. The two piers under the towers are in this part too, as they
 are grey ([decisions.md](decisions.md) § 3). No sidewalk runs round the legs: the balcony is there
 already ([decisions.md](decisions.md) § 11).
 
 ![The truss, close-up](pictures/close_truss.png) ![Along the road](pictures/close_road.png)
 ![An anchor block](pictures/close_anchor.png)
+
+*Close-ups for scale, at the defaults: the truss is 5.3 mm deep with a vertical every 5.3 mm, the
+hangers are 10.7 mm apart, and the anchor block's top is 46.2 mm above the pier tops.*
 <!-- /hand -->
 
 ![deck](pictures/part_deck_iso.png)
@@ -127,7 +135,7 @@ The three parts sit where they belong on the bridge, so together they make the w
 ## Why it's like this
 
 <!-- hand: why -->
-Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 15 are the agent's
+Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 18 are the agent's
 calls, made while the person was asleep; none is the person's own yet.
 
 - **The spec, favorites, ranges and real-bridge sizes are the Fusion demo's** (§ 1), so the two demos
@@ -138,7 +146,12 @@ calls, made while the person was asleep; none is the person's own yet.
 - **No build plate** (§ 7): the parts stay in place on the bridge.
 - **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15): each came from a failed parameter
   trial and is described there.
-- **Thin parts are reported, not fixed** (rule SCAD-15): at the defaults the hangers are 0.30 mm and
+- **Names an outsider could read** (rule DESIGN-10, § 17 and § 18): the Hidden names it misread are
+  renamed, and so are the short inner names; the model renders the same.
+- **Sharp edges everywhere but the saddle** (rule DESIGN-16): it is a model to look at, and at this
+  scale a rounded edge on a 2 mm step would not show; the saddle cover is the one place a round reads
+  as the real bridge's shape. An `assert` keeps its round smaller than the cover (§ 18).
+- **Thin parts are reported, not fixed** (rule SCAD-15, § 16): at the defaults the hangers are 0.30 mm and
   the cable bands 0.13 mm round the cable, under a 0.4 mm nozzle.
 <!-- /hand -->
 
@@ -150,7 +163,7 @@ calls, made while the person was asleep; none is the person's own yet.
 | deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 |
 | cables | black | 20.1 × 1377.1 × 112.2 | 2.0 | 2 |
 
-*From the last run, 2026-12-09 00:20. Grams and time come from a slicer, not from here.*
+*From the last run, 2026-12-09 01:09. Grams and time come from a slicer, not from here.*
 
 <!-- hand: printing -->
 Not printed and not prepared for print: no `.3mf` (the task asked for none). The round's STLs in
@@ -160,7 +173,7 @@ print would need the deck in sections; that is not designed.
 
 ## Tests
 
-- **Last run:** 2026-12-09 00:20, `check` mode, passed, 230 s, script `d049770a18e5`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
+- **Last run:** 2026-12-09 01:09, `check` mode, passed, 244 s, script `29626e043a1e`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
   - Parameter test: stages ends, steps, extremes; 113 trials, 0 failed.
 
 Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors sharing space, and the pictures. Details in `out/run.log`.
@@ -171,13 +184,12 @@ Every run checks: the fail-fast lint, a clean solid for each part and color, the
 - The person's verdict on the pictures and on every entry in [decisions.md](decisions.md).
 - No sketch was drawn before the build; the Fusion demo's sketch and gallery were the reference
   ([decisions.md](decisions.md) § 2).
-- The names were not checked by a fresh outsider (rule DESIGN-10).
 - No sidewalks round the legs ([decisions.md](decisions.md) § 11).
 - Thin parts: the hangers (0.30 mm) and cable bands (0.13 mm) at the defaults are under a 0.4 mm
-  nozzle. In the side view some hangers drop out, as they are under a pixel wide.
+  nozzle; the ways to print them are in [decisions.md](decisions.md) § 16. In the side view some hangers drop out, as they are under a pixel wide.
 - Not printed; no `.3mf`, no publish bundle.
 <!-- /hand -->
 
 ---
 
-Script hash: `d049770a18e5` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.
+Script hash: `29626e043a1e` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.

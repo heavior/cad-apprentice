@@ -1,5 +1,5 @@
 """Shared bits for the OpenSCAD tool tests: the tools on sys.path, small designs, temporary folders."""
-import os, shutil, struct, sys, tempfile, unittest
+import json, os, shutil, struct, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(os.path.dirname(HERE), 'tools')
@@ -23,6 +23,16 @@ module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_
 def design(top, body, parts='"box"', colors='["box", ["white"]]', hidden_extra=''):
     """A small design: top (favorites, with their tabs), the Hidden tab, then body."""
     return top + '\n' + HIDDEN % dict(parts=parts, colors=colors) + hidden_extra + '\n' + body + '\n'
+
+
+def read_text(path):
+    with open(path, encoding='utf8') as f:
+        return f.read()
+
+
+def read_json(path):
+    with open(path, encoding='utf8') as f:
+        return json.load(f)
 
 
 def has_openscad():

@@ -2,7 +2,8 @@
 
 This design was built while the person was asleep. Every entry below is **the agent's call**, made
 where the skill says to ask or wait, so none of them is the person's own decision yet. Each one says
-what came up, the options, and why this one was picked. The person can keep, change or replace any of
+what came up, the options, and why this one was picked. Where a choice was measured, the numbers
+are in its options; the ones with no numbers were picked by how they look in the pictures. The person can keep, change or replace any of
 them; a change gets a new entry that says which one it replaces.
 
 The spec is the Fusion demo, [../suspension-bridge/README.md](../suspension-bridge/README.md), taken as
@@ -46,10 +47,13 @@ the person's earlier approved spec. Its numbers and sources are in
 ## 4. Square hangers (2026-12-08 23:20, agent's call)
 
 - **Context:** real hangers are round ropes. The Fusion demo draws them square, `hanger_diameter` wide.
-- **Options:** round or square.
-- **Reason:** at 0.3 mm (the default size) a round and a square hanger look the same, and a square one
-  is a plain box, quicker to render 170 times or more.
-- **Decision:** square, `hanger_share` × cable diameter wide.
+- **Options:** round or square. Measured on the cables part at the defaults (2026-12-09 00:52, two
+  runs each): square 2.2 s and 69,680 triangles; round 1.9 s and 74,680 triangles (7% more). At
+  0.3 mm OpenSCAD gives a round hanger its fewest sides, 5, so it costs almost nothing.
+- **Reason:** speed doesn't decide it, though the first version of this entry said a square one was
+  quicker; the measurement above shows it isn't. At 0.3 mm a round and a square hanger look the same
+  in the pictures, and square keeps the model the same as its Fusion twin.
+- **Decision:** square, `hanger_thickness_share` × cable diameter wide, to match the Fusion demo.
 
 ## 5. A cap on the leg so every mix of the ranges keeps a side deck (2026-12-08 23:20, agent's call)
 
@@ -165,3 +169,53 @@ the person's earlier approved spec. Its numbers and sources are in
   set 17 from decision 14, and the 14 × 4 grid of tower heights and leg shares pass. So do 150 more
   random sets of all 28 ranges, run by hand on all three parts (one render failed once with no
   message and passed when run again; not counted).
+
+## 16. Thin parts stay thin, and no print prep, until the person decides to print (2026-12-09 00:35, agent's call)
+
+- **Context:** at the defaults the hangers are 0.30 mm thick and the cable bands 0.13 mm round the
+  cable, under a 0.4 mm nozzle. The bridge is 1378 mm long, longer than any print bed. A second pass
+  asked for everything in perfect shape.
+- **Options:** (a) keep the model for looks and leave both as they are; (b) give hangers and bands a
+  floor of one nozzle width, which makes the bands at small sizes about three times as thick as now;
+  (c) a print switch that leaves out the hangers and bands; (d) print at a larger tower height: the
+  hangers reach 0.4 mm from a tower height of 202 mm, the bands from 464 mm.
+- **Reason:** rule BASIC-5 makes no print files before the person's verdict, and rule SCAD-15 reports
+  a thin wall rather than fixing it, since a fix changes the look. Which of (b), (c) or (d) fits
+  depends on how and at what size the person wants it printed, and the deck would also need sections
+  (§ 7).
+- **Decision:** (a) for now. The first question when the person wants a print is which of (b)–(d).
+
+## 17. Hidden names an outsider could not read are renamed (2026-12-09 00:39, agent's call)
+
+- **Context:** rule DESIGN-10. A fresh agent with no part in the build read only the parameter block
+  and said what it thought each name meant. It misread 21 names: the `cross_*` bars (a plus sign, or
+  a brace?), `corbel_*` (an old word), `lip` and `curb` (which one is the railing?), `fluted_share`
+  (count or height?), `hanger_share` (share of what?), `panel` (three different panels), and
+  `pier_depth` (it reads as along the bridge, but it is the pier's height). It also found two
+  comment words, `thin` and `wall`, that nothing in the kit reads.
+- **Options:** rename only the misread names; or rename the favorites too.
+- **Reason:** the five favorites read right, and two of them (`road_width`, `leg_thickness_share`) are
+  shared with the Fusion twin, so a change there breaks the pair. `road_width` was misread as the deck
+  width, though its comment already says it is the spacing of the legs and the cables; the
+  `leg_thickness_share` comment now says the share is capped.
+- **Decision:** the Hidden names and the inner values are renamed (`tier_1_to_3_middle_bar_share`,
+  `bracket_step_height_share`, `railing_height_share`, `sidewalk_height_share`, `fluted_height_share`,
+  `hanger_thickness_share`, `pier_height`, `truss_panel`, `strut_panel_h`, `saddle_cover_h` and more);
+  comments now say what each share is measured against; the two dead words are gone. The favorites
+  keep their names. `check` ran again on the renamed file.
+
+## 18. Short inner names get long ones; the saddle round gets an assert (2026-12-09 00:53, agent's call)
+
+- **Context:** a clean audit of the demo (rule AUDIT) found inner names a fresh reader can't place:
+  `ledge`, `tb_border`, `member`, `slab`, `cap`, `A`, `L`, `za`, `zb`, `du`. It also found that the
+  saddle cover's round (1.28 cells) had no `assert` against the cover's size (rule SCAD-30).
+- **Options:** leave the inner names, as they sit next to their comments; or rename them. For `ft`:
+  rename it to something like `mm_per_ft`, or keep it.
+- **Reason:** a name has to make sense where it is used, not only where it is set. `ft` stays: every
+  use reads as a length in feet (`16 * ft`), and its comment says it is mm per foot of the real bridge.
+- **Decision:** `ledge_h`, `panel_tb_border`, `truss_member_w`, `slab_h`, `step_h`, `across` and
+  `along` in `leg_plan()`, `leg_across` in `portal_strut()`, `hole_top`, `hole_bottom`, `diag_half`.
+  Renamed in code only, never in strings or comments. All three parts render the same before and
+  after (towers 6548 triangles, 26044.774 mm³; deck 31180, 84926.808 mm³; cables 69680, 1975.2 mm³).
+  A new `assert` stops the build if the saddle round grows past half the cover's width or past its
+  height.
