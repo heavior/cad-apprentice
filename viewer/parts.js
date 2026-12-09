@@ -348,6 +348,19 @@ export class Parts {
   }
 
   // ----- the tree in the panel -----
+  // The part under the mouse in the 3D view: its row and the rows of the groups it's in get a dotted
+  // underline, so its place in the tree shows. A folded group is as far as it goes. null clears it.
+  trace(path) {
+    if (path === this.traced) return;
+    this.traced = path;
+    this.markTraced();
+  }
+
+  markTraced() {
+    const p = this.traced;
+    for (const r of this.list.children) r.classList.toggle('traced', !!p && (p === r.dataset.path || p.startsWith(`${r.dataset.path} / `)));
+  }
+
   draw() {
     const rows = [];
     const hotLeaves = new Map();
@@ -402,6 +415,7 @@ export class Parts {
     };
     for (const node of this.tree) row(node, 0);
     this.list.replaceChildren(...rows);
+    this.markTraced();
     // The new rows never heard the mouse come in. Keep the hover if the mouse is still on the same
     // row, with its parts as they are now (a STEP file read brings new ones); else drop it.
     if (!this.hotSet) return;

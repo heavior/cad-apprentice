@@ -408,8 +408,17 @@ class ViewTest(Base):
         bar = self.ev('() => T.screen([10, -5, 42])')
         self.page.mouse.move(*bar)
         self.until('() => document.getElementById("tip").textContent === "Arm / Bar"')
+        traced = '() => [...document.querySelectorAll("#parts .row.traced")].map((r) => r.dataset.path)'
+        self.assertEqual(self.ev(traced), ['Arm', 'Arm / Bar'], 'its row and its group get the dotted underline')
+        style = self.ev('() => getComputedStyle(document.querySelector("#parts .row.traced .name")).textDecorationStyle')
+        self.assertEqual(style, 'dotted')
+        self.page.click('#parts .row[data-path="Arm"] .fold')    # a redraw keeps it; folded, the group is as far as it goes
+        self.page.mouse.move(*bar)
+        self.until('() => document.querySelectorAll("#parts .row.traced").length === 1')
+        self.assertEqual(self.ev(traced), ['Arm'])
         self.page.mouse.move(*self.empty_spot())
         self.until('() => document.getElementById("tip").hidden')
+        self.assertEqual(self.ev(traced), [], 'off the parts, nothing is underlined')
 
     def test_drag_turns_about_the_point_under_the_mouse(self):
         self.open()
@@ -1102,7 +1111,10 @@ class NotesTest(Base):
         self.until('() => viewer.notes.zoom > %r' % zoom)
         self.page.keyboard.press('i')
         self.assertTrue(self.ev('() => document.querySelector("#annotate .exit").classList.contains("glow")'))
-        self.assertIn('Done, Cancel or ⌘Z', self.page.inner_text('#annotate .amsg'))
+        self.assertEqual(self.page.inner_text('#annotate .amsg'), 'Save or discard your marks to move the view')
+        msg = self.ev('''() => { const m = document.querySelector("#annotate .amsg"), b = document.querySelector("#annotate .abar").getBoundingClientRect(),
+          r = m.getBoundingClientRect(); return [r.top >= b.bottom, r.right <= innerWidth, r.left >= 0, m.scrollWidth <= m.clientWidth]; }''')
+        self.assertEqual(msg, [True, True, True, True], 'the message hangs under the bar, all of it on screen')
         self.assertTrue(self.ev('() => viewer.notes.bubble.hidden'), 'a key has no spot for a bubble')
         self.page.click('#fit')
         self.assertFalse(self.ev('() => viewer.notes.bubble.hidden'), 'Fit, in the grey box, gets one')
@@ -1171,7 +1183,7 @@ class NotesTest(Base):
         self.page.mouse.click(x, y)
         self.assertTrue(self.ev(glows), 'a click in the grey view box glows')
         text, r = self.ev(bubble)
-        self.assertIn('Done saves the note, Cancel drops it', text)
+        self.assertEqual(text, 'Save or discard your marks to move the view')
         self.assertLessEqual(r['bottom'], y, 'the bubble sits over the click')
         self.assertTrue(r['left'] - 1 <= x <= r['right'] + 1 or r['right'] <= self.ev('() => innerWidth'))
         self.until('() => viewer.notes.bubble.hidden', timeout=3000)
@@ -1454,7 +1466,7 @@ class NotesTest(Base):
         self.page.on('dialog', lambda d: (asked.append(d.message), d.accept() if answer else d.dismiss()))
         self.tool('line')
         self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
-        self.page.click('#annotate button.plain:text-is("Cancel")')   # the button never asks
+        self.page.click('#annotate button.plain:text-is("Discard")')   # the button never asks
         self.assertFalse(self.page.is_visible('#annotate'))
         self.assertEqual(asked, [])
         self.page.click('#shot')
@@ -1548,7 +1560,7 @@ class NotesTest(Base):
         self.done().click()
         self.page.locator('#parts .eye').nth(1).click()       # while the picture is being made
         self.page.locator('#toast').wait_for(state='visible')
-        self.assertEqual(sent[0]['parts'], shown, 'a part hidden after Done is not in the note')
+        self.assertEqual(sent[0]['parts'], shown, 'a part hidden after Save is not in the note')
 
     def test_resize_after_the_first_mark_keeps_the_saved_picture(self):
         self.picture()

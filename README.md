@@ -374,7 +374,7 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | your project folder | the build script, pictures, STLs and the 3MF project; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
 | `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
 | `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
-| the clipboard | the picture of a note, when you click Done in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
+| the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
 | your Autodesk cloud | the saved versions of the design the agent works on, saved by Fusion |
 
 **What the runner add-in does.** It runs inside Fusion and watches

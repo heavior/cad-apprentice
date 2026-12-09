@@ -129,7 +129,7 @@ it. Full guide: `viewer/README.md`.
   occurrence.
 - **Wait for notes in the background:** right after opening the page, run
   `python3 <kit>/viewer/serve.py PROJECT_DIR --next-note` in a second background shell. It exits
-  with the new notes' paths when the person clicks Done, which wakes you. Read each `.json` first:
+  with the new notes' paths when the person clicks Save, which wakes you. Read each `.json` first:
   the camera and each mark with its text and the part and point it points at. Open the `.svg` or
   the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
   The anchor point of a mark with `clipped: true` is outside the picture. Then act and start

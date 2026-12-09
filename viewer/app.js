@@ -168,16 +168,19 @@ function paintScaleBar(g, k) {
 // ----- the part's name under the mouse -----
 const tip = $('tip');
 let tipAt = null;
-view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt) tip.hidden = true; });
-view.canvas.addEventListener('pointerleave', () => { tipAt = null; tip.hidden = true; });
+// Its rows in the parts list get a dotted underline while the tip shows.
+function hideTip() { tip.hidden = true; parts.trace(null); }
+view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt) hideTip(); });
+view.canvas.addEventListener('pointerleave', () => { tipAt = null; hideTip(); });
 function drawTip() {
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
-  tip.hidden = !h;
-  if (!h) return;
+  if (!h) return hideTip();
+  tip.hidden = false;
+  parts.trace(h.leaf.path);
   tip.textContent = h.leaf.path;
   tip.style.left = `${e.clientX + 14}px`;
   tip.style.top = `${e.clientY + 14}px`;
@@ -187,7 +190,7 @@ function drawTip() {
 // "Add comments" puts the toolbar over the top and a layer for the marks over the view. The picture
 // under the marks is the view itself, painted in each time it draws, so the view can still move
 // until the first mark, and parts can be hidden or shown all along. The camera, the parts and the
-// picture are taken at Done.
+// picture are taken at Save.
 
 // Which way the view looks, in words, from the direction toward the person.
 function looking(b) {
@@ -212,7 +215,7 @@ new ResizeObserver(() => { if (notes.isOpen) setBar($('annotate').offsetHeight);
 function openComments() {
   if (notes.isOpen) return;
   document.body.classList.add('commenting');
-  tip.hidden = true;
+  hideTip();
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
@@ -266,7 +269,7 @@ function paintPicture(force = false) {
   img.getContext('2d').drawImage(src, 0, 0);
 }
 
-// The camera and the parts as they are when Done is clicked, before the picture is made.
+// The camera and the parts as they are when Save is clicked, before the picture is made.
 function noteState() {
   return {
     time: new Date().toISOString(),

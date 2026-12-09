@@ -6,7 +6,7 @@ model. The page reloads the parts on its own when their files change.
 
 ```text
 agent: STLs, STEPs + view.json ──► serve.py ──► page (asks for scene.json every 2 s, loads changed files)
-                                            │ person draws, clicks Done
+                                            │ person draws, clicks Save
 agent ◄── serve.py --next-note ◄── notes/ ◄─┘ POST /notes: .png + .svg + .json
 ```
 
@@ -65,7 +65,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   row fades every other part to 25%, so its parts stand out among hundreds in their own colors; a
   hidden part shows see-through while its row is hovered. One that hasn't loaded yet loads once the
   mouse rests on its row a moment (a STEP file is read then), unless its file is over 50 MB.
-  Hovering a part in the view names it.
+  Hovering a part in the view names it and puts a dotted underline under its row and the rows of
+  the groups it's in (a folded group is as far as it goes).
 - **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
   always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
@@ -83,17 +84,17 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   - Until the first mark the view still moves: the wheel, a right drag, a drag on empty space with
     Select, the cube, Fit, ISO, F, I and the 3D mouse. A crop doesn't count. The first mark locks
     the view from the moment it starts, and so does a text being typed: the cube and its buttons
-    grey out, and trying to move the view makes Cancel and Done glow while the bar says what to do.
-    A click on the grey box, or a click or drag on empty space with Select, shows the same words
-    next to the pointer. Undo every mark and it moves again; once it has moved, undo no longer
+    grey out, and trying to move the view makes Discard and Save glow while a note under them says
+    "Save or discard your marks to move the view". A click on the grey box, or a click or drag on
+    empty space with Select, shows the same words next to the pointer. Undo every mark and it moves again; once it has moved, undo no longer
     brings back marks drawn before, since they would point at the wrong spot. Parts can be hidden
     and shown all along.
   - Once locked, the wheel zooms the picture, right drag pans it, **Fit** (or 0) shows it whole.
-  - The note keeps the camera, the parts shown and the marks as they are at the click on Done, and
+  - The note keeps the camera, the parts shown and the marks as they are at the click on Save, and
     the picture as it was when the view locked. A window resized after that changes nothing in it.
-  - **Done** saves the note and copies its picture to the clipboard. A panel that doesn't let the
+  - **Save** saves the note and copies its picture to the clipboard. A panel that doesn't let the
     page use the clipboard (the Claude desktop app's pane) gets the note saved anyway, and the page
-    says the copy failed; the agent reads the note from `notes/` either way. **Cancel** leaves without
+    says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
     saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
     something is drawn or cropped.
 

@@ -13,7 +13,7 @@
 // paints the view into it each time the view draws. Until the first mark (a crop doesn't count) the
 // view still moves: the wheel and a right or middle drag go to the view, and so does a drag on empty
 // space with Select. After it the view is locked, the wheel and the drag move the picture instead,
-// and trying to move the view makes Cancel and Done glow. The parts can be shown and hidden all along.
+// and trying to move the view makes Discard and Save glow. The parts can be shown and hidden all along.
 //
 // The page hands over a `locate(x, y)` that says which part (if any) is under a point of the
 // picture, and a `nav` that moves the view; this file knows nothing about three.js.
@@ -23,11 +23,10 @@ const WIDTHS = [2, 4, 8];                  // screen px; text sizes go with them
 const TEXT = { 2: 14, 4: 18, 8: 24 };
 const SMOOTH = 0.4;                         // how far the pen's tip moves toward the pointer each step
 const ACCENT = '#1971c2';
-const GLOW = 1800;                          // ms Cancel and Done glow after a try to move a locked view
+const GLOW = 1800;                          // ms Discard and Save glow after a try to move a locked view
 const PUSHED = 300;                         // ms of 3D mouse push before they glow
 const UNDO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
-const LOCKED = `The marks lock the view. Done saves the note, Cancel drops it, ${UNDO} undoes a mark.`;
-const LOCKED_SHORT = `The marks lock the view: Done, Cancel or ${UNDO}`;      // fits the bar
+const LOCKED = 'Save or discard your marks to move the view';
 const MAX_ZOOM = 10;
 const TOOLS = [
   ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to pick it, then drag it or its handles'],
@@ -186,7 +185,7 @@ export class Annotate {
     this.root = root;
     this.stage = layer;
     this.onSave = save;                    // async (result, with .copied; what capture gave) → the saved note's path; throws on failure
-    this.capture = capture;                // () → the camera and the parts as they are at Done
+    this.capture = capture;                // () → the camera and the parts as they are at Save
     this.nav = nav;                        // { grab(e, move), drag(e), letGo(), wheel(e) }: moves the view
     this.onLock = lock;                    // (locked) when the first mark comes or the last one goes
     this.onClosed = closed;
@@ -208,15 +207,15 @@ export class Annotate {
       return b;
     });
     this.msg = el('span', { className: 'amsg' });
-    const cancel = el('button', { className: 'plain', textContent: 'Cancel', title: 'Leave without saving (Esc)' });
+    const cancel = el('button', { className: 'plain', textContent: 'Discard', title: 'Leave without saving the picture or its marks (Esc)' });
     cancel.onclick = () => this.cancel();
-    this.saveButton = el('button', { className: 'primary', textContent: 'Done', title: 'Save the picture and its marks for the agent' });
+    this.saveButton = el('button', { className: 'primary', textContent: 'Save', title: 'Save the picture and its marks for the agent' });
     this.saveButton.onclick = () => this.save();
     this.exit = el('span', { className: 'exit' }, cancel, this.saveButton);
     this.bubble = el('div', { className: 'abubble', textContent: LOCKED, hidden: true });
     document.body.append(this.bubble);
     const row1 = el('div', { className: 'arow' }, el('div', { className: 'group' }, ...this.toolButtons),
-      el('div', { className: 'grow' }), this.msg, this.exit);
+      el('div', { className: 'grow' }), this.exit);
 
     this.colorButtons = COLORS.map((c) => {
       const b = el('button', { className: 'color', title: c });
@@ -247,7 +246,9 @@ export class Annotate {
     this.stage.className = 'astage';
     this.stage.hidden = true;
     this.stage.append(this.paper, this.fitButton);
-    this.root.append(el('div', { className: 'abar' }, row1, row2));
+    // The bar's messages (the lock, saving, a failed save) hang under it, below the buttons, so a
+    // narrow window never cuts them off.
+    this.root.append(el('div', { className: 'abar' }, row1, row2), this.msg);
 
     const s = this.stage;
     s.addEventListener('pointerdown', (e) => this.down(e));
@@ -289,6 +290,7 @@ export class Annotate {
     this.locate = locate;
     Object.assign(this, { W: 0, H: 0, marks: [], crop: null, history: [], live: null, drag: null, sel: null, editing: null, wasLocked: false });
     this.msg.textContent = '';
+    this.msg.className = 'amsg';
     this.saveButton.disabled = false;
     this.root.hidden = false;
     this.stage.hidden = false;
@@ -334,7 +336,7 @@ export class Annotate {
     this.onClosed();
   }
 
-  // Someone tried to move the locked view: Cancel and Done glow, since one of them is the way on,
+  // Someone tried to move the locked view: Discard and Save glow, since one of them is the way on,
   // and the bar says what to do. A click also gets the same words in a bubble where it landed.
   // The 3D mouse sends a stream of moves while pushed, so it glows once it's been pushed a moment.
   nudge(steady = false, at = null) {
@@ -347,9 +349,8 @@ export class Annotate {
     }
     this.exit.classList.add('glow');
     if (!this.msg.textContent || this.msg.classList.contains('lock')) {
-      this.msg.textContent = LOCKED_SHORT;
-      this.msg.title = LOCKED;
-      this.msg.classList.add('lock');
+      this.msg.textContent = LOCKED;
+      this.msg.className = 'amsg lock';
     }
     if (at) this.showBubble(at);
     clearTimeout(this.glowTimer);
@@ -360,7 +361,7 @@ export class Annotate {
     clearTimeout(this.glowTimer);
     this.exit.classList.remove('glow');
     this.bubble.hidden = true;
-    if (this.msg.classList.contains('lock')) { this.msg.textContent = ''; this.msg.classList.remove('lock'); }
+    if (this.msg.classList.contains('lock')) { this.msg.textContent = ''; this.msg.className = 'amsg'; }
   }
 
   // The bubble sits just above the click, kept inside the window.
@@ -386,7 +387,7 @@ export class Annotate {
     this.onLock(locked);
   }
 
-  // The Cancel button leaves at once. Esc asks first when there are marks: it also drops a pick, so a
+  // The Discard button leaves at once. Esc asks first when there are marks: it also drops a pick, so a
   // second press too many would lose the work.
   cancel(ask = false) {
     if (this.textInput) return this.commitText(true);
@@ -538,7 +539,7 @@ export class Annotate {
   // Select drops the pick on empty space; a drawing tool draws there.
   down(e) {
     if (e.target.closest('button, input')) return;      // the Fit button, the text being typed
-    if (this.saveButton.disabled) return;               // saving: the note is what Done saw
+    if (this.saveButton.disabled) return;               // saving: the note is what Save saw
     if (this.textInput) { this.commitText(); return; }
     this.stage.setPointerCapture(e.pointerId);
     if (e.button !== 0 && !this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
@@ -784,8 +785,9 @@ export class Annotate {
     if (this.saveButton.disabled) return;
     this.saveButton.disabled = true;      // first thing, so a double click saves one note
     this.unglow();                        // so the glow's timer can't wipe what the save says
+    this.msg.className = 'amsg';
     this.msg.textContent = 'Saving…';
-    const state = this.capture();         // the camera and the parts at Done, before anything waits
+    const state = this.capture();         // the camera and the parts at Save, before anything waits
     const made = this.result();
     const copied = this.copy(made);
     try {
@@ -794,12 +796,13 @@ export class Annotate {
       await this.onSave(r, state);
       this.close();
     } catch (e) {
+      this.msg.className = 'amsg bad';
       this.msg.textContent = `Not saved: ${e.message}`;
       this.saveButton.disabled = false;
     }
   }
 
-  // The picture goes on the clipboard too, to paste anywhere. The copy starts inside the Done click,
+  // The picture goes on the clipboard too, to paste anywhere. The copy starts inside the Save click,
   // with the picture still being made, since browsers let a page write the clipboard only right after
   // a click. Resolves true or false, and never waits more than 3 s.
   copy(made) {
@@ -829,7 +832,7 @@ export class Annotate {
     out.width = c.w; out.height = c.h;
     const g = out.getContext('2d');
     g.drawImage(full, -c.x, -c.y);
-    // The list before the wait, so it is of the marks and the parts as they were at Done.
+    // The list before the wait, so it is of the marks and the parts as they were at Save.
     const inCrop = ([x, y]) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h;
     const meetsCrop = (b) => b.x <= c.x + c.w && b.x + b.w >= c.x && b.y <= c.y + c.h && b.y + b.h >= c.y;
     const rel = (p) => [Math.round(p[0] - c.x), Math.round(p[1] - c.y)];
