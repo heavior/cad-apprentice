@@ -2,7 +2,7 @@
 overlap checks, the pictures, the viewer's parts list, and (when asked) the parameter test.
 The OpenSCAD side of the Fusion runner (fusion/tools/fusion_outputs.py); see openscad/README.md.
 
-Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--quiet]
+Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--no-pictures] [--quiet]
 MODE:
   round                (the default) lint, parts, checks, pictures, view.json
   check                a round, then the parameter test: ends, steps, extremes
@@ -20,6 +20,8 @@ The project folder is the one the .scad is in. It writes:
   passed a round)  out/.last-built.scad (the last one). stl mode leaves the pictures, stl/view and
   view.json as they were.
 -D values are the base the parameter test steps around.
+--no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
+only the checks and the parameter test matter.
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
@@ -31,6 +33,7 @@ import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trial
 
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 60   # a part slower than this is said to be slow (rule SCAD-12); an assumption, see the rules
+SLOW_TEST_S = 2    # a part slower than this makes the parameter test slow: it renders each part once a set
 VIEW_COLORS = scad_parts.VIEW_COLORS
 
 
@@ -121,6 +124,7 @@ def main():
     ap.add_argument('-D', dest='defines', action='append', default=[], metavar='NAME=VALUE')
     ap.add_argument('--jobs', type=int)
     ap.add_argument('--timeout', type=float, default=scad.TIMEOUT, help='seconds for one part (default %d)' % scad.TIMEOUT)
+    ap.add_argument('--no-pictures', action='store_true', help='skip the pictures')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
@@ -243,6 +247,11 @@ def main():
         if r['color'] is None and r['result'].seconds > SLOW_PART_S:
             log('SLOW: part %s takes %.0f s; over %d s the Customize sites may give up (rule SCAD-12)'
                 % (r['part'], r['result'].seconds, SLOW_PART_S))
+        elif r['color'] is None and r['result'].seconds > SLOW_TEST_S:
+            log('SLOW FOR TESTS: part %s takes %.1f s, and the parameter test renders it once in each of its '
+                '20 to 60 sets. Find what is slow before the test: BOSL2 functions that work on point lists '
+                '(offset(), union(), offset_sweep()) run far slower than OpenSCAD\'s own offset() and hull() '
+                '(rule SCAD-12)' % (r['part'], r['result'].seconds))
     step('parts', s)
     print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
 
@@ -259,7 +268,9 @@ def main():
             log('PROBLEM: ' + p)
             failed.append(p)
         step('view', s)
-    if mode != 'stl' and not failed:
+    if mode != 'stl' and not failed and a.no_pictures:
+        log('pictures: not drawn (--no-pictures)')
+    elif mode != 'stl' and not failed:
         s = time.time()
         pics = os.path.join(project, 'pictures')
         scene = scad_parts.picture_scene(view, os.path.join(out, 'scene.scad'))

@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-setup
-description: Set up cad-apprentice for Autodesk Fusion (Fusion 360) or OpenSCAD on the person's computer, or check that it still works. For Fusion it points Fusion at the kit, adds the runner add-in to Fusion and checks that the runner answers; for OpenSCAD it checks OpenSCAD and BOSL2 with `scad.py`. Use when the person asks to set up or check cad-apprentice, or when another cad-apprentice skill finds Fusion isn't set up for the kit. To design a part, use the cad-apprentice skill.
+description: Set up cad-apprentice for Autodesk Fusion (Fusion 360) or OpenSCAD on the person's computer, or check that it still works. For Fusion it points Fusion at the kit, adds the runner add-in to Fusion and checks that the runner answers; for OpenSCAD it checks OpenSCAD (and BOSL2, which a design needs only when it includes it) with `scad.py`. Use when the person asks to set up or check cad-apprentice, or when another cad-apprentice skill finds Fusion isn't set up for the kit. To design a part, use the cad-apprentice skill.
 ---
 
 # Set up cad-apprentice
@@ -28,9 +28,9 @@ Fusion and the kit run on the person's Mac, so you need a shell and Python there
 Nothing is installed inside OpenSCAD, so there is no add-in and nothing to ask first.
 
 1. **Check it:** `python3 <kit>/openscad/tools/scad.py`. It names OpenSCAD, its version, its
-   backend and BOSL2, and exits 1 when BOSL2 is missing.
+   backend and BOSL2. BOSL2 is needed only by a design that includes it.
 2. **If something is missing,** tell the person what and how to get it, as `openscad/README.md`
-   § What you need says: an OpenSCAD build with the Manifold backend, BOSL2 in a library folder,
-   and Pillow. Installing is the person's call: ask before you install anything.
+   § What you need says: an OpenSCAD build with the Manifold backend and Pillow, plus BOSL2 in a
+   library folder when a design includes it. Installing is the person's call: ask before you install anything.
 3. **Check it renders:** copy `<kit>/openscad/template/design.scad` into a scratch folder and run
    `python3 <kit>/openscad/tools/scad_run.py design.scad`. Its log ends in `DONE`.

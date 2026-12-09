@@ -100,7 +100,14 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     `$fa = 6; $fs = 0.4`. Set `$fn` only on one shape that needs an exact side count; a multiple of 4
     keeps flats on the axes.
   - No `minkowski()`. In a test, a plate with 16 holes rendered in 0.07 s, and in 3.5 s once rounded
-    with a 1 mm sphere. Round with BOSL2's `rounding=` (rule SCAD-30) or in 2D (rule SCAD-21).
+    with a 1 mm sphere. Round in 2D with OpenSCAD's `offset()` (rule SCAD-21), or with BOSL2's
+    `rounding=` on a 3D edge (rule SCAD-30).
+  - No BOSL2 functions that work on point lists (`offset()`, `union()`, `difference()` on regions,
+    `offset_sweep()`) where OpenSCAD's own `offset()`, `hull()` and extrudes can do it. They run in
+    OpenSCAD's language, not its geometry engine: in the kit's test, a cable clip built with them
+    took 10.4 s a part, and another clip with plain `offset()` took 0.1 s.
+  - Keep each part under about 2 s at the default. The parameter test renders each part once in
+    each of its 20 to 60 sets; the round says SLOW FOR TESTS over 2 s.
   - Wrap a heavy piece that repeats in `render()`; it is worked out once.
   - Time the default and the heaviest slider values on every change; the kit logs each part's time
     and flags a part over 60 s. MakerWorld publishes no time limit. One user's design worked at about
@@ -161,9 +168,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 
 ## Publishing to MakerWorld and Thingiverse
 
-- SCAD-22. **BOSL2 is the only library.** Both sites supply it; nothing else is safe to include.
-  Include it as `include <BOSL2/std.scad>` before the parameters, plus its extra file for threads,
-  screws or gears. MakerWorld pins one BOSL2 version and Thingiverse another (not verified which),
+- SCAD-22. **BOSL2 is the only library, and only when a shape needs it.** Both sites supply it;
+  nothing else is safe to include. The template uses none. When a shape needs BOSL2 (threads,
+  screws, gears, rounded 3D edges), include it as `include <BOSL2/std.scad>` before the parameters,
+  plus its extra file for threads, screws or gears. MakerWorld pins one BOSL2 version and Thingiverse another (not verified which),
   while a local copy can be newer, so the kit logs the BOSL2 version on every run, and a feature added
   recently may be missing there.
 - SCAD-23. **Publish one file.** `scad_bundle.py` copies the design's own include and use files into

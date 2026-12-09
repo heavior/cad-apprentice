@@ -300,5 +300,5 @@ if __name__ == '__main__':
     print('version: %s' % version())
     print('backend: %s' % ('Manifold' if manifold() else 'CGAL only: every render is slow. Install a development snapshot of OpenSCAD'))
     b = bosl2_version()
-    print('BOSL2: %s' % (b or 'not found in %s. Put the BOSL2 folder in one of them' % ', '.join(library_dirs())))
-    sys.exit(0 if b else 1)
+    print('BOSL2: %s' % (b or 'not found in %s. Needed only by a design that includes it: then put the BOSL2 '
+                             'folder in one of them' % ', '.join(library_dirs())))

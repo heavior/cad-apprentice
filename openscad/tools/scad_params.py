@@ -143,18 +143,33 @@ def literal(expr):
     return scad.parse_value(expr)
 
 
+NO_PART = '__kit_params__'   # a part no design has: OpenSCAD reads the parameters and builds nothing
+_seen = {}                    # (path, size, mtime) -> the parameters, so one run reads each file once
+
+
 def customizer(path):
-    # OpenSCAD's own Customizer export: the favorites, as it sees them. {} when the run fails.
+    """OpenSCAD's own Customizer export: the favorites, as it sees them.
+    The parameters come from the file's text, so the read sets part to a name no design has and
+    nothing is built: in a test, 0.2 s instead of 10.6 s for a clip built with BOSL2's region
+    functions. A design that stops on an unknown part (an assert) is read the slow way."""
+    st = os.stat(path)
+    key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    if key in _seen:
+        return dict(_seen[key])
     fd, out = tempfile.mkstemp(suffix='.param', prefix='scad-')
     os.close(fd)
     try:
-        r = scad.run(path, out)
+        r = scad.run(path, out, defines=[('part', NO_PART)])
+        if not r.out:
+            r = scad.run(path, out)
         if not r.out:
             why = r.why()
             if 'was assigned on line' in why:   # OpenSCAD's own words for a name set twice in one scope
                 raise SystemExit('a name is set twice in one scope, so the first value is lost (rule SCAD-2): %s' % why)
             raise SystemExit('could not read the Customizer section of %s: %s' % (path, why))
-        return {p['name']: p for p in json.loads(Path(out).read_text(encoding='utf8')).get('parameters', [])}
+        found = {p['name']: p for p in json.loads(Path(out).read_text(encoding='utf8')).get('parameters', [])}
+        _seen[key] = found
+        return dict(found)
     finally:
         if os.path.exists(out):
             os.remove(out)

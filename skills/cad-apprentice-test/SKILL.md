@@ -47,4 +47,9 @@ fails, and `openscad/rules.md`, instead of the Fusion files.
   `check:random=50`. The night test: `night`.
 - The log is `out/run.log`, the trials' details included (`out/trials.log` only when `scad_trials.py` runs alone). Each failed trial prints the
   OpenSCAD command that repeats it.
+- Between fixes, add `--no-pictures`: the checks and the test run, the pictures don't. The last run
+  before you show the person draws them.
+- **A flat part, one outline extruded:** test the outline in 2D first. Write a small file that draws
+  the 2D outline and export it as `.svg` for each mix of values (it takes well under a second); in
+  the kit's test, 40 mixes took 7 s. Fix what that finds, then run `check`.
 - After it passes, run `project_doc.py <name>.scad` so the project document's Tests section shows it.

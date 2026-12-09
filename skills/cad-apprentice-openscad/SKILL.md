@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-openscad
-description: Design parts in OpenSCAD with the person, as one parametric .scad file with BOSL2, with cad-apprentice's workflow, rules and tools (a fail-fast check, part and color STLs, mesh checks, pictures, the parameter test, the viewer, a one-file copy for MakerWorld or Thingiverse Customize). Use for any OpenSCAD or .scad task, or a design meant for a Customize page. For Autodesk Fusion, use the cad-apprentice skill.
+description: Design parts in OpenSCAD with the person, as one parametric .scad file (BOSL2 only when a shape needs it), with cad-apprentice's workflow, rules and tools (a fail-fast check, part and color STLs, mesh checks, pictures, the parameter test, the viewer, a one-file copy for MakerWorld or Thingiverse Customize). Use for any OpenSCAD or .scad task, or a design meant for a Customize page. For Autodesk Fusion, use the cad-apprentice skill.
 ---
 
 # cad-apprentice: CAD in OpenSCAD
@@ -38,11 +38,21 @@ The Fusion rules (`fusion/rules.md`) and the Fusion library don't apply to OpenS
 
 ## Speed
 
-- **Every part should render in a few seconds.** The log's `slowest part:` line names the slowest.
-  Over 60 s the round says SLOW, and a Customize site may give up (rule SCAD-12).
+- **Keep every part under about 2 s.** The parameter test renders each part once in each of its
+  20 to 60 sets, so a 10 s part makes a check of several minutes. The log's `slowest part:` line
+  names the slowest; over 2 s the round says SLOW FOR TESTS, over 60 s SLOW, and a Customize site
+  may give up (rule SCAD-12).
+- **Plain OpenSCAD first.** The template has no library. Use OpenSCAD's own `offset()`, `hull()`
+  and extrudes; include BOSL2 only for what OpenSCAD lacks (threads, gears, rounded 3D edges), and
+  not its functions that work on point lists (`offset()`, `union()`, `offset_sweep()`): in the
+  kit's test, a clip built with them took 10.4 s a part (rule SCAD-12).
 - **Look at the slowest part after every round,** and make it quicker before adding more: `$fa` and
-  `$fs` instead of a big `$fn`, no `minkowski()`, BOSL2's `rounding=`, `render()` around a piece
-  that repeats.
+  `$fs` instead of a big `$fn`, no `minkowski()`, `render()` around a piece that repeats.
+- **Try a small change with one picture, not a round.** `scad_pictures.py <name>.scad <dir>
+  --views iso -D name=value` takes a second or two; a round renders, checks and draws everything.
+  Run a round once the change looks right.
+- **Wait without polling.** Run rounds and tests in a background shell and let it tell you when it
+  ends. Don't wait in `sleep` loops; write the decisions or the README meanwhile.
 
 ## Start and run a design
 

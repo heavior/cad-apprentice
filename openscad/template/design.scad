@@ -1,7 +1,7 @@
 // A starting file for an OpenSCAD design (openscad/rules.md). A small box with a lid and a red stripe:
 // copy it, rename it, and replace the parts with your own.
 // Axes: X across the front, Y away from you, Z up from the build plate. Sizes in mm.
-include <BOSL2/std.scad>
+// Plain OpenSCAD, no library: add include <BOSL2/std.scad> only when a shape needs it (rule SCAD-22).
 
 /* [Size] */
 // Outside width of the box, left to right
@@ -60,22 +60,28 @@ module paint(c) if ($color_only == "" || $color_only == c) color(c) children();
 // Shows its children when part is p, or when part is "all" (and the kit isn't asking for another part).
 module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p))) children();
 
+// A w x d rectangle with corners rounded by r, centered on the origin (2D).
+module rounded_rect(w, d, r) {
+    rr = min(max(r, 0), min(w, d) / 2 - eps);
+    if (rr > 0) offset(r = rr) square([w - 2 * rr, d - 2 * rr], center = true);
+    else square([w, d], center = true);
+}
+
 // A block w x d x h with corners rounded by r on its upright edges, centered on the Z axis, standing on z = 0.
 // bottom and top cut a 45 degree chamfer of that size round the bottom or top edge.
 module shell(w, d, h, r, bottom = 0, top = 0) {
-    rr = max(r, 0);
     hull() {
-        if (bottom > 0) linear_extrude(eps, center = false) rect([w - 2 * bottom, d - 2 * bottom], rounding = max(rr - bottom, 0), anchor = CENTER);
-        up(bottom) linear_extrude(h - bottom - top, center = false) rect([w, d], rounding = rr, anchor = CENTER);
-        if (top > 0) up(h - eps) linear_extrude(eps, center = false) rect([w - 2 * top, d - 2 * top], rounding = max(rr - top, 0), anchor = CENTER);
+        if (bottom > 0) linear_extrude(eps, center = false) rounded_rect(w - 2 * bottom, d - 2 * bottom, r - bottom);
+        translate([0, 0, bottom]) linear_extrude(h - bottom - top, center = false) rounded_rect(w, d, r);
+        if (top > 0) translate([0, 0, h - eps]) linear_extrude(eps, center = false) rounded_rect(w - 2 * top, d - 2 * top, r - top);
     }
 }
 
 // The ring the stripe sits in: the outer half of the side wall over the stripe's height.
 module stripe_ring() {
     difference() {
-        down(eps) shell(width + 2, depth + 2, stripe_h + 2 * eps, rounding + 1);
-        down(2 * eps) shell(width - wall, depth - wall, stripe_h + 4 * eps, rounding - wall / 2);
+        translate([0, 0, -eps]) shell(width + 2, depth + 2, stripe_h + 2 * eps, rounding + 1);
+        translate([0, 0, -2 * eps]) shell(width - wall, depth - wall, stripe_h + 4 * eps, rounding - wall / 2);
     }
 }
 
@@ -84,10 +90,10 @@ module box() {
     band_z = (height - stripe_h) / 2;
     paint("white") difference() {
         shell(width, depth, height, rounding, bottom = plate_chamfer);
-        up(wall) shell(width - 2 * wall, depth - 2 * wall, height, rounding - wall);
-        if (stripe == "yes") up(band_z) stripe_ring();
+        translate([0, 0, wall]) shell(width - 2 * wall, depth - 2 * wall, height, rounding - wall);
+        if (stripe == "yes") translate([0, 0, band_z]) stripe_ring();
     }
-    if (stripe == "yes") paint("red") up(band_z) intersection() {
+    if (stripe == "yes") paint("red") translate([0, 0, band_z]) intersection() {
         shell(width, depth, stripe_h, rounding);
         stripe_ring();
     }
@@ -101,9 +107,9 @@ module lid() {
     paint("white") difference() {
         union() {
             shell(width, depth, lid_thickness, rounding, bottom = plate_chamfer);
-            up(lid_thickness - eps) shell(lip_w, lip_d, lid_lip + eps, lip_r, top = lead_in);
+            translate([0, 0, lid_thickness - eps]) shell(lip_w, lip_d, lid_lip + eps, lip_r, top = lead_in);
         }
-        up(lid_thickness) shell(lip_w - 2 * lip_wall, lip_d - 2 * lip_wall, lid_lip + 1, lip_r - lip_wall);
+        translate([0, 0, lid_thickness]) shell(lip_w - 2 * lip_wall, lip_d - 2 * lip_wall, lid_lip + 1, lip_r - lip_wall);
     }
 }
 
@@ -111,5 +117,5 @@ module lid() {
 in_part("box") box();
 in_part("lid")
     if (part != "all") lid();
-    else if (width <= depth) right(width + part_gap) lid();
-    else back(depth + part_gap) lid();
+    else if (width <= depth) translate([width + part_gap, 0, 0]) lid();
+    else translate([0, depth + part_gap, 0]) lid();

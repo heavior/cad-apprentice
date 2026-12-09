@@ -16,8 +16,10 @@ OpenSCAD too. Start a design from [template/design.scad](template/design.scad).
   `PATH` or at `/Applications/OpenSCAD.app`; set `OPENSCAD=/path/to/openscad` to pick another.
   `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2.
   The kit was tested with OpenSCAD 2026.10.11 and BOSL2 2.0.791.
-- **BOSL2,** in an OpenSCAD library folder (on a Mac, `~/Documents/OpenSCAD/libraries/BOSL2`). The
-  design includes it as `include <BOSL2/std.scad>`. MakerWorld and Thingiverse both have it.
+- **BOSL2, only for a design that includes it,** in an OpenSCAD library folder (on a Mac,
+  `~/Documents/OpenSCAD/libraries/BOSL2`). The template uses plain OpenSCAD; a design that needs
+  threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-22). MakerWorld and
+  Thingiverse both have it.
 - **Pillow** for the pictures (`python3 -m pip install pillow`).
 
 ## How a design is laid out
