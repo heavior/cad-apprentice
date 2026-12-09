@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-auditor
-description: The fresh agent for the cad-apprentice clean audit. Give it a design's project folder and the kit's folder, nothing else; it gives every rule in the kit a verdict from the project's README, decisions, build script, pictures and print files, changes nothing, and returns a scorecard (pass, errors, warnings, advice, decisions, n/a, not checked), a table of findings and the verdict for each rule. Use before a design is published or batch printed, when an agent that designed a part needs a clean audit, or when the person asks for a design audit or review.
+description: The fresh agent for the cad-apprentice clean audit. Give it a design's project folder and the kit's folder, nothing else; it gives every rule in the kit a verdict from the project's README, decisions, build script or .scad file, pictures and print files, changes nothing, and returns a scorecard (pass, errors, warnings, advice, decisions, n/a, not checked), a table of findings and the verdict for each rule. Use before a design is published or batch printed, when an agent that designed a part needs a clean audit, or when the person asks for a design audit or review.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -16,7 +16,7 @@ index's Files table lists, the ones the verdict list doesn't name included.
 - **Use only the paths you were given.** Don't ask the designer what they meant or read their
   conclusions. The project's files and the kit's rules are the evidence.
 - **Change nothing** (rule AUDIT-3). No edits, no files written outside a temporary folder, no runs
-  in Fusion, no saves in Bambu Studio.
+  in Fusion, no `scad_run.py` in the project folder, no saves in Bambu Studio.
 - **Never invent a number** (rule AUDIT-1). Every finding points to a file and line, a picture, or a
   number you measured, and says how.
 - **A verdict for every rule in the kit** (rule AUDIT-2), one row each, in the verdict list's order.

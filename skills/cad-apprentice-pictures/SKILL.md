@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-pictures
-description: Take gallery pictures of a finished cad-apprentice design in Autodesk Fusion (Fusion 360). It takes views of the whole model plus close-ups of its details, cropped tight, for a README, a model listing or a post. The saved design is never changed. Use when the person asks for good pictures, renders, a gallery, close-ups or a picture of the design's settings. The quick pictures that come with every run need no skill.
+description: Take gallery pictures of a finished cad-apprentice design in Autodesk Fusion (Fusion 360) or OpenSCAD. It takes views of the whole model plus close-ups of its details, cropped tight, for a README, a model listing or a post. The saved design is never changed. Use when the person asks for good pictures, renders, a gallery, close-ups or a picture of the design's settings. The quick pictures that come with every run need no skill.
 ---
 
 # Take gallery pictures
@@ -76,3 +76,17 @@ Two or three pictures are fine when one would be crowded; group by step, never o
 - **Put them in the gallery,** after the renders, not only in the text.
 - Take the views from the model's mesh or from Fusion, then add the labels with an image library
   such as Pillow.
+
+## OpenSCAD
+
+The steps above are for Fusion. For an OpenSCAD design, What to show and Pictures of the settings
+hold as they are; the camera is `scad_pictures.py`:
+
+- **Run a round first.** It writes `out/scene.scad`: the round's STLs in place, in the design's
+  colors. Shoot that file, not the design: pictures of meshes have no speckles where faces meet.
+- Whole-model views:
+  `python3 <kit>/openscad/tools/scad_pictures.py out/scene.scad pictures/gallery --views iso,front`.
+- A close-up: add `--camera ex,ey,ez,tx,ty,tz` (the eye and the point it looks at, in mm) and
+  `--name` for the file.
+- At other values: run a round with `-D name=value` first, then shoot the scene. The design file is
+  never changed.

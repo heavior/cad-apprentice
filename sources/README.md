@@ -2,8 +2,9 @@
 
 Where the rules come from. One file per rule file: [rules/design.md](../rules/design.md) has its
 sources in [design.md](design.md), [rules/printing.md](../rules/printing.md) in
-[printing.md](printing.md), [rules/testing.md](../rules/testing.md) in [testing.md](testing.md), and
-[fusion/rules.md](../fusion/rules.md) in [fusion.md](fusion.md).
+[printing.md](printing.md), [rules/testing.md](../rules/testing.md) in [testing.md](testing.md), 
+[fusion/rules.md](../fusion/rules.md) in [fusion.md](fusion.md), and [openscad/rules.md](../openscad/rules.md) in
+[openscad.md](openscad.md).
 [rules/basics.md](../rules/basics.md), [rules/project-doc.md](../rules/project-doc.md),
 [rules/audit.md](../rules/audit.md) and [3dprinting/rules.md](../3dprinting/rules.md) have no outside
 sources: they come from building designs with a person.

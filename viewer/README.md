@@ -101,6 +101,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 ## What the agent writes: view.json
 
 `PROJECT_DIR/view.json` names the parts and how they nest. Paths are relative to the project.
+For an OpenSCAD design, each round of `openscad/tools/scad_run.py` writes it, one entry per part
+with its colors as children when it has more than one (`openscad/README.md`).
 
 ```json
 {

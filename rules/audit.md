@@ -9,7 +9,7 @@ and the map of rule IDs are in [rules.md](../rules.md).
 Give the auditor only the project folder and the kit's folder, never the designer's conclusions.
 
 **What the auditor reads:**
-- the project folder: `README.md`, `decisions.md`, the build script, `pictures/`, the STL and `.3mf`
+- the project folder: `README.md`, `decisions.md`, the build script or `.scad` file, `pictures/`, the STL and `.3mf`
   files, and the last run's log and test results if they are there;
 - every rule file in the [index](../rules.md)'s Files table: each rule is judged, the audit's own
   rules included. That table is the full list. A file in it that the verdict list below doesn't name
@@ -28,8 +28,10 @@ Give the auditor only the project folder and the kit's folder, never the designe
 - AUDIT-3. **The auditor changes nothing.** It doesn't edit, write or delete a file in the project
   or the kit, doesn't run a build in Fusion (every run saves a version) and doesn't save in Bambu
   Studio. It may run read-only tools, with any output in a temporary folder:
-  `python3 <kit>/fusion/lib/cad_apprentice/precheck.py <build.py>`, reading STL and `.3mf` files with
-  its own short scripts, and looking at pictures.
+  `python3 <kit>/fusion/lib/cad_apprentice/precheck.py <build.py>`,
+  `python3 <kit>/openscad/tools/scad_lint.py <design.scad> --publish`, OpenSCAD itself with its
+  output in the temporary folder, reading STL and `.3mf` files with its own short scripts, and
+  looking at pictures. It never runs `scad_run.py` in the project, which writes there.
 - AUDIT-4. **Count the person's decisions** (rule BASIC-9). Read `decisions.md` before judging. A rule
   the person chose to break, with a logged decision, is "decision", not an error; name the entry. A
   decision whose reason no longer holds (a fact changed) is advice, with both sides' trade-offs.
@@ -79,4 +81,5 @@ Every rule ID in these files gets its own row, in this order. List the IDs with
 | DOC-1–8 | [project-doc.md](project-doc.md) | The project folder and its README, section by section |
 | AUDIT-1–10 | this file | The audit's own report: judge it last, from the report itself |
 | FUSION-1–54 | [fusion/rules.md](../fusion/rules.md) | The build script (precheck, step names, keys, patterns, sketches), the run logs and their times. Rules on how a session ran Fusion (FUSION-9–14, FUSION-35) are "not checked" unless a log shows them. For a design not built in Fusion, all are n/a |
+| SCAD-1–31 | [openscad/rules.md](../openscad/rules.md) | The `.scad` file (tabs, ranges, favorites, the Hidden tab, `paint()` and `in_part()`, `$fa`/`$fs`, debug marks), `scad_lint.py --publish`, `out/run.log`, `out/last-run.json` and `out/last-test.json` and their times, the bundle in `publish/`. For a design not built in OpenSCAD, all are n/a |
 | BAMBU-1–17 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets n/a for BAMBU-3–17, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |

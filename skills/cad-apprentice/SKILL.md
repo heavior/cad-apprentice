@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice
-description: Design parts in Autodesk Fusion (Fusion 360) with the person, from a Python build script, with cad-apprentice's workflow, rules and library. Use for any CAD, Fusion 360, 3D model or 3D-print design task. Its sibling skills cover setup, the parameter test, print prep, gallery pictures and fixing a failed run.
+description: Design parts in Autodesk Fusion (Fusion 360) with the person, from a Python build script, with cad-apprentice's workflow, rules and library. Use for any CAD, Fusion 360, 3D model or 3D-print design task. Its sibling skills cover setup, the parameter test, print prep, gallery pictures and fixing a failed run. For OpenSCAD or a .scad file, use the cad-apprentice-openscad skill.
 ---
 
 # cad-apprentice: CAD in Autodesk Fusion
@@ -71,6 +71,8 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 
 ## The other skills
 
+- **cad-apprentice-openscad:** design in OpenSCAD instead of Fusion, as one `.scad` file. Use it for
+  any `.scad` design, or one meant for a Customize page on MakerWorld or Thingiverse.
 - **cad-apprentice-setup:** set up the kit for Fusion, or check that it still works. Use it before the first design.
 - **cad-apprentice-test:** run the parameter test and fix what fails.
 - **cad-apprentice-print:** get an approved design ready to 3D print.

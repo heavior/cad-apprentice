@@ -1,0 +1,226 @@
+"""Parts and colors of a .scad design: export one STL per part and one per color, check them, and check
+that no two colors fill the same space (rules SCAD-5 to SCAD-8).
+
+The design lists them in its Hidden tab (see openscad/template/design.scad):
+    parts = ["base", "lid"];                                 // every printable part
+    colors = [["base", ["white", "red"]], ["lid", ["white"]]]; // the filaments of each part
+    pieces = [["lid", 2]];                                   // optional: a part printed as 2 pieces
+A design without `parts` is one part, "all". A part without colors is one color.
+
+Usage: scad_parts.py design.scad OUTDIR [-D name=value ...]
+  writes OUTDIR/<part>.stl and OUTDIR/<part>_<color>.stl, checks each, prints a JSON report and the
+  build_3mf.py command for the 3MF.
+"""
+import argparse, itertools, json, os, re, sys, tempfile
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scad, scad_params, mesh
+
+OVERLAP_MM3 = 0.01  # two colors may touch; a shared volume over this is an overlap
+
+
+def layout(path):
+    """{'parts': [...], 'colors': {part: [...]}, 'pieces': {part: n}} from the design's Hidden tab."""
+    vals = {}
+    for a in scad_params.top_level(Path(path).read_text(encoding='utf8')):
+        if a['name'] in ('parts', 'colors', 'pieces'):
+            try:
+                vals[a['name']] = scad.parse_value(a['expr'])
+            except ValueError:
+                raise SystemExit('%s line %d: %s must be a plain list, not a formula' % (path, a['line'], a['name']))
+    parts = vals.get('parts') or ['all']
+    if not isinstance(parts, list) or not all(isinstance(p, str) for p in parts):
+        raise SystemExit('%s: parts must be a list of names, such as ["base", "lid"]' % path)
+    colors = {p: [] for p in parts}
+    for row in vals.get('colors') or []:
+        if not (isinstance(row, list) and len(row) == 2 and row[0] in colors and isinstance(row[1], list)):
+            raise SystemExit('%s: each colors row is ["part", ["color", ...]] for a part in parts; %r is not'
+                             % (path, row))
+        colors[row[0]] = row[1]
+    pieces = {p: 1 for p in parts}
+    for row in vals.get('pieces') or []:
+        if not (isinstance(row, list) and len(row) == 2 and row[0] in pieces):
+            raise SystemExit('%s: each pieces row is ["part", count] for a part in parts; %r is not' % (path, row))
+        pieces[row[0]] = int(row[1])
+    return {'parts': parts, 'colors': colors, 'pieces': pieces}
+
+
+def safe(name):
+    return re.sub(r'[^A-Za-z0-9_.-]+', '_', name)
+
+
+def blank(t):
+    """True when one color of a part rendered empty and nothing else went wrong: a switch turned that color
+    off (a stripe set to "no"). That is fine; an empty whole part is not."""
+    r = t['result']
+    return bool(t['color']) and r.empty and not r.timed_out and not r.warnings  # OpenSCAD exits 1 on empty
+
+
+def export(path, outdir, defines=(), timeout=300, jobs=None, colors=True, lay=None):
+    """Renders every part, and every color of a part with more than one. Returns a list of dicts:
+    part, color (None for the whole part), stl, result (scad.Result), mesh (mesh.check or None)."""
+    lay = lay or layout(path)
+    os.makedirs(outdir, exist_ok=True)
+    todo = []
+    for p in lay['parts']:
+        d = list(defines) + ([('part', p)] if p != 'all' else [])
+        todo.append(dict(part=p, color=None, stl=os.path.join(outdir, safe(p) + '.stl'), defines=d))
+        cs = lay['colors'][p]
+        if colors and len(cs) > 1:
+            for c in cs:
+                todo.append(dict(part=p, color=c, stl=os.path.join(outdir, '%s_%s.stl' % (safe(p), safe(c))),
+                                 defines=d + [('$color_only', c)]))
+
+    def one(t):
+        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout)
+        t['mesh'] = None
+        t['empty'] = blank(t)
+        if t['result'].ok:
+            # A color alone may be several pieces (stripes); only the whole part has a piece count.
+            want = lay['pieces'][t['part']] if t['color'] is None else None
+            t['mesh'] = mesh.check(t['stl'], want)
+        return t
+
+    with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
+        return list(ex.map(one, todo))
+
+
+def export_view(path, outdir, defines=(), timeout=300, jobs=None, lay=None, done=None):
+    """Each part where it sits in the "all" view, one STL per color, for the viewer and the pictures:
+    part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh.
+    A one-part design reuses the print STLs from done (the same render)."""
+    lay = lay or layout(path)
+    if lay['parts'] == ['all'] and done:
+        cols = [t for t in done if t['color'] and not t.get('empty')]
+        return cols or [t for t in done if t['color'] is None]
+    os.makedirs(outdir, exist_ok=True)
+    todo = []
+    for p in lay['parts']:
+        base = list(defines) + ([('$part_only', p)] if p != 'all' else [])
+        for c in (lay['colors'][p] if len(lay['colors'][p]) > 1 else [None]):
+            name = safe(p) + ('_' + safe(c) if c else '')
+            todo.append(dict(part=p, color=c or (lay['colors'][p] or [None])[0], stl=os.path.join(outdir, name + '.stl'),
+                             defines=base + ([('$color_only', c)] if c else [])))
+
+    def one(t):
+        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout)
+        t['mesh'] = mesh.check(t['stl'], None) if t['result'].ok else None
+        t['empty'] = blank(t)
+        return t
+
+    # A color switched off is left out of the view.
+    with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
+        return [t for t in ex.map(one, todo) if not t['empty']]
+
+
+def picture_scene(view, scene):
+    """Writes a .scad that imports the view STLs in their colors: clean pictures, no preview speckles."""
+    with open(scene, 'w') as f:
+        for t in view:
+            if not (t['result'].ok and os.path.exists(t['stl'])):
+                continue
+            imp = 'import(%s);' % json.dumps(os.path.abspath(t['stl']))
+            f.write(('color(%s) %s\n' % (json.dumps(t['color']), imp)) if t['color'] else imp + '\n')
+    return scene
+
+
+def problems(done):
+    """Plain-words problems from export(): failed renders, bad meshes, colors that don't add up."""
+    out = []
+    for t in done:
+        what = t['part'] + (' in %s' % t['color'] if t['color'] else '')
+        if t.get('empty'):
+            continue
+        if not t['result'].ok:
+            out.append('%s: %s' % (what, t['result'].why()))
+        elif t['mesh']['problems']:
+            out.append('%s: %s' % (what, '; '.join(t['mesh']['problems'])))
+    by = {}
+    for t in done:
+        if t['mesh'] or t.get('empty'):
+            by.setdefault(t['part'], {})[t['color']] = t['mesh']['volume'] if t['mesh'] else 0.0
+    for part, v in by.items():
+        if None in v and len(v) > 1:
+            total = sum(x for c, x in v.items() if c is not None)
+            if abs(total - v[None]) > max(1.0, 1e-3 * v[None]):
+                out.append('%s: its colors add up to %.1f mm³ but the part is %.1f mm³. Something is painted in a '
+                           'color not in colors, or not painted and so in every color (rule SCAD-6)'
+                           % (part, total, v[None]))
+    return out
+
+
+def overlaps(done, workdir, timeout=300):
+    """Every pair of colors in a part, intersected: [(part, a, b, mm³)] for each pair over OVERLAP_MM3."""
+    by = {}
+    for t in done:
+        if t['color'] and t['result'].ok:
+            by.setdefault(t['part'], []).append(t)
+    pairs = [(p, a, b) for p, ts in by.items() for a, b in itertools.combinations(ts, 2)]
+
+    def one(x):
+        p, a, b = x
+        fd, w = tempfile.mkstemp(suffix='.scad', dir=workdir)
+        os.close(fd)
+        with open(w, 'w') as f:
+            f.write('intersection() { import(%s); import(%s); }\n'
+                    % (json.dumps(os.path.abspath(a['stl'])), json.dumps(os.path.abspath(b['stl']))))
+        out = w[:-5] + '.stl'
+        r = scad.run(w, out, timeout=timeout)
+        v = mesh.volume(out) if r.out else 0.0
+        for f in (w, out):
+            if os.path.exists(f):
+                os.remove(f)
+        return (p, a['color'], b['color'], abs(v))
+
+    with ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+        return [x for x in ex.map(one, pairs) if x[3] > OVERLAP_MM3]
+
+
+def command_3mf(done, out3mf, approved='<their words>'):
+    """The build_3mf.py command for these STLs (3dprinting/rules.md): one object per part, one part of it
+    per color, each color a filament slot in the order the colors first appear."""
+    slots, objs, files, fil = [], [], [], []
+    by = {}
+    for t in done:
+        if not t.get('empty'):
+            by.setdefault(t['part'], []).append(t)
+    for part, ts in by.items():
+        cols = [t for t in ts if t['color']]
+        use = cols or [t for t in ts if t['color'] is None]
+        names = []
+        for t in use:
+            n = os.path.splitext(os.path.basename(t['stl']))[0]
+            names.append(n)
+            files.append(t['stl'])
+            if t['color']:
+                if t['color'] not in slots:
+                    slots.append(t['color'])
+                fil.append('--filament %s=%d' % (n, slots.index(t['color']) + 1))
+        if len(names) > 1:
+            objs.append('--object %s=%s' % (safe(part), ','.join(names)))
+    return ' '.join(['python3 3dprinting/build_3mf.py', out3mf, '--approved "%s"' % approved] + objs + fil + files), slots
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('scad')
+    ap.add_argument('outdir')
+    ap.add_argument('-D', action='append', default=[])
+    a = ap.parse_args()
+    defines = [(n, scad.parse_value(v)) for n, v in (x.split('=', 1) for x in a.D)]
+    done = export(a.scad, a.outdir, defines)
+    bad = problems(done) + ['%s: %s and %s share %.2f mm³ (rule SCAD-7)' % x for x in overlaps(done, a.outdir)]
+    for t in done:
+        print(json.dumps({'part': t['part'], 'color': t['color'], 'stl': t['stl'], 'ok': t['result'].ok,
+                          'seconds': round(t['result'].seconds, 2),
+                          'mesh': mesh.text(t['mesh']) if t['mesh'] else None}))
+    for b in bad:
+        print('PROBLEM: ' + b)
+    print(command_3mf(done, os.path.join(a.outdir, 'model.3mf'))[0])
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

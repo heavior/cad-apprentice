@@ -1,0 +1,302 @@
+"""The parameter test for a .scad design (rule SCAD-16): the same stages and log words as the Fusion one
+(fusion/lib/README.md, The parameter test), run as many OpenSCAD calls at once as the computer has cores.
+
+Each trial renders every printable part with the trial's values (-D) and fails on any WARNING or ERROR,
+a failed assert(), an empty part, a time limit passed, or a mesh that isn't watertight or has the wrong
+number of pieces. Every trial is a fresh OpenSCAD run, so unlike Fusion there is nothing to put back and
+no "did not come back" check.
+
+Stages, quick ones first; the test stops after the first stage with a failure:
+  ends      each parameter alone at the low and the high end of its range. When an end fails, the gap
+            to the value that works is halved to find the edge: RANGE TOO WIDE: name works from A to B.
+  steps     each parameter alone one step either side of its value.
+  extremes  every parameter with a range at its low end at once, then all at the high end.
+  random    N sets of random values from every range, seed logged. Only when asked for.
+A number with no range is tried a step either side (a whole number ±1, never below 1; else 0.8 and
+1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
+true/false at the other one; both join random. Formulas are not tried.
+
+Usage: scad_trials.py design.scad [--only a,b] [--tests ends,steps,extremes] [--random N --seed S]
+       [--jobs N] [--timeout S] [--log FILE] [--stop FILE]
+The last line of the log is DONE, or CHECK FAILED with the failed trials above it.
+"""
+import argparse, os, random, shutil, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scad, scad_params, scad_parts, mesh
+
+TESTS = ('ends', 'steps', 'extremes')
+NOZZLE_MM = 0.4
+
+
+def fmt(v):
+    return scad.literal(v)
+
+
+def trial_values(v):
+    # The Fusion side's fallback for a number with no range. Zero has no size to grow or shrink.
+    if v == 0:
+        return []
+    if isinstance(v, int) or (isinstance(v, float) and v == int(v) and abs(v) >= 1):
+        return [int(x) for x in (v - 1, v + 1) if x >= 1]
+    return [round(v * f, 4) for f in (0.8, 1.25)]
+
+
+def merge(bad):
+    # 'box: X', 'lid: X' -> 'box, lid: X', so one assert failing in every part is said once.
+    out = {}
+    for b in bad:
+        part, sep, what = b.partition(': ')
+        if not sep or ' ' in part:
+            part, what = '', b
+        out.setdefault(what, []).append(part)
+    return ['%s: %s' % (', '.join(p), w) if all(p) else w for w, p in out.items()]
+
+
+class Stop(Exception):
+    pass
+
+
+class Test:
+    def __init__(self, path, log, jobs=None, timeout=300, stop=None, parts=None):
+        self.path, self.log, self.timeout, self.stop = path, log, timeout, stop
+        self.jobs = jobs or os.cpu_count() or 4
+        self.lay = scad_parts.layout(path)
+        if parts:
+            self.lay['parts'] = [p for p in self.lay['parts'] if p in parts]
+        self.lock = threading.Lock()
+        self.seen = {}
+        self.failed = []
+        self.held = {}
+        self.count = 0
+        self.thin_hits = 0
+        self.thinnest = None
+        self.slowest = (0.0, '')
+        self.work = tempfile.mkdtemp(prefix='scad-trials-')
+
+    def say(self, *a):
+        with self.lock:
+            self.log(*a)
+
+    def one(self, changes, label=None):
+        """Renders every part with these (name, value) changes. Returns the list of problems, [] for none."""
+        key = tuple(changes) if label is None and len(changes) == 1 else None
+        if key is not None:
+            with self.lock:
+                if key in self.seen:
+                    return self.seen[key]
+        if self.stop and os.path.exists(self.stop):
+            raise Stop()
+        with self.lock:
+            self.count += 1
+            n = self.count
+        label = label or '%s = %s' % (changes[0][0], fmt(changes[0][1]))
+        d = tempfile.mkdtemp(dir=self.work)
+        bad, walls, took = [], {}, 0.0
+        for p in self.lay['parts']:
+            defs = list(changes) + ([('part', p)] if p != 'all' else [])
+            stl = os.path.join(d, scad_parts.safe(p) + '.stl')
+            r = scad.run(self.path, stl, defines=defs, timeout=self.timeout)
+            took += r.seconds
+            where = '' if p == 'all' else '%s: ' % p
+            if not r.ok:
+                bad.append(where + r.why())
+                continue
+            m = mesh.check(stl, self.lay['pieces'][p])
+            bad += [where + x for x in m['problems']]
+            for e in scad.echoes(r, 'WALL'):
+                if len(e) >= 2 and isinstance(e[1], (int, float)):
+                    walls[str(e[0])] = min(walls.get(str(e[0]), 1e9), e[1])
+        shutil.rmtree(d, ignore_errors=True)
+        bad = merge(bad)
+        thin = sorted((v, k) for k, v in walls.items() if v < NOZZLE_MM - 1e-9)
+        with self.lock:
+            if took > self.slowest[0]:
+                self.slowest = (took, label)
+            self.log('trial %s: %s' % (label, 'FAILED: ' + '; '.join(bad) if bad else 'ok'))
+            if bad and len(changes) > 1:
+                self.log('  the set: %s' % ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
+            if bad:
+                self.log('  try it: openscad --hardwarnings %s -o x.stl %s' % (
+                    ' '.join("-D '%s=%s'" % (k, fmt(v)) for k, v in changes), os.path.basename(self.path)))
+                what = label if len(changes) == 1 else '%s (%s)' % (label, ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
+                self.failed.append('%s: %s' % (what, '; '.join(bad)))
+            if thin:
+                self.thin_hits += 1
+                self.log('THIN (under %.1f mm) %s: %s' % (NOZZLE_MM, label, ', '.join('%s %.2f mm' % (k, v) for v, k in thin)))
+                if self.thinnest is None or thin[0][0] < self.thinnest[0]:
+                    self.thinnest = (thin[0][0], thin[0][1], label)
+            if key is not None:
+                self.seen[key] = bad
+        return bad
+
+    def ends(self, p):
+        g, at = p['grid'], p['at']
+        last = len(g) - 1
+        held = [at, at]
+        for side, end in ((0, 0), (1, last)):
+            if end == at:
+                continue
+            if not self.one([(p['name'], g[end])]):
+                held[side] = end
+                continue
+            good, bad_i = at, end
+            while abs(bad_i - good) > 1:
+                mid = (good + bad_i) // 2
+                good, bad_i = (good, mid) if self.one([(p['name'], g[mid])]) else (mid, bad_i)
+            held[side] = good
+        self.held[p['name']] = (g[held[0]], g[held[1]])
+        if held != [0, last]:
+            self.say('RANGE TOO WIDE: %s works from %s to %s, its range is %s to %s'
+                     % (p['name'], fmt(g[held[0]]), fmt(g[held[1]]), fmt(g[0]), fmt(g[last])))
+
+    def run(self, only=None, tests=TESTS, runs=20, seed=None, skip=()):
+        ranges = scad.ranges
+        params, no_range, formulas, others = [], [], [], []
+        for p in scad_params.read(self.path):
+            if p['name'] in skip or (only and p['name'] not in only):
+                continue
+            if p['problem']:
+                self.say('not tried, %s: %s' % (p['name'], p['problem']))
+                continue
+            v = p['value']
+            if p['options'] is not None or isinstance(v, bool):
+                choices = p['options'] if p['options'] is not None else [True, False]
+                others.append(dict(p, choices=[c for c in choices if c != v], all=choices))
+            elif scad_params.numeric(p) and p['low'] is not None:
+                g = ranges.grid(p['low'], p['high'], p['step'])
+                g = [int(round(x)) if float(p['step']).is_integer() and float(p['low']).is_integer() else round(x, 6)
+                     for x in g]
+                at = min(range(len(g)), key=lambda k: abs(g[k] - v))
+                params.append(dict(p, grid=g, at=at))
+            elif scad_params.numeric(p):
+                if trial_values(v):
+                    no_range.append(p)
+            elif v is None:
+                formulas.append(p['name'])
+        if only:
+            missing = set(only) - {p['name'] for p in params + no_range + others}
+            if missing:
+                raise SystemExit('the parameter test names %s, but the design has no such plain-value parameter'
+                                 % ', '.join(sorted(missing)))
+        if formulas:
+            self.say('not tried, a formula: %s' % ', '.join(formulas))
+        if no_range:
+            self.say('no range for %s: tried a step either side, and left out of extremes and random. Give each '
+                     'one a range: // [low:step:high] for a favorite, // range low:step:high in Hidden (rule SCAD-3)'
+                     % ', '.join(p['name'] for p in no_range))
+        t0 = time.time()
+        self.say('parameter test: %s, %d parameters, %d part%s, %d at once' % (
+            ', '.join(tests), len(params) + len(no_range) + len(others), len(self.lay['parts']),
+            '' if len(self.lay['parts']) == 1 else 's', self.jobs))
+        ex = ThreadPoolExecutor(self.jobs)
+        stopped = False
+        try:
+            for t, test in enumerate(tests):
+                failed = len(self.failed)
+                self.say('--- %s' % test)
+                jobs = []
+                if test in ('ends', 'steps'):
+                    for p in no_range:
+                        jobs += [ex.submit(self.one, [(p['name'], x)]) for x in trial_values(p['value'])]
+                    for p in others:
+                        if test == 'ends':
+                            jobs += [ex.submit(self.one, [(p['name'], x)]) for x in p['choices']]
+                    for p in params:
+                        if test == 'ends':
+                            jobs.append(ex.submit(self.ends, p))
+                        else:
+                            jobs += [ex.submit(self.one, [(p['name'], p['grid'][k])])
+                                     for k in (p['at'] - 1, p['at'] + 1) if 0 <= k < len(p['grid'])]
+                elif not params:
+                    self.say('no parameter has a range, so there is no %s stage' % test)
+                elif test == 'extremes':
+                    jobs.append(ex.submit(self.one, [(p['name'], p['grid'][0]) for p in params], 'all low'))
+                    jobs.append(ex.submit(self.one, [(p['name'], p['grid'][-1]) for p in params], 'all high'))
+                    self.say('(no "all low, then all high": every OpenSCAD trial starts fresh, so the way between '
+                             'two sets cannot matter)')
+                else:
+                    seed = seed if seed is not None else int(time.time())
+                    self.seed = seed
+                    rng = random.Random(seed)
+                    self.say('random sets: %d, seed %d' % (runs, seed))
+                    for k in range(runs):
+                        s = [(p['name'], rng.choice(p['grid'])) for p in params]
+                        s += [(p['name'], rng.choice(p['all'])) for p in others]
+                        jobs.append(ex.submit(self.one, s, 'random %d of %d' % (k + 1, runs)))
+                for j in jobs:
+                    j.result()
+                if len(self.failed) > failed and t + 1 < len(tests):
+                    self.say('the %s stage failed, so %s did not run' % (test, ', '.join(tests[t + 1:])))
+                    break
+        except Stop:
+            stopped = True
+            self.say('parameter test stopped by the stop file after %d trials' % self.count)
+            os.remove(self.stop)
+        finally:
+            ex.shutdown(cancel_futures=True)
+            shutil.rmtree(self.work, ignore_errors=True)
+        self.say('parameter test: %d of %d trials failed, %.0f s' % (len(self.failed), self.count, time.time() - t0))
+        if self.slowest[1]:
+            self.say('slowest trial: %s, %.1f s' % (self.slowest[1], self.slowest[0]))
+        if self.thin_hits:
+            self.say('thin parts in %d of %d trials, thinnest %s %.2f mm at %s (reported only, rule SCAD-15)'
+                     % (self.thin_hits, self.count, self.thinnest[1], self.thinnest[0], self.thinnest[2]))
+        return not stopped
+
+
+def parse_mode(mode):
+    """'check', 'check:width,height', 'check:extremes', 'check:random=50,seed=7', 'night' ->
+    dict(only, tests, runs, seed). night = the three stages plus 20 random sets."""
+    kind, _, rest = mode.partition(':')
+    out = dict(only=None, tests=list(TESTS), runs=20, seed=None)
+    if kind == 'night':
+        out['tests'] = list(TESTS) + ['random']
+    elif kind != 'check':
+        raise SystemExit('mode %s: use check, check:NAMES, check:extremes, check:random=N,seed=S or night' % mode)
+    if rest:
+        words = [w.strip() for w in rest.split(',') if w.strip()]
+        stages = [w for w in words if w in TESTS + ('random',) or w.startswith(('random=', 'seed='))]
+        names = [w for w in words if w not in stages]
+        if names:
+            out['only'] = names
+        if stages:
+            out['tests'] = []
+            for w in stages:
+                if w.startswith('random'):
+                    out['tests'].append('random')
+                    if '=' in w:
+                        out['runs'] = int(w.split('=')[1])
+                elif w.startswith('seed='):
+                    out['seed'] = int(w.split('=')[1])
+                else:
+                    out['tests'].append(w)
+            if out['seed'] is not None and 'random' not in out['tests']:
+                out['tests'].append('random')
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('scad')
+    ap.add_argument('--mode', default='check', help='check, check:NAMES, check:extremes, check:random=N,seed=S, night')
+    ap.add_argument('--jobs', type=int)
+    ap.add_argument('--timeout', type=float, default=300)
+    ap.add_argument('--log')
+    ap.add_argument('--stop')
+    ap.add_argument('--skip', default='')
+    a = ap.parse_args()
+    m = parse_mode(a.mode)
+    log = scad.Log(a.log or os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out', 'trials.log'))
+    t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'))
+    t.run(m['only'], m['tests'], m['runs'], m['seed'], [s for s in a.skip.split(',') if s])
+    for f in t.failed:
+        log('TRIAL FAILED: ' + f)
+    log('CHECK FAILED' if t.failed else 'DONE')
+    log.close()
+    sys.exit(1 if t.failed else 0)
+
+
+if __name__ == '__main__':
+    main()

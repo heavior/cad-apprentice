@@ -1,0 +1,180 @@
+# OpenSCAD with cad-apprentice
+
+The kit's second tool. A design is one `.scad` file that the agent writes and the person tunes in
+OpenSCAD's Customizer. The tools in `openscad/tools/` do what the runner does for Fusion: a check
+before any render, every part and color to STL, mesh checks, pictures, the viewer's parts list and
+the parameter test. They are plain Python 3 and call OpenSCAD from the command line, so nothing has
+to be installed inside OpenSCAD.
+
+The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-31). The shared rules in `rules/` hold for
+OpenSCAD too. Start a design from [template/design.scad](template/design.scad).
+
+## What you need
+
+- **OpenSCAD with the Manifold backend.** The 2021.01 release is too old: take a development
+  snapshot from openscad.org, or Homebrew's `openscad@snapshot` on a Mac. The tools find it on the
+  `PATH` or at `/Applications/OpenSCAD.app`; set `OPENSCAD=/path/to/openscad` to pick another.
+  `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2.
+  The kit was tested with OpenSCAD 2026.10.11 and BOSL2 2.0.791.
+- **BOSL2,** in an OpenSCAD library folder (on a Mac, `~/Documents/OpenSCAD/libraries/BOSL2`). The
+  design includes it as `include <BOSL2/std.scad>`. MakerWorld and Thingiverse both have it.
+- **Pillow** for the pictures (`python3 -m pip install pillow`).
+
+## How a design is laid out
+
+```
+<project>/
+  design.scad      the design: parameters at the top, in tabs; modules below
+  README.md        the project document, written by project_doc.py (rules/project-doc.md)
+  decisions.md     the person's decisions
+  pictures/        written by each round
+  stl/             one STL per part, one per color, and stl/view/ for the viewer
+  view.json        the viewer's parts list
+  out/             run.log, trials.log, last-run.json, last-test.json, the passed versions
+  publish/         the one-file copy for a Customize site (scad_bundle.py)
+```
+
+The Hidden tab of every design holds the kit's switches (rules SCAD-4 to SCAD-6):
+
+```
+/* [Hidden] */
+part = "all";                                          // which part to render
+parts = ["box", "lid"];                                // every printable part
+colors = [["box", ["white", "red"]], ["lid", ["white"]]];  // each part's filaments
+pieces = [["lid", 2]];                                 // optional: a part that prints as 2 pieces
+$color_only = "";                                      // set by the tools, one filament at a time
+$part_only = "";                                       // set by the tools, one part in place
+module paint(c) if ($color_only == "" || $color_only == c) color(c) children();
+module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p))) children();
+```
+
+Each part is drawn inside `in_part("name")`, each color inside `paint("color")`. With `part = "all"`
+the parts sit where they go together; with one part's name, that part sits on the plate as it
+prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
+
+## A round
+
+```
+python3 <kit>/openscad/tools/scad_run.py <project>/design.scad
+```
+
+One round, in this order. The first failure stops the round, and the log says why.
+
+1. **The fail-fast check,** `scad_lint.py`, in about a second: the parameters, the tabs, the
+   ranges, the switches, numbers that should be parameters, debug marks, slow settings, the files it
+   reads. ERROR stops the round; WARNING and NOTE are printed.
+2. **Every part and every color to STL,** at once, as many as the computer has cores. Each must be
+   a clean solid with the right number of pieces (rule SCAD-14). The colors of a part must add up to
+   the part (rule SCAD-8), and no two colors may fill the same space (rule SCAD-7): the tools
+   intersect each pair. A color that is switched off (a stripe set to "no") renders empty, and
+   that's fine. Walls echoed with `echo("WALL", name, mm)` under 0.4 mm are reported as THIN.
+3. **Each part where it sits in "all",** one STL per color, for the pictures and the viewer.
+4. **Pictures** from those STLs: iso, front, top and side, cropped, on white, with a scale bar on
+   the flat views (rule SCAD-20). They come from meshes, not OpenSCAD's preview, which shows
+   speckles where faces meet.
+5. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
+6. **The parameter test,** when the mode asks for it.
+
+The log is `out/run.log`. Its last line is `DONE`, or `CHECK FAILED` with each reason above it.
+A round that passes keeps a copy of the design in `out/.versions/`, so the next round says how many
+lines changed and `changed` mode shows them.
+
+### Modes
+
+| Mode | What it does |
+|---|---|
+| `round` (the default) | The round above, no parameter test |
+| `check` | A round, then the parameter test: ends, steps, extremes |
+| `check:width,height` | The test for these parameters only |
+| `check:extremes` | Only these stages; also `random=N` and `seed=S` |
+| `night` | A round, then the three stages and 20 random sets |
+| `stl` | Parts and colors with their checks, no pictures; prints the command that builds the Bambu Studio file |
+| `changed` | What changed in the design since the last round that passed |
+
+Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design.
+`--jobs N` sets how many OpenSCAD runs go at once; `--timeout S` is the limit for one part
+(600 s by default).
+
+### The parameter test
+
+The same stages and the same log words as the Fusion test (`fusion/lib/README.md`, The parameter
+test), so one way of reading covers both. Every trial is a fresh OpenSCAD run with `-D` values.
+
+- **ends:** each parameter alone at the low and the high end of its range. When an end fails, the
+  test halves the gap to find the edge: `RANGE TOO WIDE: name works from A to B`.
+- **steps:** each parameter alone one step either side of its value.
+- **extremes:** every parameter at its low end at once, then all at the high end.
+- **random=N:** N sets of random values, the seed logged. Only when the person asks.
+
+Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
+limit, or a mesh that isn't watertight or has the wrong number of pieces. Colors are checked at the
+round's values, not in every trial. Write `stop` into `out/` to stop a long test after the trial
+that is running.
+
+## When a run fails
+
+Read the last lines of `out/run.log`. Every failure has its own line above `CHECK FAILED`.
+
+| The log says | What it means, what to do |
+|---|---|
+| `ERROR line N: ...` then "nothing was rendered" | The fail-fast check. The message names the rule; fix the line |
+| `part X: ... FAILED` and a `WARNING:` from OpenSCAD | OpenSCAD warned. Every warning fails a run (rule SCAD-10). Fix it, don't hide it |
+| `assert failed` | One of the design's own checks. The values broke a limit the design knows about |
+| `the model is empty` | A part drew nothing: an `in_part` name not in `parts`, or a switch that removes it all |
+| `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-17) |
+| `2 pieces, wants 1` | Parts that should touch don't, or a cut split the part. Overlap by `eps`, or list `pieces` |
+| `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
+| `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
+| `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
+| `SLOW: part X takes N s` | Not a failure, but a Customize site may give up. Make it quicker before publishing |
+| `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
+
+To try one failed trial by hand, the log prints the command: `try it: openscad --hardwarnings -D ...`.
+
+## The other tools
+
+| Tool | What it does |
+|---|---|
+| `scad_lint.py design.scad [--publish]` | The fail-fast check alone. `--publish` adds the rules for a Customize site |
+| `scad_params.py design.scad` | Every parameter: value, tab, range, favorite or not |
+| `scad_parts.py design.scad OUTDIR` | Parts and colors to STL, with the checks and the 3MF command |
+| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ...]` | Pictures, or a close-up from a camera point. Shoot the round's `out/scene.scad` (its STLs, in color) rather than the design |
+| `scad_trials.py design.scad [--only ...] [--tests ...]` | The parameter test alone |
+| `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
+| `project_doc.py design.scad [--check]` | Writes the project document, or says whether it is stale |
+| `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL |
+
+## The project document
+
+`project_doc.py design.scad` writes `README.md` next to the design, in the order and with the
+sections `rules/project-doc.md` asks for. It fills in what it can read from the design and the last
+runs: the parameter table with each parameter's comment from the script, pictures at both ends of
+the ranges for the parameters that change the shape (it renders each end and compares sizes and
+volume), the parts with pictures and colors, the print table, the tests and the footer hash. The
+rest the agent writes by hand between `<!-- hand: NAME -->` and `<!-- /hand -->` marks; those are
+kept each time the tool writes the document again. A block still saying "Not written yet" is listed
+when the tool finishes.
+
+Run it after a round (and after a test, so Tests shows it). `--check` exits 1 when the footer's
+hash doesn't match the script or a section is missing; `--no-pictures` skips the renders.
+
+## Printing
+
+`scad_run.py design.scad stl` checks the parts and prints the `build_3mf.py` command for a Bambu
+Studio file, one object per part, one filament slot per color. Then follow
+`3dprinting/rules.md` as for any design.
+
+## Publishing on MakerWorld or Thingiverse
+
+Both sites run the `.scad` in their own Customize page, so the person's buyers tune the favorites.
+Before upload (rule SCAD-25):
+
+1. `scad_lint.py design.scad --publish` passes.
+2. `scad_run.py design.scad check` passes, and the slowest part takes well under a minute.
+3. `scad_bundle.py design.scad` writes `publish/design.scad`, one file with BOSL2 kept as an
+   include, and checks it makes the same model. Upload that file.
+
+## The viewer
+
+The viewer (`viewer/README.md`) works the same way: each round writes `stl/view/` and `view.json`,
+and `python3 <kit>/viewer/serve.py <project>` shows them. The person's notes come back in `notes/`.

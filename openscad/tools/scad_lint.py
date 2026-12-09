@@ -1,0 +1,232 @@
+"""The fail-fast check for a .scad design: reads the text (and OpenSCAD's Customizer export) in about a
+second, before any slow render, and finds what the kit's rules forbid (openscad/rules.md).
+
+ERROR lines stop the runner; WARNING lines are printed and the run goes on; NOTE lines are advice.
+A line can carry `// fixed-ok: <why>` to allow a bare number on it (rule SCAD-11).
+
+Usage: scad_lint.py design.scad [--publish]     exit 1 when there is an ERROR
+  --publish  also the rules for a file going to MakerWorld or Thingiverse (rule SCAD-22 to SCAD-25)
+"""
+import argparse, os, re, sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scad, scad_params, scad_parts
+
+# Numbers that are not sizes: zero, one, halves, the right angles, a whole turn.
+PLAIN = {0, 1, 2, -1, 0.5, 90, 180, 270, 360, -90, -180, 45, 0.01, 0.001, 100}
+NUM = re.compile(r'(?<![\w.$])(-?\d+\.?\d*(?:e-?\d+)?)(?![\w.])')
+LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-22); anything else must be copied in
+MAX_FN = 64
+
+
+def strip(line):
+    # The line without its // comment and without strings, so numbers inside them don't count.
+    out, q, i = [], False, 0
+    while i < len(line):
+        c = line[i]
+        if q:
+            if c == '\\':
+                i += 2
+                continue
+            if c == '"':
+                q = False
+            out.append(' ')
+        elif c == '"':
+            q = True
+            out.append(' ')
+        elif line.startswith('//', i):
+            break
+        else:
+            out.append(c)
+        i += 1
+    return ''.join(out)
+
+
+def code_lines(text):
+    # (line number, code without comments or strings, the raw line, depth of braces at its start),
+    # skipping block comments.
+    out, depth, block = [], 0, False
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw
+        if block:
+            if '*/' not in line:
+                continue
+            line = line.split('*/', 1)[1]
+            block = False
+        while '/*' in strip(line):
+            a, b = line.split('/*', 1)
+            if '*/' in b:
+                line = a + ' ' + b.split('*/', 1)[1]
+            else:
+                line, block = a, True
+        code = strip(line)
+        out.append((no, code, raw, depth))
+        depth += code.count('{') - code.count('}')
+    return out
+
+
+def lint(path, publish=False):
+    """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file."""
+    text = Path(path).read_text(encoding='utf8')
+    found = []
+    add = lambda lvl, no, msg: found.append((lvl, no, msg))
+    lines = code_lines(text)
+    assigns = scad_params.top_level(text)
+    names = {}
+    for a in assigns:
+        if a['name'] in names:
+            add('ERROR', a['line'], '%s is set twice (first on line %d). OpenSCAD keeps only the last one, '
+                'everywhere in the file (rule SCAD-2)' % (a['name'], names[a['name']]))
+        names.setdefault(a['name'], a['line'])
+
+    # The kit's names (rule SCAD-5).
+    if 'part' not in names:
+        add('ERROR', 0, 'no part = "all"; in the Hidden tab: the kit exports each part with -D part=NAME (rule SCAD-5)')
+    if '$color_only' not in names:
+        add('ERROR', 0, 'no $color_only = ""; in the Hidden tab: the kit exports each color with it (rule SCAD-6)')
+    if not re.search(r'^\s*module\s+paint\s*\(', text, re.M):
+        add('ERROR', 0, 'no paint() module: every color goes through paint("name") so it can be exported alone (rule SCAD-6)')
+    try:
+        lay = scad_parts.layout(path)
+    except SystemExit as e:
+        add('ERROR', 0, str(e))
+        lay = None
+    if lay:
+        if len(lay['parts']) > 1:
+            if '$part_only' not in names:
+                add('ERROR', 0, 'more than one part but no $part_only = ""; in the Hidden tab: the kit shows each part '
+                    'where it sits in "all" with it (rule SCAD-5)')
+            if not re.search(r'^\s*module\s+in_part\s*\(', text, re.M):
+                add('ERROR', 0, 'more than one part but no in_part() module: each part goes in in_part("name") '
+                    '(rule SCAD-5, see openscad/template/design.scad)')
+            for p in lay['parts']:
+                if not re.search(r'in_part\s*\(\s*"%s"\s*\)' % re.escape(p), text):
+                    add('ERROR', names.get('parts', 0), 'part "%s" is in parts but no in_part("%s") shows it' % (p, p))
+            if 'all' in lay['parts']:
+                add('ERROR', names.get('parts', 0), '"all" is the whole model, not a part name')
+        used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', text))
+        listed = {c for cs in lay['colors'].values() for c in cs}
+        if not listed and len(used) > 1:
+            add('WARNING', 0, 'paints %d colors (%s) but colors is empty, so every part exports as one filament. '
+                'List them: colors = [["part", ["%s", ...]]] (rule SCAD-6)' % (len(used), ', '.join(sorted(used)), sorted(used)[0]))
+        for c in sorted(used - listed):
+            if listed:
+                add('ERROR', 0, 'paint("%s") is used but "%s" is in no part\'s colors, so it would never be exported' % (c, c))
+        for c in sorted(listed - used):
+            add('WARNING', names.get('colors', 0), 'color "%s" is in colors but nothing is painted "%s"' % (c, c))
+    for no, code, raw, depth in lines:
+        if re.search(r'\bcolor\s*\(', code) and not re.match(r'^\s*module\s+paint\b', code):
+            add('WARNING', no, 'color() outside paint(): that part shows in every color export and the colors '
+                'overlap (rule SCAD-6). Use paint("name")')
+
+    # Parameters (rules SCAD-1, SCAD-3).
+    try:
+        params = scad_params.read(path)
+    except SystemExit as e:
+        # Keep going: the checks below (debug marks, includes ...) often name why OpenSCAD failed.
+        add('ERROR', 0, str(e))
+        params = []
+    first_module = next((no for no, code, raw, d in lines if d == 0 and re.match(r'\s*(module|function)\b', code)), None)
+    for p in params:
+        if p['problem']:
+            add('ERROR', p['line'], '%s %s' % (p['name'], p['problem']))
+            continue
+        if p['favorite'] and not p['caption']:
+            add('WARNING', p['line'], 'favorite %s has no comment line above it: the Customizer shows a bare name' % p['name'])
+        if scad_params.numeric(p) and p['low'] is None and p['value'] is not None:
+            add('WARNING', p['line'], '%s has no range: the test only tries it a step either side. Add %s (rule SCAD-3)'
+                % (p['name'], '// [low:step:high]' if p['favorite'] else '// range low:step:high'))
+        if p['favorite'] and isinstance(p['value'], bool):
+            add('WARNING' if publish else 'NOTE', p['line'], '%s is true/false: a checkbox in OpenSCAD, but not on every '
+                'Customize site. Use %s = "yes"; // [yes, no] (rule SCAD-27)' % (p['name'], p['name']))
+        body = '\n'.join(code for no, code, raw, d in lines if no != p['line'])
+        if not re.search(r'(?<![\w$])%s(?!\w)' % re.escape(p['name']), body):
+            add('WARNING', p['line'], '%s is set but never used' % p['name'])
+    visible = [a for a in assigns if a['tab'] is not None and a['tab'].lower() != 'hidden']
+    hidden_at = next((a['line'] for a in assigns if (a['tab'] or '').lower() == 'hidden'), None)
+    for a in visible:
+        if hidden_at and a['line'] > hidden_at:
+            add('WARNING', a['line'], 'favorite %s comes after the Hidden tab; favorites go first (rule SCAD-1)' % a['name'])
+    loose = [a for a in assigns if a['tab'] is None and a['before_module'] and a['name'] not in scad.SELECTORS
+             and not a['name'].startswith('$')]
+    for a in loose:
+        add('WARNING', a['line'], '%s is above every Customizer tab, so the Customizer shows it as a favorite in a '
+            '"Parameters" tab. Put it under a /* [Tab] */ or /* [Hidden] */ line (rule SCAD-1)' % a['name'])
+
+    # Bare sizes inside modules (rule SCAD-11), speed (rule SCAD-12).
+    bare = []
+    for no, code, raw, depth in lines:
+        if depth == 0 and not re.match(r'\s*module\b', code) or 'fixed-ok' in raw:
+            continue
+        for m in NUM.finditer(code):
+            v = float(m.group(1))
+            before, after = code[:m.start()].rstrip(), code[m.end():].lstrip()
+            factor = before.endswith(('*', '/')) or after.startswith(('*', '/'))
+            if v not in PLAIN and not factor and not re.search(r'\$f[ans]\s*=\s*$', before):
+                bare.append((no, m.group(1)))
+    if bare:
+        add('NOTE', bare[0][0], '%d bare number%s inside modules: %s. A size belongs in a parameter or '
+            'a share of one; a fixed one says why with // fixed-ok: <why> (rule SCAD-11)'
+            % (len(bare), '' if len(bare) == 1 else 's',
+               ', '.join('line %d (%s)' % b for b in bare[:8])))
+    for no, code, raw, depth in lines:
+        m = re.search(r'\$fn\s*=\s*(\d+)', code)
+        if m and depth == 0 and int(m.group(1)) > MAX_FN:
+            add('WARNING', no, '$fn = %s for the whole file makes every curve slow. Use $fa and $fs, or $fn on the '
+                'one part that needs it (rule SCAD-12)' % m.group(1))
+        if re.search(r'\bminkowski\s*\(', code):
+            add('WARNING' if publish else 'NOTE', no, 'minkowski() is slow, and can time out on MakerWorld\'s Customize. '
+                'BOSL2\'s rounding= or offset() is quicker (rule SCAD-12)')
+
+    # Debug marks left in (rule SCAD-31): ! renders only its piece, * drops one, % and # are preview only.
+    for no, code, raw, depth in lines:
+        # After ; { } or the line start any mark counts; after ) only ! and #, since * and % there are maths.
+        bare = re.sub(r'"[^"]*"', '""', code)
+        marks = [m.group(1) for m in re.finditer(r'(?:^|[;{}])\s*([!*%#])\s*[A-Za-z_]', bare)]
+        marks += [m.group(1) for m in re.finditer(r'\)\s*([!#])\s*[A-Za-z_]', bare)]
+        for mk in sorted(set(marks), key='!*%#'.index):
+            add('ERROR' if mk in '!*' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-31)' % (
+                mk, {'!': 'only this piece is exported, the rest is dropped', '*': 'this piece is switched off',
+                     '%': 'this piece is a ghost, never exported', '#': 'this piece is only highlighted'}[mk]))
+
+    # Files it reads (rules SCAD-22, SCAD-23).
+    for no, code, raw, depth in lines:
+        for kind, f in re.findall(r'\b(include|use)\s*<([^>]+)>', raw.split('//')[0]):
+            if f.startswith(LIBS_BOTH):
+                if kind == 'use' and f.startswith('BOSL2/std'):
+                    add('ERROR', no, 'BOSL2 needs include <BOSL2/std.scad>, not use: its constants (BOT, TOP ...) '
+                        'come only with include')
+                continue
+            here = os.path.join(os.path.dirname(os.path.abspath(path)), f)
+            if publish:
+                add('ERROR', no, '%s <%s>: MakerWorld and Thingiverse take one file plus the libraries they bundle. Run '
+                    'scad_bundle.py to inline it (rule SCAD-23)' % (kind, f))
+            elif not os.path.exists(here):
+                add('NOTE', no, '%s <%s> is not next to the design; it comes from a library folder. Fine here, but it '
+                    'must be inlined or bundled before publishing (rule SCAD-23)' % (kind, f))
+        if re.search(r'\bimport\s*\(', code) and publish:
+            add('ERROR', no, 'import() of a mesh: the Customizer sites take no extra files (rule SCAD-23)')
+        if re.search(r'\bsurface\s*\(', code) and publish:
+            add('ERROR', no, 'surface() reads a file: the Customizer sites take no extra files (rule SCAD-23)')
+    if publish and lay and len(lay['parts']) > 1:
+        add('NOTE', 0, 'more than one part: MakerWorld exports what part="all" shows, so lay the parts out '
+            'flat on the plate there (rule SCAD-24)')
+    return sorted(found, key=lambda x: ({'ERROR': 0, 'WARNING': 1, 'NOTE': 2}[x[0]], x[1]))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('scad')
+    ap.add_argument('--publish', action='store_true')
+    a = ap.parse_args()
+    found = lint(a.scad, a.publish)
+    for lvl, no, msg in found:
+        print('%s%s: %s' % (lvl, ' line %d' % no if no else '', msg))
+    errors = sum(1 for f in found if f[0] == 'ERROR')
+    print('LINT FAILED: %d error%s' % (errors, '' if errors == 1 else 's') if errors else 'LINT PASSED')
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == '__main__':
+    main()

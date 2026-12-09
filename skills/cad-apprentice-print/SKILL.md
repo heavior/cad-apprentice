@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-print
-description: Get a finished cad-apprentice design in Autodesk Fusion (Fusion 360) ready to 3D print. Picks the printable parts, exports STLs, gives each part a filament, and builds or updates the Bambu Studio .3mf project. Use when the person approves a design for printing, or asks for STLs, a 3MF project or test prints. To change the design, use the cad-apprentice skill.
+description: Get a finished cad-apprentice design in Autodesk Fusion (Fusion 360) or OpenSCAD ready to 3D print. Picks the printable parts, exports STLs, gives each part a filament, and builds or updates the Bambu Studio .3mf project. Use when the person approves a design for printing, or asks for STLs, a 3MF project or test prints. To change the design, use the cad-apprentice skill.
 ---
 
 # Get a design ready to print
@@ -23,3 +23,11 @@ the kit folder and follow them. In short:
   look. They send it to the printer themselves.
 
 The 3MF tools are listed in `fusion/tools/README.md` § 3MF tools.
+
+## OpenSCAD
+
+- `python3 <kit>/openscad/tools/scad_run.py <name>.scad stl` writes one STL per part and one per
+  color in `stl/`, checks them, and prints the `build_3mf.py` command for the Bambu Studio file.
+  Run it with the person's words in `--approved`.
+- The filaments are the design's `colors` list. A part that prints as more than one piece is in
+  its `pieces` list.

@@ -1,0 +1,180 @@
+# Rules: OpenSCAD
+
+These rules apply to every CAD job in OpenSCAD, for any project, on top of the shared rules in
+[rules.md](../rules.md) (basics, design, design for 3D printing, testing, the project document, the
+audit). A project README can add facts, but it can't drop a rule here. Each rule's ID is SCAD and a
+number. Where they come from is in [sources/openscad.md](../sources/openscad.md).
+
+**Before you write or change a design, read [README.md](README.md):** the tools, how a round works and
+how to read a failed one. Start a new design from [template/design.scad](template/design.scad).
+
+The kit targets OpenSCAD 2026.10.11 with its fast backend (Manifold, the default in that build) and
+BOSL2, for printing at home and for the Customize pages on MakerWorld and Thingiverse. Where a rule
+gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.791 in December 2026.
+
+## Files and parameters
+
+- SCAD-1. **Parameters go at the top, in tabs, before the first module.** The Customizer reads
+  parameters only from the main file and stops at the first `{`, so a value below a module never
+  shows. A tab starts with `/* [Name] */`; a parameter outside any tab lands in a tab called
+  "Parameters". The comment on the line above a parameter is its help text, so every parameter gets
+  one. Favorites (rule DESIGN-3) are the visible tabs and come first; everything else goes in
+  `/* [Hidden] */`. A visible parameter is a promise that the design holds up across its whole range
+  (rule TEST-5).
+- SCAD-2. **Assign each name once per scope.** A name assigned twice keeps its last value for the
+  whole scope, even on the lines above the second assignment: `a = 1; echo(a); a = 2;` prints 2. A
+  value set inside `if (...) { }` never reaches the code outside the braces, so write
+  `h = tall ? 20 : 10;`. A for loop can't build up a running total; use a function or a list
+  comprehension.
+- SCAD-3. **Every number has a range written next to it.** A favorite is a plain number with
+  `// [low:step:high]`: `wall = 2; // [1:0.2:5]`. A value written as a sum, even `12 + 0.5`, never
+  reaches the Customizer, and without a range it guesses the step. A hidden value carries
+  `// range low:step:high`; the Customizer ignores it and the parameter test reads it. Check what the
+  Customizer sees after every change to the parameter block: `scad_params.py` lists it from
+  OpenSCAD's own parameter export, and a favorite missing there is a sum or sits below a brace.
+- SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
+  `colors = [...]`, `$color_only = "";` and `$part_only = "";`, plus `pieces = [...]` when a part is
+  meant to print as more than one body. The tools set these with `-D`; they are never parameters, so
+  the test never tries them.
+
+## Parts and colors
+
+- SCAD-5. **One module per printed part, picked by `part`.** List the parts in `parts`, and show each
+  one inside `in_part("name")`. With `part = "all"` every part shows, laid out side by side
+  (`right(part == "all" ? offset : 0)`); with `part = "lid"` only the lid shows, where it prints. The
+  kit exports and measures each part on its own, so its size and body count mean something (rule
+  TEST-6). `$part_only` lets the kit show one part where it sits in "all", for the pictures and the
+  viewer. Never call a part "all".
+- SCAD-6. **Every color goes through `paint()`.** The template defines
+  `module paint(c) if ($color_only == "" || $color_only == c) color(c) children();`. Never call
+  `color()` anywhere else, and list each part's colors in `colors`. With `$color_only = "red"` a run
+  outputs only the red bodies, so each filament is exported and checked as its own mesh. A design with
+  one color still paints it, so the export and the pictures work the same way.
+- SCAD-7. **Cut a second color out of the first; colors never overlap.** Where two colors fill the
+  same space, the slicer has to pick one. Cut a pocket in the first color with `difference()` and fill
+  it with the second. Don't paint a cutter: its color can stay on the cut face and in the 3MF. The kit
+  intersects each pair of colors and fails over 0.01 mm³.
+- SCAD-8. **A part's colors add up to the part.** The kit checks that the volumes of a part's color
+  meshes add up to the whole part's volume. A body left unpainted shows in every color's export; a
+  color missing from `colors` drops out of the print. For printing at home, the kit loads one STL per
+  color as parts of one object; OpenSCAD's own 3MF puts all colors in one object, and a known bug in
+  some builds merged them into one color, so check a 3MF from OpenSCAD before trusting it.
+
+## Values and checks
+
+- SCAD-9. **Test for a missing value with `is_undef()`.** An unknown name is only a warning: the run
+  goes on with `undef` and can write the wrong shape with exit code 0 (rule SCAD-10).
+- SCAD-10. **Every run uses `--hardwarnings`, and the kit reads every warning.** In tests, an unknown
+  module, a missing include and an unknown name each gave a warning, wrote the file and exited 0. With
+  `--hardwarnings` each stopped with exit 1. A failed `assert()` exits 1 and writes no file, and so
+  does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
+- SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
+  number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
+  copied number goes stale. A size inside a module is a parameter or a share of one. A number that
+  must stay fixed (a screw's hole, a standard) carries `// fixed-ok: <why>` on its line. The lint
+  shows the rest as notes.
+- SCAD-12. **Speed: detail from `$fa` and `$fs`, no `minkowski()`, time the heavy end.**
+  - Set `$fa = 6; $fs = 0.4;` at the top. A large `$fn` for the whole file makes a 3 mm hole as heavy
+    as a big ring: in a test, 21 rings with holes at `$fn = 200` gave a 7.9 MB STL, and 1.7 MB with
+    `$fa = 6; $fs = 0.4`. Set `$fn` only on one shape that needs an exact side count; a multiple of 4
+    keeps flats on the axes.
+  - No `minkowski()`. In a test, a plate with 16 holes rendered in 0.07 s, and in 3.5 s once rounded
+    with a 1 mm sphere. Round with BOSL2's `rounding=` (rule SCAD-30) or in 2D (rule SCAD-21).
+  - Wrap a heavy piece that repeats in `render()`; it is worked out once.
+  - Time the default and the heaviest slider values on every change; the kit logs each part's time
+    and flags a part over 60 s. MakerWorld publishes no time limit. One user's design worked at about
+    10 s locally and timed out at about 16 s, so a design meant for MakerWorld stays under about 10 s
+    at its default (not verified beyond that report).
+- SCAD-13. **A design states its checks with `assert()`.** Write
+  `assert(wall >= 1.2, str("wall too thin: ", wall))` for each relation that must hold for every
+  slider value (rule TEST-7). A failed assert names the problem in the parameter test's log, and the
+  test finds the edge of the range for you.
+- SCAD-14. **Each part is one clean solid, or the number of bodies `pieces` says.** The kit checks
+  each exported mesh: no open edges, no faces turned over, the right number of separate bodies, a
+  volume above zero. Two bodies means a floating piece; one where two were meant means they fused.
+- SCAD-15. **Report walls with `echo("WALL", name, value)`.** The kit reads these lines and logs a
+  wall under the nozzle width (0.4 mm) as THIN. A thin wall is reported, not failed (rule DESIGN-5).
+  Echo shows 6 significant digits, so don't read finer values from it.
+- SCAD-16. **Test the ranges with `scad_run.py --mode check` before calling a design done** (rule
+  TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
+  across it, all low, all high, and random mixes. Each trial renders every part in a fresh process,
+  several at a time. `RANGE TOO WIDE` names where a range stops working; narrow the range or fix the
+  design.
+
+## Geometry
+
+- SCAD-17. **Cutters poke through, and bodies that join overlap.** Faces that only touch give
+  undefined results: missing faces or a mesh that isn't a clean solid. Make a cutter longer than the
+  wall by a small `eps` (0.01) on each open side, and make bodies that should join overlap by `eps`.
+- SCAD-18. **Say where each shape sits.** `difference()` keeps its first child and removes the rest,
+  so wrap a body made of several pieces in `union()` first. Write `center=` or `anchor=` on every
+  shape: `cube` sits on its corner, `cylinder` and `linear_extrude` start at z = 0, BOSL2's `cuboid`
+  and `cyl` are centered. Name the arguments too: `cylinder(10, 5)` and BOSL2's `cyl(10, 5)` build
+  different shapes.
+- SCAD-19. **Size round holes from the outer radius, and fits from a test print.** A circle is a
+  polygon inside the true circle, so a hole comes out narrower across the flats. For a fit, use
+  `r = r_true / cos(180 / n)` with `n` sides, or BOSL2's `cyl(..., circum = true)`. Printed holes
+  shrink too, so a fit gap comes from the person's test print (rule DESIGN-13), and BOSL2's `$slop`
+  is set from it, never from memory.
+- SCAD-20. **Pictures come from the exported meshes, with a scale.** OpenSCAD's preview shows colors
+  but speckles where two faces meet, and its render drops colors. So the kit renders each part and
+  color to a mesh first, then pictures a small file that imports those meshes with their colors. The
+  flat views (front, top, side) are orthographic with a scale bar, so a sketch drawn on top turns into
+  numbers (rule DOC-4).
+- SCAD-21. **Round in 2D, then extrude; know the loop and extrude traps.**
+  - `offset(r = R) offset(delta = -R)` rounds the outside corners of a profile, and
+    `offset(r = -R) offset(delta = R)` the inside ones, cheaply. Hull 2D outlines, not 3D solids.
+  - A `rotate_extrude` profile sits on the positive X side. One that crosses the Y axis is dropped
+    with a warning.
+  - A for loop joins its pieces into one. `intersection()` around a loop doesn't intersect them; use
+    `intersection_for()`. A range stops at the last step that fits: `[0:2:5]` gives 0, 2 and 4.
+  - 2D and 3D shapes don't mix in one operation. `mirror()` moves a shape; to keep both sides, place
+    the shape and its mirror image.
+
+## Publishing to MakerWorld and Thingiverse
+
+- SCAD-22. **BOSL2 is the only library.** Both sites supply it; nothing else is safe to include.
+  Include it as `include <BOSL2/std.scad>` before the parameters, plus its extra file for threads,
+  screws or gears. MakerWorld pins one BOSL2 version and Thingiverse another (not verified which),
+  while a local copy can be newer, so the kit logs the BOSL2 version on every run, and a feature added
+  recently may be missing there.
+- SCAD-23. **Publish one file.** `scad_bundle.py` copies the design's own include and use files into
+  it, keeps BOSL2's include, and checks that the copy has the same parameters and the same parts. No
+  `import()` and no `surface()`: the sites take no extra files. Keep names and comments in plain
+  ASCII; a comment with other letters once broke the old Thingiverse parser without a message.
+- SCAD-24. **The default and the largest slider values fit one build plate.** An oversized model can
+  fail MakerWorld's 3MF; a site worker mentioned about 240 × 235 mm as a working limit (not verified).
+  Several parts go side by side on that plate in the "all" view, flat side down. MakerWorld's own
+  module names (`mw_plate_1()` and the rest) make a 3MF with one plate per part but remove the STL
+  download; use them only when you mean that, and never as helpers.
+- SCAD-25. **Before uploading, run `scad_lint.py --publish` and the full range test, and time the
+  default.** When the site times out, try a one-line `cube(10);` there first: if that fails too, the
+  site is down; wait and retry.
+
+## Customizer controls
+
+- SCAD-26. **A choice is a dropdown of words.** Write `style = "round"; // [round, square]` and test
+  the word in the code. A number that stands for a style is easy to mix up.
+- SCAD-27. **On or off is a `// [yes, no]` dropdown.** OpenSCAD shows `true` as a checkbox, but the
+  old Thingiverse Customizer had none, and no source says whether MakerWorld shows one (not verified).
+  Use words until a test on each site shows a checkbox works.
+- SCAD-28. **A color or a font the person picks has its marker.** A color is a hex string with
+  `// color` (`body = "#2F80ED"; // color`) to get MakerWorld's color picker. A font is a string with
+  `// font`, and must be one MakerWorld has installed.
+- SCAD-29. **The agent sets values with `-D` only, never with a parameter set.** A value from a
+  parameter set file wins over `-D` with no warning: in a test, `-D w=15` with a set holding
+  `w = 12` built 12. Strings need shell quotes: `-D 'part="lid"'`.
+
+## BOSL2
+
+- SCAD-30. **Round with the shape's own options first.** `cuboid()` takes `rounding=` or `chamfer=`
+  with `edges=` and `except=`, and `teardrop=` keeps bottom edges printable. A rounding over half the
+  side it sits on breaks the shape, so tie it to the sides with an `assert()`. In `diff()`, `tag()`
+  passes down to every child, so a child can be kept or cut by a tag it inherited; `tag_this()` tags
+  one shape only. Check the picture after each new tag.
+
+## Traps
+
+- SCAD-31. **Remove debug marks before any export.** `!` renders only its own piece and drops the
+  rest, `*` turns a piece off, `%` shows a ghost that is never exported, and `#` only highlights. A
+  forgotten `!` exports a part of the model with no error.

@@ -14,10 +14,15 @@
     "cad",
     "fusion-360",
     "autodesk-fusion",
+    "openscad",
     "3d-printing",
     "parametric-design"
   ],
   "commands": {
+    "openscad": {
+      "source": "./skills/cad-apprentice-openscad/SKILL.md",
+      "description": "Design a part in OpenSCAD, as one .scad file"
+    },
     "setup": {
       "source": "./skills/cad-apprentice-setup/SKILL.md",
       "description": "Set up the kit for Fusion, or check that it still works"

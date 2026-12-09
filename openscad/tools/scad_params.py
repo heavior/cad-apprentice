@@ -1,0 +1,164 @@
+"""The parameter reader: every parameter of a .scad design, with its value, range and tab.
+
+- Favorites are the visible Customizer tabs. They come from OpenSCAD's own Customizer export
+  (-o x.param), so they are read the way MakerWorld and Thingiverse read them.
+- The rest sit in the /* [Hidden] */ tab, with the range in a comment of our own: `// range 1:0.5:4`
+  (rule SCAD-3). OpenSCAD's export leaves Hidden out, so those are read from the text.
+- The kit's own names (part, parts, colors, pieces, $color_only, $part_only) are never parameters.
+
+Usage: scad_params.py design.scad           prints one JSON line per parameter
+"""
+import json, os, re, sys, tempfile
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scad
+
+TAB = re.compile(r'^\s*/\*\s*\[([^\]]*)\]\s*\*/\s*$')
+ASSIGN = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;\s*(//(.*))?$')
+RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
+SLIDER = re.compile(r'^\s*\[\s*(-?[0-9.]+)\s*(?::\s*(-?[0-9.]+)\s*)?:\s*(-?[0-9.]+)\s*\]')
+WORDS = re.compile(r'\b(wall|thin)\b')
+
+
+def top_level(text):
+    """Every top-level assignment, in order, as dicts: name, expr, comment, line, tab, before_module,
+    caption (the comment line just above it). Skips anything inside braces, block comments and strings."""
+    out, tab, depth, in_block, caption, seen_module = [], None, 0, False, None, False
+    for no, line in enumerate(text.splitlines(), 1):
+        if depth == 0 and not in_block:
+            m = TAB.match(line)
+            if m:
+                tab = m.group(1).strip()
+                caption = None
+                continue
+            m = ASSIGN.match(line)
+            if m:
+                out.append(dict(name=m.group(1), expr=m.group(2), comment=(m.group(4) or '').strip(),
+                                line=no, tab=tab, before_module=not seen_module, caption=caption))
+                caption = None
+                continue
+            s = line.strip()
+            if s.startswith('//'):
+                caption = s[2:].strip()
+                continue
+            if re.match(r'^\s*(module|function)\b', line):
+                seen_module = True
+            caption = None
+        depth, in_block = _scan(line, depth, in_block)
+    return out
+
+
+def _scan(line, depth, in_block):
+    # Moves the brace depth over one line, skipping strings and comments.
+    i, n, q = 0, len(line), None
+    while i < n:
+        c = line[i]
+        if in_block:
+            if line.startswith('*/', i):
+                in_block = False
+                i += 2
+                continue
+        elif q:
+            if c == '\\':
+                i += 2
+                continue
+            if c == q:
+                q = None
+        elif line.startswith('//', i):
+            break
+        elif line.startswith('/*', i):
+            in_block = True
+            i += 2
+            continue
+        elif c == '"':
+            q = c
+        elif c in '{[(':
+            depth += 1 if c == '{' else 0
+        elif c == '}':
+            depth -= 1
+        i += 1
+    return depth, in_block
+
+
+def literal(expr):
+    # The value of a plain literal (number, string, bool, list of those), or raise ValueError.
+    return scad.parse_value(expr)
+
+
+def customizer(path):
+    # OpenSCAD's own Customizer export: the favorites, as it sees them. {} when the run fails.
+    fd, out = tempfile.mkstemp(suffix='.param', prefix='scad-')
+    os.close(fd)
+    try:
+        r = scad.run(path, out, timeout=60)
+        if not r.out:
+            raise SystemExit('could not read the Customizer section of %s: %s' % (path, r.why()))
+        return {p['name']: p for p in json.loads(Path(out).read_text(encoding='utf8')).get('parameters', [])}
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+
+
+def read(path):
+    """All parameters of the design, in file order. Each is a dict:
+    name, value, expr, tab, favorite, caption, line, low, high, step (None when no range),
+    options (dropdown values or None), wall (tagged as a wall), problem (text or None)."""
+    text = Path(path).read_text(encoding='utf8')
+    fav = customizer(path)
+    params = []
+    for a in top_level(text):
+        if a['name'] in scad.SELECTORS or a['name'].startswith('$'):
+            continue
+        p = dict(name=a['name'], expr=a['expr'], tab=a['tab'], line=a['line'], caption=a['caption'],
+                 favorite=False, value=None, low=None, high=None, step=None, options=None,
+                 wall=bool(WORDS.search(a['comment'] or '')), problem=None, comment=a['comment'])
+        try:
+            p['value'] = literal(a['expr'])
+        except ValueError:
+            p['value'] = None
+        hidden = (a['tab'] or '').lower() == 'hidden'
+        if a['name'] in fav:
+            f = fav[a['name']]
+            p['favorite'] = True
+            p['caption'] = f.get('caption') or a['caption']
+            p['value'] = f.get('initial')
+            if 'options' in f:
+                p['options'] = [o['value'] for o in f['options']]
+            elif 'min' in f and 'max' in f and isinstance(f.get('initial'), (int, float)):
+                p['low'], p['high'] = float(f['min']), float(f['max'])
+                p['step'] = float(f.get('step', 1))
+        elif not hidden and a['tab'] is not None:
+            # In a visible tab but OpenSCAD didn't list it: a formula, or after the first module.
+            p['problem'] = ('is in tab "%s" but the Customizer leaves it out: %s'
+                            % (a['tab'], 'it comes after the first module or function' if not a['before_module']
+                               else 'a favorite must be a plain value, not a formula'))
+        else:
+            m = RANGE.search(a['comment'] or '')
+            if m:
+                lo, st, hi = (float(x) for x in m.groups())
+                p['low'], p['high'], p['step'] = lo, hi, st
+        if p['low'] is not None and isinstance(p['value'], (int, float)) and not isinstance(p['value'], bool):
+            try:
+                check(p)
+            except Exception as e:
+                p['problem'] = str(e)
+        params.append(p)
+    return params
+
+
+def check(p):
+    # Raises when the range can't be used (reuses the Fusion side's checks: low below high, whole steps,
+    # the value on the range's grid).
+    return scad.ranges.check(p['name'], repr(float(p['value'])), '', repr(p['low']), repr(p['high']), repr(p['step']))
+
+
+def numeric(p):
+    return isinstance(p['value'], (int, float)) and not isinstance(p['value'], bool)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    for p in read(sys.argv[1]):
+        print(json.dumps(p))

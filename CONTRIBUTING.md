@@ -31,7 +31,8 @@ private about your design.
      a tool prints are fine to quote: they are what the agent will see.
    - **No names** of companies, people, products or part numbers in a rule: say "a forum expert" or
      "the maker's blog". Names go only in the sources files. The tools the kit drives are the
-     exception: Fusion, Bambu Studio and the printer and filaments its settings template is made for.
+     exception: Fusion, OpenSCAD, BOSL2, Bambu Studio and the printer and filaments its settings
+     template is made for, and the two sites a design is published on, MakerWorld and Thingiverse.
 4. Run the tests that cover what you changed (below).
 5. Open a pull request. Say what the change does and which design needed it.
 
@@ -43,6 +44,7 @@ private about your design.
   `python3 fusion/lib/cad_apprentice/test_thin.py`.
 - **Library changes,** in Fusion through the runner add-in: the tests in
   [fusion/tests/README.md](fusion/tests/README.md). They run in throwaway designs.
+- **OpenSCAD tools,** with OpenSCAD and BOSL2 installed: `python3 -m unittest discover openscad/tests`.
 - **3MF tools:** `python3 3dprinting/tests/run_tests.py`, as
   [3dprinting/3mf-test-scenarios.md](3dprinting/3mf-test-scenarios.md) says.
 - **Viewer:** in `viewer/`, `python3 -m unittest test_serve` and the browser tests, as

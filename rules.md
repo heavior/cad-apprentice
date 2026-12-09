@@ -1,7 +1,7 @@
 # Rules
 
 These rules are for designing parts with an agent, and for 3D printing them when they will be printed. Most hold in any CAD tool; where
-one says how to do it in Fusion, that is the tool the kit supports now. This file is the index: the
+one says how to do it in one tool, the kit supports two: Fusion 360 and OpenSCAD. This file is the index: the
 rules that win, where each rule lives and which file to read for what.
 
 Each rule's ID is its file's prefix and a number, like DESIGN-5, and code cites it ("rule DESIGN-5"). Look a
@@ -30,7 +30,8 @@ When two rules pull apart, the one higher in this list wins.
    BASIC-7).
 4. **The person sees the design before any print file.** No STL, `.3mf` or commit until they say it's
    right (rules BASIC-5, BAMBU-2).
-5. **Speed.** In Fusion, the time limits and the cheap checks first (rules FUSION-1–8). Speed makes a
+5. **Speed.** In Fusion, the time limits and the cheap checks first (rules FUSION-1–8); in OpenSCAD,
+   the render time (rule SCAD-12). Speed makes a
    check cheaper; it never drops one, so rules 6–8 still hold.
 6. **Never guess a tolerance** (rule DESIGN-13).
 7. **Ranges tested before a design is called done** (rule TEST-4).
@@ -47,13 +48,14 @@ When two rules pull apart, the one higher in this list wins.
 | [rules/project-doc.md](rules/project-doc.md) | the project folder and its README, so a person or a fresh session can pick a design up | DOC-1–8 |
 | [rules/audit.md](rules/audit.md) | the clean audit by a fresh agent: a verdict on every rule, and the report | AUDIT-1–10 |
 | [fusion/rules.md](fusion/rules.md) | Fusion only: speed, components, sketches, build scripts, features that survive changes, running a script, Fusion facts | FUSION-1–54 |
+| [openscad/rules.md](openscad/rules.md) | OpenSCAD only: parameters and the Customizer, parts and colors, checks, speed, geometry traps, publishing to the Customize sites, BOSL2 | SCAD-1–31 |
 | [3dprinting/rules.md](3dprinting/rules.md) | Bambu Studio only: from a finished design to a Bambu Studio project: parts, STLs, filaments, orientation, updates, publishing | BAMBU-1–17 |
 
 ## Steps
 
 | Step | Read |
 |---|---|
-| Any CAD job | BASIC, DESIGN, TEST and DOC, then FUSION while designing in Fusion |
+| Any CAD job | BASIC, DESIGN, TEST and DOC, then FUSION while designing in Fusion or SCAD while designing in OpenSCAD |
 | The part will be 3D printed (rule DESIGN-18) | PRINT too, from the first design round |
 | Picking up an existing design | Its `README.md`, `decisions.md` and script first (rule DOC-7) |
 | The design is approved and ready to print | BAMBU |

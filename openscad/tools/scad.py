@@ -1,0 +1,246 @@
+"""The core of the OpenSCAD tools: find the program, run it once, and read what it said.
+
+Plain Python, no numpy. Every other tool in this folder calls run() here, so every call to OpenSCAD
+gets the same checks (rule SCAD-10): it never trusts the exit code alone. A run fails on any WARNING
+or ERROR line, a failed assert(), a non-zero exit, a missing output file, an empty model or a run
+that takes longer than its time limit.
+"""
+import json, os, re, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+APP = '/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD'
+# The selectors every design has in its Hidden tab (rule SCAD-4). They are never tried as parameters.
+SELECTORS = ('part', 'parts', 'colors', 'pieces', '$color_only', '$part_only')
+
+# The Fusion side's range checks are plain Python; both sides use the same ones.
+sys.path.insert(0, os.path.join(KIT, 'fusion', 'lib', 'cad_apprentice'))
+import ranges  # noqa: E402
+
+
+def binary():
+    # OPENSCAD=path wins, then openscad on PATH, then the Mac app.
+    for p in (os.environ.get('OPENSCAD'), shutil.which('openscad'), APP):
+        if p and os.path.exists(p):
+            return p
+    raise SystemExit('OpenSCAD not found. Install it (skills/cad-apprentice-setup) or set OPENSCAD=/path/to/openscad')
+
+
+_MANIFOLD = None
+
+
+def manifold():
+    # True when this OpenSCAD has the Manifold backend: about a hundred times quicker than CGAL on
+    # rounded shapes (0.5 s against 48 s on a rounded cube with 21 spheres cut out).
+    global _MANIFOLD
+    if _MANIFOLD is None:
+        out = subprocess.run([binary(), '--help'], capture_output=True, text=True)
+        _MANIFOLD = 'manifold' in (out.stdout + out.stderr).lower()
+    return _MANIFOLD
+
+
+def version():
+    out = subprocess.run([binary(), '--version'], capture_output=True, text=True)
+    m = re.search(r'version\s+(\S+)', out.stdout + out.stderr)
+    return m.group(1) if m else 'unknown'
+
+
+def library_dirs():
+    # OpenSCAD's own list of library folders, from --info.
+    out = subprocess.run([binary(), '--info'], capture_output=True, text=True).stdout
+    dirs, on = [], False
+    for line in out.splitlines():
+        if line.startswith('OpenSCAD library path:'):
+            on = True
+            continue
+        if on:
+            if not line.startswith('  '):
+                break
+            dirs.append(line.strip())
+    return dirs
+
+
+def bosl2_version():
+    # BOSL2's version as text, or None when OpenSCAD can't find it.
+    for d in library_dirs():
+        p = os.path.join(d, 'BOSL2', 'version.scad')
+        if os.path.exists(p):
+            m = re.search(r'BOSL_VERSION\s*=\s*\[(\d+),\s*(\d+),\s*(\d+)\]', Path(p).read_text(encoding='utf8'))
+            if m:
+                return '.'.join(m.groups())
+    return None
+
+
+def literal(v):
+    # A Python value as OpenSCAD text, for -D. Strings get quotes; True becomes true.
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if v is None:
+        return 'undef'
+    if isinstance(v, (int, float)):
+        return ('%.10g' % v) if isinstance(v, float) else str(v)
+    if isinstance(v, (list, tuple)):
+        return '[' + ', '.join(literal(x) for x in v) + ']'
+    return json.dumps(str(v))
+
+
+def parse_value(text):
+    # OpenSCAD value text (a number, string, bool, undef or list of those) as a Python value.
+    # Raises ValueError when it isn't one.
+    t = text.strip()
+    if t == 'undef':
+        return None
+    j = re.sub(r'\bundef\b', 'null', t)
+    v = json.loads(j)
+    return v
+
+
+class Result:
+    """What one OpenSCAD call did. ok is False when any check failed; why() says which."""
+
+    def __init__(self):
+        self.code = None
+        self.seconds = 0.0
+        self.log = ''
+        self.warnings = []   # WARNING / ERROR / DEPRECATED lines, as OpenSCAD wrote them
+        self.echoes = []     # each echo() as a list of values
+        self.empty = False   # "Current top level object is empty."
+        self.timed_out = False
+        self.out = None      # the output file, when it was written
+        self.summary = {}
+        self.ok = False
+
+    def why(self):
+        if self.timed_out:
+            return 'took over its time limit, %.0f s' % self.seconds
+        if self.warnings:
+            return self.warnings[0]
+        if self.empty:
+            return 'the model is empty: nothing to render'
+        if self.code:
+            last = [x for x in self.log.splitlines() if x.strip()]
+            return 'OpenSCAD exited with %s: %s' % (self.code, last[-1] if last else 'no message')
+        if not self.out:
+            return 'no output file was written'
+        return ''
+
+    def box(self):
+        # The bounding box from the summary, as (min, max, size), or None.
+        g = self.summary.get('geometry', {}).get('bounding_box')
+        return (g['min'], g['max'], g['size']) if g else None
+
+
+ECHO = re.compile(r'^ECHO:\s*(.*)$')
+BAD = re.compile(r'^(WARNING|ERROR|DEPRECATED|TRACE):')
+
+
+def read_echo(text):
+    # 'ECHO: "WALL", "wall", 2' -> ['WALL', 'wall', 2]. Unreadable values stay as text.
+    try:
+        return parse_value('[' + text + ']')
+    except ValueError:
+        return [text]
+
+
+def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
+    """Run OpenSCAD once on scad, writing out (.stl, .png, .echo, .param, .ast, .3mf ...).
+
+    defines: (name, python value) pairs, passed with -D only (never -p/-P, which win over -D).
+    render: for a .png, a full render (no colors) instead of the preview (colors).
+    timeout: seconds; the call is stopped and fails when it runs longer.
+    """
+    r = Result()
+    if os.path.exists(out):
+        os.remove(out)
+    fd, summary = tempfile.mkstemp(suffix='.json', prefix='scad-summary-')
+    os.close(fd)
+    args = [binary(), '--hardwarnings', '-o', out] + (['--backend=manifold'] if manifold() else [])
+    if out.endswith(('.stl', '.png', '.3mf', '.off')):
+        args += ['--summary', 'all', '--summary-file', summary]
+    if out.endswith('.png') and render:
+        args.append('--render')
+    for name, value in defines:
+        args += ['-D', '%s=%s' % (name, literal(value))]
+    args += list(extra) + [scad]
+    t0 = time.time()
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        r.code = p.returncode
+        r.log = (p.stdout or '') + (p.stderr or '')
+    except subprocess.TimeoutExpired as e:
+        r.timed_out = True
+        r.code = -1
+        r.log = ((e.stdout or b'').decode('utf8', 'replace') if isinstance(e.stdout, bytes) else (e.stdout or '')) + \
+                ((e.stderr or b'').decode('utf8', 'replace') if isinstance(e.stderr, bytes) else (e.stderr or ''))
+    r.seconds = time.time() - t0
+    for line in r.log.splitlines():
+        m = ECHO.match(line)
+        if m:
+            r.echoes.append(read_echo(m.group(1)))
+        elif BAD.match(line) and 'stop on first warning' not in line:
+            r.warnings.append(line.strip())
+        elif 'Current top level object is empty' in line:
+            r.empty = True
+    if out.endswith('.echo') and os.path.exists(out):
+        # An .echo export writes the echo lines to the file, not the log.
+        for line in Path(out).read_text(encoding='utf8', errors='replace').splitlines():
+            m = ECHO.match(line.strip())
+            if m and read_echo(m.group(1)) not in r.echoes:
+                r.echoes.append(read_echo(m.group(1)))
+            elif BAD.match(line.strip()) and line.strip() not in r.warnings:
+                r.warnings.append(line.strip())
+    if os.path.exists(summary):
+        try:
+            r.summary = json.loads(Path(summary).read_text(encoding='utf8'))
+        except ValueError:
+            pass
+        os.remove(summary)
+    if os.path.exists(out):
+        r.out = out
+    r.ok = not r.timed_out and not r.warnings and not r.empty and r.code == 0 and r.out is not None
+    return r
+
+
+def echoes(result, tag):
+    # The echo lines that start with tag, without the tag: echo("WALL", "rim", 1.2) -> ["rim", 1.2].
+    return [e[1:] for e in result.echoes if e and e[0] == tag]
+
+
+class Log:
+    """The run's log, written as it grows so a person or agent can watch it (tail -f).
+
+    The last line says how the run ended: DONE, CHECK FAILED, TRIAL FAILED or STOPPED, the same words
+    as the Fusion side.
+    """
+
+    def __init__(self, path, quiet=False):
+        self.path = path
+        self.quiet = quiet
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self.f = open(path, 'w', encoding='utf8')
+        self.t0 = time.time()
+
+    def __call__(self, *parts):
+        line = ' '.join(str(p) for p in parts)
+        self.f.write(line + '\n')
+        self.f.flush()
+        if not self.quiet:
+            print(line, flush=True)
+
+    def close(self):
+        self.f.close()
+
+
+def sha12(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+
+
+if __name__ == '__main__':
+    # What the tools will use: OpenSCAD, its version, the backend and BOSL2.
+    print('OpenSCAD: %s' % binary())
+    print('version: %s' % version())
+    print('backend: %s' % ('Manifold' if manifold() else 'CGAL only: every render is slow. Install a development snapshot of OpenSCAD'))
+    b = bosl2_version()
+    print('BOSL2: %s' % (b or 'not found in %s. Put the BOSL2 folder in one of them' % ', '.join(library_dirs())))
+    sys.exit(0 if b else 1)

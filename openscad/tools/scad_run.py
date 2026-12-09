@@ -1,0 +1,269 @@
+"""Runs one round of a .scad design: the fail-fast check, every part and color to STL, the mesh and
+overlap checks, the pictures, the viewer's parts list, and (when asked) the parameter test.
+The OpenSCAD side of the Fusion runner (fusion/tools/fusion_outputs.py); see openscad/README.md.
+
+Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--quiet]
+MODE:
+  round                (the default) lint, parts, checks, pictures, view.json
+  check                a round, then the parameter test: ends, steps, extremes
+  check:a,b            ... only for these parameters
+  check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
+  night                a round, then all three stages and 20 random sets
+  stl                  the parts and colors to STL with their checks, no pictures, and the
+                       command that builds the Bambu Studio file
+  changed              what changed in the .scad since the last round that passed (a diff)
+The project folder is the one the .scad is in. It writes:
+  stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
+  out/run.log (this run)  out/trials.log (the parameter test)  out/.versions/NNN.scad (each design
+  that passed a round)  out/.last-built.scad (the last one)
+The log's last line is DONE, or CHECK FAILED with the reasons above it. Exit 0 or 1 to match.
+"""
+import argparse, difflib, json, os, shutil, sys, time
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials
+
+VIEWS = ('iso', 'front', 'top', 'side')
+SLOW_PART_S = 60   # a part slower than this is said to be slow (rule SCAD-12); an assumption, see the rules
+# OpenSCAD names a few colors the viewer's light background would hide.
+VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
+
+
+def versions(out, path):
+    """(changed lines since the last round that passed, that file or None)."""
+    last = os.path.join(out, '.last-built.scad')
+    if not os.path.exists(last):
+        return None, None
+    a = Path(last).read_text(encoding='utf8').splitlines()
+    b = Path(path).read_text(encoding='utf8').splitlines()
+    # An edited line counts once, not as one line out and one in.
+    n = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes() if op != 'equal')
+    return n, last
+
+
+def keep(out, path):
+    # Saves the design that passed: out/.last-built.scad and out/.versions/NNN.scad when it changed.
+    d = os.path.join(out, '.versions')
+    os.makedirs(d, exist_ok=True)
+    old = sorted(f for f in os.listdir(d) if f.endswith('.scad'))
+    text = Path(path).read_text(encoding='utf8')
+    if not old or Path(os.path.join(d, old[-1])).read_text(encoding='utf8') != text:
+        shutil.copy(path, os.path.join(d, '%03d.scad' % (int(old[-1][:3]) + 1 if old else 1)))
+    shutil.copy(path, os.path.join(out, '.last-built.scad'))
+
+
+def view_json(project, title, view, lay, params):
+    # The viewer's tree: one entry per part, a group of its colors when it has more than one.
+    def item(name, t):
+        it = {'name': name, 'stl': os.path.relpath(t['stl'], project)}
+        if t['color']:
+            it['color'] = VIEW_COLORS.get(t['color'].lower(), t['color'])
+        return it
+    parts = []
+    for p in lay['parts']:
+        ts = [t for t in view if t['part'] == p]
+        name = p if p != 'all' else title
+        if len(ts) > 1:
+            parts.append({'name': name, 'children': [item(t['color'], t) for t in ts]})
+        elif ts:
+            parts.append(item(name, ts[0]))
+    data = {'title': title, 'parts': parts, 'params': params}
+    with open(os.path.join(project, 'view.json'), 'w', encoding='utf8') as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+        f.write('\n')
+
+
+def record(out, path, mode, defines, done, test, trials, failed, seconds):
+    """out/last-run.json: what the last run checked and how it went, for the project document (rule DOC-5).
+    A check or night run is also kept as out/last-test.json, so a later round doesn't hide the last test."""
+    rec = {'date': time.strftime('%Y-%m-%d %H:%M'), 'mode': mode, 'script': scad.sha12(path),
+           'openscad': scad.version(), 'bosl2': scad.bosl2_version(), 'values': {k: v for k, v in defines},
+           'seconds': round(seconds, 1), 'passed': not failed, 'failed': failed,
+           'parts': [{'part': r['part'], 'color': r['color'], 'seconds': round(r['result'].seconds, 2),
+                      'size': [round(x, 2) for x in r['mesh']['size']] if r['mesh'] and r['mesh']['size'] else None,
+                      'volume': round(r['mesh']['volume'], 1) if r['mesh'] else None,
+                      'pieces': r['mesh']['pieces'] if r['mesh'] else None} for r in done]}
+    if test is not None:
+        rec['test'] = {'stages': list(trials['tests']), 'only': trials['only'], 'trials': test.count,
+                       'failed': list(test.failed), 'seed': getattr(test, 'seed', trials['seed'])}
+    with open(os.path.join(out, 'last-run.json'), 'w') as f:
+        json.dump(rec, f, indent=1)
+    if test is not None:
+        with open(os.path.join(out, 'last-test.json'), 'w') as f:
+            json.dump(rec, f, indent=1)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('scad')
+    ap.add_argument('mode', nargs='?', default='round')
+    ap.add_argument('-D', dest='defines', action='append', default=[], metavar='NAME=VALUE')
+    ap.add_argument('--jobs', type=int)
+    ap.add_argument('--timeout', type=float, default=600, help='seconds for one part (default 600)')
+    ap.add_argument('--quiet', action='store_true')
+    a = ap.parse_args()
+
+    path = os.path.abspath(a.scad)
+    project = os.path.dirname(path)
+    out = os.path.join(project, 'out')
+    os.makedirs(out, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(path))[0]
+
+    if a.mode == 'changed':
+        n, last = versions(out, path)
+        if last is None:
+            print('no round has passed yet, so there is nothing to compare with')
+            return
+        sys.stdout.writelines(difflib.unified_diff(Path(last).read_text(encoding='utf8').splitlines(True),
+                                                   Path(path).read_text(encoding='utf8').splitlines(True), 'last round', 'now'))
+        print('%d line%s changed since the last round that passed' % (n, '' if n == 1 else 's'))
+        return
+
+    defines = []
+    for d in a.defines:
+        k, sep, v = d.partition('=')
+        if not sep:
+            raise SystemExit('-D %s: use -D name=value' % d)
+        defines.append((k.strip(), scad.parse_value(v) if v.strip() not in ('', None) else v))
+    mode = a.mode
+    trials = None
+    if mode.startswith(('check', 'night')):
+        trials = scad_trials.parse_mode(mode)
+    elif mode not in ('round', 'stl'):
+        raise SystemExit('mode %s: use round, check, check:NAMES, check:STAGES, night, stl or changed' % mode)
+
+    log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
+    t0 = time.time()
+    times = []
+    failed = []
+
+    def step(name, since):
+        times.append((name, time.time() - since))
+
+    log('%s %s, OpenSCAD %s, BOSL2 %s, %s' % (stem, mode, scad.version(), scad.bosl2_version() or 'not found',
+                                           time.strftime('%Y-%m-%d %H:%M:%S')))
+    if defines:
+        log('values: %s' % ', '.join('%s = %s' % (k, scad.literal(v)) for k, v in defines))
+    n, _ = versions(out, path)
+    if n is not None:
+        log('changed since the last round that passed: %d lines (scad_run.py %s changed)' % (n, a.scad))
+
+    # 1. The fail-fast check.
+    s = time.time()
+    for lvl, no, msg in scad_lint.lint(path):
+        if lvl != 'NOTE' or mode != 'stl':
+            log('%s%s: %s' % (lvl, ' line %d' % no if no else '', msg))
+        if lvl == 'ERROR':
+            failed.append('lint: ' + msg)
+    step('lint', s)
+    if failed:
+        log('the fail-fast check found errors, so nothing was rendered')
+        for f in failed:
+            log('CHECK FAILED: ' + f)
+        log('CHECK FAILED')
+        log.close()
+        sys.exit(1)
+
+    # 2. Every part and color to STL, with the mesh and overlap checks.
+    s = time.time()
+    lay = scad_parts.layout(path)
+    stl = os.path.join(project, 'stl')
+    for d in (stl, os.path.join(stl, 'view')):
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if f.endswith('.stl'):
+                os.remove(os.path.join(d, f))
+    done = scad_parts.export(path, stl, defines, timeout=a.timeout, jobs=a.jobs, lay=lay)
+    for r in done:
+        what = r['part'] + (' in %s' % r['color'] if r['color'] else '')
+        if r.get('empty'):
+            log('part %s: empty, this color is switched off, %.1f s' % (what, r['result'].seconds))
+            continue
+        log('part %s: %s, %.1f s%s' % (what, mesh.text(r['mesh']) if r['mesh'] else 'no mesh',
+                                     r['result'].seconds, '' if r['result'].ok else ' FAILED'))
+        for e in scad.echoes(r['result'], 'WALL') if r['color'] is None else []:
+            if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
+                log('THIN (under %.1f mm) %s: %s %.2f mm (reported only, rule SCAD-15)'
+                    % (scad_trials.NOZZLE_MM, r['part'], e[0], e[1]))
+    probs = scad_parts.problems(done)
+    probs += ['%s: %s and %s share %.2f mm³; two filaments cannot fill one spot (rule SCAD-7)' % x
+              for x in scad_parts.overlaps(done, out)]
+    for p in probs:
+        log('PROBLEM: ' + p)
+        failed.append(p)
+    slow = max(done, key=lambda r: r['result'].seconds)
+    log('slowest part: %s%s, %.1f s' % (slow['part'], ' in %s' % slow['color'] if slow['color'] else '',
+                                        slow['result'].seconds))
+    for r in done:
+        if r['color'] is None and r['result'].seconds > SLOW_PART_S:
+            log('SLOW: part %s takes %.0f s; over %d s the Customize sites may give up (rule SCAD-12)'
+                % (r['part'], r['result'].seconds, SLOW_PART_S))
+    step('parts', s)
+    print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>')[0]
+
+    # 3. Each part where it sits in "all", for the pictures and the viewer.
+    view = []
+    if mode != 'stl' and not failed:
+        s = time.time()
+        view = scad_parts.export_view(path, os.path.join(stl, 'view'), defines, a.timeout, a.jobs, lay, done)
+        for t in view:
+            if not t['result'].ok:
+                log('PROBLEM: the "all" view of %s: %s' % (t['part'], t['result'].why()))
+                failed.append('the "all" view of %s: %s' % (t['part'], t['result'].why()))
+        step('view', s)
+    if mode != 'stl' and not failed:
+        s = time.time()
+        pics = os.path.join(project, 'pictures')
+        scene = scad_parts.picture_scene(view, os.path.join(out, 'scene.scad'))
+        try:
+            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=a.jobs or 4)
+            log('pictures: %s' % ', '.join(os.path.relpath(m, project) for m, r in made if r.ok))
+            for m, r in made:
+                if not r.ok:
+                    log('PROBLEM: picture %s: %s' % (os.path.basename(m), r.why()))
+                    failed.append('picture %s: %s' % (os.path.basename(m), r.why()))
+        except SystemExit as e:
+            log('PROBLEM: pictures: %s' % e)
+            failed.append('pictures: %s' % e)
+        step('pictures', s)
+    params = {}
+    try:
+        for p in scad_params.read(path):
+            if p['favorite']:
+                params[p['name']] = p['value']
+    except SystemExit:
+        pass
+    params.update({k: v for k, v in defines})
+    params = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
+    if not failed:
+        view_json(project, stem.replace('_', ' '), view, lay, params)
+        log('view.json: %d part%s for the viewer (viewer/serve.py %s)'
+            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', project))
+
+    # 4. The parameter test.
+    test = None
+    if trials and not failed:
+        s = time.time()
+        test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'))
+        test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'])
+        for f in test.failed:
+            failed.append('trial ' + f)
+        step('parameter test', s)
+    elif trials:
+        log('the round failed, so the parameter test did not run')
+
+    if not failed:
+        keep(out, path)
+    record(out, path, mode, defines, done, test, trials, failed, time.time() - t0)
+    if mode == 'stl' and not failed:
+        log('to build the Bambu Studio file: %s' % print_cmd)
+    log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
+    for f in failed:
+        log(('TRIAL FAILED: ' + f[6:]) if f.startswith('trial ') else 'CHECK FAILED: ' + f)
+    log('CHECK FAILED' if failed else 'DONE')
+    log.close()
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

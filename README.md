@@ -4,6 +4,9 @@
 ready for 3D printing. You ask, it builds and shows you pictures, you say what to change, iteration
 after iteration, until you approve.
 
+**Also in OpenSCAD.** The same workflow and rules work for a design written as one `.scad` file,
+ready for a Customize page on MakerWorld or Thingiverse: see [openscad/README.md](openscad/README.md).
+
 It is a skill for AI agents, with a Python library and a set of rules, listed in [What's in it](#whats-in-it). The
 agent's rules start at [rules.md](rules.md), the index.
 
@@ -235,7 +238,8 @@ the [project README](demos/suspension-bridge/README.md).
 | Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
-| Skill files | tell the agent to use the kit for every CAD and Fusion 360 task: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md) |
+| OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file for a Customize site; rules SCAD-1–31 | [openscad/](openscad/README.md) |
+| Skill files | tell the agent to use the kit for every CAD and Fusion 360 task: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Design rules server | the rules for agents that don't have the kit installed, over MCP, read-only; optional | [mcp.json](mcp.json) |
 
 Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
@@ -294,6 +298,8 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 - **Big updates are slow.** Editing most steps of a big design in place takes longer than a
   rebuild. Use `clean` mode for those iterations.
 - **Tested on a Mac only.** Nothing here was run on Windows yet.
+- **OpenSCAD: colors are checked at one set of values.** The parameter test renders whole parts, so
+  colors that add up to the part and don't overlap are checked only at the round's values.
 
 ## Testing your design
 
