@@ -179,8 +179,9 @@ the person's earlier approved spec. Its numbers and sources are in
   floor of one nozzle width, which makes the bands at small sizes about three times as thick as now;
   (c) a print switch that leaves out the hangers and bands; (d) print at a larger tower height: the
   hangers reach 0.4 mm from a tower height of 202 mm, the bands from 464 mm.
-- **Reason:** rule BASIC-5 makes no print files before the person's verdict, and rule SCAD-15 reports
-  a thin wall rather than fixing it, since a fix changes the look. Which of (b), (c) or (d) fits
+- **Reason:** rule BASIC-5 makes no print files before the person's verdict, and rules SCAD-15 and
+  PRINT-4 ask for a fix at the defaults only in a design meant to print. At 1378 mm this one is for
+  looks, and a fix changes the look. Which of (b), (c) or (d) fits
   depends on how and at what size the person wants it printed, and the deck would also need sections
   (§ 7).
 - **Decision:** (a) for now. The first question when the person wants a print is which of (b)–(d).
@@ -246,7 +247,7 @@ the person's earlier approved spec. Its numbers and sources are in
   and the balcony's lower corner sat on the leg's outer face. Where those faces cross, OpenSCAD
   leaves two points 0.000000001 mm apart. ASCII keeps them apart; binary STL stores 32-bit numbers
   and merges them, and the triangles between them fall flat. The kit's mesh check rounds points to
-  5 decimals, so it never saw this.
+  5 decimals, so it never saw this. (It does now: `mesh.py` also reads every part as a slicer would.)
 - **Options:** pull the road block in by `eps`; push it out by `eps`; move the balcony corner off the
   face; or leave it and note that only ASCII STL is clean.
 - **Reason:** pulling the block in made it worse (88 broken edges at the defaults), since its ends

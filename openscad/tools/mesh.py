@@ -3,7 +3,7 @@ pieces, size) plus the volume. Plain Python, no numpy.
 
 Usage: mesh.py part.stl [...]      prints one JSON line per file
 """
-import json, os, sys
+import array, json, os, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                 'fusion', 'tests'))
@@ -40,6 +40,31 @@ def bad_edges(path, n=3, digits=5):
     return out
 
 
+def binary_breaks(path):
+    """The mesh as a slicer reads it from a binary STL: every number rounded to 32 bits, and points joined
+    only when exactly equal. Returns (flat, broken, at): triangles whose points merged into a line or a
+    point, edges not matched by exactly one edge going the other way, and a point of the first flat
+    triangle (or None). The rounding check above can't see this: it joins points 1e-5 mm apart and
+    skips the triangles that collapse."""
+    tris = stl_check.read(path)
+    v = array.array('f', [c for t in tris for p in t for c in p])  # 'f' rounds each number to 32 bits
+    ids, faces, flat, at = {}, [], 0, None
+    for i in range(len(tris)):
+        f = tuple(ids.setdefault(tuple(v[9 * i + 3 * j:9 * i + 3 * j + 3]), len(ids)) for j in range(3))
+        if len(set(f)) < 3:
+            flat += 1
+            if at is None:
+                at = tuple(v[9 * i:9 * i + 3])
+            continue
+        faces.append(f)
+    edges = {}
+    for f in faces:
+        for e in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+            edges[e] = edges.get(e, 0) + 1
+    broken = sum(1 for (a, b), c in edges.items() if c != 1 or edges.get((b, a), 0) != 1)
+    return flat, broken, at
+
+
 def where(path):
     # ' First at (x, y, z)–(x, y, z); ...' for a problem line, or ''.
     bad = bad_edges(path)
@@ -67,9 +92,19 @@ def check(path, pieces=1):
         p.append('%d separate pieces, expected %d. When that is meant (parts that print apart, or a sealed '
                  'hollow, which counts its inside surface as a piece too), say so in pieces = [["part", %d]] '
                  '(rule SCAD-14)' % (r['pieces'], pieces, r['pieces']))
+    flat, broken, at = binary_breaks(path) if r['triangles'] else (0, 0, None)
+    r['binary_flat'], r['binary_broken'] = flat, broken
+    if (flat or broken) and not r['open_edges'] and not r['same_way_edges']:
+        what = ' and '.join(x for x in ('%d triangles collapse' % flat if flat else '',
+                                        '%d edges break' % broken if broken else '') if x)
+        p.append('as binary STL (32-bit numbers, what slicers read) %s: points under about 1e-6 mm apart merge '
+                 'into one. Most often a face lies exactly in the plane of another solid\'s face, or a corner '
+                 'sits exactly on it: move one a hair (eps) into or out of the other.%s'
+                 % (what, (' First at (%s).' % ', '.join('%g' % round(c, 2) for c in at)) if at else ''))
     if r['triangles'] and r['volume'] <= 0:
         p.append('volume %.3f mm³: the faces point inward' % r['volume'])
     r['problems'] = p
+    r['ok'] = not p  # stl_check's ok wants one piece; here pieces decides
     return r
 
 

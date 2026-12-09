@@ -110,7 +110,8 @@ test), so one way of reading covers both. Every trial is a fresh OpenSCAD run wi
 - **random=N:** N sets of random values, the seed logged. Only when the person asks.
 
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
-limit, or a mesh that isn't watertight or has the wrong number of pieces. Colors are checked at the
+limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary
+STL (32-bit numbers, what slicers read). Colors are checked at the
 round's values, not in every trial. Write `stop` into `out/` to stop a long test after the trial
 that is running.
 
@@ -145,7 +146,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes the same words as `scad_run.py` |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
-| `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL |
+| `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL, and whether it stays whole as binary STL |
 
 ## The project document
 

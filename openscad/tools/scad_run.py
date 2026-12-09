@@ -228,7 +228,7 @@ def main():
             if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
                 thin.setdefault((str(e[0]), e[1]), []).append(r['part'])
     for (name, mm), where in thin.items():
-        log('THIN (under %.1f mm) %s%s %.2f mm (reported only, rule SCAD-15)'
+        log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-15 and PRINT-4)'
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     probs = scad_parts.problems(done)
     probs += scad_parts.overlap_problems(done, out, timeout=a.timeout)

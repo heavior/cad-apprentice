@@ -39,7 +39,11 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
   `colors = [...]`, `$color_only = "";` and `$part_only = "";`, plus `pieces = [...]` when a part is
   meant to print as more than one body. The tools set these with `-D`; they are never parameters, so
-  the test never tries them. Lint fails a switch that sits in a visible tab.
+  the test never tries them. Lint fails a switch that sits in a visible tab. One exception: when a
+  person downloading the design should get one part at a time, move `part` to a visible tab as a
+  dropdown of "all" and then every part, in the order of `parts`:
+  `part = "all"; // [all, box, lid]`. Lint checks the list against `parts`. The parameter test still
+  never tries it, and MakerWorld still exports what "all" shows (rule SCAD-24).
 
 ## Parts and colors
 
@@ -107,6 +111,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   volume above zero. Two bodies means a floating piece; one where two were meant means they fused.
 - SCAD-15. **Report walls with `echo("WALL", name, value)`.** The kit reads these lines and logs a
   wall under the nozzle width (0.4 mm) as THIN. A thin wall is reported, not failed (rule DESIGN-5).
+  At the default sizes of a design meant to print, a THIN line is a problem to fix (rule PRINT-4):
+  floor the derived value, `hanger = max(0.4, share * cable);`, unless the spec asks for thin. At
+  the ends of a range it stays a report. A model only for looks says so in its decisions, once, with
+  the ways to print its thin parts.
   An echo at the top of the file is logged once for the whole design; one inside a part's module is
   logged with that part's name.
   Echo shows 6 significant digits, so don't read finer values from it.

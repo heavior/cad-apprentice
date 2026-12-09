@@ -96,6 +96,13 @@ class Lint(Folder):
         text = TOP + 'part = "all";\n' + design('', BODY).replace('part = "all";\n', '', 1)
         self.assertIn('ERROR', levels(self.lint(text), 'rule SCAD-4'))
 
+    def test_part_as_a_dropdown(self):
+        # part may sit in a visible tab as a dropdown of "all" and the parts (rule SCAD-4).
+        text = TOP + 'part = "all"; // [all, box]\n' + design('', BODY).replace('part = "all";\n', '', 1)
+        self.assertEqual(levels(self.lint(text), 'rule SCAD-4'), [])
+        text = TOP + 'part = "all"; // [all, lid]\n' + design('', BODY).replace('part = "all";\n', '', 1)
+        self.assertIn('ERROR', levels(self.lint(text), 'part offers [all, lid]'))
+
     def test_no_fa_fs(self):
         self.assertIn('WARNING', levels(self.lint(design(TOP, BODY)), '$fa'))
         self.assertEqual(levels(self.lint(design(TOP + '$fa = 6; $fs = 0.4;\n', BODY)), '$fa'), [])
@@ -454,6 +461,8 @@ class Mesh(Folder):
         self.assertTrue(any(x.startswith('2 separate pieces, expected 1') for x in mesh.check(p)['problems']))
         self.assertEqual(mesh.check(p, pieces=2)['problems'], [])
         self.assertEqual(mesh.check(p, pieces=None)['problems'], [])
+        self.assertTrue(mesh.check(p, pieces=None)['ok'])
+        self.assertFalse(mesh.check(p)['ok'])
 
     def test_inside_out(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles(flip=True)))
@@ -474,6 +483,39 @@ class Mesh(Folder):
     def test_pieces_message_names_the_fix(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles() + cube_triangles(20)), 1)
         self.assertTrue(any('pieces = [["part", 2]]' in x for x in r['problems']), r['problems'])
+
+
+    def sliver_tetra(self, gap):
+        # A tetrahedron whose edge A-B is split at two points gap mm apart, joined by two sliver
+        # triangles: watertight as written, but under 32-bit rounding the two points merge.
+        A, B, C, D = (0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10)
+        M, M2 = (5, 0, 0), (5 + gap, 0, 0)
+        return [(A, C, M), (M, C, B), (A, M2, D), (M2, B, D), (A, D, C), (B, C, D), (A, M, M2), (M, B, M2)]
+
+    def write_ascii(self, tris):
+        p = os.path.join(self.dir, 'a.stl')
+        with open(p, 'w') as f:
+            f.write('solid t\n')
+            for t in tris:
+                f.write(' facet normal 0 0 0\n  outer loop\n')
+                f.write(''.join('   vertex %.12f %.12f %.12f\n' % q for q in t))
+                f.write('  endloop\n endfacet\n')
+            f.write('endsolid t\n')
+        return p
+
+    def test_points_that_merge_in_binary_stl(self):
+        # 1e-9 mm apart: fine in ASCII and to the rounding check, broken once a slicer reads 32 bits.
+        r = mesh.check(self.write_ascii(self.sliver_tetra(1e-9)))
+        self.assertEqual((r['open_edges'], r['same_way_edges']), (0, 0))
+        self.assertEqual(r['binary_flat'], 2)
+        self.assertTrue(any(x.startswith('as binary STL') and 'eps' in x for x in r['problems']), r['problems'])
+        r = mesh.check(write_stl(os.path.join(self.dir, 'b.stl'), self.sliver_tetra(1e-9)))
+        self.assertTrue(any(x.startswith('as binary STL') for x in r['problems']), r['problems'])
+
+    def test_points_far_enough_apart_for_binary_stl(self):
+        r = mesh.check(self.write_ascii(self.sliver_tetra(0.01)))
+        self.assertEqual((r['binary_flat'], r['binary_broken']), (0, 0))
+        self.assertEqual(r['problems'], [])
 
 
 class DocHelpers(Folder):

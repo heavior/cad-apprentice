@@ -187,7 +187,18 @@ def lint(path, publish=False):
                 'overlap (rule SCAD-6). Use paint("name")')
 
     # The kit's switches sit in the Hidden tab (rule SCAD-4): in a visible tab the Customizer would offer them.
+    # One exception: part may sit in a visible tab as a dropdown of "all" and every part, so a
+    # Customizer user can pick one part to download.
     for a in assigns:
+        if a['name'] == 'part' and a['tab'] is not None and a['tab'].lower() != 'hidden':
+            m = re.match(r'^\[([^\]:]*)\]$', (a['comment'] or '').strip())
+            if m:
+                offered = [x.strip().strip('"') for x in m.group(1).split(',') if x.strip()]
+                want = ['all'] + (lay['parts'] if lay else [])
+                if offered != want:
+                    add('ERROR', a['line'], 'part offers [%s] but parts gives [%s]: the dropdown lists "all" and '
+                        'then every part, in the same order (rule SCAD-4)' % (', '.join(offered), ', '.join(want)))
+                continue
         if a['name'] in scad.SELECTORS and (a['tab'] or '').lower() != 'hidden' and \
                 (a['tab'] is not None or a['before_module']):
             # Outside any tab, before the first module, the Customizer shows it under "Parameters".
