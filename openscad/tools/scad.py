@@ -5,7 +5,7 @@ gets the same checks (rule SCAD-10): it never trusts the exit code alone. A run 
 or ERROR line, a failed assert(), a non-zero exit, a missing output file, an empty model or a run
 that takes longer than its time limit.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -117,6 +117,8 @@ class Result:
             return self.warnings[0]
         if self.empty:
             return 'the model is empty: nothing to render'
+        if self.code and self.code < -1:
+            return 'OpenSCAD crashed (signal %d) twice in a row, not a design error the log can name' % -self.code
         if self.code:
             last = [x for x in self.log.splitlines() if x.strip()]
             return 'OpenSCAD exited with %s: %s' % (self.code, last[-1] if last else 'no message')
@@ -142,6 +144,12 @@ def read_echo(text):
         return [text]
 
 
+# OpenSCAD crashes that passed on a retry, for the run's log: each is 'design.scad -D ...: signal N'.
+# Trials run in threads, so the list has a lock.
+CRASHES = []
+_crash_lock = threading.Lock()
+
+
 def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
     """Run OpenSCAD once on scad, writing out (.stl, .png, .echo, .param, .ast, .3mf ...).
 
@@ -165,6 +173,16 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
     t0 = time.time()
     try:
         p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        if p.returncode < 0:
+            # Killed by a signal (a segfault is -11): OpenSCAD itself crashed. In tests it happened once
+            # in about 300 trials (each renders every part) and the same call then passed six times out
+            # of six, so try once more before calling it a failure, and keep a note for the log.
+            first = p.returncode
+            p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+            if p.returncode >= 0:
+                with _crash_lock:
+                    CRASHES.append('%s%s: signal %d' % (os.path.basename(scad), ''.join(
+                        ' -D %s=%s' % (n, literal(v)) for n, v in defines), -first))
         r.code = p.returncode
         r.log = (p.stdout or '') + (p.stderr or '')
     except subprocess.TimeoutExpired as e:

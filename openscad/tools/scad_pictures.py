@@ -43,10 +43,14 @@ def shoot(path, png, view='iso', defines=(), size=(1600, 1200), camera=None, tim
     return r, mmpx
 
 
+# The Cornfield color scheme's background (measured on a 2026.10.11 picture).
+BACKGROUND = (255, 255, 229)
+
+
 def finish(png, mmpx):
     # White background, crop to the model plus a margin, then the scale bar.
     im = Image.open(png).convert('RGB')
-    bg = im.getpixel((0, 0))
+    bg = BACKGROUND  # the corner pixel can be the model in a close-up
     px = im.load()
     for y in range(im.height):
         for x in range(im.width):

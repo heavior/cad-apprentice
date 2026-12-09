@@ -8,7 +8,8 @@ MODE:
   check                a round, then the parameter test: ends, steps, extremes
   check:a,b            ... only for these parameters
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
-  night                a round, then all three stages and 20 random sets
+  night                a round, then all three stages and 20 random sets (after random sets that
+                       failed, the same seed again until it passes)
   stl                  the parts and colors to STL with their checks, no pictures, and the
                        command that builds the Bambu Studio file
   changed              what changed in the .scad since the last round that passed (a diff)
@@ -98,6 +99,20 @@ def record(out, path, mode, defines, done, test, trials, failed, seconds, stoppe
             json.dump(rec, f, indent=1)
 
 
+def failed_seed(out):
+    # The seed of the last random sets when they failed (not stopped), else None: night reuses it, so a
+    # fix is proved on the values that broke.
+    try:
+        with open(os.path.join(out, 'last-test.json'), encoding='utf8') as f:
+            rec = json.load(f)
+    except (OSError, ValueError):
+        return None
+    test = rec.get('test') or {}
+    if rec.get('passed') or rec.get('stopped') or 'random' not in test.get('stages', []) or not test.get('failed'):
+        return None
+    return test.get('seed')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('scad')
@@ -145,7 +160,15 @@ def main():
             raise SystemExit('%s: no such parameter. After check: give parameter names, or the stages %s, '
                              'random=N, seed=S' % (', '.join(missing), ', '.join(scad_trials.TESTS + ('random',))))
 
+    replay = None
+    if mode == 'night' and trials['seed'] is None:
+        replay = failed_seed(out)
+        trials['seed'] = replay
+
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
+    if replay is not None:
+        log('night: the last random sets failed with seed %d, so this night uses that seed again; a new '
+            'seed comes once it passes' % replay)
     t0 = time.time()
     times = []
     failed = []
@@ -193,10 +216,16 @@ def main():
             continue
         log('part %s: %s, %.1f s%s' % (what, mesh.text(r['mesh']) if r['mesh'] else 'no mesh',
                                      r['result'].seconds, '' if r['result'].ok else ' FAILED'))
-        for e in scad.echoes(r['result'], 'WALL') if r['color'] is None else []:
+    # Thin walls, once each. A WALL echo at the top of the file prints in every part's run, so it names
+    # no part; one inside a part's module names the parts it came from.
+    thin, whole = {}, [r for r in done if r['color'] is None and not r.get('empty')]
+    for r in whole:
+        for e in scad.echoes(r['result'], 'WALL'):
             if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
-                log('THIN (under %.1f mm) %s: %s %.2f mm (reported only, rule SCAD-15)'
-                    % (scad_trials.NOZZLE_MM, r['part'], e[0], e[1]))
+                thin.setdefault((str(e[0]), e[1]), []).append(r['part'])
+    for (name, mm), where in thin.items():
+        log('THIN (under %.1f mm) %s%s %.2f mm (reported only, rule SCAD-15)'
+            % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     probs = scad_parts.problems(done)
     probs += ['%s: %s and %s share %.2f mm³; two filaments cannot fill one spot (rule SCAD-7)' % x
               for x in scad_parts.overlaps(done, out)]
@@ -250,7 +279,7 @@ def main():
     if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params)
         log('view.json: %d part%s for the viewer (viewer/serve.py %s)'
-            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', project))
+            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', os.path.relpath(project)))
 
     # 4. The parameter test.
     test = None
@@ -273,6 +302,10 @@ def main():
     record(out, path, mode, defines, done, test, trials, failed, time.time() - t0, stopped)
     if mode == 'stl' and not failed:
         log('to build the Bambu Studio file: %s' % print_cmd)
+    if scad.CRASHES:
+        log('OpenSCAD crashed %d time%s and passed on a retry (a crash of OpenSCAD itself, not the design; '
+            'say so if it keeps happening): %s' % (len(scad.CRASHES), '' if len(scad.CRASHES) == 1 else 's',
+                                                   '; '.join(scad.CRASHES[:5])))
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:
         log(('TRIAL FAILED: ' + f[6:]) if f.startswith('trial ') else 'CHECK FAILED: ' + f)

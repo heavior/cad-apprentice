@@ -20,6 +20,11 @@ LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-22);
 MAX_FN = 64
 
 
+def fixed(p):
+    # A value marked // fixed-ok: <why> is a constant on purpose (a tolerance, a standard size): no range.
+    return 'fixed-ok' in (p.get('comment') or '')
+
+
 def strip(line):
     # The line without its // comment and without strings, so numbers inside them don't count.
     out, q, i = [], False, 0
@@ -184,7 +189,7 @@ def lint(path, publish=False):
             continue
         if p['favorite'] and not p['caption']:
             add('WARNING', p['line'], 'favorite %s has no comment line above it: the Customizer shows a bare name' % p['name'])
-        if scad_params.numeric(p) and p['low'] is None and p['value'] is not None:
+        if scad_params.numeric(p) and p['low'] is None and p['value'] is not None and not fixed(p):
             add('WARNING', p['line'], '%s has no range: the test only tries it a step either side. Add %s (rule SCAD-3)'
                 % (p['name'], '// [low:step:high]' if p['favorite'] else '// range low:step:high'))
         if p['favorite'] and isinstance(p['value'], bool):
@@ -213,7 +218,10 @@ def lint(path, publish=False):
             v = float(m.group(1))
             before, after = code[:m.start()].rstrip(), code[m.end():].lstrip()
             factor = before.endswith(('*', '/')) or after.startswith(('*', '/'))
-            if v not in PLAIN and not factor and not re.search(r'\$f[ans]\s*=\s*$', before):
+            # A list index (p[3], f(x)[0]) or children(3) counts things, it isn't a size.
+            index = (re.search(r'[\w\])]\s*\[\s*$', before) and after.startswith(']')) \
+                or (re.search(r'\bchildren\s*\(\s*$', before) and after.startswith(')'))
+            if v not in PLAIN and not factor and not index and not re.search(r'\$f[ans]\s*=\s*$', before):
                 bare.append((no, m.group(1)))
     if bare:
         add('NOTE', bare[0][0], '%d bare number%s inside modules: %s. A size belongs in a parameter or '

@@ -12,6 +12,7 @@ Stages, quick ones first; the test stops after the first stage with a failure:
   steps     each parameter alone one step either side of its value.
   extremes  every parameter with a range at its low end at once, then all at the high end.
   random    N sets of random values from every range, seed logged. Only when asked for.
+A value whose line says `// fixed-ok: <why>` is a constant on purpose and isn't tried.
 A number with no range is tried a step either side (a whole number ±1, never below 1; else 0.8 and
 1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
 true/false at the other one; both join random. Formulas are not tried.
@@ -159,7 +160,7 @@ class Test:
 
     def run(self, only=None, tests=TESTS, runs=20, seed=None, skip=()):
         ranges = scad.ranges
-        params, no_range, formulas, others = [], [], [], []
+        params, no_range, formulas, others, fixed = [], [], [], [], []
         base = dict(self.base)
         for p in scad_params.read(self.path):
             if p['name'] in base:
@@ -168,6 +169,9 @@ class Test:
                 continue
             if p['problem']:
                 self.say('not tried, %s: %s' % (p['name'], p['problem']))
+                continue
+            if 'fixed-ok' in (p.get('comment') or ''):
+                fixed.append(p['name'])
                 continue
             v = p['value']
             if p['options'] is not None or isinstance(v, bool):
@@ -191,6 +195,8 @@ class Test:
                                  % ', '.join(sorted(missing)))
         if formulas:
             self.say('not tried, a formula: %s' % ', '.join(formulas))
+        if fixed:
+            self.say('fixed on purpose (fixed-ok), not tried: %s' % ', '.join(fixed))
         if no_range:
             self.say('no range for %s: tried a step either side, and left out of extremes and random. Give each '
                      'one a range: // [low:step:high] for a favorite, // range low:step:high in Hidden (rule SCAD-3)'

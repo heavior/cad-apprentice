@@ -20,6 +20,35 @@ def volume(path):
     return v
 
 
+def bad_edges(path, n=3, digits=5):
+    """Where the first n bad edges are: [(kind, (x, y, z), (x, y, z))], kind 'open' or 'same way'.
+    Matches stl_check's counting, so a failed check can say where to look."""
+    edges, out = {}, []
+    for t in stl_check.read(path):
+        k = [tuple(round(c, digits) for c in p) for p in t]
+        if len(set(k)) < 3:
+            continue
+        for a, b in ((k[0], k[1]), (k[1], k[2]), (k[2], k[0])):
+            edges[(a, b)] = edges.get((a, b), 0) + 1
+    for (a, b), c in edges.items():
+        if c > 1:
+            out.append(('same way', a, b))
+        elif (b, a) not in edges:
+            out.append(('open', a, b))
+        if len(out) >= n:
+            break
+    return out
+
+
+def where(path):
+    # ' First at (x, y, z)–(x, y, z); ...' for a problem line, or ''.
+    bad = bad_edges(path)
+    if not bad:
+        return ''
+    f = lambda p: '(%s)' % ', '.join('%g' % round(c, 2) for c in p)
+    return ' First at ' + '; '.join('%s–%s' % (f(a), f(b)) for _, a, b in bad) + '.'
+
+
 def check(path, pieces=1):
     """stl_check's result plus volume, and 'problems': a list of plain-words reasons it fails.
     pieces: how many separate bodies the part should have (rule SCAD-14); None skips that check."""
@@ -29,10 +58,11 @@ def check(path, pieces=1):
     if r['triangles'] == 0:
         p.append('the mesh is empty')
     if r['open_edges']:
-        p.append('%d open edges: the mesh is not watertight' % r['open_edges'])
+        p.append('%d open edges: the mesh is not watertight.%s' % (r['open_edges'], where(path)))
     if r['same_way_edges']:
-        p.append('%d edges used the same way twice: faces turned over, or two bodies touching on an edge'
-                 % r['same_way_edges'])
+        p.append('%d edges used the same way twice: faces turned over, or two bodies touching on an edge, '
+                 'often two faces that meet flush (move one a hair, eps, into the other).%s'
+                 % (r['same_way_edges'], where(path)))
     if pieces is not None and r['pieces'] != pieces:
         p.append('%d separate pieces, expected %d. When that is meant (parts that print apart, or a sealed '
                  'hollow, which counts its inside surface as a piece too), say so in pieces = [["part", %d]] '

@@ -29,7 +29,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-3. **Every number has a range written next to it.** A favorite is a plain number with
   `// [low:step:high]`: `wall = 2; // [1:0.2:5]`. A value written as a sum, even `12 + 0.5`, never
   reaches the Customizer, and without a range it guesses the step. A hidden value carries
-  `// range low:step:high`; the Customizer ignores it and the parameter test reads it. Check what the
+  `// range low:step:high`; the Customizer ignores it and the parameter test reads it. A hidden value
+  that is a constant on purpose (a tolerance like `eps`, a standard size) carries
+  `// fixed-ok: <why>` instead of a range, and the test leaves it alone. Check what the
   Customizer sees after every change to the parameter block: `scad_params.py` lists it from
   OpenSCAD's own parameter export, and a favorite missing there is a sum or sits below a brace.
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
@@ -68,11 +70,14 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   module, a missing include and an unknown name each gave a warning, wrote the file and exited 0. With
   `--hardwarnings` each stopped with exit 1. A failed `assert()` exits 1 and writes no file, and so
   does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
+  OpenSCAD itself can crash (killed by a signal, no message): in one design's tests, one trial in
+  about 300 crashed and then passed six times out of six. So the kit tries a crashed call once more
+  and logs the crash; two crashes in a row fail the run.
 - SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
   must stay fixed (a screw's hole, a standard) carries `// fixed-ok: <why>` on its line. The lint
-  shows the rest as notes. It is a reminder, not a proof: it lets through the plain numbers (0, ±1, 2,
+  shows the rest as notes; it doesn't count a list index (`p[3]`) or `children(3)`. It is a reminder, not a proof: it lets through the plain numbers (0, ±1, 2,
   0.5, 45, the right angles, 360, 100, 0.01, 0.001), a number next to `*` or `/`, and the top-level
   lines, where the formulas sit.
 - SCAD-12. **Speed: detail from `$fa` and `$fs`, no `minkowski()`, time the heavy end.**
@@ -96,6 +101,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   volume above zero. Two bodies means a floating piece; one where two were meant means they fused.
 - SCAD-15. **Report walls with `echo("WALL", name, value)`.** The kit reads these lines and logs a
   wall under the nozzle width (0.4 mm) as THIN. A thin wall is reported, not failed (rule DESIGN-5).
+  An echo at the top of the file is logged once for the whole design; one inside a part's module is
+  logged with that part's name.
   Echo shows 6 significant digits, so don't read finer values from it.
 - SCAD-16. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps

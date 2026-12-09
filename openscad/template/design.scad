@@ -41,6 +41,8 @@ lead_in = min(0.6, lip_wall / 2);           // 45° on the lip's top edge so the
 eps = 0.01;                                 // fixed-ok: a cut reaches this far past a face so it cuts cleanly
 $fa = 6; $fs = 0.4;   // smooth enough to print, quick to render (rule SCAD-12)
 
+// Each thin wall the design makes, for the thin-wall check (rule SCAD-15). A wall that only one part
+// has can be echoed inside that part's module instead, and the log then names that part.
 echo("WALL", "wall", wall);
 echo("WALL", "lid_thickness", lid_thickness);
 echo("WALL", "lid lip", lip_wall);

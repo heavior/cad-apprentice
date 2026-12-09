@@ -212,6 +212,22 @@ the [project README](demos/suspension-bridge/README.md).
 | Iterations | 5 |
 | Design | 35 sketches, 80 features, 76 user parameters, 6 unique components, 8 in all |
 
+## Demo: the same bridge in OpenSCAD
+
+![The OpenSCAD suspension bridge: red towers, grey deck, black cables](demos/suspension-bridge-openscad/pictures/suspension_bridge_iso.png)
+
+The bridge above, rebuilt as one `.scad` file by a fresh agent that had only the kit and the
+OpenSCAD skill. Its own calls are in its [decisions](demos/suspension-bridge-openscad/decisions.md),
+waiting for a person's verdict. Notes are in the
+[project README](demos/suspension-bridge-openscad/README.md).
+
+| | |
+| --- | --- |
+| Agent | Claude Code, Opus 5.5 |
+| Agent's working time | about 65 min |
+| Design | one `.scad` file, BOSL2; 3 parts (towers, deck, cables), 5 favorites, 24 hidden shares |
+| Round | about 15 s; the parameter test passes all 135 trials in about 4 min |
+
 ## Demo: LEGO® train bridge
 
 ![The train bridge in Fusion: two levels of arch frames with side beams and a truss on top](pictures/lego-train-bridge.png)

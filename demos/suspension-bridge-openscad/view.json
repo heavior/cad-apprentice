@@ -1,0 +1,27 @@
+{
+ "title": "suspension bridge",
+ "parts": [
+  {
+   "name": "towers",
+   "stl": "stl/view/towers.stl",
+   "color": "red"
+  },
+  {
+   "name": "deck",
+   "stl": "stl/view/deck.stl",
+   "color": "gray"
+  },
+  {
+   "name": "cables",
+   "stl": "stl/view/cables.stl",
+   "color": "black"
+  }
+ ],
+ "params": {
+  "tower_height": 150,
+  "road_width": 19.2,
+  "main_span_length": 897,
+  "road_clearance": 27.3,
+  "leg_thickness_share": 0.045
+ }
+}

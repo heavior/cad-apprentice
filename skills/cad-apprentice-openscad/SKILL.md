@@ -31,6 +31,8 @@ In the kit folder, in this order:
    `rules/project-doc.md`. Add `rules/printing.md` when the part will be 3D printed.
 5. `openscad/rules.md` (SCAD-1 to SCAD-31). Follow them.
 6. Picking up an existing design: its `README.md`, `decisions.md` and `.scad` first (rule DOC-7).
+7. The parts of the cad-apprentice skill this one points to (how to work with the person, the
+   project document), and the cad-apprentice-test skill before the parameter test.
 
 The Fusion rules (`fusion/rules.md`) and the Fusion library don't apply to OpenSCAD.
 
@@ -78,7 +80,9 @@ skill's [Show the design in the viewer](../cad-apprentice/SKILL.md#show-the-desi
 
 The same as with Fusion:
 
-1. Show your understanding first: a picture of the idea and your questions, before any code.
+1. Show your understanding first: a picture of the idea and your questions, before any code. In
+   OpenSCAD the picture is a hand sketch, or the pictures of a first rough round with plain shapes
+   and no detail, shown as a draft.
 2. After the person confirms, start from the template and build it.
 3. Iterate with pictures, and the viewer when the person uses it. Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.

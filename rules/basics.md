@@ -24,7 +24,8 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
 - BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no
   `.3mf`, no test-print offers and no commit until the person says the design is right. The first
   build is a draft for them to judge. STLs for the viewer are fine in build rounds
-  (`viewer/README.md`): the person turns the model with them, and nothing is printed from them.
+  (`viewer/README.md`): the person turns the model with them, and nothing is printed from them. So
+  are the STLs a tool writes to check the mesh (OpenSCAD's round): they stay in the run's own folder.
 - BASIC-6. **Do only the work the change needs.** Speed matters. If a run didn't touch a part or a
   sketch, don't recapture its pictures or re-export its STL. Rebuild the whole design only when an
   edit in place can't do it (rule FUSION-31). Say in the status line what was skipped, so the person
@@ -64,7 +65,9 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
 - BASIC-9. **Keep a log of the person's decisions: `decisions.md` in the project folder.** Start it in
   the first chat about the design, and keep it to the end.
   - **Only the person's decisions.** Not the agent's own choices (those go in the README's "Why it's
-    like this" with their reason), and not open questions. A decision is something the person said
+    like this" with their reason), and not open questions. One exception: when the person has said
+    to go on without them, the agent logs the calls it made in their place here, each marked
+    "agent's call", so the person can confirm or change them later. A decision is something the person said
     yes, no or "this one" to: a size, a shape, a look, a filament, a waiver, a departure from a rule.
   - **Each entry has:** the date and time; the context (what was being decided and why it came up); the
     options; each option's trade-offs, with numbers and sources where there are any; the person's

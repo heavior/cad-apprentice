@@ -6,7 +6,8 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 import os, unittest
 
 from helpers import Folder, design, cube_triangles, write_stl, TEMPLATE
-import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, mesh, project_doc
+import json
+import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -76,6 +77,17 @@ class Lint(Folder):
         found = self.lint(design(TOP, BODY, hidden_extra='gap = 2;\n').replace(
             'cube([width, 10, 10])', 'cube([width + gap, 10, 10])'))
         self.assertIn('WARNING', levels(found, 'gap has no range'))
+
+    def test_fixed_ok_needs_no_range(self):
+        found = self.lint(design(TOP, BODY, hidden_extra='gap = 2; // fixed-ok: a standard size\n').replace(
+            'cube([width, 10, 10])', 'cube([width + gap, 10, 10])'))
+        self.assertEqual(levels(found, 'gap has no range'), [])
+
+    def test_index_and_children_are_not_sizes(self):
+        body = ('module row(p) { translate([p[3], 0, 0]) children(4); }\n'
+                'in_part("box") paint("white") row([0, 1, 2, width]) cube([width, 10, 10]);')
+        found = self.lint(design(TOP, body))
+        self.assertEqual(levels(found, 'bare number'), [], found)
 
     def test_range_off_the_grid(self):
         found = self.lint(design('/* [Size] */\n// Width of the box\nwidth = 22; // [10:5:40]\n', BODY))
@@ -279,6 +291,77 @@ class TrialHelpers(unittest.TestCase):
             scad_trials.parse_mode('weekly')
 
 
+class NightSeed(Folder):
+    def seed(self, rec):
+        with open(os.path.join(self.dir, 'last-test.json'), 'w') as f:
+            json.dump(rec, f)
+        return scad_run.failed_seed(self.dir)
+
+    def test_failed_random_sets_give_their_seed(self):
+        rec = {'passed': False, 'stopped': False,
+               'test': {'stages': ['random'], 'failed': ['width = 3: FAILED'], 'seed': 42}}
+        self.assertEqual(self.seed(rec), 42)
+
+    def test_passed_stopped_or_no_random_give_none(self):
+        test = {'stages': ['random'], 'failed': ['x'], 'seed': 42}
+        self.assertIsNone(self.seed({'passed': True, 'stopped': False, 'test': test}))
+        self.assertIsNone(self.seed({'passed': False, 'stopped': True, 'test': test}))
+        self.assertIsNone(self.seed({'passed': False, 'stopped': False, 'test': dict(test, stages=['ends'])}))
+        self.assertIsNone(scad_run.failed_seed(os.path.join(self.dir, 'none')))
+
+
+class Crash(Folder):
+    # OpenSCAD killed by a signal is tried once more; a pass on the retry is noted, not failed.
+    def fake(self, codes):
+        from unittest import mock
+        calls = []
+
+        def run(args, **kw):
+            calls.append(args)
+            return mock.Mock(returncode=codes[len(calls) - 1], stdout='', stderr='')
+        return calls, mock.patch.object(scad.subprocess, 'run', run), mock.patch.multiple(
+            scad, binary=lambda: 'openscad', manifold=lambda: False)
+
+    def test_one_crash_is_retried_and_noted(self):
+        calls, a, b = self.fake([-11, 0])
+        del scad.CRASHES[:]
+        with a, b:
+            r = scad.run(self.write('d.scad', 'cube(1);'), os.path.join(self.dir, 'd.echo'), defines=[('w', 3)])
+        self.assertEqual((len(calls), r.code), (2, 0))
+        self.assertEqual(scad.CRASHES, ['d.scad -D w=3: signal 11'])
+        del scad.CRASHES[:]
+
+    def test_two_crashes_fail_and_say_so(self):
+        calls, a, b = self.fake([-11, -11])
+        with a, b:
+            r = scad.run(self.write('d.scad', 'cube(1);'), os.path.join(self.dir, 'd.echo'))
+        self.assertEqual(len(calls), 2)
+        self.assertIn('crashed (signal 11) twice', r.why())
+
+    def test_an_error_is_not_retried(self):
+        calls, a, b = self.fake([1])
+        with a, b:
+            scad.run(self.write('d.scad', 'cube(1);'), os.path.join(self.dir, 'd.echo'))
+        self.assertEqual(len(calls), 1)
+
+
+class Pictures(Folder):
+    def test_close_up_background_turns_white(self):
+        # A close-up where the model covers the top-left corner: the background must still turn white.
+        from PIL import Image
+        import scad_pictures
+        im = Image.new('RGB', (100, 100), scad_pictures.BACKGROUND)
+        for x in range(60):
+            for y in range(60):
+                im.putpixel((x, y), (200, 0, 0))
+        p = os.path.join(self.dir, 'p.png')
+        im.save(p)
+        scad_pictures.finish(p, None)
+        out = Image.open(p).convert('RGB')
+        self.assertNotIn(scad_pictures.BACKGROUND, [c for n, c in out.getcolors(10000)])
+        self.assertIn((200, 0, 0), [c for n, c in out.getcolors(10000)])
+
+
 class Mesh(Folder):
     def test_cube(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles()))
@@ -298,7 +381,7 @@ class Mesh(Folder):
 
     def test_open(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles()[:-1]))
-        self.assertTrue(any('open edges' in p for p in r['problems']), r['problems'])
+        self.assertTrue(any('open edges' in p and 'First at (' in p for p in r['problems']), r['problems'])
 
     def test_text_of_an_empty_mesh(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), []))

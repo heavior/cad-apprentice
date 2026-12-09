@@ -232,6 +232,15 @@ class Trials(Folder):
         self.assertIn('trial width = 10: FAILED', text)
         self.assertNotIn('width = 25', text)
 
+    def test_fixed_ok_values_are_not_tried(self):
+        body = 'in_part("box") paint("white") cube([width + gap, 10, 10]);'
+        p = self.write('d.scad', design(TOP, body, hidden_extra='gap = 2; // fixed-ok: a standard size\n'))
+        lines = []
+        scad_trials.Test(p, lines.append, jobs=2, timeout=120).run(tests=['ends'])
+        text = '\n'.join(lines)
+        self.assertIn('fixed on purpose (fixed-ok), not tried: gap', text)
+        self.assertNotIn('gap = ', text)
+
     def test_clean_design_passes(self):
         body = 'in_part("box") paint("white") cube([width, 10, 10]);'
         p = self.write('d.scad', design(TOP, body))
