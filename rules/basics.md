@@ -19,10 +19,12 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
 - BASIC-4. **Show pictures with every iteration.** Each iteration comes with renders that show the
   feedback was handled, and sketch pictures when sketches changed. Text doesn't work as well as
   visuals for these tasks. When the design comes from the person's photos, overlay it on them to
-  check the angles.
+  check the angles. When the person uses the viewer, it shows each round too, in the agent app's
+  panel beside the chat when the app has one (`viewer/README.md`).
 - BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no
   `.3mf`, no test-print offers and no commit until the person says the design is right. The first
-  build is a draft for them to judge.
+  build is a draft for them to judge. STLs for the viewer are fine in build rounds
+  (`viewer/README.md`): the person turns the model with them, and nothing is printed from them.
 - BASIC-6. **Do only the work the change needs.** Speed matters. If a run didn't touch a part or a
   sketch, don't recapture its pictures or re-export its STL. Rebuild the whole design only when an
   edit in place can't do it (rule FUSION-31). Say in the status line what was skipped, so the person

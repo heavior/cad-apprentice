@@ -45,6 +45,8 @@ private about your design.
   [fusion/tests/README.md](fusion/tests/README.md). They run in throwaway designs.
 - **3MF tools:** `python3 3dprinting/tests/run_tests.py`, as
   [3dprinting/3mf-test-scenarios.md](3dprinting/3mf-test-scenarios.md) says.
+- **Viewer:** in `viewer/`, `python3 -m unittest test_serve` and the browser tests, as
+  [viewer/README.md](viewer/README.md#files) says.
 
 ## If an AI agent makes the change
 

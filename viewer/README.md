@@ -1,0 +1,257 @@
+# The viewer
+
+A page in the browser that shows a project's parts in 3D. The person turns the model around, takes
+a picture, draws on it and saves a note. The agent is woken by the note, reads it and changes the
+model. The page reloads the parts on its own when their files change.
+
+```text
+agent: STLs, STEPs + view.json ──► serve.py ──► page (asks for scene.json every 2 s, loads changed files)
+                                            │ person draws, clicks Done
+agent ◄── serve.py --next-note ◄── notes/ ◄─┘ POST /notes: .png + .svg + .json
+```
+
+```bash
+python3 viewer/serve.py PROJECT_DIR
+```
+
+It prints the address (`http://127.0.0.1:8770/`, or the next free port). Open it in the browser,
+or in the agent app's panel (below).
+The server listens on this computer only. In the project it reads only `view.json`, `.stl`,
+`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`. It stops after an hour
+with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
+three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), so
+the page loads nothing from the internet and works offline. So does the STEP reader (below). When
+there are no parts or `view.json` is wrong, the server doesn't start and prints why.
+
+## In the agent app's panel
+
+The page can show in a panel beside the chat instead of the browser, so the person sees each
+round next to the agent's message. Each agent app does it its own way; the skill tells the agent
+which to use (`skills/cad-apprentice/SKILL.md`, "Show the design in the viewer").
+
+- **Apps that start servers from `.claude/launch.json`** (the Claude desktop app's preview pane):
+  `python3 viewer/serve.py PROJECT_DIR --launch-json FOLDER` adds an entry named
+  `cad-apprentice viewer` to `FOLDER/.claude/launch.json`, keeping the other entries. The app then
+  starts the server and opens the page in its pane. It may move the server to a free port: the
+  server takes the port from `--port` or from `$PORT`, whichever the app sets. With
+  `--attach URL` the entry only points at a server the agent already started, for when the app
+  can't start it itself. A `launch.json` that isn't valid JSON is left alone. Leave the entry in
+  place after the session: the pane keeps its tab and starts it again by name, and without the
+  entry it says it couldn't start the viewer.
+- **Apps whose agent has a tool to open a page in its own browser panel** (VS Code's
+  `openBrowserPage`, and others): the agent starts the server and opens the address with that tool.
+- **Others:** the agent opens the address in the person's browser.
+
+No app we checked lets a plugin declare a panel on its own, so the entry goes into the folder the
+agent works in. MCP Apps, the shared way for an MCP server to show a page inside a chat, can't
+point at a local server yet: the page has to come from the MCP server itself.
+
+Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sample with
+`python3 viewer/make_sample.py viewer/sample`.
+
+## What the person can do
+
+- **Turn:** drag. The model turns about the point under the mouse.
+- **Pan:** right drag, middle drag or shift drag.
+- **Zoom:** the wheel or a trackpad pinch, toward the mouse.
+- **Views:** the box at the bottom right. Click a face, edge or corner of the cube; the face, edge
+  or corner under the mouse lights up first. **Fit** (or F) fits the shown parts, **ISO** (or I) looks from the
+  front right corner, above.
+- **Keep Z up:** a checkbox in the same box, off at the start. When on, Z points up on the screen at
+  every moment, while dragging and with the 3D mouse.
+- **Parts:** the list at the top left follows the project's tree; the arrow by the title folds it.
+  The eye next to each part or group switches it from shown to see-through to hidden. Hovering a
+  part names it.
+- **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
+  always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
+  from 1 m, then km from 1 km: the view zooms out to about 20 km.
+- **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
+  box is green when it works; click it to see what is wrong when it isn't. See below.
+- **Add comments:** the pencil above the scale. Opens the drawing tools in a bar over the top; the
+  marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
+  box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z / Ctrl+Z.
+  - Any tool changes marks already drawn, as in the Mac's own Markup: press on a mark to pick it,
+    drag it, pull its handles. With a drawing tool a box or ellipse is grabbed by its line, so you
+    can still draw inside it. Double-click a text to retype it; Delete removes the picked mark. A
+    new color or width goes to the picked mark. A double-click elsewhere lets go of it.
+  - **Crop** draws a box, or drags the one already there by its body or corners; a 3 × 3 grid shows
+    while it changes. Double-click when done: it goes back to the tool you had.
+  - Until the first mark the view still moves: the wheel, a right drag, a drag on empty space with
+    Select, the cube, Fit, ISO, F, I and the 3D mouse. A crop doesn't count. The first mark locks
+    the view from the moment it starts, and so does a text being typed: the cube and its buttons
+    grey out, and trying to move the view makes Cancel and Done glow while the bar says what to do.
+    A click on the grey box, or a click or drag on empty space with Select, shows the same words
+    next to the pointer. Undo every mark and it moves again; once it has moved, undo no longer
+    brings back marks drawn before, since they would point at the wrong spot. Parts can be hidden
+    and shown all along.
+  - Once locked, the wheel zooms the picture, right drag pans it, **Fit** (or 0) shows it whole.
+  - The note keeps the camera, the parts shown and the marks as they are at the click on Done, and
+    the picture as it was when the view locked. A window resized after that changes nothing in it.
+  - **Done** saves the note and copies its picture to the clipboard. A panel that doesn't let the
+    page use the clipboard (the Claude desktop app's pane) gets the note saved anyway, and the page
+    says the copy failed; the agent reads the note from `notes/` either way. **Cancel** leaves without
+    saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
+    something is drawn or cropped.
+
+## What the agent writes: view.json
+
+`PROJECT_DIR/view.json` names the parts and how they nest. Paths are relative to the project.
+
+```json
+{
+  "title": "Bracket, round 3",
+  "parts": [
+    { "name": "Base", "stl": "stl/base.stl", "color": "#b9bec4" },
+    { "name": "Arm", "children": [
+      { "name": "Bar", "stl": "stl/arm/bar.stl" },
+      { "name": "Hook", "stl": "stl/arm/hook.stl", "hidden": true }
+    ]}
+  ],
+  "params": { "arm_length": 50 }
+}
+```
+
+- Each part has a `name` and one of `stl`, `step` or `children`; a group needs at least one part.
+- `color` is optional; parts without one get colors in turn. A STEP part keeps the colors in its
+  file unless it has one.
+- `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
+  `"turn": [x, y, z]` in degrees. It turns about the origin, about x, then y, then z, and then
+  moves by `at`. A group's move carries its parts, and a part's own comes on top. Use them when a
+  file sits away from the others, as a board from KiCad does (below).
+- `hidden: true` starts a part, or a whole group, hidden.
+- `params` (optional) are the design's key values. The page doesn't show them; each note carries
+  them, so you know which version the person drew on.
+
+With no `view.json` the server lists `PROJECT_DIR/stl/`. The files at the top start shown. Each
+subfolder is a group that starts hidden, since subfolders often hold other sizes of the same parts.
+A file at the top over 50 MB starts hidden too, with its size in the list: a big file takes a moment
+to load.
+
+### STEP files
+
+A `step` part (`.step` or `.stp`) shows as a group of the parts inside the file, named by their
+reference, such as `U1 · SOIC-8`. Parts placed more than once (R1, R2, R3…) go in a group named for
+their model, folded at the start. Each part keeps the colors in the file, face by face.
+
+The page reads the file itself, in the background, with
+[occt-import-js](https://github.com/kovacsv/occt-import-js) (`occt/`, below). The file stays one
+row with "reading STEP…" until it's read. That takes a while: a 200-part board took about 8 s, a
+950-part board about 15 s (on an M1 Max, in Node). A file that changes is read again; until
+then the old parts stay. Moving a part with `at` or `turn` reads nothing again.
+
+**Boards from KiCad.** KiCad puts the board at its place on the drawing sheet, often 100 mm or
+more from the origin. Either export from the board's own origin:
+
+```bash
+kicad-cli pcb export step --subst-models --drill-origin -o board.step board.kicad_pcb
+```
+
+(`--grid-origin` or `--user-origin 25x25mm` work too), or move it in `view.json` with `at`.
+`--subst-models` swaps in a STEP model for each footprint that only has a VRML one. KiCad 9.0.3
+was used for the tests. The board's top is at z = 0, so a board sitting on a part 6 mm high needs
+`"at": [x, y, 7.6]` for a 1.6 mm board.
+
+When `view.json` goes wrong while the server runs, the page shows why, and so does
+`GET /scene.json`. The page waits until
+it reads the same file twice in a row before it reloads, so it doesn't catch a file half-written.
+
+## What the agent reads: notes/
+
+Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
+`2026-12-08_123612`:
+
+- `.json`: read this first. It holds:
+  - the camera (where it looked from, in words and numbers);
+  - the scale (`mm_per_px`);
+  - which parts were shown, see-through or hidden;
+  - `params`;
+  - the version of each file on screen;
+  - each mark: its type, color, place in pixels, its text (the person's words are in the text
+    marks), and `on`, the part and the point in mm that the mark points at (`null` when it points
+    at empty space). A mark whose point is outside the crop has `clipped: true`; a mark wholly
+    outside the crop is left out;
+  - the crop, when there is one.
+- `.svg`: the marks alone, small. Read it when the JSON isn't enough.
+- `.png`: the picture with the marks. Open it only when you need to see the model.
+
+To be woken by notes, run this in a background shell after opening the viewer:
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --next-note
+```
+
+It starts no server. It waits for notes you haven't had yet, prints their paths and exits, which
+wakes you. Read them, act, and run it again. Notes saved while it wasn't running come out next
+time; the notes already there when the server first started count as already handed out (the list
+is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
+within an hour (`--wait MINUTES`): run it again then too. The server also prints each new note.
+
+## The 3D mouse
+
+The page talks to the 3Dconnexion driver (3DxWare) through 3Dconnexion's own browser library,
+3DconnexionJS. Its license keeps its source confidential, so it isn't in this repo. It comes
+under 3Dconnexion's SDK license (`LicenseAgreementSDK.txt` in the package), which the person
+accepts by using it, so install it only on their yes. One command does it, on macOS, Linux or
+Windows:
+
+```bash
+python3 viewer/serve.py --add-3d-mouse
+```
+
+It downloads version 0.8.1 from npm, the public store of JavaScript libraries, checks it against
+the checksum npm published for that version (written into `serve.py`), and unpacks it into a
+folder outside the kit, since an update replaces the kit's folder. A download that doesn't match
+installs nothing. An open viewer picks the library up within a few seconds, with no reload.
+
+**Who asks.** When the server starts in a project with a 3D mouse plugged in and no library, it
+prints a line saying so, once per project, and the agent asks the person whether to install it.
+The page says the same thing in the dot's note, which opens by itself once per project. Someone
+with no 3D mouse never hears about it.
+
+`--lib-folder` prints the folder for this computer: `~/Library/Application Support/cad-apprentice/viewer/vendor`
+on macOS, `~/.local/share/cad-apprentice/viewer/vendor` on Linux (or under `$XDG_DATA_HOME`),
+`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows. The server looks there first, then in
+`viewer/vendor/` (git-ignored), for someone working on the viewer itself. The library can't ship
+with the kit: its license lets you hand it on only in object code form and keeps its source
+confidential, and a JavaScript file is its source.
+
+Without it, the page works and the dot asks the person to have their agent add it. The driver
+must be running. Tested with 3DxWare 10.8.14 for macOS (its NLServer is 1.5.1). On Linux,
+3Dconnexion's newest driver is 3DxWare 1.8.0 from 2014, and nothing says it can talk to a web
+page, so the 3D mouse likely doesn't work there (not tested).
+
+The "3D mouse" dot shows only when one is plugged in. 3Dconnexion's library can't tell, so the
+server looks at the USB and Bluetooth devices every few seconds (on macOS and Linux). Someone with no 3D mouse never sees it, and pulling the receiver out hides it. On
+Windows the server can't tell, so the dot shows only once the driver connects. With a wireless
+receiver plugged in, a 3D mouse that's switched off still counts as there.
+
+Each state leads with what to do: install or update the driver, restart the computer, or ask the
+agent for the library. No library, no driver and an out-of-date driver open their note on their own, once per
+project (an old driver once per version); after that the dot waits for a click. The server keeps
+what was shown in the project's `notes/.told.json`.
+Driver versions and reasons go to the browser's console, not the note.
+
+When the view moves wrong with the 3D mouse, `viewer.nav.log` in the browser's console holds the
+last 300 moves the library asked for.
+
+3Dconnexion's credit line is in the kit's README, under
+[License and notices](../README.md#license-and-notices).
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `serve.py` | The server: page, parts list, part files, notes |
+| `test_serve.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve` |
+| `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The 3D mouse tests skip when its library isn't there |
+| `index.html` | The page and its styles |
+| `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
+| `view3d.js` | The 3D view, the camera and the mouse controls |
+| `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn` |
+| `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
+| `cube.js` | The view cube |
+| `annotate.js` | The drawing tools |
+| `spacemouse.js` | The 3D mouse |
+| `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |
+| `occt/` | occt-import-js 0.0.23, LGPL-2.1, shipped unchanged; its README says where its source is and how to swap in your own build |
+| `make_sample.py` | Builds `sample/`; also writes a small STEP board for the tests |

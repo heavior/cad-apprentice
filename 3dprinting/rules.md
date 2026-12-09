@@ -16,8 +16,8 @@ win and the map of rule IDs are in [rules.md](../rules.md).
 ## The job
 
 - BAMBU-2. **First, the person sees the design** (rule BASIC-5). Unless they say otherwise, show them
-  the finished design (pictures from the CAD tool) and wait for their OK before any STL, `.3mf` or
-  test-print offer. That holds after every design change too, not only the first one. Both `.3mf`
+  the finished design (pictures from the CAD tool) and wait for their OK before any STL for printing,
+  `.3mf` or test-print offer. STLs the viewer showed during build rounds don't count. That holds after every design change too, not only the first one. Both `.3mf`
   scripts refuse to run without `--approved "<their words>"`: their OK on the design as it is now, or
   their words saying to skip the look.
 
@@ -27,7 +27,7 @@ Then rules BAMBU-3–7, in order:
   (like a stand-in for a bought part) and preview copies (a second copy placed only for the
   picture). Print one of each unique part, and write down how many the person needs of each.
 - BAMBU-4. **Export each part as its own STL,** named after the part (`frame.stl`), in the project's
-  `stl/` folder. One body per STL. A multicolor part gets one STL per color, holding all the
+  `stl/` folder. Empty it first: STLs left from the viewer may be from parts that are gone. One body per STL. A multicolor part gets one STL per color, holding all the
   bodies of that color. Export with the library's `write_stl`, which always uses Fusion's
   High mesh refinement; the code check stops any other way.
 - BAMBU-5. **Give each part a filament, by its job or its color.** Examples:

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>viewer</title>
+<script type="importmap">
+{ "imports": {
+  "three": "./three/three.module.min.js",
+  "three/addons/": "./three/addons/"
+} }
+</script>
+<style>
+  :root { --ink: #2b3138; --soft: #6b747d; --line: #d5dade; --panel: rgba(255,255,255,.92); --accent: #1971c2; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.35 system-ui, -apple-system, sans-serif; color: var(--ink); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  #stage { position: fixed; inset: 0; background: #fff; }
+  #stage > canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .card { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+
+  /* the parts, top left */
+  #panel { top: 12px; left: 12px; width: 260px; max-height: calc(100% - 140px); overflow: auto; padding: 6px 8px; }
+  #head { display: flex; align-items: center; gap: 2px; }
+  #title { font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #parts { margin-top: 4px; }
+  .row { display: flex; align-items: center; gap: 3px; padding: 1px 2px 1px 0; border-radius: 5px; white-space: nowrap; }
+  .row:hover { background: #f1f3f5; }
+  .fold { width: 14px; border: 0; background: none; padding: 0; color: var(--soft); flex: none; }
+  .eye { width: 24px; height: 22px; border: 0; background: none; padding: 2px; border-radius: 4px; flex: none; color: var(--ink); }
+  .eye:hover { background: #e3e7eb; }
+  .eye svg { width: 20px; height: 18px; display: block; }
+  .eye.hidden, .eye.mixed { color: var(--soft); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .name { overflow: hidden; text-overflow: ellipsis; }
+  .name.hidden { color: var(--soft); }
+  .name.ghost { font-style: italic; }
+  .note { color: var(--soft); font-size: 11px; }
+  .bad { color: #fff; background: #e03131; border-radius: 8px; padding: 0 6px; font-weight: 700; cursor: help; }
+
+  /* the orientation box, bottom right: the cube, quick views, Keep Z up, the 3D mouse */
+  #cubebox { right: 12px; bottom: 12px; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; width: 158px; }
+  #cube { width: 140px; height: 140px; display: block; align-self: center; }
+  .views { display: flex; gap: 4px; }
+  .views button { flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 5px; padding: 2px 0; }
+  .views button:hover { border-color: var(--accent); color: var(--accent); }
+  #cubebox label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 600; }
+  .primary:disabled { opacity: .5; }
+  .plain { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  .dot { width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; padding: 0; }
+  .dot::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #adb5bd; }
+  .dot.ok::after { background: #2f9e44; }
+  .dot.warn::after { background: #f08c00; }
+  .dot.wait::after { background: #adb5bd; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+  #mouse { display: flex; align-items: center; gap: 2px; color: var(--soft); margin-left: -4px; cursor: pointer; }
+  #mouse[hidden] { display: none; }
+  #mouse-pop { position: absolute; right: 0; bottom: calc(100% + 8px); width: 360px; padding: 4px 12px; }
+  #mouse-pop p { margin: 8px 0; }
+  #mouse-pop p.ok::before { content: '✓ '; color: #2f9e44; font-weight: 700; }
+  #mouse-pop p.fix::before { content: '! '; color: #e03131; font-weight: 700; }
+  #mouse-pop a { color: var(--accent); }
+
+  /* bottom left: the comments button over the scale */
+  #corner { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  #corner .card { position: static; }
+  #scale { padding: 5px 10px 6px; }
+  #bar-len { font-weight: 600; }
+  #bar-len span { color: var(--soft); font-weight: 400; }
+  #bar { height: 8px; border: 2px solid var(--ink); border-top: 0; margin-top: 2px; }
+  #shot { display: flex; align-items: center; gap: 6px; }
+  #shot svg { width: 16px; height: 16px; }
+
+  #banner { top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #fff4e6; border-color: #f08c00; max-width: 50%; }
+  #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
+  #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
+  [hidden] { display: none !important; }
+
+  /* the picture with its marks */
+  /* the toolbar over the top of the page; the view moves down under it (app.js) */
+  #annotate { position: fixed; top: 0; left: 0; right: 0; outline: none; z-index: 10; }
+  body.commenting #shot { display: none; }
+  /* once there are marks the view is locked: what would move it greys out */
+  #cubebox.locked #cube, #cubebox.locked .views, #cubebox.locked label { opacity: .35; }
+  #cubebox.locked, #cubebox.locked #cube, #cubebox.locked .views button, #cubebox.locked label { cursor: not-allowed; }
+  #cubebox.locked #mouse, #cubebox.locked #mouse * { cursor: pointer; }
+  #cubebox.locked .views button:hover { border-color: var(--line); color: inherit; }
+  .exit { display: flex; gap: 8px; border-radius: 10px; padding: 3px; margin: -3px; transition: box-shadow .25s, background .25s; }
+  .exit.glow { background: rgba(255,212,59,.35); box-shadow: 0 0 0 2px #ffd43b, 0 0 22px 6px rgba(255,212,59,.75); animation: glow 0.9s ease-in-out infinite alternate; }
+  @keyframes glow { from { box-shadow: 0 0 0 2px #ffd43b, 0 0 10px 2px rgba(255,212,59,.5); } }
+  .amsg.lock { color: #ffd43b; }
+  .abubble { position: fixed; z-index: 30; max-width: 260px; padding: 8px 12px; border-radius: 8px; background: #1b2a4a; color: #fff; font-size: 13px; line-height: 1.35; box-shadow: 0 0 0 2px #ffd43b, 0 6px 18px rgba(0,0,0,.3); pointer-events: none; }
+  /* the toolbar is navy so it stands out from the light picture; its own text colors are set here */
+  .abar { --ink: #fff; --soft: #b4c2da; --line: #34466b; color: var(--ink); background: #1b2a4a; border-bottom: 1px solid #34466b; box-shadow: 0 2px 10px rgba(0,0,0,.35); position: relative; z-index: 1; padding: 6px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .arow { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  /* one line, so the bar never changes height and moves the view under a pen */
+  .ahint { color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
+  .group { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+  .tool { display: flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: 6px; padding: 4px 8px; }
+  .tool svg { width: 18px; height: 18px; }
+  .tool.on { border-color: #fff; background: #fff; color: #1b2a4a; }
+  .tool:hover:not(.on) { background: rgba(255,255,255,.12); }
+  .abar .plain { background: none; color: #fff; border-color: #8a9bbb; }
+  .abar .plain:hover { background: rgba(255,255,255,.12); }
+  .abar .primary { background: #339af0; }
+  .color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+  .color.on { box-shadow: 0 0 0 2px var(--ink); }
+  .color.custom { background: radial-gradient(circle, var(--picked, transparent) 52%, transparent 54%),
+    conic-gradient(#e03131, #f08c00, #fab005, #2f9e44, #1098ad, #1971c2, #7048e8, #c2255c, #e03131); }
+  .abar input[type=color] { position: absolute; width: 0; height: 0; opacity: 0; border: 0; padding: 0; }
+  .width { width: 30px; height: 26px; border: 1px solid transparent; background: none; border-radius: 6px; display: grid; place-items: center; }
+  .width span { display: block; width: 18px; background: var(--ink); border-radius: 4px; }
+  .width.on { border-color: #fff; background: #fff; }
+  .width.on span { background: #1b2a4a; }
+  /* the picture and its marks, right over the view and under its cards */
+  .astage { position: absolute; inset: 0; overflow: hidden; touch-action: none; background: #e9ecef; outline: none; }
+  .paper { position: absolute; }
+  .afit { position: absolute; right: 12px; top: 12px; }
+  .paper canvas, .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .paper svg { touch-action: none; }
+  .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; }
+  .amsg { color: #e03131; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  @media (max-width: 860px) { .tool span { display: none; } .ahint { display: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="layer"></div>
+  <div id="panel" class="card">
+    <div id="head"><span id="title">Loading…</span><button id="fold-all" class="fold" title="Fold the list">▾</button></div>
+    <div id="parts"></div>
+  </div>
+  <div id="cubebox" class="card">
+    <canvas id="cube" title="Click a face, an edge or a corner to look from there"></canvas>
+    <div class="views">
+      <button id="fit" title="Fit the shown parts in the view (F)">Fit</button>
+      <button id="iso" title="Look from the front, the right and above (I)">ISO</button>
+    </div>
+    <label title="Keep the model's Z axis pointing up while turning, with the 3D mouse too"><input type="checkbox" id="zup"> Keep Z up</label>
+    <span id="mouse" hidden><button id="mouse-dot" class="dot"></button>3D mouse
+      <div id="mouse-pop" class="card" hidden></div></span>
+  </div>
+  <div id="corner">
+    <button id="shot" class="primary" title="Take a picture of the view and draw on it"><svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Add comments</button>
+    <div id="scale" class="card">
+      <div id="bar-len"></div>
+      <div id="bar"></div>
+    </div>
+  </div>
+  <div id="banner" class="card" hidden></div>
+  <div id="toast" class="card" hidden></div>
+</div>
+<div id="tip" hidden></div>
+<div id="annotate" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

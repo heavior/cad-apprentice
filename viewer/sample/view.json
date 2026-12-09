@@ -1,0 +1,34 @@
+{
+ "title": "Sample: a plate with a post and an arm",
+ "parts": [
+  {
+   "name": "Plate 80 \u00d7 50 \u00d7 6",
+   "stl": "stl/plate.stl",
+   "color": "#b9bec4"
+  },
+  {
+   "name": "Post \u00d816",
+   "stl": "stl/post.stl",
+   "color": "#6f8fb3"
+  },
+  {
+   "name": "Arm",
+   "children": [
+    {
+     "name": "Bar",
+     "stl": "stl/arm/bar.stl",
+     "color": "#d9a441"
+    },
+    {
+     "name": "Hook",
+     "stl": "stl/arm/hook.stl",
+     "color": "#7fa66a"
+    }
+   ]
+  }
+ ],
+ "params": {
+  "post_height": 44,
+  "arm_length": 50
+ }
+}

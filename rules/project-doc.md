@@ -16,6 +16,9 @@ Until a tool writes the document, the agent writes it by hand and keeps it curre
     pictures/                      renders, the ends of ranges, views, slices, the person's sketches
   ```
 
+  With the viewer (`viewer/README.md`) it also holds `stl/`, `view.json` and `notes/`, the person's
+  notes. Keep `notes/` with the project: the notes are part of how the design got its shape.
+
   A demo or a project in another repository may keep pictures and scripts where they already live,
   as long as the README links them.
 - DOC-2. **The README has these sections, in this order:**

@@ -1,0 +1,313 @@
+// The page: puts the view, the parts tree, the cube, the 3D mouse and the notes together, and keeps
+// the parts in step with the project on disk.
+import * as THREE from 'three';
+import { View3D, niceStep } from './view3d.js';
+import { Parts } from './parts.js';
+import { Cube } from './cube.js';
+import { Annotate } from './annotate.js';
+import { startSpaceMouse } from './spacemouse.js';
+
+const $ = (id) => document.getElementById(id);
+const POLL = 2000;                 // ms between looks at the project
+const MAX_PICTURE = 1600;          // px on the picture's long side
+
+const view = new View3D($('stage'));
+const parts = new Parts(view, $('parts'), { changed: fitOnce });
+const cube = new Cube($('cube'), view);
+const notes = new Annotate($('annotate'), $('layer'), {
+  save: saveNote,
+  capture: noteState,
+  nav: { grab: (e, move) => view.grab(e, move), drag: (e) => view.drag(e), letGo: () => view.letGo(), wheel: (e) => view.wheel(e) },
+  lock: lockView,
+  closed: closeComments,
+  decorate: (g) => {     // the saved picture gets the cube and the scale; the screen has its own
+    const k = notes.W / view.width;      // picture px per screen px, as when the picture was taken
+    cube.frame(true);
+    const [x, y, w, h] = view.locked ? cubeAt : cubeOnView();    // where it was when the picture was taken
+    g.drawImage($('cube'), x * k, y * k, w * k, h * k);
+    paintScaleBar(g, k);
+  },
+});
+const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
+window.viewer = { view, parts, cube, notes, nav };     // for the browser tests and for looking around in the console
+
+const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
+$('zup').onchange = (e) => {
+  if (view.locked) { e.target.checked = view.keepZUp; view.onBlocked(); return; }   // it would turn the view
+  view.keepZUp = e.target.checked;
+};
+$('fit').onclick = () => view.fit();
+$('iso').onclick = () => view.setLook(ISO);
+$('shot').onclick = openComments;
+$('fold-all').onclick = () => {
+  const open = $('parts').hidden;
+  $('parts').hidden = !open;
+  $('fold-all').textContent = open ? '▾' : '▸';
+  $('fold-all').title = open ? 'Fold the list' : 'Open the list';
+};
+addEventListener('keydown', (e) => {
+  // Not while typing; a ticked checkbox keeps the focus, and the keys still work then. While
+  // commenting too, until the first mark locks the view.
+  if (e.metaKey || e.ctrlKey || e.target.closest('textarea, [contenteditable], input:not([type=checkbox])')) return;
+  if (e.key === 'f' || e.key === 'F') view.fit();
+  if (e.key === 'i' || e.key === 'I') view.setLook(ISO);
+});
+
+const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+// A length in mm, said in mm, m or km, whichever reads shortest.
+const length = (v) => {
+  const [n, unit] = v >= 1e6 ? [v / 1e6, 'km'] : v >= 1000 ? [v / 1000, 'm'] : [v, 'mm'];
+  return `${n >= 100 ? Math.round(n) : +n.toPrecision(3)} ${unit}`;
+};
+const vec = (v, d = 2) => v.toArray().map((x) => round(x, d));
+
+// ----- the project on disk -----
+// The page asks for the parts every 2 s and takes a change once it reads the same twice, so a file
+// still being written doesn't get loaded half done. No reloads while commenting: the marks go on
+// these parts (hiding and showing them still works).
+// params aren't shown: they go into each note, so the agent knows which values the picture shows.
+let title = '', params = {}, applied = null, pending = null, fitted = false;
+
+async function poll() {
+  if (!notes.isOpen) {
+    try {
+      const r = await fetch('scene.json', { cache: 'no-store' });
+      const text = await r.text();
+      if (notes.isOpen) { /* a picture opened meanwhile: take it next time */ }
+      else if (!r.ok) {
+        let why = r.status;
+        try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
+        banner(`The project can't be shown: ${why}. Showing the last good one.`);
+      } else {
+        banner('');
+        if (text === applied) pending = null;
+        else if (applied === null || text === pending) apply(text);
+        else pending = text;
+      }
+    } catch {
+      banner('The viewer\'s server has stopped. Start it again and this page picks up where it was.');
+    }
+  }
+  setTimeout(poll, POLL);
+}
+
+function apply(text) {
+  const data = JSON.parse(text);
+  applied = text;
+  pending = null;
+  title = data.title;
+  params = data.params ?? {};
+  document.title = `${title} · viewer`;
+  $('title').textContent = title;
+  $('title').title = title;
+  parts.apply(data);
+}
+
+// Fits the view to the parts once, when the first ones have loaded.
+function fitOnce() {
+  if (fitted || view.bounds.isEmpty() || [...parts.leaves.values()].some((l) => l.loading)) return;
+  view.fit(false);
+  fitted = true;
+}
+
+function banner(text) {
+  $('banner').textContent = text;
+  $('banner').hidden = !text;
+}
+
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => { t.hidden = true; }, 12000);
+}
+
+// ----- the scale bar -----
+function scale() {
+  const k = view.mmPerPx();
+  const len = niceStep(80 * k);
+  return { len, px: len / k, grid: view.grid ? ` · grid ${length(view.gridStep)}` : '' };
+}
+
+let shownScale = '';
+function drawScaleBar() {
+  const s = scale();
+  const key = `${s.len}|${s.px.toFixed(1)}|${s.grid}`;
+  if (key === shownScale) return;
+  shownScale = key;
+  $('bar').style.width = `${s.px}px`;
+  $('bar-len').replaceChildren(length(s.len), Object.assign(document.createElement('span'), { textContent: s.grid }));
+}
+
+// The same bar, painted into a picture (k = picture px per screen px).
+function paintScaleBar(g, k) {
+  const s = scale(), x = 16 * k, y = g.canvas.height - 16 * k;
+  const text = length(s.len) + s.grid;
+  g.font = `600 ${12 * k}px Helvetica, Arial, sans-serif`;
+  const w = Math.max(s.px * k, g.measureText(text).width);
+  g.fillStyle = 'rgba(255,255,255,.85)';
+  g.fillRect(x - 6 * k, y - 30 * k, w + 12 * k, 36 * k);
+  g.fillStyle = '#2b3138';
+  g.fillText(text, x, y - 14 * k);
+  g.fillRect(x, y - 8 * k, s.px * k, 2 * k);
+  g.fillRect(x, y - 12 * k, 2 * k, 8 * k);
+  g.fillRect(x + s.px * k - 2 * k, y - 12 * k, 2 * k, 8 * k);
+}
+
+// ----- the part's name under the mouse -----
+const tip = $('tip');
+let tipAt = null;
+view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt) tip.hidden = true; });
+view.canvas.addEventListener('pointerleave', () => { tipAt = null; tip.hidden = true; });
+function drawTip() {
+  if (!tipAt) return;
+  const e = tipAt;
+  tipAt = null;
+  const r = view.canvas.getBoundingClientRect();
+  const h = view.hit(e.clientX - r.left, e.clientY - r.top);
+  tip.hidden = !h;
+  if (!h) return;
+  tip.textContent = h.leaf.path;
+  tip.style.left = `${e.clientX + 14}px`;
+  tip.style.top = `${e.clientY + 14}px`;
+}
+
+// ----- comments -----
+// "Add comments" puts the toolbar over the top and a layer for the marks over the view. The picture
+// under the marks is the view itself, painted in each time it draws, so the view can still move
+// until the first mark, and parts can be hidden or shown all along. The camera, the parts and the
+// picture are taken at Done.
+
+// Which way the view looks, in words, from the direction toward the person.
+function looking(b) {
+  const side = [b.y < -0.35 ? 'front' : b.y > 0.35 ? 'back' : '', b.x > 0.35 ? 'right' : b.x < -0.35 ? 'left' : ''].filter(Boolean).join('-');
+  const height = b.z > 0.35 ? 'above' : b.z < -0.35 ? 'below' : '';
+  return `from ${[side, height].filter(Boolean).join(', ') || 'the side'}`;
+}
+
+// The view moves down under the toolbar, keeping its scale and its place on screen: nothing jumps.
+let barPx = 0;
+function setBar(px) {
+  if (px === barPx || view.locked) return;
+  const k = view.mmPerPx();
+  view.target.addScaledVector(view.up(), -((px - barPx) / 2) * k);   // the middle moves down by half the bar
+  barPx = px;
+  $('stage').style.top = `${px}px`;
+  view.resize();
+  view.half = (k * view.height) / 2;
+}
+new ResizeObserver(() => { if (notes.isOpen) setBar($('annotate').offsetHeight); }).observe($('annotate'));
+
+function openComments() {
+  if (notes.isOpen) return;
+  document.body.classList.add('commenting');
+  tip.hidden = true;
+  notes.open((x, y) => {
+    const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
+    return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
+  });
+  setBar($('annotate').offsetHeight);
+  paintPicture(true);
+}
+
+function closeComments() {
+  document.body.classList.remove('commenting');
+  setBar(0);
+}
+
+// The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the
+// box but not the picture.
+let cubeAt = null;
+function cubeOnView() {
+  const at = view.canvas.getBoundingClientRect(), c = $('cube').getBoundingClientRect();
+  return [c.left - at.left, c.top - at.top, c.width, c.height];
+}
+
+function lockView(locked) {
+  if (locked) cubeAt = cubeOnView();
+  view.locked = locked;
+  view.stopLook();             // a turn from the cube stops where the first mark found it
+  view.letGo();
+  $('cubebox').classList.toggle('locked', locked);
+  if (!locked) { view.resize(); setBar($('annotate').offsetHeight); }    // the window may have changed meanwhile
+}
+view.onBlocked = (steady) => notes.nudge(steady);
+// A press anywhere in the greyed view box says why it's grey, right where it landed. (The 3D mouse
+// dot still works.) The cube, Fit, ISO and Keep Z up glow through onBlocked too; once is enough.
+$('cubebox').addEventListener('pointerdown', (e) => {
+  if (view.locked && !e.target.closest('#mouse')) notes.nudge(false, { x: e.clientX, y: e.clientY });
+}, true);
+
+// The picture's pixels per screen px: sharp, but at most MAX_PICTURE on its long side.
+const pictureScale = () => Math.min(devicePixelRatio, MAX_PICTURE / Math.max(view.width, view.height));
+
+// Paints the view into the picture under the marks, at the screen's own pixels. Runs right after
+// the view draws: a WebGL canvas can be copied only in the task it was drawn in.
+function paintPicture(force = false) {
+  if (force) view.frame(performance.now(), true);
+  cube.frame();
+  if (!view.locked) {
+    const k = pictureScale();
+    notes.setSize(Math.round(view.width * k), Math.round(view.height * k));
+  }
+  const img = notes.img, src = view.canvas;
+  if (img.width !== src.width || img.height !== src.height) { img.width = src.width; img.height = src.height; }
+  img.getContext('2d').drawImage(src, 0, 0);
+}
+
+// The camera and the parts as they are when Done is clicked, before the picture is made.
+function noteState() {
+  return {
+    time: new Date().toISOString(),
+    mm_per_px: round(view.mmPerPx() / (notes.W / view.width), 5),
+    camera: {
+      looking: looking(view.back()),
+      position: vec(view.camera.position), target: vec(view.target), up: vec(view.up(), 3),
+      view_height_mm: round(2 * view.half, 2),
+    },
+    parts: parts.states(),
+    geometry: parts.versions(),
+  };
+}
+
+async function saveNote(r, s) {
+  const body = {
+    time: s.time,
+    title,
+    image: { width: r.width, height: r.height, mm_per_px: s.mm_per_px },
+    crop: r.crop,
+    camera: s.camera,
+    parts: s.parts,
+    params,
+    geometry: s.geometry,
+    marks: r.marks,
+    png: r.png,
+    svg: r.svg,
+  };
+  const res = await fetch('notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(answer.error ?? `the server said ${res.status}`);
+  toast(`Note saved: ${answer.saved}. Your agent will pick it up. `
+    + (r.copied ? 'The picture is on the clipboard too.' : 'The picture could not go on the clipboard.'));
+}
+
+// The camera as a string, to tell when the free view moved while commenting.
+let lastCamera = '';
+function cameraMoved() {
+  const c = [...view.camera.position.toArray(), ...view.camera.quaternion.toArray(), view.half].map((x) => x.toFixed(4)).join();
+  if (c !== lastCamera && lastCamera && !view.locked) notes.viewMoved();
+  lastCamera = c;
+}
+
+// ----- each frame -----
+function tick(now) {
+  const drew = view.frame(now);
+  if (notes.isOpen) { if (drew) { paintPicture(); cameraMoved(); } } else cube.frame();
+  drawScaleBar();
+  if (!notes.isOpen) drawTip();
+  requestAnimationFrame(tick);
+}
+
+poll();
+requestAnimationFrame(tick);

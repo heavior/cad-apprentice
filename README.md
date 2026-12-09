@@ -23,6 +23,9 @@ agent's rules start at [rules.md](rules.md), the index.
   your features, parameter values, names and joints.
 - **Version history.** Each iteration is a saved version in Fusion, with a note on what changed. If
   a feature breaks, the design goes back to the last saved version.
+- **A 3D viewer beside the chat.** Turn the model, hide parts and draw notes on it for the agent,
+  in a panel beside the chat when your agent app has one, else in your browser. It shows each new
+  round by itself and works with a 3D mouse ([viewer](viewer/README.md)).
 - **3D printing automation.** The agent makes a 3MF project for your slicer and swaps in the new
   parts after later changes ([3D printing](#3d-printing)).
 
@@ -129,8 +132,11 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    the saved design.
 
 4. **Iterate.** Each run comes with pictures. Reply with what to change, draw your notes right on
-   the picture, or edit the design in Fusion yourself. Each iteration is saved as a new version. The
-   agent exports and prints nothing until you say the design is right.
+   the picture, or edit the design in Fusion yourself. Each iteration is saved as a new version. You
+   can also turn the model in the [viewer](viewer/README.md) and draw your notes on it there. It
+   opens in a panel beside the chat when your agent app has one, else in your browser, and shows
+   each new round by itself. The
+   agent makes no print files and prints nothing until you say the design is right.
 
    If a run fails and the agent doesn't fix it on its own:
 
@@ -226,6 +232,7 @@ the [project README](demos/suspension-bridge/README.md).
 | Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
+| Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
 | Skill files | tell the agent to use the kit for every CAD and Fusion 360 task: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md) |
@@ -329,8 +336,8 @@ shows you what it chose with the next iteration.
 
 ## Prerequisites, permissions and data
 
-The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The one exception is the optional
-design rules server, and only if you connect it. Your agent runs everything below on your Mac, and
+The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exception is the optional
+design rules server, only if you connect it. Your agent runs everything below on your Mac, and
 only for the design you asked for.
 
 **Prerequisites:** a Mac, Autodesk Fusion, `git`, `python3`, and an AI coding agent that can run
@@ -348,6 +355,10 @@ your agent uses its own.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - `osascript`, to bring Fusion to the front when a run needs it there.
+- `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
+  `open` to open its page.
+- On your yes only: `viewer/serve.py --add-3d-mouse`, to install 3Dconnexion's 3D mouse library
+  from npm for the viewer. The agent asks when a 3D mouse is plugged in and the library is missing.
 - Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
@@ -360,7 +371,10 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion, written at setup; `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
-| your project folder | the build script, pictures, STLs and the 3MF project |
+| your project folder | the build script, pictures, STLs and the 3MF project; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
+| `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
+| `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
+| the clipboard | the picture of a note, when you click Done in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
 | your Autodesk cloud | the saved versions of the design the agent works on, saved by Fusion |
 
 **What the runner add-in does.** It runs inside Fusion and watches
@@ -370,7 +384,7 @@ run code in Fusion, so keep both yours.
 
 **What it doesn't do without asking:** edit or save any Fusion design other than the one it is
 building, run a `clean` rebuild (it deletes hand edits in the timeline; old versions stay in the
-history), or export STLs and the 3MF project before you approve the design.
+history), or export STLs for printing and the 3MF project before you approve the design.
 
 **When something fails**
 
@@ -428,6 +442,19 @@ open the 3D print project. cad-apprentice is independent of their makers, who do
 endorse it. Their names belong to their owners. The 3D print template
 (`3dprinting/template_3mf/`) holds printer, print and filament settings saved by Bambu Studio,
 with Bambu Lab's profile names.
+
+The viewer ships with [three.js](https://threejs.org/) 0.170.0 (MIT License), in `viewer/three/`
+with its license. It reads STEP files with
+[occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, built on
+[Open CASCADE Technology](https://dev.opencascade.org/) (OCCT), both under the GNU Lesser General
+Public License 2.1. They ship unchanged in `viewer/occt/`, as separate
+files you can replace with your own build, with their licenses and a link to their source
+([viewer/occt/README.md](viewer/occt/README.md)). The rest of the kit stays under the MIT License. Its 3D
+mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in the kit: your agent fetches it only
+on your yes, under 3Dconnexion's SDK license (see the
+[viewer's README](viewer/README.md#the-3d-mouse)): 3D input device development tools and related
+technology are provided under license from 3Dconnexion. © 3Dconnexion 1992 - 2025. All rights
+reserved.
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse
 this project. Other names are the trademarks of their owners.

@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""The viewer's server: shows a project's parts in the browser and saves the person's notes.
+
+    python3 serve.py PROJECT_DIR [--port 8770]
+    python3 serve.py PROJECT_DIR --launch-json FOLDER [--attach URL]
+    python3 serve.py PROJECT_DIR --next-note [--wait 60]
+    python3 serve.py --add-3d-mouse
+
+Serves the viewer page, the parts list (PROJECT_DIR/view.json, or the STL and STEP files in
+PROJECT_DIR/stl/), the model files, and whether a 3D mouse is plugged in (/mouse.json), so the page says nothing about
+3D mice to someone who has none. Saves each picture the person takes into PROJECT_DIR/notes/ as a PNG, an SVG of
+the marks and a JSON, and prints the JSON's path. Keeps which messages the page has opened by
+itself in notes/.told.json (/told.json, POST /told), so each opens once per project, not on every visit.
+
+--next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
+exits, so an agent that runs it in the background is woken by each new note. The first time, the
+notes already there count as had. It exits with 1 if none comes within --wait minutes.
+
+--launch-json declares the viewer for an agent app's own browser panel that starts servers from
+FOLDER/.claude/launch.json (the Claude desktop app's preview pane): it adds or replaces an entry
+named "cad-apprentice viewer" that runs this server for PROJECT_DIR, and keeps the other entries.
+With --attach URL the entry only points at a server already running at URL.
+
+--add-3d-mouse installs 3Dconnexion's library for the 3D mouse, which can't ship with the kit: it
+downloads the pinned version from npm, checks it against npm's checksum and unpacks it into this
+computer's folder for it (--lib-folder). Run it only on the person's yes: it comes under
+3Dconnexion's license. When a 3D mouse is plugged in and the library is missing, the server says so
+when it starts, once per project, for the agent to ask.
+
+Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project and writes only
+into notes/.
+Stops after an hour with no request (--idle). Python's standard library only.
+"""
+import argparse
+import base64
+import binascii
+import hashlib
+import io
+import json
+import math
+import os
+import platform
+import plistlib
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import threading
+import time
+try:
+    import fcntl                      # locks notes/.had; not on Windows, where one watcher is assumed
+except ImportError:
+    fcntl = None
+from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+HERE = Path(__file__).resolve().parent
+
+
+def data_folder(system=None, env=None):
+    """This computer's folder for the viewer's own files, outside the kit (an update replaces the
+    kit's folder): macOS ~/Library/Application Support, Linux $XDG_DATA_HOME or ~/.local/share,
+    Windows %LOCALAPPDATA%."""
+    system, env = system or platform.system(), os.environ if env is None else env
+    if system == 'Darwin':
+        base = Path.home() / 'Library' / 'Application Support'
+    elif system == 'Windows':
+        base = Path(env.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+    else:
+        base = Path(env.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
+    return base / 'cad-apprentice' / 'viewer'
+
+
+# 3Dconnexion's library: there first, then viewer/vendor/ for someone working on the viewer.
+LIBS = (data_folder() / 'vendor', HERE / 'vendor')
+LIB_FILE = '3dconnexionjs/build/3dconnexion.module.min.js'
+# The version --add-3d-mouse installs, and the checksum npm published for it ("integrity").
+LIB_VERSION = '0.8.1'
+LIB_URL = 'https://registry.npmjs.org/@3dconnexion/3dconnexionjs/-/3dconnexionjs-%s.tgz' % LIB_VERSION
+LIB_SHA512 = 'cQ3eCbIH9u1V9sFA+y+2ZmQzYddMC5oSOUKkWqETqfFFbFXtsesazTZ92tkWxJVndhMTumkGvMW7IyWJ1op59g=='
+MAX_NOTE = 40 * 1024 * 1024          # one note, PNG included
+MAX_TOLD = 4096                      # one POST /told
+PNG_START = 'data:image/png;base64,'
+BIG_STL = 50 * 1024 * 1024           # in the stl/ fallback, a file this big starts hidden
+MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp': ('step', 'model/step')}
+PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
+    'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js',
+    'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'occt/occt-import-js.js', 'occt/occt-import-js.wasm')}}
+
+
+# A 3D mouse: 3Dconnexion's own vendor ID, or a name from the years they sold under Logitech's (046d).
+MOUSE_VENDOR = 0x256f
+MOUSE_NAME = re.compile(r'3dconnexion|space ?(mouse|navigator|pilot|explorer|ball|traveller|traveler)', re.I)
+_mouse = {'at': -10.0, 'found': None}
+
+
+def is_mouse(vendor, name):
+    """The driver adds devices of its own ("3Dconnexion Virtual Mouse") even with no 3D mouse in."""
+    return 'virtual' not in name.lower() and (vendor == MOUSE_VENDOR or bool(MOUSE_NAME.search(name)))
+
+
+def find_mouse():
+    """True when a 3D mouse (or its wireless receiver) is plugged in, False when none is, None when
+    this computer can't tell (Windows, or the look failed)."""
+    try:
+        if platform.system() == 'Darwin':
+            out = subprocess.run(['ioreg', '-r', '-c', 'IOHIDDevice', '-a'], capture_output=True, timeout=5).stdout
+            # Only real ones have a Transport (USB, Bluetooth); the driver's own devices have none.
+            return any(d.get('Transport') and is_mouse(d.get('VendorID'), str(d.get('Product', '')))
+                       for d in (plistlib.loads(out) if out.strip() else []))
+        if platform.system() == 'Linux':
+            text = Path('/proc/bus/input/devices').read_text()
+            return any(is_mouse(int(m.group(1), 16), m.group(2))
+                       for m in re.finditer(r'Vendor=([0-9a-f]{4}).*\nN: Name="([^"]*)"', text))
+    except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException):
+        pass
+    return None
+
+
+def lib_installed():
+    return any((lib / LIB_FILE).is_file() for lib in LIBS)
+
+
+def download(url):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            return r.read()
+    except OSError as e:
+        # python.org's Python on macOS may have no certificates until its "Install Certificates"
+        # runs; curl uses the system's. The checksum checks the file either way.
+        if shutil.which('curl') is None:
+            raise
+        out = subprocess.run(['curl', '-fsSL', '--max-time', '120', url], capture_output=True)
+        if out.returncode:
+            raise OSError('could not download %s: %s' % (url, e)) from None
+        return out.stdout
+
+
+def add_mouse_lib(folder=None, fetch=download):
+    """Installs 3Dconnexion's library into folder (this computer's, LIBS[0], by default) and
+    returns where it went. Nothing is installed unless the download matches LIB_SHA512."""
+    dest = Path(folder or LIBS[0]) / '3dconnexionjs'
+    data = fetch(LIB_URL)
+    if base64.b64encode(hashlib.sha512(data).digest()).decode() != LIB_SHA512:
+        raise BadInput("the download doesn't match npm's checksum for 3DconnexionJS %s; nothing installed" % LIB_VERSION)
+    part = dest.with_name('3dconnexionjs.part')
+    shutil.rmtree(part, ignore_errors=True)
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
+        for m in tar.getmembers():            # only plain files under package/, never ../ or links
+            parts = m.name.split('/')
+            if not m.isfile() or parts[0] != 'package' or len(parts) < 2 or any(p in ('', '.', '..') for p in parts[1:]):
+                continue
+            out = part.joinpath(*parts[1:])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(tar.extractfile(m).read())
+    if not (part / LIB_FILE.split('/', 1)[1]).is_file():
+        shutil.rmtree(part, ignore_errors=True)
+        raise BadInput('the package has no %s; nothing installed' % LIB_FILE)
+    shutil.rmtree(dest, ignore_errors=True)
+    part.rename(dest)
+    return dest
+
+
+def mouse_hint(project):
+    """The line the server prints when it starts if a 3D mouse is plugged in but the library is
+    missing: once per project (notes/.told.json), so the agent asks the person once."""
+    if lib_installed() or mouse_found() is not True or read_told(project).get('agent-3dmouse-library'):
+        return None
+    add_told(project, b'{"agent-3dmouse-library": "yes"}')
+    return ("3D mouse: one is plugged in, but the viewer can't use it without 3Dconnexion's library. "
+            "Ask the person whether to install it; on their yes, run: python3 %s --add-3d-mouse" % Path(__file__).resolve())
+
+
+def mouse_found():
+    """find_mouse(), asked at most once every 2 s: the page asks every 5 s, and from each tab."""
+    if time.monotonic() - _mouse['at'] > 2:
+        _mouse.update(at=time.monotonic(), found=find_mouse())
+    return _mouse['found']
+
+
+class BadInput(Exception):
+    """view.json or a note can't be used; the message says why, for the person and the agent."""
+
+
+def scene(project):
+    """The parts tree. Each part with a file gets "v", which changes when its file changes."""
+    view = project / 'view.json'
+    if view.exists():
+        try:
+            data = json.loads(view.read_text(encoding='utf-8'))
+        except ValueError as e:
+            raise BadInput('view.json is not valid JSON: %s' % e)
+        if not isinstance(data, dict) or not isinstance(data.get('parts'), list) or not data['parts']:
+            raise BadInput('view.json needs a "parts" list with at least one part')
+        if not isinstance(data.get('title', ''), str):
+            raise BadInput('view.json: "title" must be text')
+        if not isinstance(data.get('params', {}), dict):
+            raise BadInput('view.json: "params" must be an object, such as {"width": 40}')
+        check_parts(data['parts'], project, 'parts')
+    else:
+        folder = project / 'stl'
+        if not folder.is_dir():
+            raise BadInput('%s has no view.json and no stl/ folder' % project)
+        data = {'parts': folder_parts(folder, project, top=True)}
+        if not data['parts']:
+            raise BadInput('%s has no STL or STEP files' % folder)
+    data.setdefault('title', project.name)
+    return data
+
+
+def stamp(part, f):
+    """Adds the file's version and size to the part; a missing file gets neither."""
+    try:
+        st = f.stat()
+    except OSError:
+        return part
+    part['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
+    part['size'] = st.st_size
+    return part
+
+
+def check_parts(parts, project, where):
+    for i, p in enumerate(parts):
+        at = '%s[%d]' % (where, i)
+        if not isinstance(p, dict) or not isinstance(p.get('name'), str):
+            raise BadInput('%s needs a "name"' % at)
+        if sum(k in p for k in ('stl', 'step', 'children')) != 1:
+            raise BadInput('%s ("%s") needs one of "stl", "step" or "children"' % (at, p['name']))
+        for k in ('at', 'turn'):
+            v = p.get(k)
+            if v is not None and not (isinstance(v, list) and len(v) == 3 and all(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)):
+                raise BadInput('%s ("%s"): "%s" must be three numbers, such as [0, 0, 5]' % (at, p['name'], k))
+        if 'children' in p:
+            if not isinstance(p['children'], list) or not p['children']:
+                raise BadInput('%s ("%s"): "children" must be a list with at least one part' % (at, p['name']))
+            check_parts(p['children'], project, at + '.children')
+        else:
+            kind = 'stl' if 'stl' in p else 'step'
+            f = project_file(project, p[kind])
+            if f is None or MODELS[f.suffix.lower()][0] != kind:
+                raise BadInput('%s ("%s"): "%s" is not an .%s inside the project' % (
+                    at, p['name'], p[kind], 'stl' if kind == 'stl' else 'step or .stp'))
+            stamp(p, f)
+
+
+def folder_parts(folder, project, top=False):
+    """stl/ as a parts tree, sorted by name. The files at the top are the model and start shown.
+    A subfolder is often other sizes of the same parts, sitting in the same spot, so each one is a
+    group that starts hidden; so does a file too big to load without asking."""
+    parts = []
+    for f in sorted(folder.iterdir(), key=lambda f: f.name.lower()):
+        if f.name.startswith('.'):
+            continue
+        if f.is_dir():
+            children = folder_parts(f, project)
+            if children:
+                parts.append({'name': f.name, 'children': children, 'hidden': True})
+        elif f.suffix.lower() in MODELS:
+            part = stamp({'name': f.stem, MODELS[f.suffix.lower()][0]: f.relative_to(project).as_posix()}, f)
+            if top and part.get('size', 0) > BIG_STL:
+                part['hidden'] = True
+            parts.append(part)
+    return parts
+
+
+def project_file(project, rel):
+    """The .stl, .step or .stp file at rel inside the project, or None for anything else. The check
+    is on the file the name leads to, so a link named .stl can't hand out another file."""
+    if not isinstance(rel, str):
+        return None
+    try:
+        f = (project / rel).resolve()
+    except (ValueError, OSError):      # a null byte in the name, a link loop
+        return None
+    return f if f.suffix.lower() in MODELS and f.is_relative_to(project) else None
+
+
+def save_note(project, body):
+    """Writes the note's PNG, SVG and JSON into notes/ and returns the JSON's path."""
+    try:
+        note = json.loads(body)
+        png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
+            if note.get('png', '').startswith(PNG_START) else None
+        svg = note.pop('svg', '')
+    except (ValueError, binascii.Error, AttributeError) as e:
+        raise BadInput('the note is not readable: %s' % e)
+    if not png or not png.startswith(b'\x89PNG'):
+        raise BadInput('the note has no PNG picture')
+    if not isinstance(svg, str) or not svg.lstrip().startswith('<svg'):
+        raise BadInput('the note has no SVG of the marks')
+    folder = project / 'notes'
+    folder.mkdir(exist_ok=True)
+    base = datetime.now().strftime('%Y-%m-%d_%H%M%S')
+    name, n = base, 1
+    while True:              # 'x' claims the name, so two notes in the same second can't share it
+        try:
+            with open(folder / (name + '.png'), 'xb') as f:
+                f.write(png)
+            break
+        except FileExistsError:
+            n += 1
+            name = '%s_%d' % (base, n)
+    (folder / (name + '.svg')).write_text(svg, encoding='utf-8')
+    note['picture'] = name + '.png'
+    note['marks_svg'] = name + '.svg'
+    # The JSON goes last, written under another name and then renamed, so whoever sees it
+    # (--next-note) sees it whole.
+    part = folder / (name + '.json.part')
+    part.write_text(json.dumps(note, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+    os.replace(part, folder / (name + '.json'))
+    return folder / (name + '.json')
+
+
+_told_lock = threading.Lock()
+
+
+def read_told(project):
+    """The messages the page has opened by itself in this project: {name: value}, both strings."""
+    try:
+        told = json.loads((project / 'notes' / '.told.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return told if isinstance(told, dict) else {}
+
+
+def add_told(project, body):
+    """Adds {name: value} pairs (short strings) to notes/.told.json and returns the whole of it."""
+    try:
+        new = json.loads(body)
+    except ValueError:
+        raise BadInput('not JSON')
+    if not isinstance(new, dict) or not all(isinstance(k, str) and isinstance(v, str) and 0 < len(k) <= 64
+                                            and len(v) <= 64 for k, v in new.items()):
+        raise BadInput('expected {"name": "value"}, short strings')
+    with _told_lock:
+        told = read_told(project)
+        told.update(new)
+        if len(told) > 100:
+            raise BadInput('too many')
+        folder = project / 'notes'
+        folder.mkdir(exist_ok=True)
+        part = folder / '.told.json.part'
+        part.write_text(json.dumps(told, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        os.replace(part, folder / '.told.json')
+    return told
+
+
+def note_files(folder):
+    """The notes' JSONs in folder, oldest first; never .told.json or another hidden file."""
+    return sorted(p for p in folder.glob('*.json') if not p.name.startswith('.'))
+
+
+def start_had(project):
+    """Starts notes/.had, the list of notes handed out, with the notes already there, if it isn't
+    there yet. The server calls it when it starts, so a note saved before the agent's first
+    --next-note still counts as new."""
+    folder = project / 'notes'
+    folder.mkdir(exist_ok=True)
+    had_file = folder / '.had'
+    if not had_file.exists():
+        had_file.write_text(''.join(f.name + '\n' for f in note_files(folder)), encoding='utf-8')
+    return had_file
+
+
+def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
+    """The notes in notes/ not handed out before, oldest first, waiting up to wait_minutes for
+    one. Calls show(path) for each before marking it handed out: if the process dies in between,
+    the note comes again rather than never. .had is read and written under a lock, so two
+    watchers never hand out the same note. Returns [] if none came."""
+    had_file = start_had(project)
+    folder = had_file.parent
+    end = time.monotonic() + wait_minutes * 60
+    while True:
+        with open(had_file, 'r+', encoding='utf-8') as f:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_EX)
+            had = set(f.read().split())
+            new = [p for p in note_files(folder) if p.name not in had]
+            if new:
+                for p in new:
+                    show(p)
+                f.seek(0, os.SEEK_END)
+                f.write(''.join(p.name + '\n' for p in new))
+                return new
+        if time.monotonic() >= end:
+            return []
+        time.sleep(every)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    project = None      # set by make_server
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.wasm': 'application/wasm'}
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(HERE), **kw)
+
+    def ours(self):
+        """Only pages on this server may use it: a site that renames itself to 127.0.0.1 (DNS
+        rebinding) sends its own Host, and another site's request sends its own Origin."""
+        port = self.server.server_address[1]
+        mine = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
+        origin = self.headers.get('Origin')
+        if self.headers.get('Host') not in mine or (origin and urlsplit(origin).netloc not in mine):
+            self.send_error(403, 'Only pages on this server may use it')
+            return False
+        return True
+
+    def setup(self):
+        super().setup()
+        self.server.last_request = time.monotonic()
+
+    def list_directory(self, path):
+        self.send_error(404)     # no folder listings, in vendor/ either
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def send_json(self, code, data):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.ours():
+            return
+        path = posixpath.normpath(unquote(urlsplit(self.path).path))   # /vendor/../x is /x
+        if path == '/scene.json':
+            try:
+                return self.send_json(200, scene(self.project))
+            except (BadInput, OSError) as e:
+                return self.send_json(500, {'error': str(e)})
+        if path == '/mouse.json':
+            return self.send_json(200, {'found': mouse_found(), 'lib': lib_installed()})
+        if path == '/told.json':
+            return self.send_json(200, read_told(self.project))
+        if path.startswith('/project/'):
+            f = project_file(self.project, path[len('/project/'):])
+            if f is None or not f.is_file():
+                return self.send_error(404)
+            data = f.read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', MODELS[f.suffix.lower()][1])
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        # The page's own files and the 3D mouse library; nothing else in this folder.
+        if path.startswith('/vendor/'):
+            return self.send_lib(path[len('/vendor/'):])
+        if path not in PAGE:
+            return self.send_error(404)
+        self.path = '/' + PAGE[path]
+        super().do_GET()
+
+    def send_lib(self, rel):
+        for lib in LIBS:
+            f = (lib / rel).resolve()
+            if f.is_file() and f.is_relative_to(lib.resolve()):
+                data = f.read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Type', self.guess_type(str(f)))
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+        self.send_error(404)
+
+    def do_HEAD(self):
+        self.send_error(405)     # the page never needs it, and the parent's would skip ours()
+
+    def do_POST(self):
+        if not self.ours():
+            return
+        path = urlsplit(self.path).path
+        if path not in ('/notes', '/told'):
+            return self.send_error(404)
+        if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
+            return self.send_error(403, 'Only pages on this server may send notes')
+        # A plain form from another site can't send JSON without asking first, and this server
+        # never answers that question.
+        if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
+            return self.send_error(415, 'Notes are sent as JSON')
+        try:
+            size = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            size = 0
+        if not 0 < size <= (MAX_NOTE if path == '/notes' else MAX_TOLD):
+            return self.send_error(413)
+        if path == '/told':
+            try:
+                return self.send_json(200, add_told(self.project, self.rfile.read(size)))
+            except BadInput as e:
+                return self.send_json(400, {'error': str(e)})
+            except OSError as e:
+                return self.send_json(500, {'error': str(e)})
+        try:
+            f = save_note(self.project, self.rfile.read(size))
+        except (BadInput, OSError) as e:
+            return self.send_json(400, {'error': str(e)})
+        rel = f.relative_to(self.project).as_posix()
+        print('note saved: %s' % f, flush=True)
+        self.send_json(200, {'saved': rel})
+
+    def log_message(self, fmt, *args):
+        pass             # the page asks for the scene every 2 s; logging each would bury the notes
+
+
+LAUNCH_NAME = 'cad-apprentice viewer'
+
+
+def add_launch_entry(folder, project, attach=None):
+    """Adds or replaces the viewer's entry in FOLDER/.claude/launch.json and returns the file.
+    A file that isn't valid JSON is left alone."""
+    f = Path(folder).resolve() / '.claude' / 'launch.json'
+    try:
+        doc = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
+    except ValueError as e:
+        raise BadInput('%s is not valid JSON (%s); fix it, or add the entry by hand' % (f, e))
+    if not isinstance(doc, dict) or not isinstance(doc.get('configurations', []), list):
+        raise BadInput('%s has no list of configurations; add the entry by hand' % f)
+    if attach:
+        u = urlsplit(attach)
+        if u.scheme != 'http' or u.hostname not in ('127.0.0.1', 'localhost') or not u.port:
+            raise BadInput('--attach needs the address the server printed, like http://127.0.0.1:8770/')
+        entry = {'name': LAUNCH_NAME, 'url': 'http://%s:%d' % (u.hostname, u.port), 'port': u.port}
+    else:
+        # The command by name, not this computer's path to it, so the entry says nothing about
+        # where Python lives here. The kit's own path has to stay: it's outside the project.
+        python = 'python' if os.name == 'nt' else 'python3'
+        entry = {'name': LAUNCH_NAME, 'runtimeExecutable': python,
+                 'runtimeArgs': [str(Path(__file__).resolve()), str(Path(project).resolve()),
+                                 '--port', '8770'],
+                 'port': 8770, 'autoPort': True}
+    confs = [c for c in doc.get('configurations', []) if not (isinstance(c, dict) and c.get('name') == LAUNCH_NAME)]
+    doc = {'version': doc.get('version', '0.0.1'), **doc, 'configurations': confs + [entry]}
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(doc, indent=2) + '\n', encoding='utf-8')
+    return f
+
+
+def make_server(project, port):
+    """The server for project on 127.0.0.1:port, the next free port up to port + 20."""
+    handler = type('ProjectHandler', (Handler,), {'project': Path(project).resolve()})
+    for p in range(port, port + 21) if port else [0]:
+        try:
+            srv = ThreadingHTTPServer(('127.0.0.1', p), handler)
+        except OSError:
+            continue
+        srv.last_request = time.monotonic()
+        return srv
+    raise SystemExit('No free port from %d to %d' % (port, port + 20))
+
+
+def stop_when_idle(srv, minutes):
+    """Stops the server once no page has asked for anything in that many minutes, so servers
+    left behind don't pile up. An open viewer asks every few seconds."""
+    while time.monotonic() - srv.last_request < minutes * 60:
+        time.sleep(min(30, minutes * 60))
+    print('no page open for %g minutes; stopped' % minutes, flush=True)
+    srv.shutdown()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('project', nargs='?', help="the project's folder")
+    ap.add_argument('--port', type=int, default=None,
+                    help='first port to try (default: $PORT if an app set it, else 8770)')
+    ap.add_argument('--idle', type=float, default=60, help='minutes with no page open before it stops')
+    ap.add_argument('--next-note', action='store_true',
+                    help="start no server: wait for notes the agent hasn't had, print their paths, exit")
+    ap.add_argument('--wait', type=float, default=60, help='with --next-note: minutes to wait')
+    ap.add_argument('--lib-folder', action='store_true',
+                    help="print the folder 3Dconnexion's library goes in, on this computer, and exit")
+    ap.add_argument('--launch-json', metavar='FOLDER',
+                    help="declare the viewer in FOLDER/.claude/launch.json for an app's preview pane, and exit")
+    ap.add_argument('--attach', metavar='URL', help='with --launch-json: point at a server already running at URL')
+    ap.add_argument('--add-3d-mouse', action='store_true',
+                    help="install 3Dconnexion's library for the 3D mouse (only on the person's yes) and exit")
+    a = ap.parse_args()
+    if a.lib_folder:
+        print(LIBS[0])
+        return 0
+    if a.add_3d_mouse:
+        try:
+            dest = add_mouse_lib()
+        except (OSError, BadInput, tarfile.TarError) as e:
+            print('3D mouse library not installed: %s' % e, file=sys.stderr)
+            return 1
+        print('3DconnexionJS %s installed in %s' % (LIB_VERSION, dest))
+        print("It comes under 3Dconnexion's SDK license: %s" % (dest / 'LicenseAgreementSDK.txt'))
+        print('An open viewer picks it up within a few seconds; no reload needed.')
+        return 0
+    if not a.project:
+        ap.error('the project folder is missing')
+    project = Path(a.project).resolve()
+    if not project.is_dir():
+        raise SystemExit('%s is not a folder' % project)
+    if a.launch_json:
+        try:
+            f = add_launch_entry(a.launch_json, project, a.attach)
+        except BadInput as e:
+            print('launch.json not changed: %s' % e, file=sys.stderr)
+            return 1
+        print('declared "%s" in %s' % (LAUNCH_NAME, f))
+        hint = mouse_hint(project)
+        if hint:
+            print(hint)
+        return 0
+    if a.next_note:
+        found = next_notes(project, a.wait, show=lambda p: print(p, flush=True))
+        if not found:
+            print('no new note in %g minutes' % a.wait, flush=True)
+        return 0 if found else 1
+    try:
+        scene(project)
+    except BadInput as e:
+        raise SystemExit(str(e))
+    start_had(project)
+    port = a.port if a.port is not None else int(os.environ.get('PORT') or 8770)
+    srv = make_server(project, port)
+    print('viewer: http://127.0.0.1:%d/' % srv.server_address[1], flush=True)
+    print('notes go to: %s' % (project / 'notes'), flush=True)
+    hint = mouse_hint(project)
+    if hint:
+        print(hint, flush=True)
+    threading.Thread(target=stop_when_idle, args=(srv, a.idle), daemon=True).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    sys.exit(main())

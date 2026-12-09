@@ -89,13 +89,65 @@ The `demos/` are full design projects made with the kit. You don't need to read 
   script first and stops on a problem. `collect` copies the pictures and STLs into the project.
   Every tool and its options: `fusion/tools/README.md`.
 
+## Show the design in the viewer
+
+The viewer lets the person turn the model in the browser and send you notes drawn on pictures of
+it. Full guide: `viewer/README.md`.
+
+- **It shows STLs,** so set `MAKE_STL = True` in the build script for build rounds the person looks
+  at in the viewer. These STLs are only for looking; rules BASIC-5 and BAMBU-2 are about STLs for
+  printing. Keep sending pictures with each round too (rule BASIC-4).
+- **Show it in your app's own panel, beside the chat,** after the first `collect`. Use the first
+  way your app has, and stay with it for the session:
+  1. **Your app starts servers from `.claude/launch.json` and has a tool to open them in its
+     preview pane** (the Claude desktop app: `preview_start`). Declare the viewer, then open it by
+     name: `python3 <kit>/viewer/serve.py PROJECT_DIR --launch-json SESSION_FOLDER`, where
+     SESSION_FOLDER is the folder this session works in, then `preview_start` with
+     `name: "cad-apprentice viewer"`. The app runs the server; don't start one yourself. If the
+     app can't start it (a folder it may not read), start the server as in 3 and declare it with
+     `--attach URL` instead.
+  2. **Your app gives you a tool that opens a page in its own browser panel** (VS Code's
+     `openBrowserPage`, other apps' browser or navigate tools). Start the server as in 3 and open
+     the address it prints with that tool.
+  3. **Neither:** start `python3 <kit>/viewer/serve.py PROJECT_DIR` in a background shell and open
+     the address it prints in the person's browser (`open URL` on a Mac). If your app has a
+     browser of its own that only the person can drive, say they can paste the address there.
+
+  If the server refuses to start, it prints why (no STLs, a bad `view.json`): fix that and start
+  it again.
+- **After each round,** the page reloads the changed parts by itself. Bring the panel back up when
+  the person may have closed it: `preview_start` again is cheap (it reuses the running server). In
+  the system browser, don't open a new tab each round.
+- **Name the parts** in `PROJECT_DIR/view.json` when the list in `stl/` isn't clear on its own: a
+  title, names, groups, colors and the key parameters.
+- **Wait for notes in the background:** right after opening the page, run
+  `python3 <kit>/viewer/serve.py PROJECT_DIR --next-note` in a second background shell. It exits
+  with the new notes' paths when the person clicks Done, which wakes you. Read each `.json` first:
+  the camera and each mark with its text and the part and point it points at. Open the `.svg` or
+  the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
+  The anchor point of a mark with `clipped: true` is outside the picture. Then act and start
+  `--next-note` again. If it exits with code 1 and "no new note" (an hour went by, `--wait` changes
+  it), start it again too. Don't tell the person to tell you about the note. An agent that isn't
+  woken by a finished shell runs `--next-note` in the foreground when the person says they are done.
+- **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
+  (rule BASIC-9), like one said in chat.
+- **When the server stops** (it prints "stopped" after an hour with no page open), stop the
+  `--next-note` watcher too. Start both again when the person wants the viewer.
+- **3D mouse:** the viewer needs 3Dconnexion's library for one, and it can't ship with the kit.
+  When the server prints "3D mouse: one is plugged in…" as it starts (or `--launch-json` does), or the person asks for 3D
+  mouse support, ask them in the chat whether to install it, in one line: it's a one-time
+  download from npm under 3Dconnexion's SDK license, which they accept by using it. On their yes,
+  run `python3 <kit>/viewer/serve.py --add-3d-mouse`; the open page picks it up by itself. On a
+  no, leave it: the server says it only once per project. More in `viewer/README.md`, "The 3D mouse".
+
 ## How a design goes
 
 Follow the workflow in the kit's README.md and the rules:
 
 1. Show your understanding first: a picture of the idea and your questions, before any CAD.
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.
-3. Iterate with pictures. Each iteration is a saved version. Keep the person's own edits.
+3. Iterate with pictures, and the viewer when the person uses it. Each iteration is a saved version.
+   Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
 ## Evolving the library

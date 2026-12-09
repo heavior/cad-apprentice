@@ -1,0 +1,436 @@
+"""Tests for serve.py. Run: python3 -m unittest <kit>/viewer/test_serve.py"""
+import base64
+import hashlib
+import http.client
+import io
+import json
+import os
+import subprocess
+import tarfile
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import serve  # noqa: E402
+
+PNG = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 20).decode()
+STL = b'solid t\nendsolid t\n'
+STEP = b'ISO-10303-21;\nEND-ISO-10303-21;\n'
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.project = Path(self.tmp.name).resolve() / 'proj'
+        (self.project / 'stl' / 'tower').mkdir(parents=True)
+        (self.project / 'stl' / 'deck.stl').write_bytes(STL)
+        (self.project / 'stl' / 'tower' / 'leg.stl').write_bytes(STL)
+        (self.project / 'stl' / 'board.step').write_bytes(STEP)
+        (self.project / 'secret.txt').write_text('no')
+        (Path(self.tmp.name) / 'outside.stl').write_bytes(STL)
+        self.srv = serve.make_server(self.project, 0)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def req(self, method, path, body=None, headers=None):
+        h = {'Host': '127.0.0.1:%d' % self.port}
+        h.update(headers or {})
+        c = http.client.HTTPConnection('127.0.0.1', self.port)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data
+
+    def post_note(self, note, headers=None):
+        h = {'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:%d' % self.port}
+        h.update(headers or {})
+        return self.req('POST', '/notes', json.dumps(note).encode(), h)
+
+    # ----- the parts list -----
+    def test_folder_is_a_hidden_group(self):
+        code, data = self.req('GET', '/scene.json')
+        self.assertEqual(code, 200)
+        s = json.loads(data)
+        self.assertEqual(s['title'], 'proj')
+        for part, data in ((s['parts'][0], STEP), (s['parts'][1], STL), (s['parts'][2]['children'][0], STL)):
+            self.assertEqual(part.pop('size'), len(data))
+            self.assertRegex(part.pop('v'), r'^\d+-%d$' % len(data))
+        self.assertEqual(s['parts'], [
+            {'name': 'board', 'step': 'stl/board.step'},
+            {'name': 'deck', 'stl': 'stl/deck.stl'},
+            {'name': 'tower', 'hidden': True, 'children': [{'name': 'leg', 'stl': 'stl/tower/leg.stl'}]}])
+
+    def test_big_file_starts_hidden(self):
+        self.addCleanup(setattr, serve, 'BIG_STL', serve.BIG_STL)
+        serve.BIG_STL = min(len(STL), len(STEP)) - 1
+        s = json.loads(self.req('GET', '/scene.json')[1])
+        self.assertTrue(s['parts'][0]['hidden'] and s['parts'][1]['hidden'])
+
+    def test_view_json_wins(self):
+        (self.project / 'view.json').write_text(json.dumps(
+            {'title': 'Bridge', 'parts': [{'name': 'Deck', 'stl': 'stl/deck.stl', 'color': '#ff0000'}],
+             'params': {'w': 3}}))
+        s = json.loads(self.req('GET', '/scene.json')[1])
+        self.assertEqual(s['title'], 'Bridge')
+        self.assertEqual(s['parts'][0]['color'], '#ff0000')
+        self.assertEqual(s['params'], {'w': 3})
+
+    def test_version_changes_with_its_file_only(self):
+        parts = lambda: json.loads(self.req('GET', '/scene.json')[1])['parts']
+        before = parts()
+        f = self.project / 'stl' / 'deck.stl'
+        t = f.stat().st_mtime + 5
+        os.utime(f, (t, t))
+        after = parts()
+        self.assertNotEqual(after[1]['v'], before[1]['v'])
+        self.assertEqual([after[0], after[2]], [before[0], before[2]])
+
+    def test_step_part_and_where_parts_go(self):
+        (self.project / 'view.json').write_text(json.dumps({'parts': [
+            {'name': 'Board', 'step': 'stl/board.step', 'at': [-100, 50, 1.6], 'turn': [0, 0, 90]},
+            {'name': 'Set', 'at': [0, 0, 5], 'children': [{'name': 'Deck', 'stl': 'stl/deck.stl', 'turn': [90, 0, 0]}]}]}))
+        code, data = self.req('GET', '/scene.json')
+        self.assertEqual(code, 200, data)
+        board, group = json.loads(data)['parts']
+        self.assertEqual((board['step'], board['at'], board['turn'], board['size']), ('stl/board.step', [-100, 50, 1.6], [0, 0, 90], len(STEP)))
+        self.assertIn('v', board)
+        self.assertEqual((group['at'], group['children'][0]['turn']), ([0, 0, 5], [90, 0, 0]))
+
+    def test_missing_stl_in_view_json_has_no_version(self):
+        (self.project / 'view.json').write_text(json.dumps({'parts': [{'name': 'a', 'stl': 'stl/gone.stl'}]}))
+        self.assertNotIn('v', json.loads(self.req('GET', '/scene.json')[1])['parts'][0])
+
+    def test_bad_view_json_says_why(self):
+        for view, words in [('{', 'not valid JSON'), ('{"parts": 3}', '"parts" list'),
+                            ('{"parts": [{"name": "a"}]}', 'one of "stl", "step" or "children"'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl", "step": "stl/board.step"}]}', 'one of "stl", "step" or "children"'),
+                            ('{"parts": [{"name": "a", "stl": "stl/board.step"}]}', 'not an .stl'),
+                            ('{"parts": [{"name": "a", "step": "stl/deck.stl"}]}', 'not an .step or .stp'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl", "at": [1, 2]}]}', '"at" must be three numbers'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl", "at": [1, 2, "3"]}]}', '"at" must be three numbers'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl", "at": [1, 2, true]}]}', '"at" must be three numbers'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl", "turn": [0, 0, NaN]}]}', '"turn" must be three numbers'),
+                            ('{"parts": [{"name": "a", "children": [{"name": "b", "stl": "stl/deck.stl"}], "at": 5}]}', '"at" must be three numbers'),
+                            ('{"parts": [{"name": "a", "stl": "../outside.stl"}]}', 'inside the project'),
+                            ('{"parts": [{"name": "a", "stl": "secret.txt"}]}', 'inside the project'),
+                            ('{"parts": [{"name": "a", "stl": "a\\u0000.stl"}]}', 'inside the project'),
+                            ('{"parts": []}', 'at least one part'),
+                            ('{"parts": [{"name": "a", "children": []}]}', 'at least one part'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl"}], "params": "xy"}', '"params" must be'),
+                            ('{"parts": [{"name": "a", "stl": "stl/deck.stl"}], "title": 3}', '"title" must be')]:
+            (self.project / 'view.json').write_text(view)
+            code, data = self.req('GET', '/scene.json')
+            self.assertEqual(code, 500, view)
+            self.assertIn(words, json.loads(data)['error'], view)
+
+    # ----- files -----
+    def test_stl_served(self):
+        self.assertEqual(self.req('GET', '/project/stl/tower/leg.stl'), (200, STL))
+
+    def test_step_served(self):
+        self.assertEqual(self.req('GET', '/project/stl/board.step'), (200, STEP))
+        h = {'Host': '127.0.0.1:%d' % self.port}
+        c = http.client.HTTPConnection('127.0.0.1', self.port)
+        for path, kind in (('/project/stl/board.step', 'model/step'), ('/project/stl/deck.stl', 'model/stl'),
+                           ('/occt/occt-import-js.wasm', 'application/wasm'), ('/step-worker.js', 'text/javascript')):
+            c.request('GET', path, headers=h)
+            r = c.getresponse()
+            r.read()
+            self.assertEqual((r.status, r.getheader('Content-Type').split(';')[0]), (200, kind), path)
+        c.close()
+
+    def test_nothing_else_from_the_project(self):
+        (self.project / 'stl' / 'leak.stl').symlink_to(self.project / 'secret.txt')
+        for path in ['/project/secret.txt', '/project/../outside.stl', '/project/%2e%2e/outside.stl',
+                     '/project/stl/none.stl', '/project/stl/leak.stl', '/project/a%00.stl',
+                     '/serve.py', '/serve.PY', '/README.md', '/sample/view.json', '/sample/',
+                     '/vendor/../serve.py', '/vendor/%2e%2e/serve.py']:
+            self.assertEqual(self.req('GET', path)[0], 404, path)
+
+    def test_mouse_library_from_outside_the_kit_first(self):
+        lib, own = Path(self.tmp.name) / 'lib', Path(self.tmp.name) / 'own'
+        (lib / 'x').mkdir(parents=True)
+        (own / 'x').mkdir(parents=True)
+        (lib / 'x' / 'a.js').write_text('outside')
+        (own / 'x' / 'a.js').write_text('kit')
+        (own / 'x' / 'b.js').write_text('kit b')
+        (lib / 'x' / 'up.js').symlink_to(self.project / 'secret.txt')
+        with mock.patch.object(serve, 'LIBS', (lib, own)):
+            self.assertEqual(self.req('GET', '/vendor/x/a.js'), (200, b'outside'))
+            self.assertEqual(self.req('GET', '/vendor/x/b.js'), (200, b'kit b'))
+            for path in ['/vendor/x/up.js', '/vendor/x/', '/vendor/../lib/x/a.js', '/vendor/x/none.js']:
+                self.assertEqual(self.req('GET', path)[0], 404, path)
+
+    def test_library_folder_on_each_system(self):
+        home = Path.home()
+        self.assertEqual(serve.data_folder('Darwin', {}), home / 'Library/Application Support/cad-apprentice/viewer')
+        self.assertEqual(serve.data_folder('Linux', {}), home / '.local/share/cad-apprentice/viewer')
+        self.assertEqual(serve.data_folder('Linux', {'XDG_DATA_HOME': '/d'}), Path('/d/cad-apprentice/viewer'))
+        self.assertEqual(serve.data_folder('Windows', {'LOCALAPPDATA': '/w'}), Path('/w/cad-apprentice/viewer'))
+        out = subprocess.run([sys.executable, serve.__file__, '--lib-folder'], capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, str(serve.LIBS[0])))
+
+    def test_page_served(self):
+        code, data = self.req('GET', '/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'<html', data)
+        for path in ['/index.html', '/app.js', '/view3d.js', '/parts.js', '/cube.js', '/annotate.js', '/spacemouse.js',
+                     '/three/three.module.min.js', '/three/addons/loaders/STLLoader.js', '/step-worker.js',
+                     '/occt/occt-import-js.js', '/occt/occt-import-js.wasm']:
+            self.assertEqual(self.req('GET', path)[0], 200, path)
+        for path in ['/three/LICENSE', '/three/README.md', '/three/', '/occt/README.md', '/occt/license.occt.txt', '/occt/']:
+            self.assertEqual(self.req('GET', path)[0], 404, path)
+
+    # ----- the 3D mouse -----
+    def test_mouse_json_says_if_one_is_plugged_in(self):
+        for found in (True, False, None):
+            with mock.patch.object(serve, 'find_mouse', return_value=found), \
+                    mock.patch.object(serve, 'LIBS', (Path(self.tmp.name) / 'none',)):
+                serve._mouse['at'] = -10.0
+                code, data = self.req('GET', '/mouse.json')
+            self.assertEqual((code, json.loads(data)), (200, {'found': found, 'lib': False}))
+
+    def fake_package(self, extra=()):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+            for name, body in [('package/build/3dconnexion.module.min.js', b'export const _3Dconnexion = 1;'),
+                               ('package/LicenseAgreementSDK.txt', b'license'), *extra]:
+                info = tarfile.TarInfo(name)
+                info.size = len(body)
+                tar.addfile(info, io.BytesIO(body))
+            link = tarfile.TarInfo('package/build/up.js')
+            link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+            tar.addfile(link)
+        data = buf.getvalue()
+        return data, base64.b64encode(hashlib.sha512(data).digest()).decode()
+
+    def test_add_3d_mouse_checks_and_unpacks(self):
+        folder = Path(self.tmp.name) / 'data'
+        data, sha = self.fake_package([('package/../evil.txt', b'x'), ('/abs.txt', b'x'), ('other/x.js', b'x')])
+        with mock.patch.object(serve, 'LIB_SHA512', sha):
+            dest = serve.add_mouse_lib(folder, fetch=lambda url: data)
+        self.assertEqual(dest, folder / '3dconnexionjs')
+        self.assertEqual(sorted(p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file()),
+                         ['LicenseAgreementSDK.txt', 'build/3dconnexion.module.min.js'], 'no links, nothing outside package/')
+        self.assertFalse((folder / 'evil.txt').exists())
+        with mock.patch.object(serve, 'LIBS', (folder,)):
+            self.assertTrue(serve.lib_installed())
+        # A download that doesn't match the checksum installs nothing and leaves the last install alone.
+        with self.assertRaises(serve.BadInput):
+            serve.add_mouse_lib(folder, fetch=lambda url: data + b'!')
+        self.assertTrue((dest / 'build/3dconnexion.module.min.js').is_file())
+        self.assertFalse((folder / '3dconnexionjs.part').exists())
+        self.assertTrue(serve.LIB_URL.startswith('https://registry.npmjs.org/@3dconnexion/'))
+
+    def test_add_3d_mouse_needs_the_module(self):
+        data2 = io.BytesIO()
+        with tarfile.open(fileobj=data2, mode='w:gz') as tar:
+            info = tarfile.TarInfo('package/README.md')
+            tar.addfile(info, io.BytesIO(b''))
+        data2 = data2.getvalue()
+        with mock.patch.object(serve, 'LIB_SHA512', base64.b64encode(hashlib.sha512(data2).digest()).decode()):
+            with self.assertRaises(serve.BadInput):
+                serve.add_mouse_lib(Path(self.tmp.name) / 'data', fetch=lambda url: data2)
+        self.assertFalse((Path(self.tmp.name) / 'data' / '3dconnexionjs').exists())
+
+    def test_agent_hears_about_the_library_once_per_project(self):
+        none, have = Path(self.tmp.name) / 'none', Path(self.tmp.name) / 'have'
+        (have / '3dconnexionjs' / 'build').mkdir(parents=True)
+        (have / serve.LIB_FILE).write_text('x')
+        def hint(found, libs):
+            with mock.patch.object(serve, 'find_mouse', return_value=found), mock.patch.object(serve, 'LIBS', libs):
+                serve._mouse['at'] = -10.0
+                return serve.mouse_hint(self.project)
+        self.assertIsNone(hint(False, (none,)), 'no 3D mouse: not a word')
+        self.assertIsNone(hint(None, (none,)), "this computer can't tell: not a word")
+        self.assertIsNone(hint(True, (have,)), 'the library is there')
+        line = hint(True, (none,))
+        self.assertIn('--add-3d-mouse', line)
+        self.assertIn('Ask the person', line)
+        self.assertIsNone(hint(True, (none,)), 'once per project')
+
+    def test_launch_json_keeps_other_entries(self):
+        folder = Path(self.tmp.name) / 'session'
+        (folder / '.claude').mkdir(parents=True)
+        f = folder / '.claude' / 'launch.json'
+        mine = {'name': 'web', 'runtimeExecutable': 'npm', 'runtimeArgs': ['run', 'dev'], 'port': 3000}
+        f.write_text(json.dumps({'version': '0.0.1', 'configurations': [mine]}))
+        serve.add_launch_entry(folder, self.project)
+        serve.add_launch_entry(folder, self.project)          # again: replaced, not added twice
+        doc = json.loads(f.read_text())
+        self.assertEqual(doc['version'], '0.0.1')
+        self.assertEqual(doc['configurations'][0], mine)
+        self.assertEqual(len(doc['configurations']), 2)
+        e = doc['configurations'][1]
+        self.assertEqual(e['name'], 'cad-apprentice viewer')
+        self.assertEqual(e['runtimeArgs'][:2], [str(Path(serve.__file__).resolve()), str(self.project.resolve())])
+        self.assertTrue(e['autoPort'])
+        self.assertIn(e['runtimeExecutable'], ('python3', 'python'), "no path to this computer's Python")
+        serve.add_launch_entry(folder, self.project, attach='http://127.0.0.1:8772/')
+        e = json.loads(f.read_text())['configurations'][1]
+        self.assertEqual(e, {'name': 'cad-apprentice viewer', 'url': 'http://127.0.0.1:8772', 'port': 8772})
+
+    def test_launch_json_new_and_broken(self):
+        folder = Path(self.tmp.name) / 'fresh'
+        f = serve.add_launch_entry(folder, self.project)
+        self.assertEqual(json.loads(f.read_text())['configurations'][0]['name'], 'cad-apprentice viewer')
+        f.write_text('{ not json')
+        with self.assertRaises(serve.BadInput):
+            serve.add_launch_entry(folder, self.project)
+        self.assertEqual(f.read_text(), '{ not json', 'a broken file is left alone')
+        f.write_text('[]')
+        with self.assertRaises(serve.BadInput):
+            serve.add_launch_entry(folder, self.project)
+        f.write_text('{}')
+        for bad in ('https://127.0.0.1:8770/', 'http://example.com:8770/', 'http://127.0.0.1/'):
+            with self.assertRaises(serve.BadInput):
+                serve.add_launch_entry(folder, self.project, attach=bad)
+        self.assertEqual(f.read_text(), '{}')
+
+    def test_port_from_the_app(self):
+        out = subprocess.run([sys.executable, str(Path(serve.__file__)), str(self.project), '--idle', '0.001'],
+                             env={**os.environ, 'PORT': '8793'}, capture_output=True, text=True, timeout=30)
+        self.assertIn('viewer: http://127.0.0.1:879', out.stdout)
+        self.assertNotIn(':8770/', out.stdout)
+
+    def test_the_drivers_own_devices_are_no_mouse(self):
+        self.assertTrue(serve.is_mouse(0x256f, '3Dconnexion Universal Receiver'))
+        self.assertTrue(serve.is_mouse(0x046d, 'SpaceNavigator'))
+        self.assertTrue(serve.is_mouse(0x046d, '3Dconnexion SpaceMouse Pro'))
+        self.assertFalse(serve.is_mouse(0x256f, '3Dconnexion Virtual Mouse'))
+        self.assertFalse(serve.is_mouse(0x046d, 'USB Receiver'))
+
+    def test_linux_and_windows_mouse_check(self):
+        devices = ('I: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name="Logitech USB Receiver"\n\n'
+                   'I: Bus=0003 Vendor=256f Product=c635 Version=0111\nN: Name="3Dconnexion SpaceMouse Compact"\n')
+        with mock.patch('platform.system', return_value='Linux'):
+            with mock.patch.object(Path, 'read_text', return_value=devices):
+                self.assertIs(serve.find_mouse(), True)
+            with mock.patch.object(Path, 'read_text', return_value=devices.split('\n\n')[0]):
+                self.assertIs(serve.find_mouse(), False)
+        with mock.patch('platform.system', return_value='Windows'):
+            self.assertIsNone(serve.find_mouse())
+
+    def test_bad_length_refused(self):
+        h = {'Content-Type': 'application/json', 'Content-Length': 'many'}
+        self.assertEqual(self.req('POST', '/notes', None, h)[0], 413)
+
+    # ----- other sites -----
+    def test_other_host_refused(self):
+        self.assertEqual(self.req('GET', '/scene.json', headers={'Host': 'evil.example:%d' % self.port})[0], 403)
+
+    def test_other_origin_refused(self):
+        code, _ = self.post_note({'png': PNG, 'svg': '<svg/>'}, {'Origin': 'http://evil.example'})
+        self.assertEqual(code, 403)
+        self.assertFalse((self.project / 'notes').exists())
+
+    def test_cross_site_fetch_refused(self):
+        code, _ = self.post_note({'png': PNG, 'svg': '<svg/>'}, {'Sec-Fetch-Site': 'cross-site'})
+        self.assertEqual(code, 403)
+
+    def test_stops_when_idle(self):
+        self.srv.last_request -= 120
+        serve.stop_when_idle(self.srv, 1)       # returns once it has called shutdown
+
+    def test_form_post_refused(self):
+        code, _ = self.post_note({'png': PNG, 'svg': '<svg/>'}, {'Content-Type': 'text/plain'})
+        self.assertEqual(code, 415)
+
+    # ----- notes -----
+    def test_note_saved_as_three_files(self):
+        code, data = self.post_note({'png': PNG, 'svg': '<svg></svg>', 'title': 'bridge', 'marks': []})
+        self.assertEqual(code, 200)
+        rel = json.loads(data)['saved']
+        saved = json.loads((self.project / rel).read_text())
+        self.assertEqual(saved['title'], 'bridge')
+        self.assertNotIn('png', saved)
+        self.assertEqual(list((self.project / 'notes').glob('*.part')), [])
+        self.assertTrue((self.project / 'notes' / saved['picture']).read_bytes().startswith(b'\x89PNG'))
+        self.assertEqual((self.project / 'notes' / saved['marks_svg']).read_text(), '<svg></svg>')
+
+    def test_two_notes_in_one_second_both_kept(self):
+        a = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved']
+        b = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved']
+        self.assertNotEqual(a, b)
+        self.assertEqual(len(list((self.project / 'notes').glob('*.json'))), 2)
+
+    def test_note_without_picture_refused(self):
+        for note in [{'svg': '<svg/>'}, {'png': 'data:image/png;base64,AAAA', 'svg': '<svg/>'},
+                     {'png': PNG, 'svg': 'not svg'}, [1, 2]]:
+            self.assertEqual(self.post_note(note)[0], 400, note)
+
+    # ----- what the page has told the person -----
+    def post_told(self, body, headers=None):
+        h = {'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:%d' % self.port}
+        h.update(headers or {})
+        return self.req('POST', '/told', body, h)
+
+    def test_told_kept_in_the_project(self):
+        serve.start_had(self.project)                    # the server started before anything was told
+        self.assertEqual(json.loads(self.req('GET', '/told.json')[1]), {})
+        self.assertEqual(self.post_told(b'{"3dmouse-driver": "yes"}')[0], 200)
+        status, data = self.post_told(b'{"3dmouse-old": "1.4.4"}')
+        self.assertEqual(json.loads(data), {'3dmouse-driver': 'yes', '3dmouse-old': '1.4.4'})
+        self.assertEqual(json.loads(self.req('GET', '/told.json')[1]), json.loads(data))
+        self.assertEqual(json.loads((self.project / 'notes' / '.told.json').read_text()), json.loads(data))
+        self.assertEqual(serve.next_notes(self.project, 0), [], 'not a note')
+
+    def test_bad_told_refused(self):
+        for body in (b'[1]', b'{"a": 1}', b'{"": "x"}', b'{"a": "%s"}' % (b'x' * 65), b'nope'):
+            self.assertEqual(self.post_told(body)[0], 400, body)
+        self.assertEqual(self.post_told(b'{"a": "b"}', {'Origin': 'http://evil.test'})[0], 403)
+        self.assertEqual(self.post_told(b'{"a": "b"}', {'Content-Type': 'text/plain'})[0], 415)
+        self.assertEqual(self.post_told(b'{"a": "%s"}' % (b'x' * 5000))[0], 413)
+        self.assertFalse((self.project / 'notes' / '.told.json').exists())
+
+    # ----- the agent waiting for notes -----
+    def test_next_note_skips_old_notes_and_hands_out_new_once(self):
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(serve.next_notes(self.project, 0), [])          # there before the first watch
+        later = threading.Timer(0.3, self.post_note, [{'png': PNG, 'svg': '<svg/>'}])
+        later.start()
+        got = serve.next_notes(self.project, 0.2, every=0.05)            # waits for it
+        later.join()
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].name.endswith('.json') and got[0].exists())
+        self.assertEqual(serve.next_notes(self.project, 0), [])          # not handed out twice
+
+    def test_next_note_hands_out_notes_saved_while_not_watching(self):
+        serve.next_notes(self.project, 0)
+        for _ in range(2):
+            self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(len(serve.next_notes(self.project, 0)), 2)
+
+    def test_note_saved_before_the_first_watch_counts_once_the_server_started(self):
+        serve.start_had(self.project)                                    # the server starting
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
+
+    def test_next_note_shows_each_note_before_marking_it(self):
+        serve.next_notes(self.project, 0)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        shown = []
+        def show(p):
+            shown.append(p)
+            self.assertNotIn(p.name, (self.project / 'notes' / '.had').read_text())
+        got = serve.next_notes(self.project, 0, show=show)
+        self.assertEqual(shown, got)
+
+    def test_next_note_ignores_a_half_written_note(self):
+        serve.next_notes(self.project, 0)
+        (self.project / 'notes' / 'x.json.part').write_text('{')
+        self.assertEqual(serve.next_notes(self.project, 0), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

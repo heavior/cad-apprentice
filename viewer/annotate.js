@@ -1,0 +1,863 @@
+// Notes on a picture of the view: pen, line, arrow, box, ellipse, text and crop, in a few colors and
+// widths, with undo (⌘Z). Marks are kept in the picture's own pixels and drawn as SVG, so the same SVG
+// goes on screen, into the saved PNG and into the note's .svg file.
+//
+// Any mark can be changed later, with any tool on, the way the Mac's own markup works: press a mark
+// and drag to move it, drag its handles to change its size or ends, double-click a text to change its
+// words. With a drawing tool only a mark's stroke catches the press, so you can still draw inside a box.
+// The crop box works the same way while the Crop tool is on. A double-click elsewhere finishes: it
+// drops the pick, and leaves Crop. The wheel zooms the picture (not the toolbar); right or middle drag
+// moves it.
+//
+// The marks go on a layer right over the 3D view, and the picture under them stays live: the page
+// paints the view into it each time the view draws. Until the first mark (a crop doesn't count) the
+// view still moves: the wheel and a right or middle drag go to the view, and so does a drag on empty
+// space with Select. After it the view is locked, the wheel and the drag move the picture instead,
+// and trying to move the view makes Cancel and Done glow. The parts can be shown and hidden all along.
+//
+// The page hands over a `locate(x, y)` that says which part (if any) is under a point of the
+// picture, and a `nav` that moves the view; this file knows nothing about three.js.
+
+const COLORS = ['#e03131', '#f08c00', '#1971c2', '#2f9e44', '#212529'];
+const WIDTHS = [2, 4, 8];                  // screen px; text sizes go with them
+const TEXT = { 2: 14, 4: 18, 8: 24 };
+const SMOOTH = 0.4;                         // how far the pen's tip moves toward the pointer each step
+const ACCENT = '#1971c2';
+const GLOW = 1800;                          // ms Cancel and Done glow after a try to move a locked view
+const PUSHED = 300;                         // ms of 3D mouse push before they glow
+const UNDO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
+const LOCKED = `The marks lock the view. Done saves the note, Cancel drops it, ${UNDO} undoes a mark.`;
+const LOCKED_SHORT = `The marks lock the view: Done, Cancel or ${UNDO}`;      // fits the bar
+const MAX_ZOOM = 10;
+const TOOLS = [
+  ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to pick it, then drag it or its handles'],
+  ['pen', 'Pen', 'M3 17c3-1 4-6 7-9s5-4 7-5', 'Draw freehand'],
+  ['line', 'Line', 'M3 17L17 3', 'Drag to draw a line'],
+  ['arrow', 'Arrow', 'M3 17L16 4M9 4h7v7', 'Drag from the words toward the spot'],
+  ['box', 'Box', 'M3 5h14v10H3z', 'Drag to draw a box'],
+  ['ellipse', 'Ellipse', 'M10 4c4.4 0 8 2.7 8 6s-3.6 6-8 6-8-2.7-8-6 3.6-6 8-6z', 'Drag to draw an ellipse'],
+  ['text', 'Text', 'M4 5h12M10 5v11', 'Click to write; click a text to change it'],
+  ['crop', 'Crop', 'M5 1v14h14M1 5h14v14', 'Drag to draw the crop; drag the box or its corners to change it'],
+];
+const RECT_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', from: 'move', to: 'move' };
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const r1 = (v) => Math.round(v * 10) / 10;
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const FONT = (size) => `600 ${size}px Helvetica, Arial, sans-serif`;
+const measure = document.createElement('canvas').getContext('2d');
+function textWidth(text, size) { measure.font = FONT(size); return measure.measureText(text).width; }
+
+// A mark's SVG, in picture pixels.
+function markSvg(m) {
+  const c = m.color, w = r1(m.width);
+  const line = `fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
+  if (m.type === 'pen') {
+    const p = m.points;
+    if (p.length < 3) return `<path d="M${p.map((q) => q.map(r1).join(' ')).join('L')}" ${line}/>`;
+    let d = `M${r1(p[0][0])} ${r1(p[0][1])}`;
+    for (let i = 1; i < p.length - 1; i++)       // curves through the midpoints: smooth, and still on the stroke
+      d += `Q${r1(p[i][0])} ${r1(p[i][1])} ${r1((p[i][0] + p[i + 1][0]) / 2)} ${r1((p[i][1] + p[i + 1][1]) / 2)}`;
+    const q = p[p.length - 1];
+    return `<path d="${d}L${r1(q[0])} ${r1(q[1])}" ${line}/>`;
+  }
+  const [x1, y1] = m.from ?? [0, 0], [x2, y2] = m.to ?? [0, 0];
+  if (m.type === 'line') return `<path d="M${r1(x1)} ${r1(y1)}L${r1(x2)} ${r1(y2)}" ${line}/>`;
+  if (m.type === 'arrow') {
+    // A sharp head, no stroke round it. Its size: 95% of the old head, which had a rounded edge w/4 wide.
+    const a = Math.atan2(y2 - y1, x2 - x1), L = 0.95 * (Math.max(m.width * 4, m.width + 10 * m.k) + 0.55 * m.width);
+    const wing = (s) => `${r1(x2 - L * Math.cos(a + s))} ${r1(y2 - L * Math.sin(a + s))}`;
+    return `<path d="M${r1(x1)} ${r1(y1)}L${r1(x2 - L * 0.7 * Math.cos(a))} ${r1(y2 - L * 0.7 * Math.sin(a))}" ${line}/>`
+      + `<path d="M${r1(x2)} ${r1(y2)}L${wing(0.45)}L${wing(-0.45)}Z" fill="${c}"/>`;
+  }
+  const x = Math.min(x1, x2), y = Math.min(y1, y2), bw = Math.abs(x2 - x1), bh = Math.abs(y2 - y1);
+  if (m.type === 'box') return `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(bw)}" height="${r1(bh)}" rx="${r1(w)}" ${line}/>`;
+  if (m.type === 'ellipse') return `<ellipse cx="${r1(x + bw / 2)}" cy="${r1(y + bh / 2)}" rx="${r1(bw / 2)}" ry="${r1(bh / 2)}" ${line}/>`;
+  if (m.type === 'text') {
+    // A white edge keeps the words readable over any part.
+    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${esc(m.text)}</text>`;
+  }
+  return '';
+}
+
+// The box around a mark, in picture px.
+function bbox(m) {
+  if (m.type === 'text') return { x: m.at[0], y: m.at[1], w: textWidth(m.text, m.size), h: m.size * 1.15 };
+  const pts = m.type === 'pen' ? m.points : [m.from, m.to];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
+// Where a mark points: an arrow at its tip, a line at its middle, the rest at the middle of their box.
+function anchor(m) {
+  if (m.type === 'arrow') return m.to;
+  if (m.type === 'line') return [(m.from[0] + m.to[0]) / 2, (m.from[1] + m.to[1]) / 2];
+  if (m.type === 'text') return m.at;
+  const b = bbox(m);
+  return [b.x + b.w / 2, b.y + b.h / 2];
+}
+
+function toSegment([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+  const t = L ? clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+// Is p on the mark, give or take tol px? Lines count near their stroke; texts anywhere inside; boxes
+// and ellipses anywhere inside too, or only near their stroke when `outline`.
+function onMark(m, p, tol, outline = false) {
+  if (m.type === 'pen' || m.type === 'line' || m.type === 'arrow') {
+    const pts = m.type === 'pen' ? m.points : [m.from, m.to];
+    const reach = m.width / 2 + tol;
+    if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
+    for (let i = 1; i < pts.length; i++) if (toSegment(p, pts[i - 1], pts[i]) <= reach) return true;
+    return false;
+  }
+  const b = bbox(m);
+  const inside = (d) => p[0] >= b.x - d && p[0] <= b.x + b.w + d && p[1] >= b.y - d && p[1] <= b.y + b.h + d;
+  outline = outline && m.type !== 'text';
+  const reach = m.width / 2 + tol;
+  if (m.type === 'ellipse') {
+    const rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
+    if (!outline) return (dx / (rx + tol)) ** 2 + (dy / (ry + tol)) ** 2 <= 1;
+    const nx = dx / Math.max(rx, 1e-6), ny = dy / Math.max(ry, 1e-6), q = Math.atan2(ny, nx);
+    return Math.abs(Math.hypot(nx, ny) - 1) * Math.hypot(rx * Math.cos(q), ry * Math.sin(q)) <= reach;   // about the distance to the curve
+  }
+  if (!outline) return inside(tol);
+  return inside(reach) && !(b.w > 2 * reach && b.h > 2 * reach && inside(-reach));
+}
+
+function rectHandles(b) {
+  const xs = { w: b.x, '': b.x + b.w / 2, e: b.x + b.w }, ys = { n: b.y, '': b.y + b.h / 2, s: b.y + b.h };
+  return RECT_HANDLES.map((id) => {
+    const v = id.match(/[ns]/)?.[0] ?? '', h = id.match(/[ew]/)?.[0] ?? '';
+    return { id, x: xs[h], y: ys[v] };
+  });
+}
+
+function handles(m) {
+  if (m.type === 'line' || m.type === 'arrow') return [{ id: 'from', x: m.from[0], y: m.from[1] }, { id: 'to', x: m.to[0], y: m.to[1] }];
+  const b = bbox(m);
+  if (m.type === 'text') return [{ id: 'se', x: b.x + b.w, y: b.y + b.h }];
+  return rectHandles(b);
+}
+
+// The box b with the edges named by handle h moved to p. The corners may cross over.
+function dragRect(b, h, [px, py]) {
+  let x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
+  if (h.includes('w')) x1 = px;
+  if (h.includes('e')) x2 = px;
+  if (h.includes('n')) y1 = py;
+  if (h.includes('s')) y2 = py;
+  return { x1, y1, x2, y2 };
+}
+
+const tidy = ({ x1, y1, x2, y2 }) => ({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+
+function moved(m, dx, dy) {
+  const t = ([x, y]) => [x + dx, y + dy];
+  if (m.type === 'pen') return { ...m, points: m.points.map(t) };
+  if (m.type === 'text') return { ...m, at: t(m.at) };
+  return { ...m, from: t(m.from), to: t(m.to) };
+}
+
+// Mark m with handle h dragged to p.
+function reshaped(m, h, p) {
+  if (m.type === 'line' || m.type === 'arrow') return { ...m, [h]: p };
+  const b = bbox(m);
+  if (m.type === 'text') {
+    const s = Math.max((p[0] - b.x) / b.w, (p[1] - b.y) / b.h);
+    return { ...m, size: clamp(m.size * s, 6 * m.k, 200 * m.k) };
+  }
+  const r = dragRect(b, h, p);
+  if (m.type === 'pen') {
+    const sx = b.w > 1 ? (r.x2 - r.x1) / b.w : 1, sy = b.h > 1 ? (r.y2 - r.y1) / b.h : 1;   // a straight stroke only moves
+    return { ...m, points: m.points.map(([x, y]) => [r.x1 + (x - b.x) * sx, r.y1 + (y - b.y) * sy]) };
+  }
+  return { ...m, from: [r.x1, r.y1], to: [r.x2, r.y2] };
+}
+
+export class Annotate {
+  // root: the toolbar's box, over the top of the page. layer: an empty box over the 3D view, under its
+  // cards, for the picture and the marks.
+  constructor(root, layer, { save, capture, nav, lock, closed, decorate }) {
+    this.root = root;
+    this.stage = layer;
+    this.onSave = save;                    // async (result, with .copied; what capture gave) → the saved note's path; throws on failure
+    this.capture = capture;                // () → the camera and the parts as they are at Done
+    this.nav = nav;                        // { grab(e, move), drag(e), letGo(), wheel(e) }: moves the view
+    this.onLock = lock;                    // (locked) when the first mark comes or the last one goes
+    this.onClosed = closed;
+    this.decorate = decorate;              // (g, k): paints what the saved picture has on top of the view, k its px per screen px
+    this.tool = 'pen';
+    this.prevTool = 'pen';                 // the tool to go back to when Crop is done
+    this.color = COLORS[0];
+    this.width = WIDTHS[1];
+    this.build();
+    window.addEventListener('resize', () => { if (!root.hidden) { this.commitText(); this.fitPaper(); this.draw(); } });
+  }
+
+  build() {
+    // Row 1: the tools, then the way out. Row 2: color and width, then a hint.
+    this.toolButtons = TOOLS.map(([id, name, d, hint]) => {
+      const b = el('button', { className: 'tool', title: hint, innerHTML: `<svg viewBox="0 0 20 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${name}</span>` });
+      b.onclick = () => this.setTool(id);
+      b.dataset.tool = id;
+      return b;
+    });
+    this.msg = el('span', { className: 'amsg' });
+    const cancel = el('button', { className: 'plain', textContent: 'Cancel', title: 'Leave without saving (Esc)' });
+    cancel.onclick = () => this.cancel();
+    this.saveButton = el('button', { className: 'primary', textContent: 'Done', title: 'Save the picture and its marks for the agent' });
+    this.saveButton.onclick = () => this.save();
+    this.exit = el('span', { className: 'exit' }, cancel, this.saveButton);
+    this.bubble = el('div', { className: 'abubble', textContent: LOCKED, hidden: true });
+    document.body.append(this.bubble);
+    const row1 = el('div', { className: 'arow' }, el('div', { className: 'group' }, ...this.toolButtons),
+      el('div', { className: 'grow' }), this.msg, this.exit);
+
+    this.colorButtons = COLORS.map((c) => {
+      const b = el('button', { className: 'color', title: c });
+      b.style.background = c;
+      b.onclick = () => this.setColor(c);
+      b.dataset.color = c;
+      return b;
+    });
+    this.picker = el('input', { type: 'color', value: '#7048e8', tabIndex: -1 });
+    this.picker.onchange = () => this.setColor(this.picker.value);
+    this.custom = el('button', { className: 'color custom', title: 'Any color' });
+    this.custom.onclick = () => (this.picker.showPicker ? this.picker.showPicker() : this.picker.click());
+    this.widthButtons = WIDTHS.map((w) => {
+      const b = el('button', { className: 'width', title: `Width ${w}`, innerHTML: `<span style="height:${w}px"></span>` });
+      b.onclick = () => this.setWidth(w);
+      b.dataset.width = w;
+      return b;
+    });
+    this.hint = el('span', { className: 'ahint' });
+    const row2 = el('div', { className: 'arow' }, el('div', { className: 'group' }, ...this.colorButtons, this.custom, this.picker),
+      el('div', { className: 'group' }, ...this.widthButtons), this.hint);
+
+    this.img = el('canvas');               // the picture itself
+    this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.paper = el('div', { className: 'paper' }, this.img, this.svg);
+    this.fitButton = el('button', { className: 'plain afit', textContent: 'Fit', title: 'Show the whole picture (0)' });
+    this.fitButton.onclick = () => { this.fitPaper(); this.draw(); };
+    this.stage.className = 'astage';
+    this.stage.hidden = true;
+    this.stage.append(this.paper, this.fitButton);
+    this.root.append(el('div', { className: 'abar' }, row1, row2));
+
+    const s = this.stage;
+    s.addEventListener('pointerdown', (e) => this.down(e));
+    s.addEventListener('pointermove', (e) => this.move(e));
+    s.addEventListener('pointerup', (e) => this.up(e));
+    s.addEventListener('pointercancel', () => { this.drag = null; this.live = null; this.nav.letGo(); this.draw(); });
+    s.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A press redraws the marks, so the element pressed is gone by the time the browser moves the
+    // focus, and the focus would fall to the page, away from the keys (Esc, Delete, ⌘Z). Keep it here.
+    s.addEventListener('mousedown', (e) => {
+      if (e.target.closest('button, input')) return;
+      e.preventDefault();
+      if (!this.textInput) this.root.focus({ preventScroll: true });
+    });
+    // The wheel and a trackpad pinch zoom the view until the first mark, then the picture.
+    s.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (!this.locked) { this.nav.wheel(e); return; }
+      this.commitText();
+      const r = s.getBoundingClientRect();
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.0015)));
+    }, { passive: false });
+    // The keys work wherever the focus is, a part's eye button included, but never while typing.
+    window.addEventListener('keydown', (e) => {
+      if (!this.isOpen) return;
+      this.lastPress = null;        // a press after a key is a new start, never the second of a double-click
+      if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
+      const cmd = e.metaKey || e.ctrlKey;
+      if (e.key === 'Escape') { e.preventDefault(); if (this.sel != null) this.select(null); else this.cancel(true); }
+      else if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(); }
+      else if (e.key === '0' && !cmd) { this.fitPaper(); this.draw(); }
+    });
+  }
+
+  // locate(x, y) → { part, point } or null, for a point in the picture's pixels. The page calls
+  // setSize next, and paints the view into this.img (any size: it fills the picture).
+  open(locate) {
+    this.locate = locate;
+    Object.assign(this, { W: 0, H: 0, marks: [], crop: null, history: [], live: null, drag: null, sel: null, editing: null, wasLocked: false });
+    this.msg.textContent = '';
+    this.saveButton.disabled = false;
+    this.root.hidden = false;
+    this.stage.hidden = false;
+    this.paintBar();
+    this.root.tabIndex = -1;
+    this.root.focus();
+  }
+
+  // The picture's size in its own pixels. It follows the view's size until the first mark; a crop
+  // keeps its place on the view.
+  setSize(W, H) {
+    if (W === this.W && H === this.H) return;
+    if (this.crop && this.W) {
+      const c = this.crop, sx = W / this.W, sy = H / this.H;
+      this.crop = { x: Math.round(c.x * sx), y: Math.round(c.y * sy), w: Math.round(c.w * sx), h: Math.round(c.h * sy) };
+    }
+    this.W = W; this.H = H;
+    this.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    this.fitPaper();
+    this.draw();
+  }
+
+  get isOpen() { return !this.root.hidden; }
+
+  // A mark on the picture (or one being drawn or typed) locks the view; a crop doesn't.
+  get locked() {
+    return this.isOpen && (this.marks.length > 0 || !!this.textInput || (!!this.live && this.live.type !== 'crop'));
+  }
+
+  // The view moved while free: a mark from before it would land on a different picture, so undo
+  // can't bring those back. Crops can come back: they don't point at anything.
+  viewMoved() {
+    if (this.history.some((h) => h.marks.length)) this.history = this.history.filter((h) => !h.marks.length);
+  }
+
+  close() {
+    this.commitText(true);
+    this.nav.letGo();
+    this.root.hidden = true;
+    this.stage.hidden = true;
+    this.unglow();
+    this.checkLock();                      // closed is never locked
+    this.onClosed();
+  }
+
+  // Someone tried to move the locked view: Cancel and Done glow, since one of them is the way on,
+  // and the bar says what to do. A click also gets the same words in a bubble where it landed.
+  // The 3D mouse sends a stream of moves while pushed, so it glows once it's been pushed a moment.
+  nudge(steady = false, at = null) {
+    if (!this.isOpen) return;
+    const now = performance.now();
+    if (steady) {
+      if (!this.push || now - this.push.last > 250) this.push = { start: now, last: now };
+      this.push.last = now;
+      if (now - this.push.start < PUSHED) return;
+    }
+    this.exit.classList.add('glow');
+    if (!this.msg.textContent || this.msg.classList.contains('lock')) {
+      this.msg.textContent = LOCKED_SHORT;
+      this.msg.title = LOCKED;
+      this.msg.classList.add('lock');
+    }
+    if (at) this.showBubble(at);
+    clearTimeout(this.glowTimer);
+    this.glowTimer = setTimeout(() => this.unglow(), GLOW);
+  }
+
+  unglow() {
+    clearTimeout(this.glowTimer);
+    this.exit.classList.remove('glow');
+    this.bubble.hidden = true;
+    if (this.msg.classList.contains('lock')) { this.msg.textContent = ''; this.msg.classList.remove('lock'); }
+  }
+
+  // The bubble sits just above the click, kept inside the window.
+  showBubble({ x, y }) {
+    const b = this.bubble;
+    b.hidden = false;
+    const w = b.offsetWidth, h = b.offsetHeight;
+    b.style.left = `${clamp(x - w / 2, 8, innerWidth - w - 8)}px`;
+    b.style.top = `${y - h - 14 >= 8 ? y - h - 14 : y + 18}px`;
+  }
+
+  // Tells the page when the lock changes; unlocked, the picture goes back to the view's own place.
+  checkLock() {
+    const locked = this.locked;
+    if (locked === this.wasLocked) return;
+    this.wasLocked = locked;
+    if (!locked) {
+      if (this.drag?.kind === 'pan') this.drag = null;     // ⌘Z in the middle of a pan: the picture fits the view again
+      this.fitPaper();
+      this.unglow();
+    }
+    this.paintBar();
+    this.onLock(locked);
+  }
+
+  // The Cancel button leaves at once. Esc asks first when there are marks: it also drops a pick, so a
+  // second press too many would lose the work.
+  cancel(ask = false) {
+    if (this.textInput) return this.commitText(true);
+    if (ask && (this.marks.length || this.crop) && !confirm('Drop this picture and its marks?')) return;
+    this.close();
+  }
+
+  // ----- the picture on screen -----
+  // k0: picture px per screen px when the whole picture fits; new marks are sized with it, so they
+  // come out the same in the picture at any zoom. k: the same at the zoom now, for the mouse.
+  fitPaper() {
+    if (!this.W) return;
+    const sw = this.stage.clientWidth, sh = this.stage.clientHeight;
+    this.fitScale = Math.min(sw / this.W, sh / this.H);
+    this.k0 = 1 / this.fitScale;
+    this.zoom = 1;
+    this.ox = (sw - this.W * this.fitScale) / 2;
+    this.oy = (sh - this.H * this.fitScale) / 2;
+    this.fitAt = [this.ox, this.oy];
+    this.place();
+  }
+
+  place() {
+    const s = this.fitScale * this.zoom;
+    this.k = 1 / s;
+    Object.assign(this.paper.style, { left: `${this.ox}px`, top: `${this.oy}px`, width: `${this.W * s}px`, height: `${this.H * s}px` });
+    this.fitButton.hidden = this.zoom === 1 && this.ox === this.fitAt[0] && this.oy === this.fitAt[1];
+  }
+
+  // Zooms by f about the point (x, y) of the stage, which stays put.
+  zoomAt(x, y, f) {
+    const zoom = clamp(this.zoom * f, 1, MAX_ZOOM);
+    if (zoom === 1) { this.fitPaper(); this.draw(); return; }
+    const k = zoom / this.zoom;
+    this.ox = x - (x - this.ox) * k;
+    this.oy = y - (y - this.oy) * k;
+    this.zoom = zoom;
+    this.place();
+    this.draw();          // handles keep their size on screen
+  }
+
+  paintBar() {
+    for (const b of this.toolButtons) b.classList.toggle('on', b.dataset.tool === this.tool);
+    for (const b of this.colorButtons) b.classList.toggle('on', b.dataset.color === this.color);
+    const custom = !COLORS.includes(this.color);
+    this.custom.classList.toggle('on', custom);
+    this.custom.style.setProperty('--picked', custom ? this.color : 'transparent');
+    for (const b of this.widthButtons) b.classList.toggle('on', +b.dataset.width === this.width);
+    const own = TOOLS.find((t) => t[0] === this.tool)[3];
+    const wheel = this.locked ? `The wheel zooms the picture; the marks lock the view (${UNDO} them all to free it).`
+      : 'Until the first mark the view still moves: the wheel, a right-drag, the cube, the 3D mouse.';
+    this.hint.textContent = this.tool === 'select' ? `${own}. Delete removes it. ${UNDO} undoes. ${wheel}`
+      : this.tool === 'crop' ? `${own}. Double-click when done. ${UNDO} undoes. ${wheel}`
+      : `${own}. Drag a mark to move it; double-click to finish. ${UNDO} undoes. ${wheel}`;
+  }
+
+  setTool(id) {
+    this.commitText();
+    if (id === 'crop' && this.tool !== 'crop') this.prevTool = this.tool;
+    this.tool = id;
+    if (id === 'crop') this.sel = null;
+    this.paintBar();
+    this.draw();
+  }
+
+  // A color or width change goes to the picked mark too.
+  setColor(c) {
+    this.color = c;
+    this.change((m) => ({ ...m, color: c }));
+    this.paintBar();
+  }
+
+  setWidth(w) {
+    this.width = w;
+    this.change((m) => (m.type === 'text' ? { ...m, size: TEXT[w] * m.k } : { ...m, width: w * m.k }));
+    this.paintBar();
+  }
+
+  change(f) {
+    if (this.sel == null) return;
+    this.remember();
+    this.marks = this.marks.map((m, i) => (i === this.sel ? f(m) : m));
+    this.draw();
+  }
+
+  select(i) {
+    this.sel = i;
+    this.draw();
+  }
+
+  remove() {
+    if (this.sel != null) {
+      this.remember();
+      this.marks = this.marks.filter((_, i) => i !== this.sel);
+      this.sel = null;
+    } else if (this.tool === 'crop' && this.crop) {
+      this.remember();
+      this.crop = null;
+    }
+    this.draw();
+  }
+
+  at(e) {
+    const r = this.svg.getBoundingClientRect();
+    return [clamp((e.clientX - r.left) * this.k, 0, this.W), clamp((e.clientY - r.top) * this.k, 0, this.H)];
+  }
+
+  // The mark under p that passes `which`: the smallest one, so a mark inside a big box can be picked.
+  pick(p, which = () => true, outline = false) {
+    let best = -1, area = Infinity;
+    this.marks.forEach((m, i) => {
+      if (!which(m) || !onMark(m, p, 5 * this.k, outline)) return;
+      const b = bbox(m), a = b.w * b.h;
+      if (a <= area) { best = i; area = a; }
+    });
+    return best;
+  }
+
+  handleAt(list, [x, y], reach = 8) {
+    let best = null, near = reach * this.k;  // the nearest handle within reach, not the first
+    for (const h of list) {
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d <= near) { best = h.id; near = d; }
+    }
+    return best;
+  }
+
+  remember() { this.history.push({ marks: this.marks, crop: this.crop }); }
+
+  undo() {
+    if (this.textInput) return this.commitText(true);
+    const last = this.history.pop();
+    if (last) { this.marks = last.marks; this.crop = last.crop; this.sel = null; this.draw(); }
+  }
+
+  // A double-click away from a text: the end of what was going on. Drops the pick, leaves Crop.
+  finish() {
+    this.commitText();
+    this.sel = null;
+    if (this.tool === 'crop') this.setTool(this.prevTool);
+    else this.draw();
+  }
+
+  // ----- the mouse -----
+  // What a press does: right or middle moves the picture; a double-click on a text retypes it, elsewhere
+  // finishes. With Crop: a handle resizes the crop, inside it moves it, outside draws a new one.
+  // Otherwise: a handle of the picked mark reshapes it, the picked mark itself moves; any other mark
+  // under the press is picked and moves (with a drawing tool, only by its stroke); Text writes or edits;
+  // Select drops the pick on empty space; a drawing tool draws there.
+  down(e) {
+    if (e.target.closest('button, input')) return;      // the Fit button, the text being typed
+    if (this.saveButton.disabled) return;               // saving: the note is what Done saw
+    if (this.textInput) { this.commitText(); return; }
+    this.stage.setPointerCapture(e.pointerId);
+    if (e.button !== 0 && !this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
+    if (e.button !== 0) { this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
+    if (!this.svg.contains(e.target)) { this.select(null); return; }
+    const p = this.at(e);
+    const start = { p, moved: false };
+    // A second press soon after the first: on a text it retypes it, elsewhere it finishes. (Each press
+    // redraws the marks, so the browser's own dblclick never comes.)
+    const last = this.lastPress;
+    this.lastPress = { t: e.timeStamp, p };
+    if (last && e.timeStamp - last.t < 400 && Math.hypot(p[0] - last.p[0], p[1] - last.p[1]) < 6 * this.k) {
+      e.preventDefault();
+      this.lastPress = null;
+      const i = this.tool === 'crop' ? -1 : this.pick(p, (m) => m.type === 'text');
+      if (i >= 0) this.editText(i); else this.finish();
+      return;
+    }
+    if (this.tool === 'crop') {
+      const h = this.crop && this.handleAt(rectHandles(this.crop), p, 14);
+      if (h) this.drag = { ...start, kind: 'crop-size', h, orig: this.crop };
+      else if (this.crop && onMark({ type: 'box', from: [this.crop.x, this.crop.y], to: [this.crop.x + this.crop.w, this.crop.y + this.crop.h] }, p, 0))
+        this.drag = { ...start, kind: 'crop-move', orig: this.crop };
+      else { this.drag = { ...start, kind: 'draw' }; this.live = { type: 'crop', from: p, to: p }; }
+      return;
+    }
+    const m = this.sel != null ? this.marks[this.sel] : null;
+    const h = m && this.handleAt(handles(m), p);
+    if (h) { this.drag = { ...start, kind: 'size', h, orig: m }; return; }
+    if (m && onMark(m, p, 5 * this.k)) { this.drag = { ...start, kind: 'move', orig: m }; return; }
+    const drawing = this.tool !== 'select' && this.tool !== 'text';
+    const i = this.pick(p, () => true, drawing);
+    if (this.tool === 'text' && i >= 0 && this.marks[i].type === 'text') {
+      e.preventDefault();           // the press would take the focus from the box it opens
+      this.editText(i);
+      return;
+    }
+    if (i >= 0 || this.tool === 'select') {
+      const had = this.sel != null;        // a click that only drops the pick isn't a try to turn the view
+      this.select(i >= 0 ? i : null);
+      if (i >= 0) this.drag = { ...start, kind: 'move', orig: this.marks[i] };
+      else if (!this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e, e.shiftKey); }    // Select on empty space turns the view
+      else this.drag = { kind: 'blocked', x: e.clientX, y: e.clientY, had };      // it would turn the view: say why not
+      return;
+    }
+    if (this.tool === 'text') { e.preventDefault(); this.newText(p); return; }
+    this.select(null);
+    this.drag = { ...start, kind: 'draw' };
+    const base = { type: this.tool, color: this.color, width: this.width * this.k0, k: this.k0 };
+    this.live = this.tool === 'pen' ? { ...base, points: [p], tip: p } : { ...base, from: p, to: p };
+    this.checkLock();                     // the view stays put under a mark being drawn
+  }
+
+  move(e) {
+    const d = this.drag;
+    if (!d) { this.hover(e); return; }
+    if (d.kind === 'view') { this.nav.drag(e); return; }
+    if (d.kind === 'blocked') {
+      if (!d.told && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) { d.told = true; this.nudge(false, { x: e.clientX, y: e.clientY }); }
+      return;
+    }
+    if (d.kind === 'pan') {
+      this.ox += e.clientX - d.x; this.oy += e.clientY - d.y;
+      d.x = e.clientX; d.y = e.clientY;
+      this.place();
+      return;
+    }
+    const p = this.at(e);
+    if (!d.moved) {
+      if (Math.hypot(p[0] - d.p[0], p[1] - d.p[1]) < 3 * this.k) return;    // still a click
+      d.moved = true;
+      if (d.kind !== 'draw') this.remember();
+    }
+    const dx = p[0] - d.p[0], dy = p[1] - d.p[1];
+    if (d.kind === 'draw') {
+      const m = this.live;
+      if (m.type === 'pen') {
+        m.tip = [m.tip[0] + (p[0] - m.tip[0]) * SMOOTH, m.tip[1] + (p[1] - m.tip[1]) * SMOOTH];
+        const last = m.points[m.points.length - 1];
+        if (Math.hypot(m.tip[0] - last[0], m.tip[1] - last[1]) > 1.5 * this.k) m.points.push(m.tip);
+      } else m.to = p;
+    } else if (d.kind === 'move' || d.kind === 'size') {
+      const m = d.kind === 'move' ? moved(d.orig, dx, dy) : reshaped(d.orig, d.h, p);
+      this.marks = this.marks.map((x, i) => (i === this.sel ? m : x));
+    } else if (d.kind === 'crop-move') {
+      const c = d.orig;
+      this.crop = { ...c, x: clamp(c.x + dx, 0, this.W - c.w), y: clamp(c.y + dy, 0, this.H - c.h) };
+    } else if (d.kind === 'crop-size') {
+      this.crop = this.cropOf(dragRect(d.orig, d.h, p));
+    }
+    this.draw();
+  }
+
+  up(e) {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    if (d.kind === 'view') { this.nav.letGo(); return; }
+    if (d.kind === 'blocked') { if (!d.told && !d.had) this.nudge(false, { x: e.clientX, y: e.clientY }); return; }
+    if (d.kind !== 'draw') { this.draw(); return; }
+    const m = this.live;
+    this.live = null;
+    if (!d.moved) { this.draw(); return; }     // a click on empty space: nothing drawn
+    const p = this.at(e);
+    if (m.type === 'pen') m.points.push(p); else m.to = p;
+    this.remember();
+    if (m.type === 'crop') this.crop = this.cropOf({ x1: m.from[0], y1: m.from[1], x2: m.to[0], y2: m.to[1] });
+    else { delete m.tip; this.marks = [...this.marks, m]; }
+    this.draw();
+  }
+
+  cropOf(r) {
+    const b = tidy(r), min = 8 * this.k0;
+    return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(Math.max(b.w, min)), h: Math.round(Math.max(b.h, min)) };
+  }
+
+  // The cursor says what a press would do.
+  hover(e) {
+    if (!this.svg.contains(e.target)) { this.stage.style.cursor = 'default'; return; }
+    const p = this.at(e);
+    let c = this.tool === 'text' ? 'text' : this.tool === 'select' ? (this.locked ? 'default' : 'grab') : 'crosshair';
+    if (this.tool === 'crop' && this.crop) {
+      const h = this.handleAt(rectHandles(this.crop), p, 14);
+      const b = this.crop;
+      if (h) c = CURSORS[h];
+      else if (p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h) c = 'move';
+    } else if (this.tool !== 'crop') {
+      const m = this.sel != null ? this.marks[this.sel] : null;
+      const h = m && this.handleAt(handles(m), p);
+      if (h) c = CURSORS[h];
+      else if (m && onMark(m, p, 5 * this.k)) c = 'move';
+      else {
+        const drawing = this.tool !== 'select' && this.tool !== 'text', i = this.pick(p, () => true, drawing);
+        if (i >= 0) c = this.tool === 'text' && this.marks[i].type === 'text' ? 'text' : 'move';
+      }
+    }
+    this.stage.style.cursor = c;
+  }
+
+  // ----- text -----
+  newText(p) {
+    this.select(null);
+    this.askText({ type: 'text', text: '', at: p, color: this.color, size: TEXT[this.width] * this.k0, width: this.width * this.k0, k: this.k0 }, null);
+  }
+
+  editText(i) {
+    this.select(null);
+    this.askText(this.marks[i], i);
+  }
+
+  // A box to type in, over the spot; index: the text mark it replaces, or null for a new one.
+  askText(mark, index) {
+    this.commitText();
+    const input = el('input', { className: 'atext', value: mark.text });
+    const fit = () => { input.style.width = `${(textWidth(input.value || 'M', mark.size) + mark.size) / this.k}px`; };
+    Object.assign(input.style, { left: `${mark.at[0] / this.k}px`, top: `${mark.at[1] / this.k}px`, color: mark.color, fontSize: `${mark.size / this.k}px` });
+    fit();
+    input.oninput = fit;
+    input.onkeydown = (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); this.commitText(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); this.commitText(true); }
+    };
+    input.onblur = () => this.commitText();
+    this.textInput = input;
+    this.textMark = mark;
+    this.editing = index;
+    this.paper.append(input);
+    this.draw();
+    input.focus();
+    input.select();
+  }
+
+  // Keeps the typed words (drop: throws them away). Empty words remove the text.
+  commitText(drop = false) {
+    const input = this.textInput;
+    if (!input) return;
+    this.textInput = null;
+    const text = input.value.trim(), i = this.editing;
+    this.editing = null;
+    input.remove();
+    if (!drop && text !== this.textMark.text) {
+      this.remember();
+      const m = { ...this.textMark, text };
+      if (i == null) { if (text) this.marks = [...this.marks, m]; }
+      else this.marks = text ? this.marks.map((x, j) => (j === i ? m : x)) : this.marks.filter((_, j) => j !== i);
+    }
+    this.draw();
+    this.root.focus();
+  }
+
+  // ----- drawing -----
+  draw() {
+    if (!this.W) return;
+    this.checkLock();
+    const k = this.k;
+    let s = this.marks.map((m, i) => (i === this.editing ? '' : markSvg(m))).join('');
+    if (this.live && this.live.type !== 'crop') s += markSvg(this.live);
+    const live = this.live?.type === 'crop';
+    const c = live ? tidy({ x1: this.live.from[0], y1: this.live.from[1], x2: this.live.to[0], y2: this.live.to[1] }) : this.crop;
+    const edit = this.tool === 'crop';
+    if (c) {
+      // Like the Mac's own crop: outside goes dark, a thin white edge, thick white corners while Crop is
+      // on, and a 3 × 3 grid while it's drawn, moved or resized. A faint dark rim keeps the white seen
+      // on a white picture.
+      const shade = 'rgba(0,0,0,.3)';
+      s += `<path d="M0 0H${this.W}V${this.H}H0ZM${c.x} ${c.y}v${c.h}h${c.w}v${-c.h}Z" fill="rgba(20,24,28,${edit ? 0.55 : 0.45})" fill-rule="evenodd"/>`
+        + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none" stroke="${shade}" stroke-width="${r1(3 * k)}"/>`
+        + `<rect x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" fill="none" stroke="#fff" stroke-width="${r1(1.5 * k)}"/>`;
+      const d = this.drag;
+      if (live || (d?.moved && (d.kind === 'crop-size' || d.kind === 'crop-move'))) {
+        let g = '';
+        for (const f of [1 / 3, 2 / 3]) g += `M${r1(c.x + c.w * f)} ${c.y}v${c.h}M${c.x} ${r1(c.y + c.h * f)}h${c.w}`;
+        s += `<path d="${g}" fill="none" stroke="${shade}" stroke-width="${r1(2 * k)}"/><path d="${g}" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="${r1(k)}"/>`;
+      }
+      if (edit) {
+        const t = 5 * k, L = Math.min(26 * k, c.w / 2, c.h / 2);
+        let g = '';
+        for (const [x, y, sx, sy] of [[c.x, c.y, 1, 1], [c.x + c.w, c.y, -1, 1], [c.x, c.y + c.h, 1, -1], [c.x + c.w, c.y + c.h, -1, -1]]) {
+          const x0 = x - sx * t / 2, y0 = y - sy * t / 2;     // the corner's inner edge on the crop's edge
+          g += `M${r1(x0 + sx * (L + t / 2))} ${r1(y0)}L${r1(x0)} ${r1(y0)}L${r1(x0)} ${r1(y0 + sy * (L + t / 2))}`;
+        }
+        s += `<path d="${g}" fill="none" stroke="${shade}" stroke-width="${r1(t + 2 * k)}"/><path d="${g}" fill="none" stroke="#fff" stroke-width="${r1(t)}"/>`;
+      }
+    }
+    if (this.sel != null) {
+      const m = this.marks[this.sel];
+      if (m.type !== 'line' && m.type !== 'arrow') {
+        const b = bbox(m), pad = 4 * k;
+        s += `<rect x="${r1(b.x - pad)}" y="${r1(b.y - pad)}" width="${r1(b.w + 2 * pad)}" height="${r1(b.h + 2 * pad)}" fill="none" stroke="${ACCENT}" stroke-width="${r1(k)}" stroke-dasharray="${r1(4 * k)} ${r1(3 * k)}"/>`;
+      }
+      s += this.handlesSvg(handles(m));
+    }
+    this.svg.innerHTML = s;
+  }
+
+  handlesSvg(list) {
+    const k = this.k, h = 8 * k;
+    return list.map((p) => `<rect x="${r1(p.x - h / 2)}" y="${r1(p.y - h / 2)}" width="${r1(h)}" height="${r1(h)}" fill="#fff" stroke="${ACCENT}" stroke-width="${r1(1.5 * k)}"/>`).join('');
+  }
+
+  // ----- saving -----
+  async save() {
+    if (this.saveButton.disabled) return;
+    this.saveButton.disabled = true;      // first thing, so a double click saves one note
+    this.unglow();                        // so the glow's timer can't wipe what the save says
+    this.msg.textContent = 'Saving…';
+    const state = this.capture();         // the camera and the parts at Done, before anything waits
+    const made = this.result();
+    const copied = this.copy(made);
+    try {
+      const r = await made;
+      r.copied = await copied;
+      await this.onSave(r, state);
+      this.close();
+    } catch (e) {
+      this.msg.textContent = `Not saved: ${e.message}`;
+      this.saveButton.disabled = false;
+    }
+  }
+
+  // The picture goes on the clipboard too, to paste anywhere. The copy starts inside the Done click,
+  // with the picture still being made, since browsers let a page write the clipboard only right after
+  // a click. Resolves true or false, and never waits more than 3 s.
+  copy(made) {
+    try {
+      if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return Promise.resolve(false);
+      const blob = made.then((r) => fetch(r.png)).then((res) => res.blob());
+      const done = navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => true, () => false);
+      return Promise.race([done, new Promise((ok) => setTimeout(ok, 3000, false))]);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  // The picture with its marks, cropped, plus the marks as SVG and as a list.
+  async result() {
+    this.commitText();
+    const c = this.crop ?? { x: 0, y: 0, w: this.W, h: this.H };
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" width="${c.w}" height="${c.h}">${this.marks.map(markSvg).join('')}</svg>`;
+
+    // The whole picture first, with the cube and the scale on it, then the crop out of it.
+    const full = document.createElement('canvas');
+    full.width = this.W; full.height = this.H;
+    const f = full.getContext('2d');
+    f.drawImage(this.img, 0, 0, this.W, this.H);
+    this.decorate(f);
+    const out = document.createElement('canvas');
+    out.width = c.w; out.height = c.h;
+    const g = out.getContext('2d');
+    g.drawImage(full, -c.x, -c.y);
+    // The list before the wait, so it is of the marks and the parts as they were at Done.
+    const inCrop = ([x, y]) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h;
+    const meetsCrop = (b) => b.x <= c.x + c.w && b.x + b.w >= c.x && b.y <= c.y + c.h && b.y + b.h >= c.y;
+    const rel = (p) => [Math.round(p[0] - c.x), Math.round(p[1] - c.y)];
+    const list = [];
+    for (const m of this.marks) {
+      const a = anchor(m);
+      if (!meetsCrop(bbox(m))) continue;     // wholly cropped away: the person chose not to send it
+      const item = { type: m.type, color: m.color, px: rel(a) };
+      if (!inCrop(a)) item.clipped = true;   // part of it shows in the picture, its anchor doesn't
+      if (m.type === 'text') item.text = m.text;
+      if (m.from) { item.from = rel(m.from); item.to = rel(m.to); }
+      if (m.type === 'box' || m.type === 'ellipse' || m.type === 'pen') {
+        const b = bbox(m);
+        item.box = [...rel([b.x, b.y]), Math.round(b.w), Math.round(b.h)];
+      }
+      item.on = this.locate(a[0], a[1]);
+      list.push(item);
+    }
+
+    const marks = new Image();
+    marks.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    await marks.decode();
+    g.drawImage(marks, 0, 0);
+
+    return {
+      png: out.toDataURL('image/png'), svg,
+      crop: this.crop ? { x: c.x, y: c.y, width: c.w, height: c.h } : null,
+      width: c.w, height: c.h, marks: list,
+    };
+  }
+}

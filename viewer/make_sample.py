@@ -1,0 +1,152 @@
+# Makes the viewer's sample: a plate, a post and an arm of two bars, as binary STLs in mm.
+# Run: python3 make_sample.py sample
+# step_assembly() writes a STEP assembly of colored boxes, like a circuit board's export; the tests use it.
+import json, math, struct, sys
+from pathlib import Path
+
+def write(path, tris):
+    with open(path, 'wb') as f:
+        f.write(b'cad-apprentice viewer sample'.ljust(80, b' '))
+        f.write(struct.pack('<I', len(tris)))
+        for a, b, c in tris:
+            u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
+            n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]
+            l = math.sqrt(sum(x*x for x in n)) or 1
+            f.write(struct.pack('<12fH', *[x/l for x in n], *a, *b, *c, 0))
+
+def box(x0, y0, z0, x1, y1, z1):
+    p = lambda i: (x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0)
+    quads = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+    return [t for q in quads for t in ((p(q[0]), p(q[1]), p(q[2])), (p(q[0]), p(q[2]), p(q[3])))]
+
+def cylinder(cx, cy, z0, z1, r, n=64):
+    ring = [(cx + r*math.cos(2*math.pi*i/n), cy + r*math.sin(2*math.pi*i/n)) for i in range(n)]
+    tris = []
+    for i in range(n):
+        (ax, ay), (bx, by) = ring[i], ring[(i+1) % n]
+        tris += [((ax, ay, z0), (bx, by, z0), (bx, by, z1)), ((ax, ay, z0), (bx, by, z1), (ax, ay, z1)),
+                 ((cx, cy, z0), (bx, by, z0), (ax, ay, z0)), ((cx, cy, z1), (ax, ay, z1), (bx, by, z1))]
+    return tris
+
+
+# A STEP file (AP214) of an assembly of boxes, written by hand: each product is one or more boxes,
+# each in its own color, and the assembly places named copies of them.
+def step_assembly(name, products, placed):
+    """products: {product name: [(x0, y0, z0, x1, y1, z1, (r, g, b)), ...]}
+    placed: [(instance name, product name, (dx, dy, dz)), ...] in the assembly."""
+    lines, n = [], [0]
+
+    def add(text):
+        n[0] += 1
+        lines.append('#%d=%s;' % (n[0], text))
+        return '#%d' % n[0]
+
+    num = lambda v: ('%.6f' % v).rstrip('0')
+    pt = lambda p: add("CARTESIAN_POINT('',(%s))" % ','.join(num(v) for v in p))
+    dr = lambda d: add("DIRECTION('',(%s))" % ','.join(num(v) for v in d))
+    ax = lambda p=(0, 0, 0), z=(0, 0, 1), x=(1, 0, 0): add("AXIS2_PLACEMENT_3D('',%s,%s,%s)" % (pt(p), dr(z), dr(x)))
+
+    app = add("APPLICATION_CONTEXT('automotive design')")
+    add("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,%s)" % app)
+    pctx = add("PRODUCT_CONTEXT('',%s,'mechanical')" % app)
+    dctx = add("PRODUCT_DEFINITION_CONTEXT('part definition',%s,'design')" % app)
+    mm = add('(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))')
+    rad = add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))')
+    sr = add('(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())')
+    unc = add("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),%s,'distance_accuracy_value','confusion accuracy')" % mm)
+    ctx = add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((%s))"
+              "GLOBAL_UNIT_ASSIGNED_CONTEXT((%s,%s,%s))REPRESENTATION_CONTEXT('',''))" % (unc, mm, rad, sr))
+    styled = []
+
+    def product(pname):
+        p = add("PRODUCT('%s','%s','',(%s))" % (pname, pname, pctx))
+        f = add("PRODUCT_DEFINITION_FORMATION('','',%s)" % p)
+        return add("PRODUCT_DEFINITION('design','',%s,%s)" % (f, dctx))
+
+    def box(x0, y0, z0, x1, y1, z1, rgb):
+        c = [(x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0) for i in range(8)]
+        v = [add("VERTEX_POINT('',%s)" % pt(p)) for p in c]
+        edges = {}
+        def edge(a, b):                      # one EDGE_CURVE per pair, used both ways
+            if (b, a) in edges:
+                return add("ORIENTED_EDGE('',*,*,%s,.F.)" % edges[(b, a)])
+            d = [c[b][i] - c[a][i] for i in range(3)]
+            L = sum(x * x for x in d) ** 0.5
+            line = add("LINE('',%s,%s)" % (pt(c[a]), add("VECTOR('',%s,%s)" % (dr([x / L for x in d]), num(L)))))
+            edges[(a, b)] = add("EDGE_CURVE('',%s,%s,%s,.T.)" % (v[a], v[b], line))
+            return add("ORIENTED_EDGE('',*,*,%s,.T.)" % edges[(a, b)])
+        # Each face counter-clockwise seen from outside, with its outward normal.
+        quads = [((0, 2, 3, 1), (0, 0, -1)), ((4, 5, 7, 6), (0, 0, 1)), ((0, 1, 5, 4), (0, -1, 0)),
+                 ((2, 6, 7, 3), (0, 1, 0)), ((0, 4, 6, 2), (-1, 0, 0)), ((1, 3, 7, 5), (1, 0, 0))]
+        faces = []
+        for q, nrm in quads:
+            loop = add("EDGE_LOOP('',(%s))" % ','.join(edge(q[i], q[(i + 1) % 4]) for i in range(4)))
+            bound = add("FACE_OUTER_BOUND('',%s,.T.)" % loop)
+            ref = [c[q[1]][i] - c[q[0]][i] for i in range(3)]
+            L = sum(x * x for x in ref) ** 0.5
+            plane = add("PLANE('',%s)" % ax(c[q[0]], nrm, [x / L for x in ref]))
+            faces.append(add("ADVANCED_FACE('',(%s),%s,.T.)" % (bound, plane)))
+        shell = add("CLOSED_SHELL('',(%s))" % ','.join(faces))
+        brep = add("MANIFOLD_SOLID_BREP('',%s)" % shell)
+        col = add("COLOUR_RGB('',%s)" % ','.join(num(x) for x in rgb))
+        fill = add("FILL_AREA_STYLE('',(%s))" % add("FILL_AREA_STYLE_COLOUR('',%s)" % col))
+        side = add("SURFACE_SIDE_STYLE('',(%s))" % add("SURFACE_STYLE_FILL_AREA(%s)" % fill))
+        psa = add("PRESENTATION_STYLE_ASSIGNMENT((%s))" % add("SURFACE_STYLE_USAGE(.BOTH.,%s)" % side))
+        styled.append(add("STYLED_ITEM('color',(%s),%s)" % (psa, brep)))
+        return brep
+
+    reps = {}
+    for pname, boxes in products.items():
+        pd = product(pname)
+        origin = ax()
+        rep = add("ADVANCED_BREP_SHAPE_REPRESENTATION('',(%s),%s)" % (','.join([origin] + [box(*b) for b in boxes]), ctx))
+        add("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % pd), rep))
+        reps[pname] = (pd, rep, origin)
+
+    top = product(name)
+    spots = [ax(off) for _, _, off in placed]
+    top_rep = add("SHAPE_REPRESENTATION('',(%s),%s)" % (','.join([ax()] + spots), ctx))
+    add("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % top), top_rep))
+    for i, ((iname, pname, _), spot) in enumerate(zip(placed, spots)):
+        pd, rep, origin = reps[pname]
+        nauo = add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('%d','%s','',%s,%s,$)" % (i + 1, iname, top, pd))
+        t = add("ITEM_DEFINED_TRANSFORMATION('','',%s,%s)" % (origin, spot))
+        rel = add("(REPRESENTATION_RELATIONSHIP('','',%s,%s)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(%s)"
+                  "SHAPE_REPRESENTATION_RELATIONSHIP())" % (rep, top_rep, t))
+        add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(%s,%s)" % (rel, add("PRODUCT_DEFINITION_SHAPE('','',%s)" % nauo)))
+    add("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(%s),%s)" % (','.join(styled), ctx))
+    return '\n'.join(["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('%s'),'2;1');" % name,
+                      "FILE_NAME('%s.step','2026-01-01T00:00:00',(''),(''),'make_sample.py','','');" % name,
+                      "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;", "DATA;",
+                      *lines, "ENDSEC;", "END-ISO-10303-21;", ""])
+
+def sample_board():
+    """A small circuit board as a STEP file: a green board, a chip, three resistors and an LED, with refs."""
+    GREEN, BLACK, TIN, WHITE = (0.1, 0.4, 0.2), (0.1, 0.1, 0.1), (0.8, 0.8, 0.8), (0.95, 0.95, 0.9)
+    res = [(-0.8, -0.4, 0, -0.5, 0.4, 0.45, TIN), (-0.5, -0.4, 0, 0.5, 0.4, 0.45, BLACK), (0.5, -0.4, 0, 0.8, 0.4, 0.45, TIN)]
+    products = {
+        'PCB': [(0, 0, -1.6, 40, 30, 0, GREEN)],
+        'R_0603': res,
+        'SOIC-8': [(-2.45, -1.95, 0.1, 2.45, 1.95, 1.5, BLACK)] + [(x - 0.2, y, 0, x + 0.2, y + s * 1.05, 0.3, TIN) for x in (-1.905, -0.635, 0.635, 1.905) for y, s in ((-1.95, -1), (1.95, 1))],
+        'LED_5050': [(-2.5, -2.5, 0, 2.5, 2.5, 1.6, WHITE)],
+    }
+    placed = [('PCB', 'PCB', (0, 0, 0)), ('U1', 'SOIC-8', (12, 15, 0)), ('R1', 'R_0603', (24, 10, 0)), ('R2', 'R_0603', (24, 15, 0)),
+              ('R3', 'R_0603', (24, 20, 0)), ('D1', 'LED_5050', (32, 15, 0))]
+    return step_assembly('sample board', products, placed)
+
+
+if __name__ == '__main__':
+    out = Path(sys.argv[1]); (out / 'stl' / 'arm').mkdir(parents=True, exist_ok=True)
+    write(out / 'stl' / 'plate.stl', box(-40, -25, 0, 40, 25, 6))
+    write(out / 'stl' / 'post.stl', cylinder(-20, 0, 6, 50, 8))
+    write(out / 'stl' / 'arm' / 'bar.stl', box(-20, -5, 38, 30, 5, 46))
+    write(out / 'stl' / 'arm' / 'hook.stl', box(24, -5, 22, 30, 5, 38))
+    (out / 'view.json').write_text(json.dumps({
+        'title': 'Sample: a plate with a post and an arm',
+        'parts': [
+            {'name': 'Plate 80 × 50 × 6', 'stl': 'stl/plate.stl', 'color': '#b9bec4'},
+            {'name': 'Post Ø16', 'stl': 'stl/post.stl', 'color': '#6f8fb3'},
+            {'name': 'Arm', 'children': [
+                {'name': 'Bar', 'stl': 'stl/arm/bar.stl', 'color': '#d9a441'},
+                {'name': 'Hook', 'stl': 'stl/arm/hook.stl', 'color': '#7fa66a'}]}],
+        'params': {'post_height': 44, 'arm_length': 50}}, indent=1) + '\n')

@@ -3,9 +3,9 @@
 cad-apprentice runs on your computer. It collects nothing and sends nothing to the kit's author or to
 anyone else. It has no account, no analytics and no tracking.
 
-The one exception is the optional [design rules server](#the-design-rules-server). An agent talks to
-it only if you connect it, for example through the ChatGPT plugin. Everything else in the kit works
-without it.
+There is one exception, the optional [design rules server](#the-design-rules-server): an agent
+talks to it only if you connect it, for example through the ChatGPT plugin, and everything else in
+the kit works without it.
 
 ## In short
 
@@ -25,13 +25,17 @@ without it.
 
 ## What leaves your computer
 
-Apart from the design rules server below, none of it is sent by the kit's own code. It comes from
-the tools the kit works with:
+Apart from the design rules server below, none of it is sent by the kit's own code. It comes from the tools the kit works with:
 
 - **Your AI agent** (Claude Code, Codex or another) sends what you type, the files it reads and the
   pictures of your design to its own model provider. That provider's privacy policy applies.
 - **Autodesk Fusion** saves each version of your design to your Autodesk cloud, as it does for any
   design you save. Autodesk's privacy policy applies.
+- **The viewer** stays on your computer. Its server listens on your computer only, and the page
+  and the three.js library it uses come from that server. The page also asks the 3Dconnexion
+  driver on your own computer for the 3D mouse, every few seconds.
+- **npm** serves 3Dconnexion's 3D mouse library, once, if you say yes to installing it. Nothing of
+  yours is sent.
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 
 ## The design rules server
@@ -51,7 +55,9 @@ in [mcp.json](mcp.json). It has no account and no sign-in, sets no cookies and s
 ## What stays on your computer
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
-folder; `kit.txt`, run requests and logs in `~/Library/Application Support/cad-apprentice/`; a
+folder, and the viewer's notes there; `kit.txt`, run requests, logs and the 3D mouse library in
+`~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
+`.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and
 STLs); and a copy of the runner add-in in Fusion's AddIns folder. If you installed the plugin, your agent keeps a copy of it in its own plugin folder.
 [Prerequisites, permissions and data](README.md#prerequisites-permissions-and-data) lists every

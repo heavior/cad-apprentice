@@ -1,0 +1,342 @@
+// The parts: the tree in the panel and the meshes in the view.
+// Each part is shown, see-through or hidden. A part's mesh loads the first time it isn't hidden,
+// and again when its file changes (the server's "v"). A file that won't load keeps the old mesh.
+// A STEP file is one row until it's read (in step-worker.js), then a group of the parts inside it.
+// "at" and "turn" in view.json move and turn a part or a group: turned about x, then y, then z
+// (degrees, about the origin), then moved by at (mm).
+import * as THREE from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
+const NEXT = { shown: 'ghost', ghost: 'hidden', hidden: 'shown', mixed: 'shown' };
+const SAY = { shown: 'Shown', ghost: 'See-through', hidden: 'Hidden', mixed: 'Some shown' };
+const EYE = {
+  shown: '<svg viewBox="0 0 20 20"><path d="M1 10s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="3" fill="currentColor"/></svg>',
+  ghost: '<svg viewBox="0 0 20 20"><path d="M1 10s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+  hidden: '<svg viewBox="0 0 20 20"><path d="M1 10s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".35"/><path d="M3 17L17 3" stroke="currentColor" stroke-width="1.8"/></svg>',
+};
+EYE.mixed = EYE.ghost;
+
+const BIG = 50 * 2 ** 20;              // bytes; serve.py's BIG_STL: a hidden part this big shows its size
+const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
+const loader = new STLLoader();
+const byName = new Intl.Collator(undefined, { numeric: true }).compare;    // R2 before R10
+
+// A part's own move and turn, after its group's.
+function place(p, outer) {
+  if (!p.at && !p.turn) return outer;
+  const [x, y, z] = (p.turn ?? [0, 0, 0]).map(THREE.MathUtils.degToRad);
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(...(p.at ?? [0, 0, 0])),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'ZYX')), new THREE.Vector3(1, 1, 1));
+  return outer ? outer.clone().multiply(m) : m;
+}
+
+// Reads a STEP file in a worker, one file at a time: each takes hundreds of MB while it reads.
+let stepQueue = Promise.resolve();
+function readStep(url) {
+  const job = stepQueue.then(async () => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`the server said ${r.status}`);
+    const buf = await r.arrayBuffer();
+    if (!buf.byteLength) throw new Error('the file is empty');
+    const w = new Worker('step-worker.js');
+    try {
+      return await new Promise((ok, fail) => {
+        w.onmessage = (e) => (e.data.error ? fail(new Error(e.data.error)) : ok(e.data.tree));
+        w.onerror = (e) => { e.preventDefault(); fail(new Error(e.message || 'the STEP reader stopped')); };
+        w.postMessage(buf, [buf]);
+      });
+    } finally { w.terminate(); }
+  });
+  stepQueue = job.catch(() => {});
+  return job;
+}
+
+// A STEP file's tree as parts: chains of one part are skipped, parts placed more than once (R1,
+// R2…) go in a folded group named for their model, and the rest are named "R1 · R_0603".
+function stepParts(nodes, color) {
+  while (nodes.length === 1 && nodes[0].children) nodes = nodes[0].children;      // the file's top assembly is the part itself
+  const flat = (n) => { while (n.children?.length === 1) n = { ...n.children[0], ref: n.children[0].ref ?? n.ref }; return n; };
+  nodes = nodes.map(flat).map((n) => (/^=>\[/.test(n.ref ?? '') ? { ...n, ref: null } : n));   // "=>[0:1:1:23]": a label, not a name
+  const many = new Map();
+  for (const n of nodes) if (n.ref) many.set(n.name, (many.get(n.name) ?? 0) + 1);
+  const out = [], groups = new Map();
+  for (const n of nodes) {
+    const part = n.children ? { children: stepParts(n.children, color) } : { shape: n.shape, color };
+    if (n.ref && many.get(n.name) > 1) {
+      if (!groups.has(n.name)) { groups.set(n.name, { name: n.name, children: [], fold: true }); out.push(groups.get(n.name)); }
+      groups.get(n.name).children.push({ ...part, name: n.ref });
+    } else out.push({ ...part, name: n.ref && n.ref !== n.name ? `${n.ref} · ${n.name}` : n.name });
+  }
+  for (const g of groups.values()) g.children.sort((a, b) => byName(a.name, b.name));
+  return out.sort((a, b) => byName(a.name, b.name));
+}
+
+function shapeGeometry(s) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(s.position, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(s.color, 3));
+  g.setIndex(new THREE.BufferAttribute(s.index, 1));
+  if (s.normal) g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 3)); else g.computeVertexNormals();
+  return g;
+}
+
+export class Parts {
+  constructor(view, list, { changed }) {
+    this.view = view;
+    this.list = list;                  // the panel element the tree goes in
+    this.changed = changed;            // called after a mesh loads or a part's state changes
+    this.tree = [];
+    this.leaves = new Map();           // path → leaf
+    this.folded = new Set();           // paths of folded groups
+    this.seen = new Set();             // groups seen before, so one folded at the start stays as the person left it
+    this.files = new Map();            // a STEP part's path → { v, tree, busy, triedV, error }
+  }
+
+  // Takes the server's parts tree. Parts already here keep their state and mesh.
+  apply(data) {
+    this.data = data;
+    const old = this.leaves;
+    this.leaves = new Map();
+    const reread = [];
+    let n = 0;
+    // hidden: the group starts hidden; start: the state of a STEP part's row before it was read.
+    const walk = (parts, prefix, hidden, outer, file, start) => {
+      const seen = new Map();
+      return parts.map((p) => {
+        const k = (seen.get(p.name) ?? 0) + 1;
+        seen.set(p.name, k);
+        const name = k > 1 ? `${p.name} (${k})` : p.name;
+        const path = prefix ? `${prefix} / ${name}` : name;
+        const hide = hidden || !!p.hidden;
+        const at = place(p, outer);
+        if (p.fold && !this.seen.has(path)) this.folded.add(path);
+        this.seen.add(path);
+        if (p.step) {
+          const f = this.files.get(path);
+          if (f?.tree) {           // read: a group of its parts
+            const color = typeof p.color === 'string' ? p.color : null;
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
+              loading: f.busy && 'reading STEP…', error: f.error };
+            if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
+            return node;
+          }
+          const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: hide ? 'hidden' : 'shown', obj: null };
+          Object.assign(leaf, { step: p.step, v: p.v, size: p.size, color: PALETTE[n++ % PALETTE.length], loading: f?.busy && 'reading STEP…', error: f?.error });
+          this.leaves.set(path, leaf);
+          return leaf;
+        }
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start) };
+        let color, vcol = false;
+        if (typeof p.color === 'string') color = new THREE.Color(p.color).getHex();
+        else if (p.shape) { color = new THREE.Color().setRGB(...p.shape.main, THREE.LinearSRGBColorSpace).getHex(); vcol = true; }
+        else color = PALETTE[n++ % PALETTE.length];
+        // loadedV: the last version tried; meshV: the one the mesh came from.
+        const prev = old.get(path);
+        const leaf = prev && !prev.step ? prev : { path, name, state: start ?? (hide ? 'hidden' : 'shown'), obj: null, loadedV: null, meshV: null };
+        Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
+        Object.assign(leaf, { color, vcol, place: at ?? null });
+        if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
+        this.leaves.set(path, leaf);
+        return leaf;
+      });
+    };
+    this.tree = walk(data.parts, '', false, null, null, null);
+    for (const [path, leaf] of old) if (!this.leaves.has(path)) this.drop(leaf);
+    for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
+    const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
+    for (const [path, rel, v, node] of reread) if (leavesOf(node).some((l) => l.state !== 'hidden')) this.read(path, rel, v);
+    this.draw();
+    this.view.partsChanged();
+  }
+
+  // Reads a STEP part's file, then builds the tree again with the parts inside it.
+  async read(path, rel, v) {
+    const f = this.files.get(path) ?? {};
+    this.files.set(path, f);
+    if (f.busy || f.triedV === v) return;
+    f.busy = true;
+    f.triedV = v;
+    for (const leaf of this.leaves.values()) if (leaf.path === path) leaf.loading = 'reading STEP…';
+    this.draw();
+    try {
+      f.tree = await readStep(`project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`);
+      f.v = v;
+      f.error = null;
+    } catch (e) {
+      f.error = `Could not read ${rel}: ${e.message}${f.tree ? '. Showing the last good one.' : ''}`;
+    }
+    f.busy = false;
+    if (this.files.get(path) === f && this.data) this.apply(this.data);
+    this.changed();
+  }
+
+  // ----- meshes -----
+  async load(leaf) {
+    if (leaf.state === 'hidden') return;
+    if (leaf.step) { if (leaf.v) this.read(leaf.path, leaf.step, leaf.v); else { leaf.error = 'File not found'; this.draw(); } return; }
+    if (leaf.shape) {                  // a part of a STEP file that has been read
+      if (leaf.meshV === leaf.v && leaf.obj) return;
+      this.drop(leaf);
+      leaf.obj = this.dress(shapeGeometry(leaf.shape), leaf, leaf.shape.edges);
+      this.put(leaf);
+      this.view.model.add(leaf.obj);
+      leaf.loadedV = leaf.meshV = leaf.v;
+      this.paint(leaf);
+      this.view.partsChanged();
+      this.changed();
+      return;
+    }
+    if (leaf.loading || leaf.loadedV === leaf.v) return;
+    if (!leaf.v) { leaf.error = 'File not found'; this.draw(); return; }
+    const v = leaf.v;
+    leaf.loading = true;
+    this.draw();
+    try {
+      const r = await fetch(`project/${leaf.stl.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`);
+      if (!r.ok) throw new Error(`the server said ${r.status}`);
+      const data = await r.arrayBuffer();
+      if (!data.byteLength) throw new Error('the file is empty');
+      let geom;
+      try { geom = loader.parse(data); } catch (e) { throw new Error(`not a readable STL (${e.message})`); }
+      if (this.leaves.get(leaf.path) !== leaf) { geom.dispose(); return; }   // the part left the list meanwhile
+      if (!geom.attributes.position?.count) { geom.dispose(); throw new Error('no triangles in the file'); }
+      this.drop(leaf);
+      leaf.obj = this.dress(geom, leaf);
+      this.put(leaf);
+      this.view.model.add(leaf.obj);
+      leaf.loadedV = leaf.meshV = v;
+      leaf.error = null;
+    } catch (e) {
+      leaf.error = `Could not load ${leaf.stl}: ${e.message}${leaf.obj ? '. Showing the last good one.' : ''}`;
+      leaf.loadedV = v;                // don't try this version again; a new one will be
+    }
+    leaf.loading = false;
+    this.paint(leaf);
+    this.draw();
+    this.view.partsChanged();
+    this.changed();
+    if (leaf.loadedV !== leaf.v) this.load(leaf);    // the file changed again while loading
+  }
+
+  // A part's look: lit faces and its sharp edges as dark lines. A STEP part brings its own lines:
+  // where two of its faces meet.
+  dress(geom, leaf, lines) {
+    const obj = new THREE.Group();
+    obj.userData.leaf = leaf;
+    const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: leaf.color, vertexColors: !!leaf.vcol,
+      roughness: 0.75, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }));   // keeps the edge lines in front, even face-on
+    mesh.userData.solid = true;
+    let eg;
+    if (lines) { eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(lines, 3)); }
+    else eg = new THREE.EdgesGeometry(geom, 30);
+    const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1d232a, transparent: true, opacity: 0.55 }));
+    obj.add(mesh, edges);
+    return obj;
+  }
+
+  put(leaf) {                          // where view.json's "at" and "turn" put the part
+    leaf.obj.matrixAutoUpdate = false;
+    if (leaf.place) leaf.obj.matrix.copy(leaf.place); else leaf.obj.matrix.identity();
+    leaf.obj.matrixWorldNeedsUpdate = true;
+  }
+
+  drop(leaf) {
+    if (!leaf.obj) return;
+    this.view.model.remove(leaf.obj);
+    leaf.obj.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    leaf.obj = null;
+  }
+
+  // Shown, see-through or hidden, and the hover glow.
+  paint(leaf) {
+    if (!leaf.obj) return;
+    const [mesh, edges] = leaf.obj.children;
+    const ghost = leaf.state === 'ghost';
+    leaf.obj.visible = leaf.state !== 'hidden';
+    mesh.material.color.setHex(leaf.vcol ? 0xffffff : leaf.color);
+    mesh.material.transparent = ghost;
+    mesh.material.opacity = ghost ? (leaf.hot ? 0.45 : 0.2) : 1;
+    mesh.material.depthWrite = !ghost;
+    mesh.material.emissive.setHex(leaf.hot ? 0x5a3c00 : 0);
+    mesh.material.needsUpdate = true;
+    mesh.renderOrder = ghost ? 1 : 0;
+    edges.material.opacity = ghost ? 0.18 : 0.55;
+    edges.renderOrder = mesh.renderOrder;
+    this.view.dirty = true;
+  }
+
+  set(leaves, state) {
+    for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
+    this.draw();
+    this.changed();
+  }
+
+  hover(leaves, on) {
+    for (const leaf of leaves) { leaf.hot = on; this.paint(leaf); }
+  }
+
+  // ----- what the note needs -----
+  states() {
+    const out = { shown: [], see_through: [], hidden: [] };
+    for (const leaf of this.leaves.values()) out[leaf.state === 'ghost' ? 'see_through' : leaf.state].push(leaf.path);
+    return out;
+  }
+
+  versions() {          // the file version each mesh on screen came from
+    const out = {};
+    for (const leaf of this.leaves.values()) if (leaf.obj) out[leaf.stl ?? leaf.file] = leaf.meshV;
+    return out;
+  }
+
+  // ----- the tree in the panel -----
+  draw() {
+    // The rows are made new, and a row under the mouse then never hears it leave: drop the glow.
+    for (const leaf of this.leaves.values()) if (leaf.hot) { leaf.hot = false; this.paint(leaf); }
+    const rows = [];
+    const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
+    const stateOf = (leaves) => (leaves.every((l) => l.state === leaves[0].state) ? leaves[0].state : 'mixed');
+    const row = (node, depth) => {
+      const el = document.createElement('div');
+      el.className = 'row';
+      el.style.paddingLeft = `${depth * 16}px`;
+      const leaves = leavesOf(node);
+      const state = stateOf(leaves);
+      const eye = document.createElement('button');
+      eye.className = `eye ${state}`;
+      eye.innerHTML = EYE[state];
+      eye.title = `${SAY[state]}. Click: ${SAY[NEXT[state]].toLowerCase()}.`;
+      eye.onclick = () => this.set(leaves, NEXT[state]);
+      el.append(eye);
+      if (!node.children) {
+        const sw = document.createElement('span');
+        sw.className = 'swatch';
+        sw.style.background = hex(node.color);
+        el.append(sw);
+      }
+      const name = document.createElement('span');
+      name.className = `name ${state}`;
+      name.textContent = node.children ? `${node.name} (${leaves.length})` : node.name;
+      name.title = node.path;
+      el.append(name);
+      if (node.children) {             // after the name, so the list needs no empty column on the left
+        const fold = document.createElement('button');
+        fold.className = 'fold';
+        fold.textContent = this.folded.has(node.path) ? '▸' : '▾';
+        fold.title = this.folded.has(node.path) ? 'Open the group' : 'Fold the group';
+        fold.onclick = () => { this.folded.has(node.path) ? this.folded.delete(node.path) : this.folded.add(node.path); this.draw(); };
+        el.append(fold);
+      }
+      if (node.loading) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: typeof node.loading === 'string' ? node.loading : 'loading…' }));
+      if (node.error) el.append(Object.assign(document.createElement('span'), { className: 'bad', textContent: '!', title: node.error }));
+      if (!node.children && node.state === 'hidden' && node.size > BIG && !node.obj)
+        el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `${Math.round(node.size / 1e6)} MB` }));
+      el.onmouseenter = () => this.hover(leaves, true);
+      el.onmouseleave = () => this.hover(leaves, false);
+      rows.push(el);
+      if (node.children && !this.folded.has(node.path)) for (const c of node.children) row(c, depth + 1);
+    };
+    for (const node of this.tree) row(node, 0);
+    this.list.replaceChildren(...rows);
+  }
+}
