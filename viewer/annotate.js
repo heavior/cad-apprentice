@@ -278,7 +278,7 @@ export class Annotate {
       if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
       const cmd = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') { e.preventDefault(); if (this.sel != null) this.select(null); else this.cancel(true); }
-      else if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
+      else if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!e.shiftKey) this.undo(); }   // shift: redo, which there isn't
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(); }
       else if (e.key === '0' && !cmd) { this.fitPaper(); this.draw(); }
     });
@@ -611,6 +611,7 @@ export class Annotate {
     if (!d.moved) {
       if (Math.hypot(p[0] - d.p[0], p[1] - d.p[1]) < 3 * this.k) return;    // still a click
       d.moved = true;
+      this.lastPress = null;          // a drag, so the next press is a new start, not a double-click
       if (d.kind !== 'draw') this.remember();
     }
     const dx = p[0] - d.p[0], dy = p[1] - d.p[1];

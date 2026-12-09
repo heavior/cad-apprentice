@@ -44,6 +44,7 @@ import plistlib
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -101,8 +102,10 @@ _mouse = {'at': -10.0, 'found': None}
 
 
 def is_mouse(vendor, name):
-    """The driver adds devices of its own ("3Dconnexion Virtual Mouse") even with no 3D mouse in."""
-    return 'virtual' not in name.lower() and (vendor == MOUSE_VENDOR or bool(MOUSE_NAME.search(name)))
+    """The driver adds devices of its own ("3Dconnexion Virtual Mouse") even with no 3D mouse in,
+    and 3Dconnexion's CadMouse is a plain 2D mouse under the same vendor ID."""
+    low = name.lower()
+    return 'virtual' not in low and 'cadmouse' not in low and (vendor == MOUSE_VENDOR or bool(MOUSE_NAME.search(name)))
 
 
 def find_mouse():
@@ -215,10 +218,13 @@ def scene(project):
 
 
 def stamp(part, f):
-    """Adds the file's version and size to the part; a missing file gets neither."""
+    """Adds the file's version and size to the part; a missing file, or a folder with a part's
+    name, gets neither, so the page says the file is missing."""
     try:
         st = f.stat()
     except OSError:
+        return part
+    if not stat.S_ISREG(st.st_mode):
         return part
     part['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
     part['size'] = st.st_size
@@ -250,19 +256,25 @@ def check_parts(parts, project, where):
             stamp(p, f)
 
 
-def folder_parts(folder, project, top=False):
+def folder_parts(folder, project, top=False, seen=None):
     """stl/ as a parts tree, sorted by name. The files at the top are the model and start shown.
     A subfolder is often other sizes of the same parts, sitting in the same spot, so each one is a
     group that starts hidden; so does a file too big to load without asking."""
+    seen = (seen or set()) | {folder.resolve()}   # a link back up would list the same files forever
     parts = []
     for f in sorted(folder.iterdir(), key=lambda f: f.name.lower()):
         if f.name.startswith('.'):
             continue
         if f.is_dir():
-            children = folder_parts(f, project)
+            real = f.resolve()
+            if real in seen or not real.is_relative_to(project):
+                continue
+            children = folder_parts(f, project, seen=seen)
             if children:
                 parts.append({'name': f.name, 'children': children, 'hidden': True})
         elif f.suffix.lower() in MODELS:
+            if project_file(project, f.relative_to(project).as_posix()) is None:
+                continue                     # a link to a file outside the project, never served
             part = stamp({'name': f.stem, MODELS[f.suffix.lower()][0]: f.relative_to(project).as_posix()}, f)
             if top and part.get('size', 0) > BIG_STL:
                 part['hidden'] = True
@@ -352,9 +364,15 @@ def add_told(project, body):
     return told
 
 
+NOTE_NAME = re.compile(r'^(\d{4}-\d\d-\d\d_\d{6})(?:_(\d+))?$')
+
+
 def note_files(folder):
     """The notes' JSONs in folder, oldest first; never .told.json or another hidden file."""
-    return sorted(p for p in folder.glob('*.json') if not p.name.startswith('.'))
+    def order(p):                        # 2026-12-09_101500_10 after _2, not before it
+        m = NOTE_NAME.match(p.stem)
+        return (m[1], int(m[2] or 1)) if m else (p.stem, 0)
+    return sorted((p for p in folder.glob('*.json') if not p.name.startswith('.')), key=order)
 
 
 def start_had(project):
@@ -397,6 +415,8 @@ def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
 class Handler(SimpleHTTPRequestHandler):
     project = None      # set by make_server
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.wasm': 'application/wasm'}
+
+    timeout = 30        # a request that stops sending mid-body gives up its thread, not hold it forever
 
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(HERE), **kw)
@@ -465,7 +485,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_lib(self, rel):
         for lib in LIBS:
-            f = (lib / rel).resolve()
+            try:
+                f = (lib / rel).resolve()
+            except (ValueError, OSError):    # a null byte in the name, a link loop
+                break
             if f.is_file() and f.is_relative_to(lib.resolve()):
                 data = f.read_bytes()
                 self.send_response(200)
@@ -531,7 +554,11 @@ def add_launch_entry(folder, project, attach=None):
         raise BadInput('%s has no list of configurations; add the entry by hand' % f)
     if attach:
         u = urlsplit(attach)
-        if u.scheme != 'http' or u.hostname not in ('127.0.0.1', 'localhost') or not u.port:
+        try:
+            port = u.port                    # raises on :99999 or :abc
+        except ValueError:
+            port = None
+        if u.scheme != 'http' or u.hostname not in ('127.0.0.1', 'localhost') or not port:
             raise BadInput('--attach needs the address the server printed, like http://127.0.0.1:8770/')
         entry = {'name': LAUNCH_NAME, 'url': 'http://%s:%d' % (u.hostname, u.port), 'port': u.port}
     else:
@@ -594,7 +621,7 @@ def main():
     if a.add_3d_mouse:
         try:
             dest = add_mouse_lib()
-        except (OSError, BadInput, tarfile.TarError) as e:
+        except (OSError, EOFError, BadInput, tarfile.TarError) as e:   # EOFError: a cut-off download
             print('3D mouse library not installed: %s' % e, file=sys.stderr)
             return 1
         print('3DconnexionJS %s installed in %s' % (LIB_VERSION, dest))

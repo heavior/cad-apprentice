@@ -133,11 +133,15 @@ export class Parts {
     let n = 0;
     // hidden: the group starts hidden; start: the state of a STEP part's row before it was read.
     const walk = (parts, prefix, hidden, outer, file, start) => {
-      const seen = new Map();
+      // Twins get "(2)", "(3)"…, skipping a label a sibling already has as its own name.
+      const own = new Set(parts.map((p) => p.name)), taken = new Set();
       return parts.map((p) => {
-        const k = (seen.get(p.name) ?? 0) + 1;
-        seen.set(p.name, k);
-        const name = k > 1 ? `${p.name} (${k})` : p.name;
+        let name = p.name;
+        for (let k = 2; taken.has(name); k++) {
+          name = `${p.name} (${k})`;
+          if (own.has(name)) name = p.name;
+        }
+        taken.add(name);
         const path = prefix ? `${prefix} / ${name}` : name;
         const hide = hidden || !!p.hidden;
         const at = place(p, outer);

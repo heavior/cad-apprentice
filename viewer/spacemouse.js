@@ -38,6 +38,7 @@ export function makeNavModel(view) {
     pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   });
   const box = () => view.visibleBox();
+  let seen = null, seenHalf = null;                  // the view as the library last read or set it
 
   // Matrices are 4×4, column major, as three.js keeps them; the view matrix is the camera's place and turn in the world.
   const navModel = {
@@ -50,17 +51,25 @@ export function makeNavModel(view) {
     getFloorPlane: () => null,
     getPerspective: () => false,
     getViewRotatable: () => true,
-    getViewMatrix() { view.camera.updateMatrixWorld(); return Array.from(view.camera.matrixWorld.elements); },
+    getViewMatrix() { view.camera.updateMatrixWorld(); seen = view.camera.matrixWorld.clone(); return Array.from(seen.elements); },
     // The middle of the view goes on the camera's line of sight, level with the middle of the
     // shown parts. In this flat (orthographic) view, moving along the line of sight changes nothing
     // on screen, so any such move the library makes is dropped. Kept, it piled up: the middle of the
     // view drifted far behind or in front of the model, the camera's depth range grew until the
     // grid and hidden faces drew through the parts, and the next turn swung the model off screen.
+    // The library reads the view once, when a move starts, and then sends where it has taken that
+    // view. A view changed by the viewer in the middle of a move (a fit from the parts list, a key,
+    // the cube) would be thrown back. So each matrix counts only as a step from the one before it.
     setViewMatrix(m) {
-      if (!view.free(true)) return;                   // a picture with marks: the view stays put
       const dist = view.distance();
+      const now = new THREE.Matrix4().compose(      // the view as it is: the camera's place is only set each frame
+        view.target.clone().addScaledVector(view.back(), dist), view.camera.quaternion, new THREE.Vector3(1, 1, 1));
+      const to = new THREE.Matrix4().fromArray(m);
+      const step = to.clone().multiply((seen ?? now).clone().invert());
+      seen = to;
+      if (!view.free(true)) return;                   // a picture with marks: the view stays put
       const pos = new THREE.Vector3();
-      new THREE.Matrix4().fromArray(m).decompose(pos, view.camera.quaternion, new THREE.Vector3());
+      step.multiply(now).decompose(pos, view.camera.quaternion, new THREE.Vector3());
       if (view.keepZUp) view.level();                  // each frame, so Z never leaves the top
       const b = box(), mid = b.isEmpty() ? view.target.clone() : b.getCenter(new THREE.Vector3());
       const fwd = view.back().negate();
@@ -69,10 +78,15 @@ export function makeNavModel(view) {
       view.camera.updateMatrixWorld();
     },
     getViewExtents() {
-      const a = view.width / view.height, h = view.half, far = view.camera.far;
+      const a = view.width / view.height, h = seenHalf = view.half, far = view.camera.far;
       return [-h * a, -h, -far, h * a, h, far];
     },
-    setViewExtents(e) { if (!view.free(true)) return; const h = (e[4] - e[1]) / 2; if (h > 0) view.half = h; },
+    setViewExtents(e) {                               // a zoom: also a step from the last size, as above
+      const h = (e[4] - e[1]) / 2, was = seenHalf ?? view.half;
+      if (!(h > 0 && Number.isFinite(h))) return;
+      seenHalf = h;
+      if (view.free(true)) view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
+    },
     getModelExtents() { const b = box(); return [...b.min.toArray(), ...b.max.toArray()]; },
     getPivotPosition: () => (view.pivot ?? box().getCenter(new THREE.Vector3())).toArray(),
     setPivotPosition(p) { view.pivot = new THREE.Vector3().fromArray(p); },

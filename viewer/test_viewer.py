@@ -817,6 +817,76 @@ class SpaceMouseTest(Base):
         }''')
         self.assertNear(self.state()['right'][2], 0, 1e-6)
 
+    # The library reads the view once, when a move starts, then sends where it has taken that view
+    # each frame until the move ends. A 3D mouse that drifts never ends its move.
+    DRIFT = '''() => {
+      const nav = viewer.nav, base = new T.M().fromArray(nav.getViewMatrix()), ext = nav.getViewExtents();
+      let k = 0;
+      window.drift = { on: true };
+      const step = () => {
+        if (!drift.on) return;
+        k++;
+        const m = base.clone(); m.elements[12] += 0.01 * k;          // 0.01 mm a frame, sideways
+        nav.setViewMatrix(m.elements);
+        nav.setViewExtents(ext);                                   // and the size it read at the start
+        requestAnimationFrame(step);
+      };
+      step();
+    }'''
+
+    def fit_while_drifting(self, fit):
+        self.open()
+        self.ev(self.DRIFT)
+        self.page.wait_for_timeout(200)
+        fit()
+        self.wait_look()
+        fitted = self.state()
+        self.page.wait_for_timeout(800)                    # many frames of the 3D mouse after the fit
+        after = self.state()
+        self.ev('() => { drift.on = false; }')
+        return fitted, after
+
+    def test_a_fit_from_the_list_stays_while_the_3d_mouse_moves(self):
+        # Double-clicking a row while the 3D mouse moved used to frame the part and then jump back
+        # to the view the library had read when its move started.
+        center = '''(names) => { const b = new T.Box(); for (const n of names) b.expandByObject(T.leaf(n).obj);
+                     return b.getCenter(new T.V()).toArray(); }'''
+        fitted, after = self.fit_while_drifting(lambda: self.row('Arm').locator('.name').dblclick())
+        self.assertNear(after['half'], fitted['half'], 1e-6, 'the size stays')
+        self.assertNear(self.ev('(p) => T.ndc(p)', self.ev(center, [BAR, HOOK]))[:2], [0, 0], 0.05, 'the arm stays in the middle')
+        self.assertNear(after['q'], fitted['q'], 1e-6)
+
+    def test_a_fit_from_a_key_or_button_stays_while_the_3d_mouse_moves(self):
+        for fit in (lambda: self.page.keyboard.press('i'), lambda: self.page.click('#fit'),
+                    lambda: self.row(POST).locator('.name').dblclick()):
+            fitted, after = self.fit_while_drifting(fit)
+            self.assertNear(after['half'], fitted['half'], 1e-6)
+            self.assertNear(after['q'], fitted['q'], 1e-6)
+            self.assertNear(self.ev('(p) => T.ndc(p)', fitted['target'])[:2], [0, 0], 0.05, 'what the fit put in the middle stays there')
+            self.page.close()
+
+    def test_3d_mouse_steps_add_to_the_view(self):
+        # Each matrix it sends counts as a step from the one before it, so the steps add up the same
+        # whether or not the viewer moved the view in between. Measured across the screen (right,
+        # up): along the line of sight nothing shows.
+        self.open()
+        r = self.ev('''() => {
+          const v = viewer.view, nav = viewer.nav, flat = (t) => [t.dot(v.right()), t.dot(v.up())];
+          const base = new T.M().fromArray(nav.getViewMatrix());
+          const t0 = flat(v.target.clone());
+          const one = base.clone(); one.elements[12] += 5;
+          nav.setViewMatrix(one.elements);
+          const t1 = flat(v.target.clone());
+          v.target.y += 30;                                  // the viewer moves the view itself
+          const t2 = flat(v.target.clone());
+          const two = one.clone(); two.elements[12] += 5;
+          nav.setViewMatrix(two.elements);
+          const t3 = flat(v.target.clone()), step = flat(new T.V(5, 0, 0));
+          return { first: [t1[0] - t0[0], t1[1] - t0[1]], second: [t3[0] - t2[0], t3[1] - t2[1]], step };
+        }''')
+        self.assertNear(r['first'], r['step'], 1e-6)
+        self.assertNear(r['second'], r['step'], 1e-6, 'the second step moves on from where the viewer put it')
+
     def test_zoom_pivot_and_hit_test(self):
         self.open()
         nav = 'viewer.nav'

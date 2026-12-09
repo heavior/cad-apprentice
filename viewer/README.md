@@ -252,6 +252,12 @@ project (an old driver once per version); after that the dot waits for a click. 
 what was shown in the project's `notes/.told.json`.
 Driver versions and reasons go to the browser's console, not the note.
 
+The library reads the view once, when a move starts, and then sends where it has taken that view,
+frame after frame, until the move ends. A 3D mouse that drifts a little, untouched, never ends its
+move. So the page takes each view it sends as a step from the one before, not as the whole view: a
+fit from the parts list, a key or the cube stays put while the 3D mouse moves, and its moves carry
+on from there. (Taken whole, a double-click on a part framed it and then jumped back.)
+
 When the view moves wrong with the 3D mouse, `viewer.nav.log` in the browser's console holds the
 last 300 moves the library asked for.
 
@@ -263,8 +269,9 @@ last 300 moves the library asked for.
 | File | What it does |
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes |
-| `test_serve.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve` |
+| `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The 3D mouse tests skip when its library isn't there |
+| `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
 | `index.html` | The page and its styles |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |

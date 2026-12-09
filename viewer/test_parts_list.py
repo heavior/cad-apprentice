@@ -1,0 +1,1129 @@
+"""Browser tests for the parts list (parts.js), how view.json shapes it, and live reloads of view.json
+and the STL files.
+
+Run from this folder (needs uv):
+
+    uv run -q --with playwright==1.61.0 python -m unittest test_parts_list
+
+Builds on test_viewer.py: its Project, Base, LOADED and HELPERS. Classes that change no files share one
+open page and put the page back at the start of each test; classes that change files get a project
+of their own for each test.
+"""
+import json
+import os
+import unittest
+
+import test_viewer as tv
+from test_viewer import Base, Project, LOADED, HELPERS, DRIVER, WIDE, PLATE, POST, BAR, HOOK, stl_box
+
+
+def setUpModule():
+    tv.setUpModule()
+
+
+def tearDownModule():
+    tv.tearDownModule()
+
+
+# The sample's parts: (name, path, row index, box as x0, y0, z0, x1, y1, z1).
+LEAVES = [(PLATE, PLATE, 0, (-40, -25, 0, 40, 25, 6)), (POST, POST, 1, (-28, -8, 6, -12, 8, 50)),
+          (BAR, 'Arm / Bar', 3, (-20, -5, 38, 30, 5, 46)), (HOOK, 'Arm / Hook', 4, (24, -5, 22, 30, 5, 38))]
+ARM_BOX = (-20, -5, 22, 30, 5, 46)
+PATHS = [p for _, p, _, _ in LEAVES]
+PALETTE = ['rgb(185, 190, 196)', 'rgb(111, 143, 179)', 'rgb(217, 164, 65)', 'rgb(127, 166, 106)',
+           'rgb(167, 123, 176)', 'rgb(199, 123, 92)']
+TITLE = {'shown': 'Shown. Click: see-through.', 'ghost': 'See-through. Click: hidden.',
+         'hidden': 'Hidden. Click: shown.', 'mixed': 'Some shown. Click: shown.'}
+NEXT = {'shown': 'ghost', 'ghost': 'hidden', 'hidden': 'shown', 'mixed': 'shown'}
+
+# A part's look in the view: [visible, transparent, face opacity, edge opacity].
+LOOK = '''(p) => { const o = viewer.parts.leaves.get(p).obj; if (!o) return null;
+  const [m, e] = o.children; return [o.visible, m.material.transparent, m.material.opacity, e.material.opacity]; }'''
+CALM = {'shown': [True, False, 1, 0.55], 'ghost': [True, True, 0.2, 0.18]}     # with no row hovered
+FADED = [True, True, 0.25, 0.15]                                             # another row hovered
+
+# Puts the page back as it was when it loaded: states, folds, no hover, the view fitted from one side.
+RESET = '''(init) => { const p = viewer.parts, v = viewer.view;
+  clearTimeout(p.peekWait);
+  p.hotSet = null; p.hotRow = null; p.justHid = null; p.mouse = null;
+  p.folded = new Set(init.folded);
+  for (const l of p.leaves.values()) {
+    l.state = init.states[l.path];
+    if (!init.loaded.includes(l.path) && l.obj) { p.drop(l); l.loadedV = l.meshV = null; }   // unload what a test loaded
+  }
+  for (const l of p.leaves.values()) { p.paint(l); p.load(l); }
+  p.trace(null); p.draw(); v.partsChanged();
+  const list = document.getElementById('parts'), all = document.getElementById('fold-all');
+  list.hidden = false; all.textContent = '▾'; all.title = 'Fold the list';
+  v.stopLook(); v.setLook(new T.V(1, -1.2, 0.9), false);
+  getSelection().removeAllRanges();
+  return true; }'''
+INIT = '''() => ({ folded: [...viewer.parts.folded],
+  loaded: [...viewer.parts.leaves.values()].filter((l) => l.obj).map((l) => l.path),
+  states: Object.fromEntries([...viewer.parts.leaves.values()].map((l) => [l.path, l.state])) })'''
+SET_STATES = '''(s) => { const p = viewer.parts;
+  for (const [path, st] of Object.entries(s)) { const l = p.leaves.get(path); l.state = st; p.paint(l); p.load(l); }
+  p.justHid = null; p.draw(); }'''
+VIEW = '() => [...viewer.view.target.toArray(), viewer.view.half, viewer.view.look ? 1 : 0]'
+
+
+def slug(s):
+    return ''.join(c if c.isalnum() else '_' for c in s.lower()).strip('_')
+
+
+def fit_of(box, right, up, aspect):
+    """Where a fit puts the view's middle, and its half height: view3d.js lookAt, with its 1.15 margin."""
+    c = [(box[i] + box[i + 3]) / 2 for i in range(3)]
+    w = h = 0
+    for i in range(8):
+        p = [(box[3] if i & 1 else box[0]) - c[0], (box[4] if i & 2 else box[1]) - c[1], (box[5] if i & 4 else box[2]) - c[2]]
+        w = max(w, abs(sum(a * b for a, b in zip(p, right))))
+        h = max(h, abs(sum(a * b for a, b in zip(p, up))))
+    return c, max(h, w / aspect, 1) * 1.15
+
+
+def sample_view(project):
+    return json.loads((project.dir / 'view.json').read_text())
+
+
+class ListBase(Base):
+    """Helpers for the list."""
+
+    def at(self, path):
+        """The row of this path, found by its data-path (names can hold any character)."""
+        i = self.ev('(p) => [...document.querySelectorAll("#parts .row")].findIndex((r) => r.dataset.path === p)', path)
+        self.assertGreaterEqual(i, 0, 'no row for %r' % path)
+        return self.page.locator('#parts .row').nth(i)
+
+    def off(self):
+        self.page.mouse.move(1000, 30)          # off the list: a row under the mouse fades the other parts
+
+    def look(self, path):
+        return self.ev(LOOK, path)
+
+    def eyes(self):
+        return [r['eye'] for r in self.rows()]
+
+    def names(self):
+        return [r['name'] for r in self.rows()]
+
+    def paths(self):
+        return self.ev('() => [...document.querySelectorAll("#parts .row")].map((r) => r.dataset.path)')
+
+    def states(self, paths):
+        return self.ev('(ps) => ps.map((p) => viewer.parts.leaves.get(p).state)', paths)
+
+    def set_states(self, states):
+        self.ev(SET_STATES, states)
+
+    def view_now(self):
+        return self.ev(VIEW)
+
+    def assert_fitted_to(self, box):
+        self.wait_look()
+        s = self.state()
+        aspect = self.ev('() => viewer.view.width / viewer.view.height')
+        c, half = fit_of(box, s['right'], s['up'], aspect)
+        self.assertNear(s['target'], c, 1e-3)
+        self.assertNear(s['half'], half, 1e-3)
+
+    def edit_view(self, change):
+        data = sample_view(self.project)
+        change(data)
+        self.project.touch('view.json', json.dumps(data))
+
+
+class SharedPage(ListBase):
+    """One page for the whole class, put back as it loaded at the start of each test."""
+    view_json = None                     # a view.json of the class's own, written before the page opens
+
+    @classmethod
+    def prepare(cls, project):
+        if cls.view_json is not None:
+            (project.dir / 'view.json').write_text(json.dumps(cls.view_json))
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.prepare(cls.shared)
+        cls.errs = []
+        page = cls.ctx.new_page()
+        page.set_viewport_size(WIDE)
+        page.on('pageerror', lambda e: cls.errs.append(str(e)))
+        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
+                                                        body=json.dumps({'found': False, 'lib': False})))
+        page.goto(cls.shared.url)
+        page.wait_for_function(LOADED, timeout=30000)
+        page.evaluate(HELPERS)
+        cls.spage = page
+        cls.init = page.evaluate(INIT)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.spage.close()
+        super().tearDownClass()
+
+    def setUp(self):
+        self.project = self.shared
+        self.errors = self.errs
+        del self.errors[:]
+        self.page = self.spage
+        self.off()
+        self.ev(RESET, self.init)
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [], 'errors in the page')
+
+
+# =============================================================================================
+class SampleListTest(SharedPage):
+    """The sample project's list: rows, eyes, folding, double-click, hover."""
+
+    def test_title_and_tab(self):
+        self.assertEqual(self.page.title(), 'Sample: a plate with a post and an arm · viewer')
+        self.assertEqual(self.page.inner_text('#title'), 'Sample: a plate with a post and an arm')
+        self.assertEqual(self.page.get_attribute('#title', 'title'), 'Sample: a plate with a post and an arm')
+
+    def test_params_are_not_on_the_page(self):
+        text = self.page.inner_text('body')
+        for word in ('post_height', 'arm_length'):
+            self.assertNotIn(word, text)
+
+    def test_row_order_and_paths(self):
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)', BAR, HOOK])
+        self.assertEqual(self.paths(), [PLATE, POST, 'Arm', 'Arm / Bar', 'Arm / Hook'])
+
+    def test_single_click_on_a_name_changes_nothing(self):
+        before = (self.rows(), self.view_now())
+        self.at('Arm / Bar').locator('.name').click()
+        self.off()
+        self.assertEqual((self.rows(), self.view_now()), before)
+
+    def test_double_click_selects_no_text(self):
+        for path in ('Arm', PLATE, 'Arm / Hook'):
+            self.at(path).locator('.name').dblclick()
+            self.assertEqual(self.ev('() => getSelection().toString()'), '', path)
+            self.wait_look()
+
+    def test_double_click_on_the_swatch_fits_too(self):
+        self.at(POST).locator('.swatch').dblclick()
+        self.assert_fitted_to(LEAVES[1][3])
+
+    def test_double_click_a_part_hidden_with_its_eye_still_frames_it(self):
+        self.set_states({'Arm / Bar': 'hidden'})
+        self.at('Arm / Bar').locator('.name').dblclick()
+        self.assert_fitted_to(LEAVES[2][3])
+        self.assertEqual(self.states(['Arm / Bar']), ['hidden'], 'framing it shows nothing for good')
+
+    def test_double_click_a_group_with_a_hidden_part_frames_all_its_parts(self):
+        self.set_states({'Arm / Hook': 'hidden'})
+        self.at('Arm').locator('.name').dblclick()
+        self.assert_fitted_to(ARM_BOX)
+
+    def test_double_click_a_group_with_see_through_parts(self):
+        self.set_states({'Arm / Hook': 'ghost', 'Arm / Bar': 'ghost'})
+        self.at('Arm').locator('.name').dblclick()
+        self.assert_fitted_to(ARM_BOX)
+
+    def test_double_click_a_folded_group_frames_its_parts(self):
+        self.at('Arm').locator('.fold').click()
+        self.at('Arm').locator('.name').dblclick()
+        self.assert_fitted_to(ARM_BOX)
+
+    def test_double_click_the_fold_button_neither_fits_nor_stays_folded(self):
+        before = self.view_now()
+        self.at('Arm').locator('.fold').dblclick()
+        self.assertEqual(self.view_now(), before)
+        self.assertEqual(self.at('Arm').locator('.fold').text_content(), '▾', 'folded and opened again')
+        self.assertEqual(len(self.rows()), 5)
+
+    def test_fold_and_open_the_group(self):
+        fold = self.at('Arm').locator('.fold')
+        self.assertEqual((fold.text_content(), fold.get_attribute('title')), ('▾', 'Fold the group'))
+        fold.click()
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)'])
+        fold = self.at('Arm').locator('.fold')
+        self.assertEqual((fold.text_content(), fold.get_attribute('title')), ('▸', 'Open the group'))
+        fold.click()
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)', BAR, HOOK])
+
+    def test_folding_keeps_the_parts_states(self):
+        self.set_states({'Arm / Bar': 'ghost', 'Arm / Hook': 'hidden'})
+        self.at('Arm').locator('.fold').click()
+        self.assertEqual(self.rows()[2]['eye'], 'mixed')
+        self.at('Arm').locator('.fold').click()
+        self.assertEqual(self.eyes()[3:], ['ghost', 'hidden'])
+        self.assertEqual(self.states(['Arm / Bar', 'Arm / Hook']), ['ghost', 'hidden'])
+
+    def test_folding_neither_fits_nor_changes_the_view(self):
+        before = self.view_now()
+        self.at('Arm').locator('.fold').click()
+        self.assertEqual(self.view_now(), before)
+
+    def test_folding_shows_and_hides_nothing_in_the_view(self):
+        self.at('Arm').locator('.fold').click()
+        self.off()
+        self.assertEqual([self.look(p) for p in PATHS], [CALM['shown']] * 4)
+
+    def test_eye_of_a_folded_group(self):
+        self.at('Arm').locator('.fold').click()
+        self.at('Arm').locator('.eye').click()
+        self.assertEqual(self.states(['Arm / Bar', 'Arm / Hook']), ['ghost', 'ghost'])
+        self.at('Arm').locator('.fold').click()
+        self.assertEqual(self.eyes(), ['shown', 'shown', 'ghost', 'ghost', 'ghost'])
+
+    def test_fold_all_hides_the_list_but_not_the_parts(self):
+        self.page.click('#fold-all')
+        self.off()
+        self.assertFalse(self.page.is_visible('#parts'))
+        self.assertEqual([self.look(p) for p in PATHS], [CALM['shown']] * 4)
+        self.assertEqual(len(self.rows()), 5, 'the rows are kept, only hidden')
+
+    def test_hover_a_see_through_part_shows_it_stronger(self):
+        self.set_states({PLATE: 'ghost'})
+        self.at(PLATE).hover()
+        self.assertEqual(self.look(PLATE), [True, True, 0.45, 0.18])
+        self.assertEqual(self.look(POST), FADED)
+
+    def test_hover_a_group_with_a_see_through_part(self):
+        self.set_states({'Arm / Bar': 'ghost'})
+        self.at('Arm').hover()
+        self.assertEqual(self.look('Arm / Bar'), [True, True, 0.45, 0.18])
+        self.assertEqual(self.look('Arm / Hook'), CALM['shown'])
+        self.assertEqual(self.look(PLATE), FADED)
+
+    def test_hover_a_hidden_part_shows_it_see_through(self):
+        self.set_states({POST: 'hidden'})
+        self.off()
+        self.assertFalse(self.look(POST)[0])
+        self.at(POST).hover()
+        self.assertEqual(self.look(POST), [True, True, 0.4, 0.3])
+        self.off()
+        self.assertFalse(self.look(POST)[0])
+
+    def test_a_faded_see_through_part_fades_to_the_dim_value(self):
+        self.set_states({PLATE: 'ghost'})
+        self.at(POST).hover()
+        self.assertEqual(self.look(PLATE), [True, True, 0.2, 0.15], 'see-through keeps 0.2; its edges fade')
+
+    def test_moving_from_row_to_row_moves_the_hover(self):
+        self.at(PLATE).hover()
+        self.at('Arm / Hook').hover()
+        self.assertEqual(self.ev('() => [viewer.parts.hotRow, [...viewer.parts.hotSet]]'), ['Arm / Hook', ['Arm / Hook']])
+        self.assertEqual(self.look(PLATE), FADED)
+        self.assertEqual(self.look('Arm / Hook'), CALM['shown'])
+
+    def test_eye_click_hidden_then_mouse_stays_keeps_it_hidden(self):
+        self.set_states({POST: 'ghost'})
+        self.at(POST).locator('.eye').click()           # ghost -> hidden, the mouse still on the row
+        self.assertEqual(self.states([POST]), ['hidden'])
+        self.assertFalse(self.look(POST)[0], 'just hidden: no see-through peek under the mouse')
+        self.at(PLATE).hover()
+        self.at(POST).hover()                            # back on its row: now it peeks
+        self.assertEqual(self.look(POST), [True, True, 0.4, 0.3])
+
+
+# Each row of the sample: (path, name shown, indent, swatch, children of the row).
+SAMPLE_ROWS = [(PLATE, PLATE, '0px', PALETTE[0], ['eye', 'swatch', 'name']),
+               (POST, POST, '0px', PALETTE[1], ['eye', 'swatch', 'name']),
+               ('Arm', 'Arm (2)', '0px', None, ['eye', 'name', 'fold']),
+               ('Arm / Bar', BAR, '16px', PALETTE[2], ['eye', 'swatch', 'name']),
+               ('Arm / Hook', HOOK, '16px', PALETTE[3], ['eye', 'swatch', 'name'])]
+ROW_BOX = {PLATE: LEAVES[0][3], POST: LEAVES[1][3], 'Arm': ARM_BOX, 'Arm / Bar': LEAVES[2][3], 'Arm / Hook': LEAVES[3][3]}
+ROW_LEAVES = {PLATE: [PLATE], POST: [POST], 'Arm': ['Arm / Bar', 'Arm / Hook'], 'Arm / Bar': ['Arm / Bar'], 'Arm / Hook': ['Arm / Hook']}
+
+
+def _row_test(i, path, name, pad, swatch, kids):
+    def test(self):
+        r = self.rows()[i]
+        self.assertEqual((r['name'], r['pad'], r['swatch'], r['kids'], r['eye'], r['eyeTitle'], r['bad']),
+                         (name, pad, swatch, kids, 'shown', TITLE['shown'], None))
+        row = self.at(path)
+        self.assertEqual(row.locator('.name').get_attribute('title'), path, 'the tooltip is the full path')
+        self.assertEqual(row.locator('.name').get_attribute('class'), 'name shown')
+    return test
+
+
+def _eye_test(path, start):
+    def test(self):
+        self.set_states({path: start})
+        self.at(path).locator('.eye').click()
+        self.off()
+        want = NEXT[start]
+        self.assertEqual(self.states([path]), [want])
+        r = self.at(path)
+        self.assertEqual((r.locator('.eye').get_attribute('class'), r.locator('.eye').get_attribute('title'),
+                          r.locator('.name').get_attribute('class')), ('eye ' + want, TITLE[want], 'name ' + want))
+        self.assertEqual(self.look(path)[0], want != 'hidden')
+        if want != 'hidden':
+            self.assertEqual(self.look(path), CALM[want])
+        others = [p for p in PATHS if p != path]
+        self.assertEqual(self.states(others), ['shown'] * 3, 'the other parts stay as they were')
+        group = 'mixed' if path.startswith('Arm') and want != 'shown' else 'shown'
+        self.assertEqual(self.rows()[2]['eye'], group)
+    return test
+
+
+# Children states of the arm before its eye is clicked: (bar, hook) -> group eye before, after.
+GROUP_CASES = [(('shown', 'shown'), 'shown', 'ghost'), (('ghost', 'ghost'), 'ghost', 'hidden'),
+               (('hidden', 'hidden'), 'hidden', 'shown'), (('shown', 'ghost'), 'mixed', 'shown'),
+               (('shown', 'hidden'), 'mixed', 'shown'), (('ghost', 'hidden'), 'mixed', 'shown')]
+
+
+def _group_eye_test(kids, before, after):
+    def test(self):
+        self.set_states({'Arm / Bar': kids[0], 'Arm / Hook': kids[1]})
+        eye = self.at('Arm').locator('.eye')
+        self.assertEqual((eye.get_attribute('class'), eye.get_attribute('title')), ('eye ' + before, TITLE[before]))
+        eye.click()
+        self.off()
+        self.assertEqual(self.states(['Arm / Bar', 'Arm / Hook']), [after, after])
+        self.assertEqual(self.eyes()[2:], [after] * 3)
+        self.assertEqual(self.at('Arm').locator('.eye').get_attribute('title'), TITLE[after])
+        self.assertEqual(self.states([PLATE, POST]), ['shown', 'shown'])
+    return test
+
+
+def _eye_no_fit_test(path):
+    def test(self):
+        before = self.view_now()
+        self.at(path).locator('.eye').click()
+        self.assertEqual(self.view_now(), before, 'no fit, no look started')
+        self.assertEqual(len(self.rows()), 5, 'no fold')
+        self.assertEqual(self.ev('() => getSelection().toString()'), '')
+    return test
+
+
+def _dblclick_test(path):
+    def test(self):
+        self.at(path).locator('.name').dblclick()
+        self.assertEqual(self.ev('() => getSelection().toString()'), '')
+        self.assert_fitted_to(ROW_BOX[path])
+        self.assertEqual(self.states(PATHS), ['shown'] * 4, 'framing changes no eye')
+        self.assertEqual(len(self.rows()), 5)
+    return test
+
+
+def _dblclick_eye_test(path):
+    def test(self):
+        before = self.view_now()
+        self.at(path).locator('.eye').dblclick()
+        self.assertEqual(self.view_now(), before, 'a double-click on the eye is two eye clicks, no fit')
+        self.assertEqual(self.states(ROW_LEAVES[path]), ['hidden'] * len(ROW_LEAVES[path]))
+    return test
+
+
+def _hover_test(path):
+    def test(self):
+        self.at(path).hover()
+        hot = ROW_LEAVES[path]
+        self.assertEqual(self.ev('() => viewer.parts.hotRow'), path)
+        for p in PATHS:
+            self.assertEqual(self.look(p), CALM['shown'] if p in hot else FADED, p)
+        self.off()
+        self.assertIsNone(self.ev('() => viewer.parts.hotSet'))
+        self.assertEqual([self.look(p) for p in PATHS], [CALM['shown']] * 4, 'all back once the mouse leaves')
+    return test
+
+
+for _i, (_path, _name, _pad, _sw, _kids) in enumerate(SAMPLE_ROWS):
+    _s = slug(_path)
+    setattr(SampleListTest, 'test_row_%d_%s' % (_i, _s), _row_test(_i, _path, _name, _pad, _sw, _kids))
+    setattr(SampleListTest, 'test_eye_click_no_fit_no_fold_%s' % _s, _eye_no_fit_test(_path))
+    setattr(SampleListTest, 'test_double_click_frames_%s' % _s, _dblclick_test(_path))
+    setattr(SampleListTest, 'test_double_click_eye_no_fit_%s' % _s, _dblclick_eye_test(_path))
+    setattr(SampleListTest, 'test_hover_fades_the_others_%s' % _s, _hover_test(_path))
+for _path in PATHS:
+    for _start in ('shown', 'ghost', 'hidden'):
+        setattr(SampleListTest, 'test_eye_%s_from_%s' % (slug(_path), _start), _eye_test(_path, _start))
+for _kids, _before, _after in GROUP_CASES:
+    setattr(SampleListTest, 'test_group_eye_bar_%s_hook_%s' % _kids, _group_eye_test(_kids, _before, _after))
+
+
+# =============================================================================================
+UNI = 'Шестерёнка 齿轮 🚲 ñ'
+HTML = '<b>bold</b> & <img src=x onerror="window.injected=1">'
+LONG = 'L' + 'o' * 200 + 'ng'
+ODD = 'stl/détails ø/a#b?.stl'
+
+
+def leaf(name, stl='stl/plate.stl', color='#010203', **kw):
+    p = {'name': name, 'stl': stl, **kw}
+    if color is not None:
+        p['color'] = color
+    return p
+
+
+CUSTOM = {'title': 'Custom <i>tree</i> & co', 'params': {'gap': 2}, 'parts': [
+    {'name': 'Top', 'children': [
+        {'name': 'Mid', 'children': [
+            {'name': 'Low', 'children': [leaf('Deep plate', color='#112233'), leaf('Deep post', 'stl/post.stl', '#445566')]},
+            leaf('Mid bar', 'stl/arm/bar.stl', '#778899')]},
+        leaf('Top hook', 'stl/arm/hook.stl', '#aabbcc')]},
+    leaf(UNI), leaf(HTML), leaf(LONG),
+    leaf('Plain A', color=None), leaf('Plain B', color=None), leaf('Number color', color=255),
+    leaf('Short hex', color='#abc'), leaf('Named red', color='red'),
+    leaf('Twin', 'stl/arm/bar.stl', '#200000'), leaf('Twin', 'stl/arm/hook.stl', '#300000'),
+    {'name': 'Pair', 'children': [leaf('P1', color='#400000')]},
+    {'name': 'Pair', 'children': [leaf('P2', color='#500000')]},
+    {'name': 'Solo', 'children': [leaf('Only', 'stl/post.stl', '#600000')]},
+    leaf('Stowed', 'stl/arm/bar.stl', '#700000', hidden=True),
+    leaf('Stowed too', 'stl/arm/hook.stl', '#700000', hidden=True),
+    {'name': 'Spares', 'hidden': True, 'children': [leaf('Spare 1', color='#800000'), leaf('Spare 2', 'stl/post.stl', '#800000')]},
+    {'name': 'Packed', 'fold': True, 'children': [leaf('In 1', color='#880000'), leaf('In 2', color='#880000')]},
+    leaf('Moved', 'stl/arm/hook.stl', '#900000', at=[100, 0, 0], turn=[0, 0, 90]),
+    leaf('Odd path', ODD, '#a00000'),
+    {'name': 'Lost', 'children': [leaf('Gone', 'stl/nothing.stl', '#b00000')]},
+]}
+
+CUSTOM_ROWS = [('Top', 'Top (4)', '0px'), ('Top / Mid', 'Mid (3)', '16px'), ('Top / Mid / Low', 'Low (2)', '32px'),
+               ('Top / Mid / Low / Deep plate', 'Deep plate', '48px'), ('Top / Mid / Low / Deep post', 'Deep post', '48px'),
+               ('Top / Mid / Mid bar', 'Mid bar', '32px'), ('Top / Top hook', 'Top hook', '16px'),
+               (UNI, UNI, '0px'), (HTML, HTML, '0px'), (LONG, LONG, '0px'),
+               ('Plain A', 'Plain A', '0px'), ('Plain B', 'Plain B', '0px'), ('Number color', 'Number color', '0px'),
+               ('Short hex', 'Short hex', '0px'), ('Named red', 'Named red', '0px'),
+               ('Twin', 'Twin', '0px'), ('Twin (2)', 'Twin (2)', '0px'),
+               ('Pair', 'Pair (1)', '0px'), ('Pair / P1', 'P1', '16px'),
+               ('Pair (2)', 'Pair (2) (1)', '0px'), ('Pair (2) / P2', 'P2', '16px'),
+               ('Solo', 'Solo (1)', '0px'), ('Solo / Only', 'Only', '16px'),
+               ('Stowed', 'Stowed', '0px'), ('Stowed too', 'Stowed too', '0px'),
+               ('Spares', 'Spares (2)', '0px'), ('Spares / Spare 1', 'Spare 1', '16px'), ('Spares / Spare 2', 'Spare 2', '16px'),
+               ('Packed', 'Packed (2)', '0px'), ('Moved', 'Moved', '0px'), ('Odd path', 'Odd path', '0px'),
+               ('Lost', 'Lost (1)', '0px'), ('Lost / Gone', 'Gone', '16px')]
+DEEP = ['Top / Mid / Low / Deep plate', 'Top / Mid / Low / Deep post', 'Top / Mid / Mid bar', 'Top / Top hook']
+
+
+class CustomTreeTest(SharedPage):
+    """A view.json with deep groups, odd names, colors in many forms, twins, hidden and folded parts."""
+    view_json = CUSTOM
+
+    @classmethod
+    def prepare(cls, project):
+        (project.dir / 'stl' / 'détails ø').mkdir()
+        (project.dir / ODD).write_bytes(stl_box(200, 0, 0, 210, 10, 10))
+        super().prepare(project)
+
+    def row_of(self, path):
+        return self.rows()[[p for p, _, _ in CUSTOM_ROWS].index(path)]
+
+    def test_rows_names_indents_and_paths(self):
+        self.assertEqual([(r['name'], r['pad']) for r in self.rows()], [(n, pad) for _, n, pad in CUSTOM_ROWS])
+        self.assertEqual(self.paths(), [p for p, _, _ in CUSTOM_ROWS])
+
+    def test_title_shows_html_as_text(self):
+        self.assertEqual(self.page.title(), 'Custom <i>tree</i> & co · viewer')
+        self.assertEqual(self.page.inner_text('#title'), 'Custom <i>tree</i> & co')
+        self.assertEqual(self.ev('() => document.getElementById("title").children.length'), 0)
+
+    def test_group_names_count_the_parts_at_every_depth(self):
+        self.assertEqual([self.row_of(p)['name'] for p in ('Top', 'Top / Mid', 'Top / Mid / Low')],
+                         ['Top (4)', 'Mid (3)', 'Low (2)'])
+
+    def test_fold_a_middle_group_hides_everything_under_it(self):
+        self.at('Top / Mid').locator('.fold').click()
+        self.assertEqual(self.paths()[:3], ['Top', 'Top / Mid', 'Top / Top hook'])
+        self.at('Top / Mid').locator('.fold').click()
+        self.assertEqual(self.paths()[:7], [p for p, _, _ in CUSTOM_ROWS[:7]], 'the low group kept open inside')
+
+    def test_fold_inside_a_folded_group_is_kept(self):
+        self.at('Top / Mid / Low').locator('.fold').click()
+        self.at('Top').locator('.fold').click()
+        self.at('Top').locator('.fold').click()
+        self.assertEqual(self.paths()[:5], ['Top', 'Top / Mid', 'Top / Mid / Low', 'Top / Mid / Mid bar', 'Top / Top hook'])
+        self.assertEqual(self.at('Top / Mid / Low').locator('.fold').text_content(), '▸')
+
+    def test_top_eye_sets_every_part_at_every_depth(self):
+        self.at('Top').locator('.eye').click()
+        self.off()
+        self.assertEqual(self.states(DEEP), ['ghost'] * 4)
+        self.assertEqual(self.eyes()[:7], ['ghost'] * 7)
+
+    def test_one_deep_part_hidden_makes_every_group_above_mixed(self):
+        self.at('Top / Mid / Low / Deep post').locator('.eye').dblclick()       # shown -> ghost -> hidden
+        self.off()
+        self.assertEqual(self.eyes()[:7], ['mixed', 'mixed', 'mixed', 'shown', 'hidden', 'shown', 'shown'])
+        self.at('Top').locator('.eye').click()
+        self.assertEqual(self.states(DEEP), ['shown'] * 4, 'mixed -> all shown')
+
+    def test_double_click_a_deep_group_frames_its_parts(self):
+        self.at('Top / Mid / Low').locator('.name').dblclick()
+        self.assert_fitted_to((-40, -25, 0, 40, 25, 50))           # the plate and the post
+
+    def test_hover_a_deep_group_keeps_its_parts_and_fades_the_rest(self):
+        self.at('Top / Mid').hover()
+        self.assertEqual([self.look(p) for p in DEEP], [CALM['shown']] * 3 + [FADED])
+        self.assertEqual(self.look(UNI), FADED)
+
+    def test_unicode_name(self):
+        r = self.row_of(UNI)
+        self.assertEqual(r['name'], UNI)
+        self.assertEqual(self.at(UNI).locator('.name').get_attribute('title'), UNI)
+        self.assertEqual(self.look(UNI), CALM['shown'])
+
+    def test_html_in_a_name_is_text(self):
+        name = self.at(HTML).locator('.name')
+        self.assertEqual(name.text_content(), HTML)
+        self.assertEqual(self.ev('''(p) => [...document.querySelectorAll("#parts .row")].find((r) => r.dataset.path === p)
+          .querySelectorAll("b, img").length''', HTML), 0)
+        self.assertIsNone(self.ev('() => window.injected ?? null'))
+        self.assertEqual(name.get_attribute('title'), HTML)
+
+    def test_long_name_stays_in_the_panel(self):
+        row = self.at(LONG)
+        panel = self.page.locator('#panel').bounding_box()
+        box = row.bounding_box()
+        self.assertLessEqual(box['x'] + box['width'], panel['x'] + panel['width'] + 0.5)
+        self.assertEqual(self.ev('() => { const p = document.getElementById("panel"); return p.scrollWidth <= p.clientWidth; }'), True,
+                         'no sideways scroll')
+        clipped = self.ev('''(p) => { const n = [...document.querySelectorAll("#parts .row")].find((r) => r.dataset.path === p).querySelector(".name");
+          return [n.scrollWidth > n.clientWidth, getComputedStyle(n).textOverflow]; }''', LONG)
+        self.assertEqual(clipped, [True, 'ellipsis'])
+        eye = row.locator('.eye').bounding_box()
+        self.assertGreaterEqual(eye['x'], panel['x'], 'the eye is still there to click')
+
+    def test_parts_with_no_color_take_the_palette_in_turn(self):
+        self.assertEqual([self.row_of(p)['swatch'] for p in ('Plain A', 'Plain B', 'Number color')], PALETTE[:3])
+
+    def test_color_given_as_a_number_falls_back_to_the_palette(self):
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("Number color").obj.children[0].material.color.getHexString()'),
+                         'd9a441')
+
+    def test_colors_in_hex_short_hex_and_by_name(self):
+        self.assertEqual([self.row_of(p)['swatch'] for p in ('Top / Mid / Low / Deep plate', 'Short hex', 'Named red')],
+                         ['rgb(17, 34, 51)', 'rgb(170, 187, 204)', 'rgb(255, 0, 0)'])
+        self.assertEqual(self.ev('''() => ["Top / Mid / Low / Deep plate", "Short hex", "Named red"]
+          .map((p) => viewer.parts.leaves.get(p).obj.children[0].material.color.getHex())'''), [0x112233, 0xaabbcc, 0xff0000])
+
+    def test_twins_are_two_parts(self):
+        self.assertEqual([self.row_of(p)['swatch'] for p in ('Twin', 'Twin (2)')], ['rgb(32, 0, 0)', 'rgb(48, 0, 0)'])
+        self.assertEqual(self.ev('() => ["Twin", "Twin (2)"].map((p) => viewer.parts.leaves.get(p).stl)'),
+                         ['stl/arm/bar.stl', 'stl/arm/hook.stl'])
+
+    def test_twins_eyes_are_their_own(self):
+        self.at('Twin (2)').locator('.eye').click()
+        self.assertEqual(self.states(['Twin', 'Twin (2)']), ['shown', 'ghost'])
+
+    def test_groups_with_the_same_name_are_two_groups(self):
+        self.at('Pair (2)').locator('.eye').click()
+        self.assertEqual(self.states(['Pair / P1', 'Pair (2) / P2']), ['shown', 'ghost'])
+        self.at('Pair').locator('.fold').click()
+        self.assertEqual(self.at('Pair (2)').locator('.fold').text_content(), '▾')
+
+    def test_group_with_one_child(self):
+        r = self.row_of('Solo')
+        self.assertEqual((r['name'], r['kids'], r['fold']), ('Solo (1)', ['eye', 'name', 'fold'], '▾'))
+        for _ in range(3):
+            self.at('Solo').locator('.eye').click()
+            self.assertEqual(self.row_of('Solo')['eye'], self.row_of('Solo / Only')['eye'], 'never mixed')
+
+    def test_hidden_in_view_json_starts_hidden_and_unloaded(self):
+        r = self.row_of('Stowed too')
+        self.assertEqual((r['eye'], r['nameClass'], r['eyeTitle']), ('hidden', 'name hidden', TITLE['hidden']))
+        self.assertIsNone(self.look('Stowed too'), 'not loaded until it is shown')
+
+    def test_hidden_group_starts_with_every_part_hidden(self):
+        self.assertEqual([self.row_of(p)['eye'] for p in ('Spares', 'Spares / Spare 1', 'Spares / Spare 2')], ['hidden'] * 3)
+
+    def test_showing_a_hidden_part_loads_it(self):
+        self.at('Spares').locator('.eye').click()
+        self.until('() => viewer.parts.leaves.get("Spares / Spare 2").obj !== null && viewer.parts.leaves.get("Spares / Spare 1").obj !== null')
+        self.off()
+        self.assertEqual([self.look('Spares / Spare 1'), self.look('Spares / Spare 2')], [CALM['shown']] * 2)
+
+    def test_hovering_an_unloaded_hidden_part_loads_it_see_through(self):
+        self.at('Stowed').hover()
+        self.until('() => viewer.parts.leaves.get("Stowed").obj !== null')
+        self.assertEqual(self.look('Stowed'), [True, True, 0.4, 0.3])
+        self.off()
+        self.assertFalse(self.look('Stowed')[0])
+        self.assertEqual(self.states(['Stowed']), ['hidden'])
+
+    def test_double_click_an_unloaded_hidden_part_moves_nothing(self):
+        self.assertIsNone(self.look('Stowed too'))
+        before = self.view_now()
+        self.at('Stowed too').locator('.name').dblclick()
+        self.assertEqual(self.view_now(), before, 'nothing to frame yet')
+
+    def test_fold_in_view_json_starts_folded(self):
+        r = self.row_of('Packed')
+        self.assertEqual((r['fold'], r['name']), ('▸', 'Packed (2)'))
+        self.assertNotIn('Packed / In 1', self.paths())
+        self.assertEqual(self.look('Packed / In 1'), CALM['shown'], 'folded parts are still drawn')
+
+    def test_double_click_a_moved_and_turned_part_frames_where_it_is(self):
+        self.at('Moved').locator('.name').dblclick()
+        self.assert_fitted_to((95, 24, 22, 105, 30, 38))
+
+    def test_file_with_odd_characters_in_its_path_loads(self):
+        self.assertIsNone(self.row_of('Odd path')['bad'])
+        self.at('Odd path').locator('.name').dblclick()
+        self.assert_fitted_to((200, 0, 0, 210, 10, 10))
+
+    def test_missing_file_in_a_group_marks_only_its_row(self):
+        marks = {r['name']: r['bad'] for r in self.rows() if r['bad']}
+        self.assertEqual(marks, {'Gone': 'File not found'})
+        self.assertEqual(self.at('Lost / Gone').locator('.bad').text_content(), '!')
+        self.assertEqual(self.row_of('Lost / Gone')['kids'], ['eye', 'swatch', 'name', 'bad'])
+
+
+# =============================================================================================
+MANY = {'title': 'Many', 'parts': [leaf('Part %d' % i, ['stl/plate.stl', 'stl/post.stl', 'stl/arm/bar.stl', 'stl/arm/hook.stl'][i % 4],
+                                        None) for i in range(32, 0, -1)]
+        + [{'name': 'Bin', 'children': [leaf('Bin part %d' % i, color=None) for i in range(1, 9)]}]}
+
+
+class ManyPartsTest(SharedPage):
+    """40 parts: 32 at the top in view.json's order, 8 in a group, none with a color."""
+    view_json = MANY
+
+    def test_order_is_view_json_order(self):
+        self.assertEqual(self.names()[:32], ['Part %d' % i for i in range(32, 0, -1)])
+        self.assertEqual(self.names()[32:], ['Bin (8)'] + ['Bin part %d' % i for i in range(1, 9)])
+
+    def test_palette_cycles_through_six_colors(self):
+        swatches = [r['swatch'] for r in self.rows() if r['swatch']]
+        self.assertEqual(len(swatches), 40)
+        self.assertEqual(swatches, [PALETTE[i % 6] for i in range(40)])
+
+    def test_list_scrolls_and_the_last_row_works(self):
+        self.assertTrue(self.ev('() => { const p = document.getElementById("panel"); return p.scrollHeight > p.clientHeight; }'))
+        self.at('Bin / Bin part 8').locator('.eye').click()
+        self.assertEqual(self.states(['Bin / Bin part 8']), ['ghost'])
+        self.ev('() => { document.getElementById("panel").scrollTop = 0; }')
+
+    def test_every_part_loaded_once(self):
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 40)
+
+    def test_group_eye_sets_all_eight(self):
+        self.at('Bin').locator('.eye').click()
+        self.assertEqual(self.states(['Bin / Bin part %d' % i for i in range(1, 9)]), ['ghost'] * 8)
+        self.assertEqual(self.states(['Part 1']), ['shown'])
+        self.ev('() => { document.getElementById("panel").scrollTop = 0; }')
+
+
+# =============================================================================================
+class FolderTest(SharedPage):
+    """No view.json: the stl/ folder is the list."""
+
+    @classmethod
+    def prepare(cls, project):
+        (project.dir / 'view.json').unlink()
+        d = project.dir / 'stl'
+        (d / 'arm' / 'extra').mkdir()
+        (d / 'arm' / 'extra' / 'tip.stl').write_bytes(stl_box(30, -2, 40, 34, 2, 44))
+        (d / 'BIG.STL').write_bytes(stl_box(50, 0, 0, 60, 10, 10))
+        (d / '.dot.stl').write_bytes(stl_box(0, 0, 0, 1, 1, 1))
+        (d / 'readme.txt').write_text('not a part')
+        (d / 'empty').mkdir()
+
+    def test_rows_from_the_folder(self):
+        self.assertEqual([(r['name'], r['pad']) for r in self.rows()],
+                         [('arm (3)', '0px'), ('bar', '16px'), ('extra (1)', '16px'), ('tip', '32px'), ('hook', '16px'),
+                          ('BIG', '0px'), ('plate', '0px'), ('post', '0px')])
+
+    def test_title_is_the_folder_name(self):
+        self.assertEqual(self.page.inner_text('#title'), 'sample')
+        self.assertEqual(self.page.title(), 'sample · viewer')
+
+    def test_subfolders_start_hidden_and_files_at_the_top_shown(self):
+        self.assertEqual(self.eyes(), ['hidden'] * 5 + ['shown'] * 3)
+        self.assertEqual(self.ev('() => ["arm / bar", "arm / extra / tip"].map((p) => viewer.parts.leaves.get(p).obj)'),
+                         [None, None])
+
+    def test_palette_in_folder_order(self):
+        self.assertEqual([r['swatch'] for r in self.rows() if r['swatch']], PALETTE)
+
+    def test_dot_files_other_files_and_empty_folders_left_out(self):
+        self.assertEqual(sorted(self.ev('() => [...viewer.parts.leaves.keys()]')),
+                         ['BIG', 'arm / bar', 'arm / extra / tip', 'arm / hook', 'plate', 'post'])
+
+    def test_showing_a_subfolder_shows_its_folder_inside(self):
+        self.at('arm').locator('.eye').click()
+        self.until('() => ["arm / bar", "arm / hook", "arm / extra / tip"].every((p) => viewer.parts.leaves.get(p).obj)')
+        self.assertEqual(self.eyes()[:5], ['shown'] * 5)
+
+
+# =============================================================================================
+class MarksTest(ListBase):
+    """A part whose file won't load: the red mark and what its title says, the first time."""
+
+    def mark_for(self, handler):
+        self.open(routes=[('**/stl/plate.stl*', handler)])
+        r = self.rows()[0]
+        self.assertEqual(r['kids'], ['eye', 'swatch', 'name', 'bad'])
+        self.assertEqual(self.at(PLATE).locator('.bad').text_content(), '!')
+        self.assertIsNone(self.look(PLATE), 'no mesh')
+        return r['bad']
+
+    def test_server_error(self):
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=500, body='x')), 'Could not load stl/plate.stl: the server said 500')
+
+    def test_not_found(self):
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=404, body='x')), 'Could not load stl/plate.stl: the server said 404')
+
+    def test_empty_file(self):
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=200, body=b'')), 'Could not load stl/plate.stl: the file is empty')
+
+    def test_no_triangles(self):
+        bad = self.mark_for(lambda r: r.fulfill(status=200, body=b'x' * 80 + b'\0\0\0\0'))
+        self.assertEqual(bad, 'Could not load stl/plate.stl: no triangles in the file')
+
+    def test_not_an_stl(self):
+        bad = self.mark_for(lambda r: r.fulfill(status=200, body=b'solid x\nendsolid x\n'))
+        self.assertTrue(bad.startswith('Could not load stl/plate.stl: '), bad)
+        self.assertNotIn('Showing the last good one', bad, 'there was no good one')
+
+    def test_loading_note_while_the_file_comes(self):
+        held = []
+        self.page = page = self.ctx.new_page()
+        page.on('pageerror', lambda e: self.errors.append(str(e)))
+        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json', body='{"found": false}'))
+        page.route('**/stl/plate.stl*', lambda r: held.append(r))
+        page.goto(self.project.url)
+        page.wait_for_function('() => document.querySelectorAll("#parts .row").length === 5')
+        self.wait_for(lambda: held)
+        note = '() => [...document.querySelectorAll("#parts .row")[0].querySelectorAll(".note")].map((n) => n.textContent)'
+        self.until('() => document.querySelector("#parts .row .note")')
+        self.assertEqual(self.ev(note), ['loading…'])
+        held[0].continue_()
+        page.wait_for_function(LOADED, timeout=30000)
+        self.assertEqual(self.ev(note), [])
+
+
+# =============================================================================================
+GOOD = json.loads((tv.SAMPLE / 'view.json').read_text())
+
+
+def plus(part):
+    d = json.loads(json.dumps(GOOD))
+    d['parts'].append(part)
+    return json.dumps(d)
+
+
+def tweak(change):
+    d = json.loads(json.dumps(GOOD))
+    change(d)
+    return json.dumps(d)
+
+
+THREE = 'must be three numbers, such as [0, 0, 5]'
+# (test name, view.json text, what the banner says after "The project can't be shown: ")
+BANNERS = [
+    ('top_is_a_list', '[]', 'view.json needs a "parts" list with at least one part'),
+    ('no_parts', '{"title": "x"}', 'view.json needs a "parts" list with at least one part'),
+    ('parts_empty', '{"parts": []}', 'view.json needs a "parts" list with at least one part'),
+    ('parts_not_a_list', '{"parts": {"a": 1}}', 'view.json needs a "parts" list with at least one part'),
+    ('title_a_number', tweak(lambda d: d.update(title=5)), 'view.json: "title" must be text'),
+    ('params_a_list', tweak(lambda d: d.update(params=[1])), 'view.json: "params" must be an object, such as {"width": 40}'),
+    ('part_not_an_object', plus('Lid'), 'parts[3] needs a "name"'),
+    ('part_without_name', plus({'stl': 'stl/plate.stl'}), 'parts[3] needs a "name"'),
+    ('name_a_number', plus({'name': 7, 'stl': 'stl/plate.stl'}), 'parts[3] needs a "name"'),
+    ('no_file', plus({'name': 'Lid'}), 'parts[3] ("Lid") needs one of "stl", "step" or "children"'),
+    ('file_and_children', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'children': [{'name': 'x', 'stl': 'stl/plate.stl'}]}),
+     'parts[3] ("Lid") needs one of "stl", "step" or "children"'),
+    ('stl_and_step', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'step': 'a.step'}),
+     'parts[3] ("Lid") needs one of "stl", "step" or "children"'),
+    ('path_outside', plus({'name': 'Lid', 'stl': '../outside.stl'}), 'parts[3] ("Lid"): "../outside.stl" is not an .stl inside the project'),
+    ('absolute_path', plus({'name': 'Lid', 'stl': '/tmp/x.stl'}), 'parts[3] ("Lid"): "/tmp/x.stl" is not an .stl inside the project'),
+    ('not_an_stl_file', plus({'name': 'Lid', 'stl': 'view.json'}), 'parts[3] ("Lid"): "view.json" is not an .stl inside the project'),
+    ('step_file_as_stl', plus({'name': 'Lid', 'stl': 'a.step'}), 'parts[3] ("Lid"): "a.step" is not an .stl inside the project'),
+    ('stl_file_as_step', plus({'name': 'Lid', 'step': 'stl/plate.stl'}),
+     'parts[3] ("Lid"): "stl/plate.stl" is not an .step or .stp inside the project'),
+    ('stl_a_number', plus({'name': 'Lid', 'stl': 5}), 'parts[3] ("Lid"): "5" is not an .stl inside the project'),
+    ('at_two_numbers', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'at': [1, 2]}), 'parts[3] ("Lid"): "at" ' + THREE),
+    ('at_text', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'at': '1 2 3'}), 'parts[3] ("Lid"): "at" ' + THREE),
+    ('at_true', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'at': [True, 0, 0]}), 'parts[3] ("Lid"): "at" ' + THREE),
+    ('turn_text_numbers', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'turn': ['0', '0', '90']}), 'parts[3] ("Lid"): "turn" ' + THREE),
+    ('at_nan', plus({'name': 'Lid', 'stl': 'stl/plate.stl', 'at': [0, 0, 0]}).replace('[0, 0, 0]', '[0, NaN, 0]'),
+     'parts[3] ("Lid"): "at" ' + THREE),
+    ('children_empty', plus({'name': 'Box', 'children': []}), 'parts[3] ("Box"): "children" must be a list with at least one part'),
+    ('children_an_object', plus({'name': 'Box', 'children': {}}), 'parts[3] ("Box"): "children" must be a list with at least one part'),
+    ('bad_part_in_a_group', tweak(lambda d: d['parts'][2]['children'][1].update(stl='../h.stl')),
+     'parts[2].children[1] ("Hook"): "../h.stl" is not an .stl inside the project'),
+]
+
+
+class BannerTest(SharedPage):
+    """A view.json the server can't use: the banner says why, and the list stays as it was."""
+
+    def setUp(self):
+        super().setUp()
+        self.good()
+
+    def good(self):
+        if (self.project.dir / 'view.json').read_text() != json.dumps(GOOD):
+            self.project.touch('view.json', json.dumps(GOOD))
+        self.until('() => document.getElementById("banner").hidden')
+
+    def broken(self, text):
+        self.project.touch('view.json', text)
+        self.until('() => !document.getElementById("banner").hidden')
+        return self.page.inner_text('#banner')
+
+    def test_invalid_json(self):
+        said = self.broken('{"parts": [')
+        self.assertTrue(said.startswith("The project can't be shown: view.json is not valid JSON: Expecting value: line 1"), said)
+        self.assertTrue(said.endswith('. Showing the last good one.'), said)
+
+    def test_link_out_of_the_project(self):
+        outside = self.project.dir.parent / 'outside.stl'
+        outside.write_bytes(stl_box(0, 0, 0, 1, 1, 1))
+        link = self.project.dir / 'stl' / 'link.stl'
+        os.symlink(outside, link)
+        self.addCleanup(link.unlink)
+        said = self.broken(plus({'name': 'Lid', 'stl': 'stl/link.stl'}))
+        self.assertEqual(said, 'The project can\'t be shown: parts[3] ("Lid"): "stl/link.stl" is not an .stl inside the project. '
+                               'Showing the last good one.')
+
+    def test_states_and_folds_kept_through_a_bad_view_json(self):
+        self.set_states({PLATE: 'ghost', 'Arm / Hook': 'hidden'})
+        self.at('Arm').locator('.fold').click()
+        self.broken('{"parts": []}')
+        self.good()
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)'])
+        self.assertEqual(self.states([PLATE, 'Arm / Hook']), ['ghost', 'hidden'])
+
+    def test_banner_goes_when_fixed(self):
+        self.broken('[]')
+        self.good()
+        self.assertFalse(self.page.is_visible('#banner'))
+        self.assertEqual(self.page.text_content('#banner'), '')
+
+
+def _banner_test(text, why):
+    def test(self):
+        said = self.broken(text)
+        self.assertEqual(said, "The project can't be shown: %s. Showing the last good one." % why)
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)', BAR, HOOK], 'the last good list stays')
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 4)
+    return test
+
+
+for _name, _text, _why in BANNERS:
+    setattr(BannerTest, 'test_' + _name, _banner_test(_text, _why))
+
+
+# =============================================================================================
+class LiveReloadTest(ListBase):
+    """The list follows view.json and the STL files while the page is open."""
+    fresh_project = True
+
+    def uuid(self, path):
+        return self.ev('(p) => viewer.parts.leaves.get(p).obj.uuid', path)
+
+    def test_stl_changed_keeps_the_parts_state(self):
+        self.open()
+        self.set_states({PLATE: 'ghost'})
+        old = self.uuid(PLATE)
+        self.project.touch('stl/plate.stl', stl_box(-60, -25, 0, 60, 25, 6))
+        self.until('(u) => viewer.parts.leaves.get("%s").obj.uuid !== u' % PLATE, old)
+        self.off()
+        self.assertEqual(self.look(PLATE), CALM['ghost'], 'the new mesh is see-through too')
+        self.assertEqual(self.rows()[0]['eye'], 'ghost')
+        self.assertNear(self.ev('() => viewer.view.bounds.max.x'), 60, 1e-3)
+
+    def test_stl_changed_while_hidden_loads_when_shown(self):
+        self.open()
+        self.set_states({POST: 'hidden'})
+        v0 = self.ev('() => viewer.parts.leaves.get("%s").meshV' % POST)
+        self.project.touch('stl/post.stl', stl_box(-30, -10, 6, -10, 10, 60))
+        self.until('(v) => viewer.parts.leaves.get("%s").v !== v' % POST, v0)
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("%s").meshV' % POST), v0, 'not loaded while hidden')
+        self.at(POST).locator('.eye').click()
+        self.until('(v) => viewer.parts.leaves.get("%s").meshV !== v' % POST, v0)
+
+    def test_stl_deleted_keeps_the_old_mesh_and_marks_the_row(self):
+        self.open()
+        old = self.uuid(POST)
+        (self.project.dir / 'stl/post.stl').unlink()
+        self.until('() => T.rows()[1].bad === "File not found"')
+        self.assertEqual(self.uuid(POST), old)
+        self.assertEqual(self.look(POST), CALM['shown'])
+        self.assertEqual([r['bad'] for r in self.rows()], [None, 'File not found', None, None, None])
+
+    def test_new_part_and_its_file_added(self):
+        self.open()
+        self.project.touch('stl/cap.stl', stl_box(-10, -10, 50, 10, 10, 60))
+        self.edit_view(lambda d: d['parts'].append({'name': 'Cap', 'stl': 'stl/cap.stl'}))
+        self.until('() => viewer.parts.leaves.get("Cap")?.obj')
+        r = self.rows()[-1]
+        self.assertEqual((r['name'], r['pad'], r['swatch'], r['eye']), ('Cap', '0px', PALETTE[0], 'shown'))
+        self.assertNear(self.ev('() => viewer.view.bounds.max.z'), 60, 1e-3)
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 5)
+
+    def test_part_removed_takes_its_mesh_away(self):
+        self.open()
+        self.edit_view(lambda d: d['parts'].pop(1))
+        self.until('() => !viewer.parts.leaves.has("%s")' % POST)
+        self.assertEqual(self.names(), [PLATE, 'Arm (2)', BAR, HOOK])
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 3)
+
+    def test_reordered_keeps_each_parts_state_and_mesh(self):
+        self.open()
+        self.set_states({PLATE: 'ghost', 'Arm / Bar': 'hidden'})
+        ids = {p: self.uuid(p) for p in PATHS}
+
+        def turn_around(d):
+            d['parts'].reverse()
+            d['parts'][0]['children'].reverse()
+        self.edit_view(turn_around)
+        self.until('() => T.rows()[0].name === "Arm (2)"')
+        self.assertEqual(self.names(), ['Arm (2)', HOOK, BAR, POST, PLATE])
+        self.assertEqual(self.eyes(), ['mixed', 'shown', 'hidden', 'shown', 'ghost'])
+        self.assertEqual({p: self.uuid(p) for p in PATHS}, ids, 'nothing loaded again')
+
+    def test_renamed_part_starts_over(self):
+        self.open()
+        self.set_states({PLATE: 'ghost'})
+        self.edit_view(lambda d: d['parts'][0].update(name='Base plate'))
+        self.until('() => viewer.parts.leaves.get("Base plate")?.obj')
+        self.assertEqual(self.rows()[0]['eye'], 'shown', 'a new name is a new part')
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 4, 'the old mesh went')
+
+    def test_part_moved_into_a_group_starts_over(self):
+        self.open()
+        self.set_states({POST: 'hidden'})
+        self.edit_view(lambda d: d['parts'][2]['children'].append(d['parts'].pop(1)))
+        self.until('() => viewer.parts.leaves.get("Arm / %s")?.obj' % POST)
+        self.assertEqual(self.names(), [PLATE, 'Arm (3)', BAR, HOOK, POST])
+        self.assertEqual(self.eyes()[-1], 'shown')
+
+    def test_hidden_added_for_a_part_already_there_changes_nothing(self):
+        self.open()
+        self.edit_view(lambda d: d['parts'][0].update(hidden=True, color='#000001'))
+        self.until('() => T.rows()[0].swatch === "rgb(0, 0, 1)"')
+        self.assertEqual(self.rows()[0]['eye'], 'shown', 'the person\'s choice stays')
+
+    def test_new_part_hidden_in_view_json_starts_hidden(self):
+        self.open()
+        self.edit_view(lambda d: d['parts'].append({'name': 'Spare', 'stl': 'stl/plate.stl', 'hidden': True}))
+        self.until('() => viewer.parts.leaves.has("Spare")')
+        self.assertEqual(self.rows()[-1]['eye'], 'hidden')
+        self.assertIsNone(self.look('Spare'))
+
+    def test_color_change_repaints_without_loading_again(self):
+        self.open()
+        old = self.uuid(POST)
+        self.edit_view(lambda d: d['parts'][1].update(color='#ff0000'))
+        self.until('() => T.rows()[1].swatch === "rgb(255, 0, 0)"')
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("%s").obj.children[0].material.color.getHex()' % POST), 0xff0000)
+        self.assertEqual(self.uuid(POST), old)
+
+    def test_at_change_moves_the_part_without_loading_again(self):
+        self.open()
+        old = self.uuid(PLATE)
+        self.edit_view(lambda d: d['parts'][0].update(at=[0, 0, 10]))
+        self.until('() => viewer.parts.leaves.get("%s").place !== null' % PLATE)
+        self.assertNear(self.ev(tv.WORLD_BOX, PLATE), [-40, -25, 10, 40, 25, 16], 1e-4)
+        self.assertEqual(self.uuid(PLATE), old)
+
+    def test_fold_kept_across_a_reload(self):
+        self.open()
+        self.at('Arm').locator('.fold').click()
+        self.edit_view(lambda d: d['parts'][1].update(color='#00ff00'))
+        self.until('() => T.rows()[1].swatch === "rgb(0, 255, 0)"')
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)'])
+
+    def test_fold_flag_opened_by_hand_stays_open(self):
+        self.edit_view(lambda d: d['parts'][2].update(fold=True))
+        self.open()
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)'])
+        self.at('Arm').locator('.fold').click()
+        self.edit_view(lambda d: d['parts'][2].update(fold=True, name='Arm') or d['parts'][1].update(color='#00ff00'))
+        self.until('() => T.rows()[1].swatch === "rgb(0, 255, 0)"')
+        self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)', BAR, HOOK])
+
+    def test_new_group_with_fold_flag_starts_folded(self):
+        self.open()
+        self.edit_view(lambda d: d['parts'].append({'name': 'Box', 'fold': True, 'children': [{'name': 'Lid', 'stl': 'stl/plate.stl'}]}))
+        self.until('() => viewer.parts.leaves.has("Box / Lid")')
+        self.assertEqual(self.names()[-1], 'Box (1)')
+        self.assertEqual(self.rows()[-1]['fold'], '▸')
+
+    def test_folded_list_stays_folded_across_a_reload(self):
+        self.open()
+        self.page.click('#fold-all')
+        self.edit_view(lambda d: d['parts'][1].update(color='#00ff00'))
+        self.until('() => T.rows()[1].swatch === "rgb(0, 255, 0)"')
+        self.assertFalse(self.page.is_visible('#parts'))
+
+    def test_title_change(self):
+        self.open()
+        self.edit_view(lambda d: d.update(title='New title'))
+        self.until('() => document.title === "New title · viewer"')
+        self.assertEqual((self.page.inner_text('#title'), self.page.get_attribute('#title', 'title')), ('New title', 'New title'))
+
+    def test_params_change_keeps_everything(self):
+        self.open()
+        self.set_states({PLATE: 'ghost'})
+        before = (self.rows(), {p: self.uuid(p) for p in PATHS})
+        self.edit_view(lambda d: d['params'].update(post_height=45))
+        self.until('() => viewer.parts.data.params.post_height === 45')
+        self.assertEqual((self.rows(), {p: self.uuid(p) for p in PATHS}), before)
+
+    def test_hover_kept_through_a_reload(self):
+        self.open()
+        self.at(PLATE).hover()
+        self.edit_view(lambda d: d['parts'][1].update(color='#00ff00'))
+        self.until('() => T.rows()[1].swatch === "rgb(0, 255, 0)"')
+        self.assertEqual(self.ev('() => viewer.parts.hotRow'), PLATE)
+        self.assertEqual(self.look(POST), FADED)
+        self.assertEqual(self.look(PLATE), CALM['shown'])
+
+    def test_hover_dropped_when_its_row_goes(self):
+        self.open()
+        self.at('Arm / Hook').hover()
+        self.edit_view(lambda d: d['parts'][2]['children'].pop())
+        self.until('() => !viewer.parts.leaves.has("Arm / Hook")')
+        self.assertIsNone(self.ev('() => viewer.parts.hotSet'))
+        self.assertEqual(self.look(PLATE), CALM['shown'])
+
+    def test_view_json_removed_falls_back_to_the_folder(self):
+        self.open()
+        (self.project.dir / 'view.json').unlink()
+        self.until('() => document.title === "sample · viewer"')
+        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'plate', 'post'])
+
+    def test_a_name_like_a_twins_label_is_its_own_part(self):
+        # Bug: "Box", "Box", "Box (2)" give two leaves with the path "Box (2)"; one never loads.
+        self.edit_view(lambda d: d.update(parts=[{'name': 'Box', 'stl': 'stl/plate.stl'}, {'name': 'Box', 'stl': 'stl/post.stl'},
+                                                 {'name': 'Box (2)', 'stl': 'stl/arm/bar.stl'}]))
+        self.open()
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual(self.ev('() => viewer.parts.leaves.size'), 3)
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 3)
+
+
+class FolderLiveTest(ListBase):
+    """No view.json: files added to and taken out of stl/ while the page is open."""
+    fresh_project = True
+
+    def setUp(self):
+        super().setUp()
+        (self.project.dir / 'view.json').unlink()
+
+    def test_file_added(self):
+        self.open()
+        self.project.touch('stl/lid.stl', stl_box(-5, -5, 50, 5, 5, 55))
+        self.until('() => viewer.parts.leaves.get("lid")?.obj')
+        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'lid', 'plate', 'post'])
+        self.assertEqual(self.rows()[3]['eye'], 'shown')
+
+    def test_file_taken_out(self):
+        self.open()
+        (self.project.dir / 'stl/post.stl').unlink()
+        self.until('() => !viewer.parts.leaves.has("post")')
+        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'plate'])
+        self.assertEqual(self.ev('() => viewer.view.model.children.length'), 1)
+
+    def test_last_file_in_a_subfolder_taken_out_takes_the_group_away(self):
+        self.open()
+        for f in ('bar', 'hook'):
+            (self.project.dir / 'stl/arm' / (f + '.stl')).unlink()
+        self.until('() => !viewer.parts.leaves.has("arm / bar")')
+        self.assertEqual(self.names(), ['plate', 'post'])
+
+
+if __name__ == '__main__':
+    unittest.main()
