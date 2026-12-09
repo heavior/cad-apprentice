@@ -21,7 +21,9 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   doesn't work as well as visuals for these tasks. When the design comes from the person's photos,
   overlay it on them to check the angles. The viewer shows each round too, without being asked:
   open it with the first round, in the agent app's panel beside the chat when the app has one, and
-  bring it back up after each round (`viewer/README.md`). The person turns the model there and
+  bring it back up after each round (`viewer/README.md`). A link to it in the report doesn't count,
+  and the end of a long run the person didn't watch is a round too: open the viewer on the newest
+  model before the report (a bridge demo's overnight run, 2026-12-09). The person turns the model there and
   draws notes on it, which tells the agent more than words about a picture. The pictures stay: they
   are the record of each round, and they reach a person who isn't at the computer.
 - BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no
