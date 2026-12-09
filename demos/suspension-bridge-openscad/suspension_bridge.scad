@@ -88,7 +88,9 @@ brace_end = 3 * cell;                        // how far up (or down) the leg a b
 
 // Portal strut face details: shares of the strut height (Fusion demo, sources.md "Detail sizes").
 flute_pitch = min(flute_spacing_share * strut_h, (road_width - tier_across[1]) / 3.2);
-flute_depth = flute_depth_share * flute_pitch;
+// Capped at 0.3 of the strut's thickness: the depth follows the tower height and the thickness the
+// leg width, so thin legs with deep flutes would cut through from both faces (decision 19).
+flute_depth = min(flute_depth_share * flute_pitch, 0.3 * strut_along);
 ledge_h = ledge_share * strut_h;
 side_border = panel_side_border_share * strut_h;
 panel_tb_border = panel_top_bottom_border_share * strut_h;
@@ -152,8 +154,21 @@ if (part == "deck" || part == "all") {
     echo("WALL", "deck truss vertical and diagonal", truss_member_w);
     echo("WALL", "deck slab", slab_h);
     echo("WALL", "deck truss bottom bar", bottom_bar);
+    echo("WALL", "deck floor rib depth", rib_h);
+    echo("WALL", "deck floor rib along the bridge", rib_along);
+    echo("WALL", "sidewalk top above the road", sidewalk_h);
+    echo("WALL", "railing top above the sidewalk", railing_h - sidewalk_h);
 }
-if (part == "towers" || part == "all") echo("WALL", "portal strut behind its panels", strut_along - 2 * flute_depth);
+if (part == "towers" || part == "all") {
+    echo("WALL", "portal strut behind its panels", strut_along - 2 * flute_depth);
+    echo("WALL", "portal strut flute and panel depth", flute_depth);
+    echo("WALL", "portal strut ledge", ledge_h);
+    echo("WALL", "portal strut panel side border", side_border);
+    echo("WALL", "portal strut panel top and bottom border", panel_tb_border);
+    echo("WALL", "portal strut bracket step height", bracket_step_h);
+    echo("WALL", "portal strut bracket step out", bracket_step_out);
+    echo("WALL", "balcony upright edge", balcony_edge);
+}
 strut_panel_h = (strut_h - 2 * ledge_h) * (1 - fluted_height_share) - 2 * panel_tb_border;
 hole_h = deck_depth - slab_h - eps - bottom_bar;
 assert(side_run > 0, str("the side span (", side_span, " mm) is too short for the tower and the anchor block"));
@@ -268,9 +283,11 @@ module portal_strut(z0, z1, leg_across) {
 }
 
 // A balcony on each leg's outer face at road level, with an upright edge and a 45-degree underside.
+// The underside ends a hair (eps) inside the leg, not on its face, for the same reason as the road
+// block's ends (decision 20).
 module balconies() both_sides([1, 0, 0]) xz(tier_along[1] - 2 * eps)  // a hair short of the leg's ends, so no faces meet edge to edge
     let(xc = -road_width / 2, xf = xc - tier_across[1] / 2, zr = road_at_tower, e = balcony_edge, o = balcony_out)
-        polygon([[xc, zr], [xf - o, zr], [xf - o, zr - e], [xf, zr - e - o], [xc, zr - e - o]]);
+        polygon([[xc, zr], [xf - o, zr], [xf - o, zr - e], [xf + eps, zr - e - o - eps], [xc, zr - e - o - eps]]);
 
 // The cable saddle on a leg top: a cover rounded along its top edges and a block on it, up to the tower top.
 module saddle() {
@@ -292,8 +309,10 @@ module tower() render() {
     strut(road_strut[0], road_strut[1]);
     brace(pier_strut_top, middle_strut[0]);
     brace(middle_strut[1], road_strut[0]);
-    // The road through the tower, as long as the leg at the road so the decks end on it.
-    box([-road_width / 2, -deck_end, road_strut[1] - eps], [road_width / 2, deck_end, road_at_tower]);
+    // The road through the tower, as long as the leg at the road so the decks end on it, plus a hair (eps)
+    // at each end: flush ends lie in the plane of the leg's faces and leave points 1e-9 mm apart, which a
+    // binary STL merges into broken edges (decision 20).
+    box([-road_width / 2, -deck_end - eps, road_strut[1] - eps], [road_width / 2, deck_end + eps, road_at_tower]);
     for (k = [0:2]) portal_strut(portal[k][0], portal[k][1], tier_across[k + 1]);
     strut(portal[3][0], portal[3][1]);  // fixed-ok: list index: the 4th, plain strut
     balconies();

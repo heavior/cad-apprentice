@@ -219,3 +219,40 @@ the person's earlier approved spec. Its numbers and sources are in
   after (towers 6548 triangles, 26044.774 mm³; deck 31180, 84926.808 mm³; cables 69680, 1975.2 mm³).
   A new `assert` stops the build if the saddle round grows past half the cover's width or past its
   height.
+
+## 19. The flute depth is capped at 0.3 of the strut's thickness (2026-12-09 01:30, agent's call)
+
+- **Context:** a run of 200 random sets (seed 9091) failed one: random 159, with the thinnest legs
+  (leg share 0.03), wide flutes (spacing share 0.42) and deep ones (depth share 0.55). The towers
+  stopped on the `assert` "the flutes cut through the portal strut". The flute depth follows the
+  strut height, which follows the tower height; the strut's thickness along the bridge follows the
+  leg width. With thin legs the flutes on the two faces met in the middle. The Fusion demo uses the
+  same formula with no cap; its tests never drew this mix.
+- **Options:** narrow the depth range; tie the depth to the strut's thickness instead of the flute
+  spacing; or keep the depth as a share of the spacing and cap it.
+- **Reason:** a cap keeps the sawtooth angle wherever there is room for it, and so changes nothing at
+  the defaults (depth 0.40 mm, cap 1.12 mm). Narrowing the range would take away looks that work on
+  thick legs.
+- **Decision:** `flute_depth = min(flute_depth_share * flute_pitch, 0.3 * strut_along)`, so at least
+  0.4 of the strut stays solid behind its two faces. The `assert` stays as a guard. Random 159 renders;
+  the same 200 sets and 200 more on a new seed were run again (§ Tests in the README).
+
+## 20. The road block and the balcony underside move a hair off the leg's faces (2026-12-09 01:50, agent's call)
+
+- **Context:** an outside review exported the towers as binary STL, the kind slicers and most tools
+  write. At 4 of 8 sizes (all lows, all highs and two mixes) the towers had 40 to 104 broken edges and
+  16 to 48 flat triangles. The same towers as ASCII STL, the kit's default, were clean. Two spots:
+  the road block's ends lay in the plane of the tier-2 leg's faces (both at half the tier's length),
+  and the balcony's lower corner sat on the leg's outer face. Where those faces cross, OpenSCAD
+  leaves two points 0.000000001 mm apart. ASCII keeps them apart; binary STL stores 32-bit numbers
+  and merges them, and the triangles between them fall flat. The kit's mesh check rounds points to
+  5 decimals, so it never saw this.
+- **Options:** pull the road block in by `eps`; push it out by `eps`; move the balcony corner off the
+  face; or leave it and note that only ASCII STL is clean.
+- **Reason:** pulling the block in made it worse (88 broken edges at the defaults), since its ends
+  then sat a hair inside the leg's faces. Pushing it out buries the crossing inside the block. Moving
+  the balcony's corner `eps` into the leg, along its own 45-degree line, keeps the shape. Both moves
+  are 0.01 mm and don't show.
+- **Decision:** the road block runs to `deck_end + eps` at each end, and the balcony underside ends at
+  `xf + eps`, `eps` lower. The 8 review sizes are clean in binary and ASCII. 40 random sizes of the
+  five favorites, 3 parts each, are clean in binary (120 builds).

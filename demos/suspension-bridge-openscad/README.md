@@ -135,24 +135,32 @@ The three parts sit where they belong on the bridge, so together they make the w
 ## Why it's like this
 
 <!-- hand: why -->
-Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 18 are the agent's
+Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 20 are the agent's
 calls, made while the person was asleep; none is the person's own yet.
 
 - **The spec, favorites, ranges and real-bridge sizes are the Fusion demo's** (§ 1), so the two demos
   can be compared. The sizes come from [../suspension-bridge/sources.md](../suspension-bridge/sources.md).
 - **Three parts, one color each** (§ 3): red towers, grey deck, black cables.
+- **The road arches up toward mid-span** like the real bridge's: on the 1937 drawings the road is el.
+  248.08 ft at the towers and 266.70 ft at mid-span ([the Fusion demo's sources](../suspension-bridge/sources.md), Plate I), so 4 mm at the default
+  150 mm tower. The rise follows the tower height, not the span, so a tall tower over a short span
+  arches steeply. The Fusion demo has the same arc.
 - **A cap on the leg** (§ 5) so every mix of the ranges keeps a side deck.
 - **Detail shares in the Hidden tab** (§ 6), so the five favorites stand alone in the Customizer.
 - **No build plate** (§ 7): the parts stay in place on the bridge.
-- **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15): each came from a failed parameter
-  trial and is described there.
+- **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15, 19, 20): each came from a failed
+  parameter trial or review and is described there. § 19 caps the flute depth so thin legs with deep
+  flutes keep a solid strut; the Fusion demo has the same formula with no cap. § 20 moves two faces
+  0.01 mm off the leg, so the towers are clean as binary STL too, the kind slicers write.
 - **Names an outsider could read** (rule DESIGN-10, § 17 and § 18): the Hidden names it misread are
   renamed, and so are the short inner names; the model renders the same.
 - **Sharp edges everywhere but the saddle** (rule DESIGN-16): it is a model to look at, and at this
   scale a rounded edge on a 2 mm step would not show; the saddle cover is the one place a round reads
   as the real bridge's shape. An `assert` keeps its round smaller than the cover (§ 18).
-- **Thin parts are reported, not fixed** (rule SCAD-15, § 16): at the defaults the hangers are 0.30 mm and
-  the cable bands 0.13 mm round the cable, under a 0.4 mm nozzle.
+- **Thin parts are reported, not fixed** (rule SCAD-15, § 16): 18 sizes are watched, the Fusion demo's
+  17 plus the cable band. At the defaults four are under a 0.4 mm nozzle: the cable bands 0.13 mm round
+  the cable, the hangers 0.30 mm, the sidewalk 0.30 mm above the road and the portal strut panel's top
+  and bottom border 0.31 mm. The Fusion demo has the same three of these it watches.
 <!-- /hand -->
 
 ## Printing
@@ -163,7 +171,7 @@ calls, made while the person was asleep; none is the person's own yet.
 | deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 |
 | cables | black | 20.1 × 1377.1 × 112.2 | 2.0 | 2 |
 
-*From the last run, 2026-12-09 01:09. Grams and time come from a slicer, not from here.*
+*From the last run, 2026-12-09 01:54. Grams and time come from a slicer, not from here.*
 
 <!-- hand: printing -->
 Not printed and not prepared for print: no `.3mf` (the task asked for none). The round's STLs in
@@ -173,8 +181,8 @@ print would need the deck in sections; that is not designed.
 
 ## Tests
 
-- **Last run:** 2026-12-09 01:09, `check` mode, passed, 244 s, script `29626e043a1e`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
-  - Parameter test: stages ends, steps, extremes; 113 trials, 0 failed.
+- **Last run:** 2026-12-09 01:54, `night` mode, passed, 266 s, script `dfc40cc70cf0`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
+  - Parameter test: stages ends, steps, extremes, random; 133 trials, 0 failed.
 
 Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors sharing space, and the pictures. Details in `out/run.log`.
 
@@ -185,11 +193,12 @@ Every run checks: the fail-fast lint, a clean solid for each part and color, the
 - No sketch was drawn before the build; the Fusion demo's sketch and gallery were the reference
   ([decisions.md](decisions.md) § 2).
 - No sidewalks round the legs ([decisions.md](decisions.md) § 11).
-- Thin parts: the hangers (0.30 mm) and cable bands (0.13 mm) at the defaults are under a 0.4 mm
-  nozzle; the ways to print them are in [decisions.md](decisions.md) § 16. In the side view some hangers drop out, as they are under a pixel wide.
+- Thin parts: the cable bands (0.13 mm), hangers (0.30 mm), sidewalk (0.30 mm) and strut panel
+  border (0.31 mm) at the defaults are under a 0.4 mm nozzle; the ways to print them are in
+  [decisions.md](decisions.md) § 16. Over the ranges the thinnest is a bracket step out, 0.03 mm. In the side view some hangers drop out, as they are under a pixel wide.
 - Not printed; no `.3mf`, no publish bundle.
 <!-- /hand -->
 
 ---
 
-Script hash: `29626e043a1e` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.
+Script hash: `dfc40cc70cf0` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.
