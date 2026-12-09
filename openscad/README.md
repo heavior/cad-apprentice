@@ -106,8 +106,8 @@ test), so one way of reading covers both. Every trial is a fresh OpenSCAD run wi
 - **ends:** each parameter alone at the low and the high end of its range. When an end fails, the
   test halves the gap to find the edge: `RANGE TOO WIDE: name works from A to B`.
 - **steps:** each parameter alone one step either side of its value.
-- **extremes:** every parameter at its low end at once, then all at the high end.
-- **random=N:** N sets of random values, the seed logged. Only when the person asks.
+- **extremes:** every parameter at its low end at once, then all at the high end, then each one at one end with the rest at the other. A tall tower over a narrow road breaks where neither all low nor all high looks.
+- **random=N:** N sets of random values, the seed logged. Every second set takes values between the slider steps too, since a typed value can land there. Only when the person asks.
 
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
 limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary

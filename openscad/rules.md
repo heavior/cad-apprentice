@@ -120,7 +120,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   Echo shows 6 significant digits, so don't read finer values from it.
 - SCAD-16. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
-  across it, all low, all high, and random mixes. Each trial renders every part in a fresh process,
+  across it, all low, all high, each one against the rest, and random mixes. Each trial renders every part in a fresh process,
   several at a time; all low and all high render the whole model (`all`) too. `RANGE TOO WIDE` names
   where a range stops working; narrow the range or fix the design.
 

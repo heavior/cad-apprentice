@@ -332,6 +332,25 @@ class TrialHelpers(unittest.TestCase):
         self.assertEqual(scad_trials.merge(['box: X', 'lid: X', 'box: Y']), ['box, lid: X', 'box: Y'])
         self.assertEqual(scad_trials.merge(['took too long: 5 s']), ['took too long: 5 s'])
 
+    def test_corners_put_each_parameter_against_the_rest(self):
+        params = [dict(name='h', grid=[1, 2, 3]), dict(name='w', grid=[10, 20]), dict(name='c', grid=[0.1, 0.5])]
+        got = {what: dict(s) for _n, s, what in scad_trials.corners(params)}
+        self.assertEqual(len(got), 6)
+        self.assertEqual(got['h high, the rest low'], dict(h=3, w=10, c=0.1))
+        self.assertEqual(got['w low, the rest high'], dict(h=3, w=10, c=0.5))
+
+    def test_random_values_off_the_slider_steps(self):
+        import random
+        rng = random.Random(3)
+        p = dict(grid=[12.0, 12.5, 13.0, 13.5, 14.0])
+        on = {scad_trials.random_value(p, rng, False) for _ in range(50)}
+        self.assertTrue(on <= set(p['grid']))
+        off = [scad_trials.random_value(p, rng, True) for _ in range(50)]
+        self.assertTrue(all(12.0 <= x <= 14.0 for x in off))
+        self.assertTrue(any(x not in p['grid'] for x in off), 'some values land between the steps')
+        whole = dict(grid=[1, 2, 3, 4, 5, 6])
+        self.assertTrue(all(scad_trials.random_value(whole, rng, True) in whole['grid'] for _ in range(50)))
+
     def test_modes(self):
         m = scad_trials.parse_mode('check')
         self.assertEqual((m['only'], m['tests']), (None, list(scad_trials.TESTS)))

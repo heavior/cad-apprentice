@@ -10,8 +10,12 @@ Stages, quick ones first; the test stops after the first stage with a failure:
   ends      each parameter alone at the low and the high end of its range. When an end fails, the gap
             to the value that works is halved to find the edge: RANGE TOO WIDE: name works from A to B.
   steps     each parameter alone one step either side of its value.
-  extremes  every parameter with a range at its low end at once, then all at the high end.
-  random    N sets of random values from every range, seed logged. Only when asked for.
+  extremes  every parameter with a range at its low end at once, then all at the high end, then each
+            one at its high end with the rest low, and at its low end with the rest high: a tall
+            tower over a narrow road breaks where neither all low nor all high looks.
+  random    N sets of random values from every range, seed logged. Only when asked for. Every second
+            set takes values anywhere in the ranges, not only on the slider steps: a typed value
+            or a -D can land between steps, and rounding bugs hide there.
 A value whose line says `// fixed-ok: <why>` is a constant on purpose and isn't tried.
 A number with no range is tried a step either side (a whole number ±1, never below 1; else 0.8 and
 1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
@@ -244,6 +248,9 @@ class Test:
                 elif test == 'extremes':
                     jobs.append(ex.submit(self.one, [(p['name'], p['grid'][0]) for p in params], 'all low'))
                     jobs.append(ex.submit(self.one, [(p['name'], p['grid'][-1]) for p in params], 'all high'))
+                    if len(params) > 1:
+                        for name, s, what in corners(params):
+                            jobs.append(ex.submit(self.one, s, what))
                     self.say('(no "all low, then all high": every OpenSCAD trial starts fresh, so the way between '
                              'two sets cannot matter)')
                 else:
@@ -252,7 +259,7 @@ class Test:
                     rng = random.Random(seed)
                     self.say('random sets: %d, seed %d' % (runs, seed))
                     for k in range(runs):
-                        s = [(p['name'], rng.choice(p['grid'])) for p in params]
+                        s = [(p['name'], random_value(p, rng, k % 2 == 1)) for p in params]
                         s += [(p['name'], rng.choice(p['all'])) for p in others]
                         jobs.append(ex.submit(self.one, s, 'random %d of %d' % (k + 1, runs)))
                 for j in jobs:
@@ -274,6 +281,25 @@ class Test:
             self.say('thin parts in %d of %d trials, thinnest %s %.2f mm at %s (reported only, rule SCAD-15)'
                      % (self.thin_hits, self.count, self.thinnest[1], self.thinnest[0], self.thinnest[2]))
         return not stopped
+
+
+def corners(params):
+    """[(name, set, label)]: each ranged parameter at one end with every other one at the other end."""
+    out = []
+    for p in params:
+        for end, rest, word in ((-1, 0, 'high'), (0, -1, 'low')):
+            s = [(q['name'], q['grid'][end] if q is p else q['grid'][rest]) for q in params]
+            out.append((p['name'], s, '%s %s, the rest %s' % (p['name'], word, 'low' if word == 'high' else 'high')))
+    return out
+
+
+def random_value(p, rng, between):
+    """A random value of a ranged parameter: a slider step, or with between anywhere in the range.
+    A whole-number parameter stays a whole number."""
+    g = p['grid']
+    if not between or all(isinstance(x, int) for x in g):
+        return rng.choice(g)
+    return round(rng.uniform(g[0], g[-1]), 4)
 
 
 def parse_mode(mode):
