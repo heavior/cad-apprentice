@@ -21,17 +21,23 @@ Give the auditor only the project folder and the kit's folder, never the designe
   picture, or a number the auditor measured with a read-only tool and says how. What it can't check
   is "not checked", with the reason.
 - AUDIT-2. **Every rule in the kit gets a verdict, with no exceptions:** pass, error, warning,
-  advice, n/a or not checked, with what was looked at. "n/a" names what in this design makes the rule
+  advice, decision (rule AUDIT-4), n/a or not checked, with what was looked at. "n/a" names what in this design makes the rule
   not apply. "Not checked" is for what leaves no trace in the files (how the agent worked in a
   session it can't see) or what needs something the auditor can't have (Fusion, a print). Count the
   rows against the [verdict list](#verdict-list).
+  - **A missing run file** (`out/run.log`, `out/last-test.json`, a Fusion log): when the README says
+    the run happened, the missing trace is a warning on the rule that asks for it. When nothing says
+    so, the rule is "not checked", unless the auditor ran it on a copy (rule AUDIT-3): then it judges
+    from that run and says where the result came from.
 - AUDIT-3. **The auditor changes nothing.** It doesn't edit, write or delete a file in the project
   or the kit, doesn't run a build in Fusion (every run saves a version) and doesn't save in Bambu
   Studio. It may run read-only tools, with any output in a temporary folder:
   `python3 <kit>/fusion/lib/cad_apprentice/precheck.py <build.py>`,
   `python3 <kit>/openscad/tools/scad_lint.py <design.scad> --publish`, OpenSCAD itself with its
   output in the temporary folder, reading STL and `.3mf` files with its own short scripts, and
-  looking at pictures. It never runs `scad_run.py` in the project, which writes there.
+  looking at pictures. It never runs `scad_run.py` in the project, which writes there; to check an
+  OpenSCAD design's runs, it copies the project folder to a temporary folder and runs `scad_run.py`
+  (a round, or `check`) on the copy, and says so in the report.
 - AUDIT-4. **Count the person's decisions** (rule BASIC-9). Read `decisions.md` before judging. A rule
   the person chose to break, with a logged decision, is "decision", not an error; name the entry. A
   decision whose reason no longer holds (a fact changed) is advice, with both sides' trade-offs.
@@ -45,7 +51,9 @@ Give the auditor only the project folder and the kit's folder, never the designe
 - AUDIT-7. **Check the project document** (rules DOC-1–8): the files are there, the sections in
   order, the footer's hash matches the script, nothing under "Tests" that didn't run, and every open
   item says what would settle it.
-- AUDIT-8. **Check it prints,** when it will be 3D printed (rule DESIGN-18): from the pictures, the
+- AUDIT-8. **Check it prints,** when it will be 3D printed (rule DESIGN-18). With no README to say,
+  a design with build-plate chamfers, STLs, a `.3mf` or a print section counts as one that will be
+  printed, and the report says that was inferred: from the pictures, the
   STL and `.3mf` files and the print rules (rules PRINT-1–17, BAMBU-1–17, DESIGN-5, DESIGN-16): the
   face on the plate, its edges, overhangs and spots that need support, walls under one printed line,
   parts that should be one, filaments, and the publish settings when it is going to be published
@@ -60,7 +68,9 @@ Give the auditor only the project folder and the kit's folder, never the designe
   2. **Scorecard:** the count of each verdict (pass, error, warning, advice, decision, n/a, not
      checked), in total and per rule file.
   3. **Findings:** a table with severity (blocker, should fix, nice to have), where, what's wrong,
-     the evidence and what to do. Blockers first.
+     the evidence and what to do. Blockers first. An error is a blocker when the design can't be
+     printed, published or used as it is, else should fix; a warning is should fix; advice is nice
+     to have.
   4. **The verdict for every rule,** in the verdict list's order.
   5. **What wasn't checked,** and what would check it.
 
@@ -79,7 +89,7 @@ Every rule ID in these files gets its own row, in this order. List the IDs with
 | PRINT-1–17 | [printing.md](printing.md) | Build-plate chamfers in the pictures and the script, overhangs and support spots in the pictures and the STLs, pegs lying on their side, fixes said (rule PRINT-4: in the README, else "not checked"), the layer direction against the loads, wall thickness on parts that carry load, fits drawn to forgive the printer with a fit gauge behind each clearance and per side or on the diameter said, the joint picked by how often it comes apart, pilot holes, bosses, insert and nut pockets and clearance holes against their rules, pins lying down, snap arms, split pieces with keyed joints and the cut face down, the glue named, magnet pockets with the pause layer in the README, text and pin sizes. A design that won't be 3D printed (rule DESIGN-18) gets n/a for all seventeen, with that reason; a one-part design gets n/a for PRINT-8, 14 and 15, and a joint the design doesn't use (pins, snaps, magnets…) gets n/a naming it |
 | TEST-1–7 | [testing.md](testing.md) | The README's "Tests" section, test logs, ranges in the script, the design's own checks |
 | DOC-1–8 | [project-doc.md](project-doc.md) | The project folder and its README, section by section |
-| AUDIT-1–10 | this file | The audit's own report: judge it last, from the report itself |
+| AUDIT-1–10 | this file | The audit's own rules. The auditor can't grade its own report, so each is "not checked: graded by whoever reads the report", unless a rule failed in a way the auditor saw (a number it couldn't measure, a tool it could not run) |
 | FUSION-1–54 | [fusion/rules.md](../fusion/rules.md) | The build script (precheck, step names, keys, patterns, sketches), the run logs and their times. Rules on how a session ran Fusion (FUSION-9–14, FUSION-35) are "not checked" unless a log shows them. For a design not built in Fusion, all are n/a |
 | SCAD-1–31 | [openscad/rules.md](../openscad/rules.md) | The `.scad` file (tabs, ranges, favorites, the Hidden tab, `paint()` and `in_part()`, `$fa`/`$fs`, debug marks), `scad_lint.py --publish`, `out/run.log`, `out/last-run.json` and `out/last-test.json` and their times, the bundle in `publish/`. For a design not built in OpenSCAD, all are n/a |
-| BAMBU-1–17 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets n/a for BAMBU-3–17, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |
+| BAMBU-1–17 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets "not checked" for BAMBU-1–2 (no `.3mf` or OK to judge yet) and n/a for BAMBU-3–17, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |

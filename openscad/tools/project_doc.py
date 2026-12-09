@@ -18,7 +18,7 @@ import scad, scad_params, scad_parts, scad_pictures
 
 SECTIONS = ('What it is', 'Where it stands', 'How to change it', "How it's built", "Why it's like this",
             'Printing', 'Tests', 'Not done or not checked')
-HAND = re.compile(r'<!-- hand: ([\w:.-]+) -->\n?(.*?)\n?<!-- /hand -->', re.S)
+HAND = re.compile(r'<!-- hand: ([^>\n]+?) -->\n?(.*?)\n?<!-- /hand -->', re.S)
 FOOTER = re.compile(r'Script hash: `([0-9a-f]{12})`')
 NOT_YET = 'Not written yet.'
 # Two renders count as the same shape when the volume differs by less than this share and each side of
@@ -50,7 +50,7 @@ class Doc:
 def unit(p):
     # The unit, from the caption first ("Wall, mm"), then the name. '' when it can't tell.
     text = (p['caption'] or '') + ' ' + p['name'].replace('_', ' ')
-    for pat, u in ((r'\bmm\b', 'mm'), (r'degree|°|angle', '°'), (r'\bshare\b|ratio|factor|fraction', 'share'),
+    for pat, u in ((r'\bmm\b', 'mm'), (r'degree|°|\bangle\b', '°'), (r'\bshare\b|ratio|factor|fraction', 'share'),
                    (r'\bcount\b|number of|\bn\b', 'count'), (r'percent|%', '%')):
         if re.search(pat, text, re.I):
             return u

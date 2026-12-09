@@ -116,6 +116,25 @@ class Lint(Folder):
         body = BODY + '\nin_part("box") paint("white") cube([width * 2, width % 7, 1]);\necho("#fff");'
         self.assertEqual(levels(self.lint(design(TOP, body)), 'debug mark'), [])
 
+    def test_debug_mark_after_a_transform(self):
+        body = BODY + '\nin_part("box") translate([1, 0, 0]) *cube(1);\nin_part("box") translate([1, 0, 0])\n  %cube(1);'
+        self.assertEqual(sorted(levels(self.lint(design(TOP, body)), 'debug mark')), ['ERROR', 'WARNING'])
+
+    def test_maths_on_the_next_line_is_not_a_mark(self):
+        top = TOP + 'size = width\n  * 2; // range 20:10:80\n'
+        body = BODY + '\nin_part("box") paint("white") cube([size, f(1) * width, width\n  * 2]);\nfunction f(a) = a;'
+        self.assertEqual(levels(self.lint(design(top, body)), 'debug mark'), [])
+
+    def test_in_part_name_not_in_parts(self):
+        found = self.lint(design(TOP, BODY + '\nin_part("lid") paint("white") cube(1);'))
+        self.assertIn('ERROR', levels(found, 'in_part("lid")'))
+
+    def test_paint_with_a_variable(self):
+        top = TOP + 'shade = "white";\n'
+        found = self.lint(design(top, BODY + '\nin_part("box") paint(shade) cube(1);'))
+        self.assertIn('WARNING', levels(found, 'paint() of a variable'))
+        self.assertEqual(levels(self.lint(design(TOP, BODY)), 'paint() of a variable'), [])
+
     def test_bosl2_with_use(self):
         found = self.lint('use <BOSL2/std.scad>\n' + design(TOP, BODY))
         self.assertIn('ERROR', levels(found, 'include <BOSL2/std.scad>'))
@@ -159,6 +178,19 @@ class Params(unittest.TestCase):
         self.assertIsNone(self.p['rounding']['value'])
 
 
+class TopLevel(unittest.TestCase):
+    def test_list_over_several_lines(self):
+        text = 'colors = [\n  ["box", ["white", "red"]],\n  ["lid", ["white"]]\n];\nwidth = 20;\n'
+        got = {a['name']: a for a in scad_params.top_level(text)}
+        self.assertIn('colors', got)
+        self.assertIn('width', got)
+        self.assertEqual(got['width']['line'], 5)
+
+    def test_semicolon_and_slashes_in_a_string(self):
+        got = scad_params.top_level('label = "a; // b"; // the label\nw = 2;\n')
+        self.assertEqual([a['name'] for a in got], ['label', 'w'])
+
+
 class Values(unittest.TestCase):
     def test_literal(self):
         self.assertEqual(scad.literal('a'), '"a"')
@@ -187,6 +219,26 @@ class Layout(Folder):
         p = self.write('d.scad', design(TOP, BODY, colors='["lid", ["white"]]'))
         with self.assertRaises(SystemExit):
             scad_parts.layout(p)
+
+    def test_multi_line_colors(self):
+        text = design(TOP, BODY).replace('colors = [["box", ["white"]]];', 'colors = [\n  ["box", ["white", "red"]]\n];')
+        self.assertEqual(scad_parts.layout(self.write('d.scad', text))['colors'], {'box': ['white', 'red']})
+
+    def test_stl_name_clash(self):
+        p = self.write('d.scad', design(TOP, BODY + '\nin_part("box_red") paint("white") cube(1);',
+                                        parts='"box", "box_red"',
+                                        colors='["box", ["white", "red"]], ["box_red", ["white"]]'))
+        with self.assertRaises(SystemExit) as e:
+            scad_parts.layout(p)
+        self.assertIn('box_red.stl', str(e.exception))
+
+    def test_one_color_part_gets_its_slot(self):
+        done = [dict(part='box', color='white', stl='stl/box_white.stl'), dict(part='box', color='red', stl='stl/box_red.stl'),
+                dict(part='box', color=None, stl='stl/box.stl'), dict(part='lid', color=None, stl='stl/lid.stl')]
+        lay = {'colors': {'box': ['white', 'red'], 'lid': ['red']}}
+        cmd, slots = scad_parts.command_3mf(done, 'x.3mf', 'ok', lay)
+        self.assertEqual(slots, ['white', 'red'])
+        self.assertIn('--filament lid=2', cmd)
 
     def test_no_parts_means_all(self):
         p = self.write('d.scad', 'cube(1);\n')
@@ -236,7 +288,7 @@ class Mesh(Folder):
 
     def test_two_pieces(self):
         p = write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles() + cube_triangles(x0=20))
-        self.assertIn('2 separate pieces, expected 1', mesh.check(p)['problems'])
+        self.assertTrue(any(x.startswith('2 separate pieces, expected 1') for x in mesh.check(p)['problems']))
         self.assertEqual(mesh.check(p, pieces=2)['problems'], [])
         self.assertEqual(mesh.check(p, pieces=None)['problems'], [])
 
@@ -248,9 +300,17 @@ class Mesh(Folder):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles()[:-1]))
         self.assertTrue(any('open edges' in p for p in r['problems']), r['problems'])
 
+    def test_text_of_an_empty_mesh(self):
+        r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), []))
+        self.assertIn('empty', mesh.text(r))
+
     def test_empty(self):
         r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), []))
         self.assertIn('the mesh is empty', r['problems'])
+
+    def test_pieces_message_names_the_fix(self):
+        r = mesh.check(write_stl(os.path.join(self.dir, 'c.stl'), cube_triangles() + cube_triangles(20)), 1)
+        self.assertTrue(any('pieces = [["part", 2]]' in x for x in r['problems']), r['problems'])
 
 
 class DocHelpers(Folder):
@@ -261,6 +321,14 @@ class DocHelpers(Folder):
                                            'low': 0, 'value': 0.1}), 'share')
         self.assertEqual(project_doc.unit({'name': 'width', 'caption': 'Width', 'options': None,
                                            'low': 10, 'value': 20}), 'mm')
+
+    def test_rectangle_is_not_an_angle(self):
+        self.assertEqual(project_doc.unit({'name': 'rectangle_w', 'caption': 'Rectangle width', 'options': None,
+                                           'low': 1, 'value': 2}), 'mm')
+
+    def test_hand_block_name_with_spaces(self):
+        readme = self.write('README.md', '<!-- hand: part:big lid -->\nThe big lid.\n<!-- /hand -->\n')
+        self.assertEqual(project_doc.kept_blocks(readme)[0], {'part:big lid': 'The big lid.'})
 
     def test_same(self):
         a = (1000.0, [0, 0, 0], [10, 10, 10])
@@ -303,6 +371,12 @@ class BundleHelpers(unittest.TestCase):
         self.assertIn('include <BOSL2/std.scad>', out)
         self.assertNotIn('cube(3)', out)
         self.assertEqual(names, ['a'])
+
+    def test_defs_only_function_over_lines(self):
+        text = 'function pts(n) = [\n  for (i = [0:n]) [i, 0]\n];\nb = 2;\n'
+        out, names = scad_bundle.defs_only(text)
+        self.assertIn('for (i = [0:n])', out)
+        self.assertEqual(names, ['b'])
 
 
 if __name__ == '__main__':

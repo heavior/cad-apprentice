@@ -30,7 +30,7 @@ OpenSCAD too. Start a design from [template/design.scad](template/design.scad).
   pictures/        written by each round
   stl/             one STL per part, one per color, and stl/view/ for the viewer
   view.json        the viewer's parts list
-  out/             run.log, trials.log, last-run.json, last-test.json, the passed versions
+  out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad, the passed versions
   publish/         the one-file copy for a Customize site (scad_bundle.py)
 ```
 
@@ -49,8 +49,8 @@ module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_
 ```
 
 Each part is drawn inside `in_part("name")`, each color inside `paint("color")`. With `part = "all"`
-the parts sit where they go together; with one part's name, that part sits on the plate as it
-prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
+the parts lie side by side on one plate, flat side down (rules SCAD-5 and SCAD-24); with one part's
+name, that part sits on the plate as it prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
 
 ## A round
 
@@ -75,7 +75,8 @@ One round, in this order. The first failure stops the round, and the log says wh
 5. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
 6. **The parameter test,** when the mode asks for it.
 
-The log is `out/run.log`. Its last line is `DONE`, or `CHECK FAILED` with each reason above it.
+The log is `out/run.log`. Its last line is `DONE`, `CHECK FAILED` with each reason above it, or
+`STOPPED` when `out/stop` was made during the parameter test (that run is not saved as passed).
 A round that passes keeps a copy of the design in `out/.versions/`, so the next round says how many
 lines changed and `changed` mode shows them.
 
@@ -91,7 +92,8 @@ lines changed and `changed` mode shows them.
 | `stl` | Parts and colors with their checks, no pictures; prints the command that builds the Bambu Studio file |
 | `changed` | What changed in the design since the last round that passed |
 
-Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design.
+Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a
+`check` or `night` run the parameter test steps around them instead of the file's values.
 `--jobs N` sets how many OpenSCAD runs go at once; `--timeout S` is the limit for one part
 (600 s by default).
 
@@ -122,7 +124,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `assert failed` | One of the design's own checks. The values broke a limit the design knows about |
 | `the model is empty` | A part drew nothing: an `in_part` name not in `parts`, or a switch that removes it all |
 | `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-17) |
-| `2 pieces, wants 1` | Parts that should touch don't, or a cut split the part. Overlap by `eps`, or list `pieces` |
+| `2 separate pieces, expected 1` | Parts that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
 | `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
 | `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
@@ -139,7 +141,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_params.py design.scad` | Every parameter: value, tab, range, favorite or not |
 | `scad_parts.py design.scad OUTDIR` | Parts and colors to STL, with the checks and the 3MF command |
 | `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ...]` | Pictures, or a close-up from a camera point. Shoot the round's `out/scene.scad` (its STLs, in color) rather than the design |
-| `scad_trials.py design.scad [--only ...] [--tests ...]` | The parameter test alone |
+| `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes the same words as `scad_run.py` |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL |

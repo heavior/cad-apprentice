@@ -6,7 +6,7 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 import json, os, subprocess, sys, unittest
 
 from helpers import Folder, design, needs_openscad, needs_bosl2, TOOLS
-import scad, scad_parts, scad_bundle, scad_trials, project_doc
+import scad, scad_parts, scad_bundle, scad_trials, project_doc, mesh, stl_check
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -34,6 +34,27 @@ class Export(Folder):
         red = by(done, 'box', 'red')
         self.assertTrue(red['empty'] if 'empty' in red else scad_parts.blank(red))
         self.assertEqual(scad_parts.problems(done), [])
+
+    def test_template_lid_at_range_ends(self):
+        # The clean audit found the lid failing here: a thick wall on a shallow box with round corners.
+        p = self.template()
+        stl = os.path.join(self.dir, 'lid.stl')
+        r = scad.run(p, stl, defines=[('part', 'lid'), ('depth', 30), ('wall', 4), ('corner_share', 0.3)])
+        self.assertTrue(r.ok, r.why())
+        self.assertEqual(mesh.check(stl)['problems'], [])
+
+    def test_template_plate_chamfer_and_plate_size(self):
+        # Rule PRINT-1: the box's footprint at z = 0 is smaller than the box. At the largest sizes the
+        # "all" view still fits a 240 mm plate (rule SCAD-24).
+        p = self.template()
+        stl = os.path.join(self.dir, 'box.stl')
+        self.assertTrue(scad.run(p, stl, defines=[('part', 'box')]).ok)
+        floor = [v for t in stl_check.read(stl) for v in t if abs(v[2]) < 1e-6]
+        self.assertLess(max(v[0] for v in floor) - min(v[0] for v in floor), 60 - 0.5)
+        stl = os.path.join(self.dir, 'all.stl')
+        r = scad.run(p, stl, defines=[('width', 120), ('depth', 100), ('part_gap', 30)])
+        self.assertTrue(r.ok, r.why())
+        self.assertLessEqual(max(mesh.check(stl, None)['size'][:2]), 240)
 
 
 @needs_openscad
@@ -144,6 +165,39 @@ class Round(Folder):
         self.assertEqual(test['test']['seed'], 7)
         self.assertTrue(test['passed'])
 
+    def test_stl_mode_keeps_the_view_and_bad_names_stop_early(self):
+        p = self.template()
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p] + list(a),
+                                        capture_output=True, text=True, timeout=900)
+        self.assertEqual(run('round', '--quiet').returncode, 0)
+        view = open(os.path.join(self.dir, 'view.json')).read()
+        views = sorted(os.listdir(os.path.join(self.dir, 'stl', 'view')))
+        self.assertTrue(views)
+        scene = open(os.path.join(self.dir, 'out', 'scene.scad')).read()
+        self.assertNotIn('color("white")', scene, 'white on the white background')
+        r = run('stl', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(open(os.path.join(self.dir, 'view.json')).read(), view)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'stl', 'view'))), views)
+        r = run('check:widht')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('widht: no such parameter', r.stderr)
+        self.assertNotIn('part box', r.stdout, 'a misspelt name stops before the round')
+
+    def test_stop_file_ends_stopped(self):
+        p = self.template()
+        os.makedirs(os.path.join(self.dir, 'out'), exist_ok=True)
+        # The stop file is there before the test starts, so the first trial stops it.
+        open(os.path.join(self.dir, 'out', 'stop'), 'w').close()
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'check:extremes'],
+                           capture_output=True, text=True, timeout=900)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout.strip().splitlines()[-1], 'STOPPED')
+        run = json.load(open(os.path.join(self.dir, 'out', 'last-run.json')))
+        self.assertFalse(run['passed'])
+        self.assertTrue(run['stopped'])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', '.last-built.scad')))
+
     def test_round_stops_on_lint_errors(self):
         p = self.write('d.scad', 'cube(1);\n')
         r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],
@@ -165,6 +219,18 @@ class Trials(Folder):
         text = '\n'.join(lines)
         self.assertTrue(t.failed, text)
         self.assertIn('RANGE TOO WIDE: width', text)
+
+    def test_trials_step_around_the_d_values(self):
+        body = ('assert(width >= 16, "width under 16 cuts the wall");\n'
+                'in_part("box") paint("white") cube([width, 10, 10]);')
+        p = self.write('d.scad', design(TOP, body))
+        lines = []
+        t = scad_trials.Test(p, lines.append, jobs=2, timeout=120, base=[('width', 15)])
+        t.run(tests=['steps'])
+        text = '\n'.join(lines)
+        # Around 15 the steps are 10 and 20; 10 fails. Around the file's 20 they would be 15 and 25.
+        self.assertIn('trial width = 10: FAILED', text)
+        self.assertNotIn('width = 25', text)
 
     def test_clean_design_passes(self):
         body = 'in_part("box") paint("white") cube([width, 10, 10]);'

@@ -10,7 +10,8 @@ top-level values is refused, since use keeps those values private and a copy can
 
 Then it checks:
   - the Customizer sees the same parameters, tabs and ranges in both files;
-  - every part renders to the same size and volume (within 0.01 mm and 0.01%);
+  - every part, and each color of a part with more than one, renders to the same size and volume
+    (within 0.01 mm and 0.01%);
   - scad_lint.py --publish finds no ERROR.
 Usage: scad_bundle.py design.scad [OUT.scad]   (default: publish/<name>.scad next to the design)
 Exit 1 when a check fails; the file is still written so you can look at it.
@@ -40,7 +41,7 @@ def defs_only(text):
                 continue
         if keep:
             buf.append(line)
-        depth += code.count('{') - code.count('}')
+        depth += sum(code.count(c) for c in '{([') - sum(code.count(c) for c in '})]')
         if keep and depth == 0 and (code.rstrip().endswith(('}', ';'))):
             out += buf
             buf, keep = [], False
@@ -104,22 +105,25 @@ def same_params(a, b):
 def same_model(a, b, work):
     lay = scad_parts.layout(a)
     probs = []
-    for p in lay['parts']:
-        d = [('part', p)] if p != 'all' else []
+    # Each part, then each of its colors when it has more than one: a color can move without the part changing.
+    jobs = [(p, None) for p in lay['parts']] + [(p, c) for p in lay['parts'] for c in lay['colors'].get(p, [])
+                                                 if len(lay['colors'].get(p, [])) > 1]
+    for p, c in jobs:
+        d = ([('part', p)] if p != 'all' else []) + ([('$color_only', c)] if c else [])
         out = []
         for src in (a, b):
-            stl = os.path.join(work, '%s_%d.stl' % (scad_parts.safe(p), len(out)))
+            stl = os.path.join(work, '%s_%s_%d.stl' % (scad_parts.safe(p), scad_parts.safe(c or 'all'), len(out)))
             r = scad.run(src, stl, defines=d)
             if not r.ok:
-                probs.append('%s of %s: %s' % (p, os.path.basename(src), r.why()))
+                probs.append('%s%s of %s: %s' % (p, ' in %s' % c if c else '', os.path.basename(src), r.why()))
                 break
             m = mesh.check(stl)
             out.append((m['volume'], m['size']))
         if len(out) == 2:
             (va, sa), (vb, sb) = out
             if abs(va - vb) > max(0.01, 1e-4 * abs(va)) or any(abs(x - y) > 0.01 for x, y in zip(sa, sb)):
-                probs.append('part %s comes out different: %.2f mm³ %s in the design, %.2f mm³ %s in the copy'
-                             % (p, va, sa, vb, sb))
+                probs.append('part %s%s comes out different: %.2f mm³ %s in the design, %.2f mm³ %s in the copy'
+                             % (p, ' in %s' % c if c else '', va, sa, vb, sb))
     return probs
 
 

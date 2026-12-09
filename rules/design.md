@@ -1,8 +1,9 @@
 # Rules: Design
 
 Every design, in any CAD tool: names, parameters, the favorites people tune, details, edges,
-fits, and parts that go together. Where a rule says how to do it in Fusion, that is the tool the kit supports now; the Fusion-only
-rules are in [fusion/rules.md](../fusion/rules.md). Design for 3D printing is in
+fits, and parts that go together. Where a rule says how to do it in Fusion, the Fusion-only
+rules are in [fusion/rules.md](../fusion/rules.md), and the OpenSCAD way is in
+[openscad/rules.md](../openscad/rules.md), How the shared rules read in OpenSCAD. Design for 3D printing is in
 [printing.md](printing.md), read only when the part will be printed (rule DESIGN-18). The index, the
 rules that win and the map of rule IDs are in [rules.md](../rules.md).
 

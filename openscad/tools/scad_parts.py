@@ -18,7 +18,12 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad, scad_params, mesh
 
+# OpenSCAD names a few colors that the pictures' and the viewer's light background would hide.
+VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
 OVERLAP_MM3 = 0.01  # two colors may touch; a shared volume over this is an overlap
+# The colors of a part must add up to the whole part within this share (or 0.5 mm³ on small parts).
+# 1e-3 let a 728 mm³ knob in an unlisted color slip past a 1000 cm³ part.
+ADD_UP_SHARE = 1e-4
 
 
 def layout(path):
@@ -44,6 +49,13 @@ def layout(path):
         if not (isinstance(row, list) and len(row) == 2 and row[0] in pieces):
             raise SystemExit('%s: each pieces row is ["part", count] for a part in parts; %r is not' % (path, row))
         pieces[row[0]] = int(row[1])
+    names = {}
+    for p in parts:
+        files = [safe(p)] + (['%s_%s' % (safe(p), safe(c)) for c in colors[p]] if len(colors[p]) > 1 else [])
+        for f in files:
+            if f in names and names[f] != p:
+                raise SystemExit('%s: parts "%s" and "%s" would both write %s.stl; rename one' % (path, names[f], p, f))
+            names[f] = p
     return {'parts': parts, 'colors': colors, 'pieces': pieces}
 
 
@@ -122,7 +134,8 @@ def picture_scene(view, scene):
             if not (t['result'].ok and os.path.exists(t['stl'])):
                 continue
             imp = 'import(%s);' % json.dumps(os.path.abspath(t['stl']))
-            f.write(('color(%s) %s\n' % (json.dumps(t['color']), imp)) if t['color'] else imp + '\n')
+            c = VIEW_COLORS.get(t['color'].lower(), t['color']) if t['color'] else None
+            f.write(('color(%s) %s\n' % (json.dumps(c), imp)) if c else imp + '\n')
     return scene
 
 
@@ -144,7 +157,7 @@ def problems(done):
     for part, v in by.items():
         if None in v and len(v) > 1:
             total = sum(x for c, x in v.items() if c is not None)
-            if abs(total - v[None]) > max(1.0, 1e-3 * v[None]):
+            if abs(total - v[None]) > max(0.5, ADD_UP_SHARE * v[None]):
                 out.append('%s: its colors add up to %.1f mm³ but the part is %.1f mm³. Something is painted in a '
                            'color not in colors, or not painted and so in every color (rule SCAD-6)'
                            % (part, total, v[None]))
@@ -178,9 +191,10 @@ def overlaps(done, workdir, timeout=300):
         return [x for x in ex.map(one, pairs) if x[3] > OVERLAP_MM3]
 
 
-def command_3mf(done, out3mf, approved='<their words>'):
+def command_3mf(done, out3mf, approved='<their words>', lay=None):
     """The build_3mf.py command for these STLs (3dprinting/rules.md): one object per part, one part of it
-    per color, each color a filament slot in the order the colors first appear."""
+    per color, each color a filament slot in the order the colors first appear. A part with one color
+    (from lay) gets that color's slot too, so a red lid next to a white box prints red."""
     slots, objs, files, fil = [], [], [], []
     by = {}
     for t in done:
@@ -194,10 +208,11 @@ def command_3mf(done, out3mf, approved='<their words>'):
             n = os.path.splitext(os.path.basename(t['stl']))[0]
             names.append(n)
             files.append(t['stl'])
-            if t['color']:
-                if t['color'] not in slots:
-                    slots.append(t['color'])
-                fil.append('--filament %s=%d' % (n, slots.index(t['color']) + 1))
+            color = t['color'] or ((lay or {}).get('colors', {}).get(part) or [None])[0]
+            if color:
+                if color not in slots:
+                    slots.append(color)
+                fil.append('--filament %s=%d' % (n, slots.index(color) + 1))
         if len(names) > 1:
             objs.append('--object %s=%s' % (safe(part), ','.join(names)))
     return ' '.join(['python3 3dprinting/build_3mf.py', out3mf, '--approved "%s"' % approved] + objs + fil + files), slots

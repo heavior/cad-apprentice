@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad
 
 TAB = re.compile(r'^\s*/\*\s*\[([^\]]*)\]\s*\*/\s*$')
-ASSIGN = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;\s*(//(.*))?$')
+HEAD = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$')
 RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
 SLIDER = re.compile(r'^\s*\[\s*(-?[0-9.]+)\s*(?::\s*(-?[0-9.]+)\s*)?:\s*(-?[0-9.]+)\s*\]')
 WORDS = re.compile(r'\b(wall|thin)\b')
@@ -23,19 +23,37 @@ WORDS = re.compile(r'\b(wall|thin)\b')
 
 def top_level(text):
     """Every top-level assignment, in order, as dicts: name, expr, comment, line, tab, before_module,
-    caption (the comment line just above it). Skips anything inside braces, block comments and strings."""
-    out, tab, depth, in_block, caption, seen_module = [], None, 0, False, None, False
+    caption (the comment line above it). Skips anything inside braces, block comments and strings.
+    An assignment may run over several lines (a list written one row per line)."""
+    out, tab, depth, in_block, caption, seen_module, pending = [], None, 0, False, None, False, None
     for no, line in enumerate(text.splitlines(), 1):
+        if pending is not None:
+            code, com = _split(line)
+            pending['code'].append(code)
+            if com is not None:
+                pending['comment'] = com
+            joined = ' '.join(pending['code']).strip()
+            if joined.endswith(';') and _balance(joined) == 0:
+                out.append(dict(name=pending['name'], expr=joined[:-1].strip(), comment=pending['comment'].strip(),
+                                line=pending['line'], tab=tab, before_module=not seen_module,
+                                caption=pending['caption']))
+                pending = None
+            continue
         if depth == 0 and not in_block:
             m = TAB.match(line)
             if m:
                 tab = m.group(1).strip()
                 caption = None
                 continue
-            m = ASSIGN.match(line)
+            code, com = _split(line)
+            m = HEAD.match(code)
             if m:
-                out.append(dict(name=m.group(1), expr=m.group(2), comment=(m.group(4) or '').strip(),
-                                line=no, tab=tab, before_module=not seen_module, caption=caption))
+                rest = m.group(2).strip()
+                if rest.endswith(';') and _balance(rest) == 0:
+                    out.append(dict(name=m.group(1), expr=rest[:-1].strip(), comment=(com or '').strip(),
+                                    line=no, tab=tab, before_module=not seen_module, caption=caption))
+                else:
+                    pending = dict(name=m.group(1), code=[rest], comment=com or '', line=no, caption=caption)
                 caption = None
                 continue
             s = line.strip()
@@ -47,6 +65,47 @@ def top_level(text):
             caption = None
         depth, in_block = _scan(line, depth, in_block)
     return out
+
+
+def _split(line):
+    # (code, comment) of one line: the comment is the text after a // that isn't inside a string, or None.
+    q = None
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if q:
+            if c == '\\':
+                i += 2
+                continue
+            if c == q:
+                q = None
+        elif c == '"':
+            q = c
+        elif line.startswith('//', i):
+            return line[:i], line[i + 2:]
+        i += 1
+    return line, None
+
+
+def _balance(code):
+    # Open ( [ { minus closed ones, outside strings.
+    n, q, i = 0, None, 0
+    while i < len(code):
+        c = code[i]
+        if q:
+            if c == '\\':
+                i += 2
+                continue
+            if c == q:
+                q = None
+        elif c == '"':
+            q = c
+        elif c in '([{':
+            n += 1
+        elif c in ')]}':
+            n -= 1
+        i += 1
+    return n
 
 
 def _scan(line, depth, in_block):

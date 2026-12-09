@@ -34,7 +34,9 @@ def check(path, pieces=1):
         p.append('%d edges used the same way twice: faces turned over, or two bodies touching on an edge'
                  % r['same_way_edges'])
     if pieces is not None and r['pieces'] != pieces:
-        p.append('%d separate pieces, expected %d' % (r['pieces'], pieces))
+        p.append('%d separate pieces, expected %d. When that is meant (parts that print apart, or a sealed '
+                 'hollow, which counts its inside surface as a piece too), say so in pieces = [["part", %d]] '
+                 '(rule SCAD-14)' % (r['pieces'], pieces, r['pieces']))
     if r['triangles'] and r['volume'] <= 0:
         p.append('volume %.3f mm³: the faces point inward' % r['volume'])
     r['problems'] = p
@@ -43,6 +45,8 @@ def check(path, pieces=1):
 
 def text(r):
     s = r['size']
+    if not s:
+        return 'no triangles: the part is empty'
     return '%d triangles, %.1f × %.1f × %.1f mm, %.0f mm³, %d piece%s' % (
         r['triangles'], s[0], s[1], s[2], r['volume'], r['pieces'], '' if r['pieces'] == 1 else 's')
 

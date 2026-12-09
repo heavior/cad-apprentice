@@ -1,5 +1,7 @@
 # Run requests, logs and results the runner and tests write
 3dprinting/tests/run/
 demos/*/stl/
+# An OpenSCAD round's log, run records, scene and saved versions
+demos/*/out/
 __pycache__/
 .DS_Store

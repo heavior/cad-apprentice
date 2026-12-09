@@ -14,9 +14,13 @@ MODE:
   changed              what changed in the .scad since the last round that passed (a diff)
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
-  out/run.log (this run)  out/trials.log (the parameter test)  out/.versions/NNN.scad (each design
-  that passed a round)  out/.last-built.scad (the last one)
-The log's last line is DONE, or CHECK FAILED with the reasons above it. Exit 0 or 1 to match.
+  out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
+  check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
+  passed a round)  out/.last-built.scad (the last one). stl mode leaves the pictures, stl/view and
+  view.json as they were.
+-D values are the base the parameter test steps around.
+The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
+is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
 import argparse, difflib, json, os, shutil, sys, time
 from pathlib import Path
@@ -26,8 +30,7 @@ import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trial
 
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 60   # a part slower than this is said to be slow (rule SCAD-12); an assumption, see the rules
-# OpenSCAD names a few colors the viewer's light background would hide.
-VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
+VIEW_COLORS = scad_parts.VIEW_COLORS
 
 
 def versions(out, path):
@@ -74,12 +77,13 @@ def view_json(project, title, view, lay, params):
         f.write('\n')
 
 
-def record(out, path, mode, defines, done, test, trials, failed, seconds):
+def record(out, path, mode, defines, done, test, trials, failed, seconds, stopped=False):
     """out/last-run.json: what the last run checked and how it went, for the project document (rule DOC-5).
     A check or night run is also kept as out/last-test.json, so a later round doesn't hide the last test."""
     rec = {'date': time.strftime('%Y-%m-%d %H:%M'), 'mode': mode, 'script': scad.sha12(path),
            'openscad': scad.version(), 'bosl2': scad.bosl2_version(), 'values': {k: v for k, v in defines},
-           'seconds': round(seconds, 1), 'passed': not failed, 'failed': failed,
+           'seconds': round(seconds, 1), 'passed': not failed and not stopped, 'stopped': stopped,
+           'failed': failed,
            'parts': [{'part': r['part'], 'color': r['color'], 'seconds': round(r['result'].seconds, 2),
                       'size': [round(x, 2) for x in r['mesh']['size']] if r['mesh'] and r['mesh']['size'] else None,
                       'volume': round(r['mesh']['volume'], 1) if r['mesh'] else None,
@@ -133,6 +137,14 @@ def main():
     elif mode not in ('round', 'stl'):
         raise SystemExit('mode %s: use round, check, check:NAMES, check:STAGES, night, stl or changed' % mode)
 
+    if trials and trials['only']:
+        # A misspelt name or stage word should stop the run now, not after a whole round.
+        known = {p['name'] for p in scad_params.read(path)}
+        missing = [n for n in trials['only'] if n not in known]
+        if missing:
+            raise SystemExit('%s: no such parameter. After check: give parameter names, or the stages %s, '
+                             'random=N, seed=S' % (', '.join(missing), ', '.join(scad_trials.TESTS + ('random',))))
+
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
     t0 = time.time()
     times = []
@@ -169,7 +181,7 @@ def main():
     s = time.time()
     lay = scad_parts.layout(path)
     stl = os.path.join(project, 'stl')
-    for d in (stl, os.path.join(stl, 'view')):
+    for d in (stl,) + ((os.path.join(stl, 'view'),) if mode != 'stl' else ()):
         for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.endswith('.stl'):
                 os.remove(os.path.join(d, f))
@@ -199,7 +211,7 @@ def main():
             log('SLOW: part %s takes %.0f s; over %d s the Customize sites may give up (rule SCAD-12)'
                 % (r['part'], r['result'].seconds, SLOW_PART_S))
     step('parts', s)
-    print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>')[0]
+    print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
 
     # 3. Each part where it sits in "all", for the pictures and the viewer.
     view = []
@@ -235,7 +247,7 @@ def main():
         pass
     params.update({k: v for k, v in defines})
     params = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
-    if not failed:
+    if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params)
         log('view.json: %d part%s for the viewer (viewer/serve.py %s)'
             % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', project))
@@ -244,25 +256,29 @@ def main():
     test = None
     if trials and not failed:
         s = time.time()
-        test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'))
-        test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'])
+        test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'), base=defines)
+        try:
+            test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'])
+        except SystemExit as e:
+            failed.append(str(e))
         for f in test.failed:
             failed.append('trial ' + f)
         step('parameter test', s)
     elif trials:
         log('the round failed, so the parameter test did not run')
 
-    if not failed:
+    stopped = bool(test and test.stopped)
+    if not failed and not stopped:
         keep(out, path)
-    record(out, path, mode, defines, done, test, trials, failed, time.time() - t0)
+    record(out, path, mode, defines, done, test, trials, failed, time.time() - t0, stopped)
     if mode == 'stl' and not failed:
         log('to build the Bambu Studio file: %s' % print_cmd)
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:
         log(('TRIAL FAILED: ' + f[6:]) if f.startswith('trial ') else 'CHECK FAILED: ' + f)
-    log('CHECK FAILED' if failed else 'DONE')
+    log('CHECK FAILED' if failed else 'STOPPED' if stopped else 'DONE')
     log.close()
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if failed or stopped else 0)
 
 
 if __name__ == '__main__':

@@ -16,9 +16,11 @@ A number with no range is tried a step either side (a whole number ±1, never be
 1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
 true/false at the other one; both join random. Formulas are not tried.
 
-Usage: scad_trials.py design.scad [--only a,b] [--tests ends,steps,extremes] [--random N --seed S]
-       [--jobs N] [--timeout S] [--log FILE] [--stop FILE]
-The last line of the log is DONE, or CHECK FAILED with the failed trials above it.
+Usage: scad_trials.py design.scad [--mode check|check:NAMES|check:STAGES|check:random=N,seed=S|night]
+       [-D name=value ...] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]
+The trials step around the file's values, or around the -D values when given.
+The last line of the log is DONE, STOPPED (the stop file was made), or CHECK FAILED with the failed
+trials above it. Most often run through scad_run.py design.scad check, which writes run.log instead.
 """
 import argparse, os, random, shutil, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -59,8 +61,9 @@ class Stop(Exception):
 
 
 class Test:
-    def __init__(self, path, log, jobs=None, timeout=300, stop=None, parts=None):
+    def __init__(self, path, log, jobs=None, timeout=300, stop=None, parts=None, base=()):
         self.path, self.log, self.timeout, self.stop = path, log, timeout, stop
+        self.base = list(base)   # -D values of the run: the trials step around these
         self.jobs = jobs or os.cpu_count() or 4
         self.lay = scad_parts.layout(path)
         if parts:
@@ -70,6 +73,7 @@ class Test:
         self.failed = []
         self.held = {}
         self.count = 0
+        self.stopped = False
         self.thin_hits = 0
         self.thinnest = None
         self.slowest = (0.0, '')
@@ -95,7 +99,8 @@ class Test:
         d = tempfile.mkdtemp(dir=self.work)
         bad, walls, took = [], {}, 0.0
         for p in self.lay['parts']:
-            defs = list(changes) + ([('part', p)] if p != 'all' else [])
+            names = {k for k, _ in changes}
+            defs = [(k, v) for k, v in self.base if k not in names] + list(changes) + ([('part', p)] if p != 'all' else [])
             stl = os.path.join(d, scad_parts.safe(p) + '.stl')
             r = scad.run(self.path, stl, defines=defs, timeout=self.timeout)
             took += r.seconds
@@ -118,8 +123,9 @@ class Test:
             if bad and len(changes) > 1:
                 self.log('  the set: %s' % ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
             if bad:
+                every = [(k, v) for k, v in self.base if k not in {c for c, _ in changes}] + list(changes)
                 self.log('  try it: openscad --hardwarnings %s -o x.stl %s' % (
-                    ' '.join("-D '%s=%s'" % (k, fmt(v)) for k, v in changes), os.path.basename(self.path)))
+                    ' '.join("-D '%s=%s'" % (k, fmt(v)) for k, v in every), os.path.basename(self.path)))
                 what = label if len(changes) == 1 else '%s (%s)' % (label, ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
                 self.failed.append('%s: %s' % (what, '; '.join(bad)))
             if thin:
@@ -154,7 +160,10 @@ class Test:
     def run(self, only=None, tests=TESTS, runs=20, seed=None, skip=()):
         ranges = scad.ranges
         params, no_range, formulas, others = [], [], [], []
+        base = dict(self.base)
         for p in scad_params.read(self.path):
+            if p['name'] in base:
+                p = dict(p, value=base[p['name']])
             if p['name'] in skip or (only and p['name'] not in only):
                 continue
             if p['problem']:
@@ -231,7 +240,7 @@ class Test:
                     self.say('the %s stage failed, so %s did not run' % (test, ', '.join(tests[t + 1:])))
                     break
         except Stop:
-            stopped = True
+            stopped = self.stopped = True
             self.say('parameter test stopped by the stop file after %d trials' % self.count)
             os.remove(self.stop)
         finally:
@@ -286,16 +295,21 @@ def main():
     ap.add_argument('--log')
     ap.add_argument('--stop')
     ap.add_argument('--skip', default='')
+    ap.add_argument('-D', dest='defines', action='append', default=[], metavar='NAME=VALUE')
     a = ap.parse_args()
     m = parse_mode(a.mode)
+    base = [(k.strip(), scad.parse_value(v)) for k, _, v in (d.partition('=') for d in a.defines)]
     log = scad.Log(a.log or os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out', 'trials.log'))
-    t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'))
-    t.run(m['only'], m['tests'], m['runs'], m['seed'], [s for s in a.skip.split(',') if s])
+    t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'), base=base)
+    try:
+        t.run(m['only'], m['tests'], m['runs'], m['seed'], [s for s in a.skip.split(',') if s])
+    except SystemExit as e:
+        t.failed.append(str(e))
     for f in t.failed:
         log('TRIAL FAILED: ' + f)
-    log('CHECK FAILED' if t.failed else 'DONE')
+    log('CHECK FAILED' if t.failed else 'STOPPED' if t.stopped else 'DONE')
     log.close()
-    sys.exit(1 if t.failed else 0)
+    sys.exit(1 if t.failed or t.stopped else 0)
 
 
 if __name__ == '__main__':

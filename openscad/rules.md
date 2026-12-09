@@ -72,7 +72,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
   must stay fixed (a screw's hole, a standard) carries `// fixed-ok: <why>` on its line. The lint
-  shows the rest as notes.
+  shows the rest as notes. It is a reminder, not a proof: it lets through the plain numbers (0, ±1, 2,
+  0.5, 45, the right angles, 360, 100, 0.01, 0.001), a number next to `*` or `/`, and the top-level
+  lines, where the formulas sit.
 - SCAD-12. **Speed: detail from `$fa` and `$fs`, no `minkowski()`, time the heavy end.**
   - Set `$fa = 6; $fs = 0.4;` at the top. A large `$fn` for the whole file makes a 3 mm hole as heavy
     as a big ring: in a test, 21 rings with holes at `$fn = 200` gave a 7.9 MB STL, and 1.7 MB with
@@ -95,7 +97,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-15. **Report walls with `echo("WALL", name, value)`.** The kit reads these lines and logs a
   wall under the nozzle width (0.4 mm) as THIN. A thin wall is reported, not failed (rule DESIGN-5).
   Echo shows 6 significant digits, so don't read finer values from it.
-- SCAD-16. **Test the ranges with `scad_run.py --mode check` before calling a design done** (rule
+- SCAD-16. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
   across it, all low, all high, and random mixes. Each trial renders every part in a fresh process,
   several at a time. `RANGE TOO WIDE` names where a range stops working; narrow the range or fix the
@@ -160,7 +162,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   Use words until a test on each site shows a checkbox works.
 - SCAD-28. **A color or a font the person picks has its marker.** A color is a hex string with
   `// color` (`body = "#2F80ED"; // color`) to get MakerWorld's color picker. A font is a string with
-  `// font`, and must be one MakerWorld has installed.
+  `// font`, and must be one MakerWorld has installed. A picked color can't choose a filament:
+  the kit's filaments are the names in `colors` and `paint("name")`, and it can't read a name held in
+  a variable (rule SCAD-6). So a picked color changes only how the model looks on the site.
 - SCAD-29. **The agent sets values with `-D` only, never with a parameter set.** A value from a
   parameter set file wins over `-D` with no warning: in a test, `-D w=15` with a set holding
   `w = 12` built 12. Strings need shell quotes: `-D 'part="lid"'`.
@@ -178,3 +182,19 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-31. **Remove debug marks before any export.** `!` renders only its own piece and drops the
   rest, `*` turns a piece off, `%` shows a ghost that is never exported, and `#` only highlights. A
   forgotten `!` exports a part of the model with no error.
+
+## How the shared rules read in OpenSCAD
+
+Some shared rules say how to do a thing in Fusion. In OpenSCAD they mean this (no new rules here; the
+auditor judges the shared rule by this reading):
+
+| Shared rule | In OpenSCAD |
+|---|---|
+| DESIGN-1, name everything | There is no timeline. Modules and values get names a person can read: `module lid_lip()`, `lip_wall`, never `m2()` or `x3` |
+| DESIGN-3, favorites are plain values | A favorite is a parameter in a visible tab (rule SCAD-1). The lint stops a favorite that is a formula. `b.param(...)` is the Fusion way |
+| DESIGN-6, keep a value off 0 | `max(1, ...)`, with a comma and no unit: every size is in mm (rule SCAD-1) |
+| DESIGN-7, every parameter is used | The lint warns on a parameter set but never used |
+| DESIGN-8, favorites in a fixed order | The Customizer shows them in file order, so the visible tabs list them in that order. There is no `FAV_ORDER` |
+| PRINT-1, a chamfer on the plate edge | Draw it in the shape: a `hull()` of an inset bottom outline and the full one, or BOSL2's `chamfer=` on the bottom edges. The template's `shell(bottom=)` does it |
+| TEST-1, check lightly, fully at the end | A round is the light check, `check` the full one. Every OpenSCAD run starts fresh, so there is nothing to save first or go back to; `changed` shows what an iteration changed |
+| TEST-4, test in the one tab, not from scratch | Fusion's reason (a build is slow and saves a version) doesn't hold here: every trial is a fresh OpenSCAD run (rule SCAD-16). Ranges and stages are the same |

@@ -66,6 +66,47 @@ def code_lines(text):
     return out
 
 
+ASSIGN_EQ = re.compile(r'(?<![=<>!])=(?!=)')
+
+
+def debug_marks(lines):
+    """[(line, mark)] for the debug marks ! * % # at the start of a statement or right after a transform.
+    A line that goes on with an expression from the line before (an unfinished assignment, or open ( or [)
+    is maths, not a mark, and * or % after ) counts only where no assignment is going on."""
+    out, going_on = [], False
+    for no, code, raw, depth in lines:
+        bare = re.sub(r'"[^"]*"', '""', code)
+        if not bare.strip():
+            continue
+        # Walk the line, keeping where each statement starts and how deep in ( and [ it is.
+        start, level, i = 0, 0, 0
+        stmt_open = going_on
+        while i < len(bare):
+            c = bare[i]
+            if c in '([':
+                level += 1
+            elif c in ')]':
+                level = max(0, level - 1)
+            elif c in ';{}' and level == 0:
+                start, stmt_open = i + 1, False
+            elif c in '!*%#' and level == 0 and not stmt_open:
+                before = bare[start:i]
+                after = bare[i + 1:].lstrip()
+                head = before.strip()
+                if after[:1].isalpha() or after[:1] == '_':
+                    if head == '' or (head.endswith(')') and not ASSIGN_EQ.search(re.sub(r'\([^()]*\)', '', head))
+                                      and c in '!*%#'):
+                        out.append((no, c))
+            if c == '=' and level == 0 and ASSIGN_EQ.match(bare, i) and not (i and bare[i - 1] in '=<>!'):
+                stmt_open = True
+            i += 1
+        tail = bare.rstrip()
+        going_on = level > 0 or (stmt_open and not tail.endswith((';', '{', '}')))
+        if level == 0 and not stmt_open and tail.endswith((';', '{', '}')):
+            going_on = False
+    return out
+
+
 def lint(path, publish=False):
     """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file."""
     text = Path(path).read_text(encoding='utf8')
@@ -105,7 +146,16 @@ def lint(path, publish=False):
                     add('ERROR', names.get('parts', 0), 'part "%s" is in parts but no in_part("%s") shows it' % (p, p))
             if 'all' in lay['parts']:
                 add('ERROR', names.get('parts', 0), '"all" is the whole model, not a part name')
+        for no, code, raw, depth in lines:
+            for q in re.findall(r'in_part\s*\(\s*"([^"]*)"', raw.split('//')[0]):
+                if q not in lay['parts'] and q != 'all':
+                    add('ERROR', no, 'in_part("%s"): "%s" is not in parts, so it is never exported (rule SCAD-5)'
+                        % (q, q))
         used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', text))
+        for no, code, raw, depth in lines:
+            if re.search(r'\bpaint\s*\(\s*[^")\s]', code) and not re.match(r'^\s*module\s+paint\b', code):
+                add('WARNING', no, 'paint() of a variable: the kit can only check and export colors written as '
+                    'paint("name"). Write the color name (rule SCAD-6)')
         listed = {c for cs in lay['colors'].values() for c in cs}
         if not listed and len(used) > 1:
             add('WARNING', 0, 'paints %d colors (%s) but colors is empty, so every part exports as one filament. '
@@ -180,12 +230,11 @@ def lint(path, publish=False):
                 'BOSL2\'s rounding= or offset() is quicker (rule SCAD-12)')
 
     # Debug marks left in (rule SCAD-31): ! renders only its piece, * drops one, % and # are preview only.
-    for no, code, raw, depth in lines:
-        # After ; { } or the line start any mark counts; after ) only ! and #, since * and % there are maths.
-        bare = re.sub(r'"[^"]*"', '""', code)
-        marks = [m.group(1) for m in re.finditer(r'(?:^|[;{}])\s*([!*%#])\s*[A-Za-z_]', bare)]
-        marks += [m.group(1) for m in re.finditer(r'\)\s*([!#])\s*[A-Za-z_]', bare)]
-        for mk in sorted(set(marks), key='!*%#'.index):
+    by_line = {}
+    for no, mk in debug_marks(lines):
+        by_line.setdefault(no, set()).add(mk)
+    for no, marks in sorted(by_line.items()):
+        for mk in sorted(marks, key='!*%#'.index):
             add('ERROR' if mk in '!*' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-31)' % (
                 mk, {'!': 'only this piece is exported, the rest is dropped', '*': 'this piece is switched off',
                      '%': 'this piece is a ghost, never exported', '#': 'this piece is only highlighted'}[mk]))
