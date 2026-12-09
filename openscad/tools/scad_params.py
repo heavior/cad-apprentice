@@ -17,7 +17,6 @@ import scad
 TAB = re.compile(r'^\s*/\*\s*\[([^\]]*)\]\s*\*/\s*$')
 HEAD = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$')
 RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
-SLIDER = re.compile(r'^\s*\[\s*(-?[0-9.]+)\s*(?::\s*(-?[0-9.]+)\s*)?:\s*(-?[0-9.]+)\s*\]')
 
 
 def top_level(text):

@@ -98,13 +98,14 @@ class Export(Folder):
 @needs_openscad
 class Checks(Folder):
     def test_color_outside_paint_does_not_add_up(self):
-        # The cube outside paint() is in the part but in no color, so the colors miss its volume.
+        # The cube outside paint() is in the part and in every color's export, so the colors count it twice.
         body = ('in_part("box") paint("white") cube([width, 10, 10]);\n'
-                'in_part("box") translate([0, 20, 0]) cube(10);')
-        p = self.write('d.scad', design(TOP, body))
+                'in_part("box") paint("red") translate([0, 0, 10]) cube([width, 10, 10]);\n'
+                'in_part("box") translate([0, 0, 20]) cube(10);')
+        p = self.write('d.scad', design(TOP, body, colors='["box", ["white", "red"]]'))
         done = scad_parts.export(p, os.path.join(self.dir, 'out'))
         probs = scad_parts.problems(done)
-        self.assertTrue(probs, 'colors should not add up to the part')
+        self.assertTrue(any('colors add up to' in x and 'rule SCAD-6' in x for x in probs), probs)
 
     def test_overlap_between_colors(self):
         # Two colors of one part fill the same space: the printer can't put both there.
@@ -268,6 +269,11 @@ class Round(Folder):
         r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],
                            capture_output=True, text=True, timeout=300)
         self.assertNotEqual(r.returncode, 0)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(lines[-1], 'CHECK FAILED')
+        self.assertIn('nothing was rendered', r.stdout)
+        self.assertTrue(any(x.startswith('CHECK FAILED: lint: ') for x in lines), r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'stl')))
 
 
 @needs_openscad

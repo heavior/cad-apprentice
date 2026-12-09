@@ -35,7 +35,7 @@ uses a 0.4 mm nozzle.
 Stage: build rounds (rule BASIC-8). Built while the person was asleep, so every choice is the agent's
 call, logged in [decisions.md](decisions.md), and the person has given no verdict yet. Not printed.
 A `night` run at 2026-12-09 00:03 passed with 0 of 135 trials failed; its log was replaced by the
-later runs, so only the latest `check` is on file (see Tests). The names were made clearer twice
+later runs, so only the latest test run (`night`) is on file (see Tests). The names were made clearer twice
 ([decisions.md](decisions.md) § 17 and § 18) and `check` ran again after each.
 
 Next: the person's verdict on the pictures and on decisions 1–18, then whether it gets printed
@@ -116,7 +116,7 @@ straight from band to band, as a real cable does between its hangers ([decisions
 § 12). A square hanger hangs every 50 ft (scaled) down to the deck ([decisions.md](decisions.md) § 4),
 with a cable band round the cable at its top. Each cable is one piece with its hangers and bands.
 
-This is the slowest part: 2.1 s at the defaults in the last run.
+This is the slowest part: about 2 s at the defaults.
 <!-- /hand -->
 
 ![cables](pictures/part_cables_iso.png)
@@ -184,7 +184,7 @@ print would need the deck in sections; that is not designed.
 - **Last run:** 2026-12-09 01:54, `night` mode, passed, 266 s, script `dfc40cc70cf0`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
   - Parameter test: stages ends, steps, extremes, random; 133 trials, 0 failed.
 
-Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors sharing space, and the pictures. Details in `out/run.log`.
+Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors sharing space, and the pictures. Details are in `out/run.log`, which each run writes locally (not kept in git).
 
 ## Not done or not checked
 

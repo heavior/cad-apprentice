@@ -23,7 +23,7 @@ The trials step around the file's values, or around the -D values when given.
 The last line of the log is DONE, STOPPED (the stop file was made), or CHECK FAILED with the failed
 trials above it. Most often run through scad_run.py design.scad check, which writes run.log instead.
 """
-import argparse, os, random, shutil, sys, tempfile, threading, time
+import argparse, os, random, shlex, shutil, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -134,7 +134,8 @@ class Test:
             if bad:
                 every = [(k, v) for k, v in self.base if k not in {c for c, _ in changes}] + list(changes)
                 self.log('  try it: openscad --hardwarnings %s -o x.stl %s' % (
-                    ' '.join("-D '%s=%s'" % (k, fmt(v)) for k, v in every), os.path.basename(self.path)))
+                    ' '.join('-D %s' % shlex.quote('%s=%s' % (k, fmt(v))) for k, v in every),
+                    shlex.quote(os.path.basename(self.path))))
                 what = label if len(changes) == 1 else '%s (%s)' % (label, ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
                 self.failed.append('%s: %s' % (what, '; '.join(bad)))
             if thin:
@@ -197,7 +198,10 @@ class Test:
             elif v is None:
                 formulas.append(p['name'])
         if only:
-            missing = set(only) - {p['name'] for p in params + no_range + others}
+            missing = set(only) - {p['name'] for p in params + no_range + others} - set(fixed)
+            if set(only) & set(fixed):
+                self.say('%s: marked fixed-ok, so not tried; take the fixed-ok note off to test it'
+                         % ', '.join(sorted(set(only) & set(fixed))))
             if missing:
                 raise SystemExit('the parameter test names %s, but the design has no such plain-value parameter'
                                  % ', '.join(sorted(missing)))
@@ -233,8 +237,10 @@ class Test:
                         else:
                             jobs += [ex.submit(self.one, [(p['name'], p['grid'][k])])
                                      for k in (p['at'] - 1, p['at'] + 1) if 0 <= k < len(p['grid'])]
-                elif not params:
-                    self.say('no parameter has a range, so there is no %s stage' % test)
+                elif test == 'extremes' and not params:
+                    self.say('no parameter has a range, so there is no extremes stage')
+                elif not params and not others:
+                    self.say('no parameter has a range or choices, so there is no random stage')
                 elif test == 'extremes':
                     jobs.append(ex.submit(self.one, [(p['name'], p['grid'][0]) for p in params], 'all low'))
                     jobs.append(ex.submit(self.one, [(p['name'], p['grid'][-1]) for p in params], 'all high'))
@@ -287,13 +293,22 @@ def parse_mode(mode):
             out['only'] = names
         if stages:
             out['tests'] = []
+            def number(w, low):
+                try:
+                    n = int(w.split('=')[1])
+                except ValueError:
+                    n = None
+                if n is None or n < low:
+                    raise SystemExit('mode %s: %s needs a whole number%s, like check:random=20,seed=7'
+                                     % (mode, w.split('=')[0], ' of 1 or more' if low else ''))
+                return n
             for w in stages:
                 if w.startswith('random'):
                     out['tests'].append('random')
                     if '=' in w:
-                        out['runs'] = int(w.split('=')[1])
+                        out['runs'] = number(w, 1)
                 elif w.startswith('seed='):
-                    out['seed'] = int(w.split('=')[1])
+                    out['seed'] = number(w, 0)
                 else:
                     out['tests'].append(w)
             if out['seed'] is not None and 'random' not in out['tests']:

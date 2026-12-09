@@ -6,7 +6,8 @@ The copied files go at the end, each under a comment that names it. Modules and 
 anywhere in an OpenSCAD file, and the Customizer reads parameters only above the first module, so
 copying a file in where its include line was would hide every parameter below it.
 A used file gives only its modules and functions (that is what use does); a used file that also sets
-top-level values is refused, since use keeps those values private and a copy can't.
+top-level values is refused, since use keeps those values private and a copy can't. So is a file a
+used file includes: use hides its values too.
 
 Then it checks:
   - the Customizer sees the same parameters, tabs and ranges in both files;
@@ -48,8 +49,9 @@ def defs_only(text):
     return '\n'.join(out), names
 
 
-def flatten(path, seen=None, tail=None, top=True):
-    """(the design's text with local include and use lines taken out, [(file, text)] to add at the end)."""
+def flatten(path, seen=None, tail=None, top=True, private=False):
+    """(the design's text with local include and use lines taken out, [(file, text)] to add at the end).
+    private: path was reached through a use, so its top-level values are hidden from the design."""
     seen = seen if seen is not None else set()
     tail = tail if tail is not None else []
     here = os.path.dirname(os.path.abspath(path))
@@ -71,13 +73,16 @@ def flatten(path, seen=None, tail=None, top=True):
         if full in seen:
             continue
         seen.add(full)
-        sub, _ = flatten(full, seen, tail, top=False)
-        if kind == 'use':
+        hidden = private or kind == 'use'
+        sub, _ = flatten(full, seen, tail, top=False, private=hidden)
+        if hidden:
             sub, names = defs_only(sub)
             if names:
-                raise SystemExit('%s is used, not included, and sets %s at its top level. use keeps those '
+                raise SystemExit('%s is %s, and sets %s at its top level. use keeps those '
                                  'private, so a copy would change what they mean. Move them into its modules or '
-                                 'functions, or include the file' % (f, ', '.join(names)))
+                                 'functions, or include the file from the design'
+                                 % (f, 'used, not included' if kind == 'use' else 'included by a used file',
+                                    ', '.join(names)))
         tail.append((os.path.relpath(full, os.path.dirname(os.path.abspath(path))) if top else f, sub))
     text = '\n'.join(body)
     if top:

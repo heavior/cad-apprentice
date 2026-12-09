@@ -2,7 +2,7 @@
   "name": "cad-apprentice",
   "displayName": "CAD Apprentice",
   "version": "0.5.3",
-  "description": "Human-friendly CAD, fast: an AI agent designs a part with you in Autodesk Fusion, with pictures each iteration, a saved version per iteration and your own edits kept.",
+  "description": "Human-friendly CAD, fast: an AI agent designs a part with you in Autodesk Fusion or OpenSCAD, with pictures each iteration, a saved version per iteration and your own edits kept.",
   "author": {
     "name": "Evgeny Balashov",
     "url": "https://github.com/heavior"
@@ -25,7 +25,7 @@
     },
     "setup": {
       "source": "./skills/cad-apprentice-setup/SKILL.md",
-      "description": "Set up the kit for Fusion, or check that it still works"
+      "description": "Set up the kit for Fusion or OpenSCAD, or check that it still works"
     },
     "test": {
       "source": "./skills/cad-apprentice-test/SKILL.md",

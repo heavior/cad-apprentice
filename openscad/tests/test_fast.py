@@ -5,7 +5,8 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import os, unittest
 
-from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE
+from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS
+from pathlib import Path
 import json
 import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc
 
@@ -681,10 +682,13 @@ class Failures(Folder):
 
     def test_trials_make_no_folder_until_they_run(self):
         from unittest import mock
+        import glob, tempfile
+        before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'scad-trials-*')))
         with mock.patch.object(scad_parts, 'layout', lambda p: {'parts': ['all'], 'colors': {'all': []},
                                                                   'pieces': {'all': 1}}):
             t = scad_trials.Test(os.path.join(self.dir, 'x.scad'), lambda *a: None)
         self.assertIsNone(t.work)
+        self.assertEqual(set(glob.glob(os.path.join(tempfile.gettempdir(), 'scad-trials-*'))) - before, set())
 
     def test_log_always_ends(self):
         log = scad.Log(os.path.join(self.dir, 'run.log'), quiet=True)
@@ -743,3 +747,106 @@ class Failures(Folder):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AuditFixes(Folder):
+    """The bugs the clean audit of the OpenSCAD branch found, one test each."""
+
+    def test_undef_inside_a_string_stays_text(self):
+        self.assertEqual(scad.parse_value('"undef"'), 'undef')
+        self.assertEqual(scad.parse_value('["a undef b", 1, undef]'), ['a undef b', 1, None])
+
+    def test_repeated_echoes_in_the_echo_file_all_count(self):
+        if not scad.binary():
+            self.skipTest('no OpenSCAD')
+        p = self.write('e.scad', 'echo("same"); echo("same"); echo("same");\n')
+        r = scad.run(p, os.path.join(self.dir, 'e.echo'))
+        self.assertEqual([e for e in r.echoes if e == ['same']], [['same']] * 3)
+
+    def lint(self, text):
+        return scad_lint.lint(self.write('d.scad', text))
+
+    def test_paint_in_a_comment_is_not_a_color(self):
+        found = self.lint(design(TOP, BODY + '\n// paint("black") cube(1);'))
+        self.assertFalse([m for l, n, m in found if 'black' in m], found)
+
+    def test_slashes_in_a_string_do_not_hide_an_unknown_part(self):
+        found = self.lint(design(TOP, BODY + '\nlabel = "a//b"; in_part("nope") cube(1, center=true);'))
+        self.assertTrue([m for l, n, m in found if l == 'ERROR' and 'nope' in m], found)
+
+    def test_in_part_only_in_a_comment_does_not_show_the_part(self):
+        body = BODY + '\n/* in_part("lid") cube(1); */'
+        found = self.lint(design(TOP, body, parts='"box", "lid"', colors='["box", ["white"]], ["lid", ["white"]]'))
+        self.assertTrue([m for l, n, m in found if l == 'ERROR' and 'lid' in m], found)
+
+    def test_no_comments_keeps_strings_and_lines(self):
+        t = 'a = "x//y"; // gone\n/* gone\n gone */ b = "q\\\\\\"//";'
+        out = scad_lint.no_comments(t)
+        self.assertEqual(out.count('\n'), 2)
+        self.assertIn('"x//y"', out)
+        self.assertNotIn('gone', out)
+        self.assertIn('b = "q\\\\\\"//";', out)
+
+    def test_bundle_refuses_values_a_used_file_includes(self):
+        self.write('cfg.scad', 'size = 99;\n')
+        self.write('lib.scad', 'include <cfg.scad>\nmodule m() cube(1);\n')
+        p = self.write('main.scad', 'use <lib.scad>\nsize = 3;\ncube(size);\n')
+        with self.assertRaises(SystemExit) as e:
+            scad_bundle.flatten(p)
+        self.assertIn('included by a used file', str(e.exception))
+        self.assertIn('size', str(e.exception))
+
+    def test_bad_random_and_seed_numbers_get_a_plain_line(self):
+        for mode in ('check:random=ten', 'check:seed=x', 'check:random=', 'check:random=0', 'check:seed=-1'):
+            with self.assertRaises(SystemExit, msg=mode) as e:
+                scad_trials.parse_mode(mode)
+            self.assertIn('whole number', str(e.exception), mode)
+
+    def test_random_runs_with_only_dropdowns(self):
+        from unittest import mock
+        top = '/* [Look] */\n// Style\nstyle = "a"; // [a, b, c]\n// Rounded\nround_it = true;\n'
+        p = self.write('d.scad', design(top, BODY.replace('width', '20')))
+        lines, sets = [], []
+        t = scad_trials.Test(p, lines.append, jobs=1)
+        with mock.patch.object(t, 'one', lambda s, label=None: sets.append(dict(s))):
+            t.run(tests=['random'], runs=4, seed=3)
+        self.assertEqual(len(sets), 4, '\n'.join(lines))
+        self.assertTrue(all(set(s) == {'style', 'round_it'} for s in sets), sets)
+
+    def test_versions_count_past_999_and_skip_other_files(self):
+        out = os.path.join(self.dir, 'out')
+        d = os.path.join(out, '.versions')
+        os.makedirs(d)
+        for n in (998, 999, 1000):
+            Path(os.path.join(d, '%03d.scad' % n)).write_text('v%d' % n)
+        Path(os.path.join(d, 'notes.scad')).write_text('mine')
+        Path(os.path.join(d, 'old-1.scad')).write_text('mine')
+        p = self.write('d.scad', 'v1001')
+        scad_run.keep(out, p)
+        self.assertEqual(read_text(os.path.join(d, '1001.scad')), 'v1001')
+        scad_run.keep(out, p)
+        self.assertFalse(os.path.exists(os.path.join(d, '1002.scad')))
+
+    def test_colors_row_must_be_names(self):
+        p = self.write('d.scad', design(TOP, BODY, colors='["box", ["white", 3]]'))
+        with self.assertRaises(SystemExit) as e:
+            scad_parts.layout(p)
+        self.assertIn('colors row', str(e.exception))
+
+    def test_pictures_size_without_an_x(self):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_pictures.py'), self.write('d.scad', 'cube(1);'),
+                            self.dir, '--size', '1600'], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('width x height', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_naming_a_fixed_ok_parameter_says_so(self):
+        top = TOP + '// Wall\nwall = 2; // fixed-ok: the nozzle sets it\n'
+        p = self.write('d.scad', design(top, BODY))
+        lines = []
+        t = scad_trials.Test(p, lines.append, jobs=1)
+        t.run(tests=['steps'], only=['wall'])
+        text = '\n'.join(lines)
+        self.assertIn('wall: marked fixed-ok', text)
+        self.assertNotIn('no such plain-value parameter', text)

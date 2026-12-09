@@ -112,7 +112,7 @@ test), so one way of reading covers both. Every trial is a fresh OpenSCAD run wi
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
 limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary
 STL (32-bit numbers, what slicers read). Colors are checked at the
-round's values, not in every trial. Write `stop` into `out/` to stop a long test after the trial
+round's values, not in every trial. Create the file `out/stop` to stop a long test after the trial
 that is running.
 
 ## When a run fails

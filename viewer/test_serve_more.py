@@ -800,6 +800,16 @@ class MouseTest(Base):
             self.assertIsNone(serve.mouse_hint(self.project))
         self.assertEqual(serve.read_told(self.project), {'agent-3dmouse-library': 'yes', 'other': '1'})
 
+    def test_mouse_hint_with_a_full_told_file_still_returns_the_line(self):
+        serve.add_told(self.project, json.dumps({'k%d' % i: 'v' for i in range(100)}).encode())
+        with mock.patch.object(serve, 'find_mouse', return_value=True):
+            self.assertIn('--add-3d-mouse', serve.mouse_hint(self.project))
+
+    def test_mouse_hint_with_notes_unwritable_still_returns_the_line(self):
+        (self.project / 'notes').write_text('a file where the folder should be')
+        with mock.patch.object(serve, 'find_mouse', return_value=True):
+            self.assertIn('--add-3d-mouse', serve.mouse_hint(self.project))
+
 
 
 def _mouse_test(vendor, name, want):
@@ -1283,10 +1293,10 @@ class HttpPostTest(HttpBase):
         code, h, body = self.post('/notes', {'png': PNG})
         self.assertEqual((code, json.loads(body)), (400, {'error': 'the note has no SVG of the marks'}))
 
-    def test_notes_folder_is_a_file_note_400_told_500(self):
+    def test_notes_folder_is_a_file_note_500_told_500(self):
         self.notes().write_text('x')
         code, _, body = self.post('/notes', GOOD_NOTE)
-        self.assertEqual(code, 400)
+        self.assertEqual(code, 500)
         self.assertIn('File exists', json.loads(body)['error'])
         self.assertEqual(self.post('/told', b'{"a": "b"}')[0], 500)
 
@@ -1359,10 +1369,24 @@ class HttpStalledTest(HttpBase):
         s.sendall(('POST /told HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n'
                    'Content-Length: 100\r\n\r\n{"a": "b"' % self.port).encode())
         t0 = datetime.now()
-        rest = s.recv(4096)          # the server gives up: an error answer, then it closes
-        self.assertTrue(rest.startswith(b'HTTP/1.0 500'), rest[:40])
-        self.assertIn(b'timed out', rest)
+        rest = s.recv(4096)          # the server gives up: a 408 answer, then it closes
+        self.assertTrue(rest.startswith(b'HTTP/1.0 408'), rest[:40])
+        self.assertIn(b'the body stopped coming', rest)
         self.assertLess((datetime.now() - t0).total_seconds(), 3)
+
+    def test_a_note_that_stops_sending_gets_408_too(self):
+        self.srv.RequestHandlerClass.timeout = 0.3
+        s = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        self.addCleanup(s.close)
+        s.sendall(('POST /notes HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n'
+                   'Content-Length: 100\r\n\r\n{"png"' % self.port).encode())
+        self.assertTrue(s.recv(4096).startswith(b'HTTP/1.0 408'))
+
+    def test_a_note_nested_too_deep_is_a_400(self):
+        for body in (b'[' * 20000, b'[' * 20000 + b']' * 20000):
+            code, _, data = self.post('/notes', body)
+            self.assertEqual(code, 400)
+            self.assertIn('the note is not readable', json.loads(data)['error'])
 
     def test_the_read_timeout_is_30_seconds(self):
         self.assertEqual(serve.Handler.timeout, 30)

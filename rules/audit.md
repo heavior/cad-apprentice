@@ -54,7 +54,7 @@ Give the auditor only the project folder and the kit's folder, never the designe
 - AUDIT-8. **Check it prints,** when it will be 3D printed (rule DESIGN-18). With no README to say,
   a design with build-plate chamfers, STLs, a `.3mf` or a print section counts as one that will be
   printed, and the report says that was inferred: from the pictures, the
-  STL and `.3mf` files and the print rules (rules PRINT-1–17, BAMBU-1–17, DESIGN-5, DESIGN-16): the
+  STL and `.3mf` files and the print rules (rules PRINT-1–17, BAMBU-1–18, DESIGN-5, DESIGN-16): the
   face on the plate, its edges, overhangs and spots that need support, walls under one printed line,
   parts that should be one, filaments, and the publish settings when it is going to be published
   (rule BAMBU-13). A design that won't be printed gets n/a here, naming what the README says about how
@@ -92,4 +92,4 @@ Every rule ID in these files gets its own row, in this order. List the IDs with
 | AUDIT-1–10 | this file | The audit's own rules. The auditor can't grade its own report, so each is "not checked: graded by whoever reads the report", unless a rule failed in a way the auditor saw (a number it couldn't measure, a tool it could not run) |
 | FUSION-1–54 | [fusion/rules.md](../fusion/rules.md) | The build script (precheck, step names, keys, patterns, sketches), the run logs and their times. Rules on how a session ran Fusion (FUSION-9–14, FUSION-35) are "not checked" unless a log shows them. For a design not built in Fusion, all are n/a |
 | SCAD-1–31 | [openscad/rules.md](../openscad/rules.md) | The `.scad` file (tabs, ranges, favorites, the Hidden tab, `paint()` and `in_part()`, `$fa`/`$fs`, debug marks), `scad_lint.py --publish`, `out/run.log`, `out/last-run.json` and `out/last-test.json` and their times, the bundle in `publish/`. For a design not built in OpenSCAD, all are n/a |
-| BAMBU-1–17 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets "not checked" for BAMBU-1–2 (no `.3mf` or OK to judge yet) and n/a for BAMBU-3–17, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |
+| BAMBU-1–18 | [3dprinting/rules.md](../3dprinting/rules.md) | The STL and `.3mf` files, the README's "Printing" section. A design not yet prepared for print gets "not checked" for BAMBU-1–2 (no `.3mf` or OK to judge yet) and n/a for BAMBU-3–18, with that reason; one that won't be printed, or is sliced in another tool, gets n/a for all |

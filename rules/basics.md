@@ -30,7 +30,8 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   `.3mf`, no test-print offers and no commit until the person says the design is right. The first
   build is a draft for them to judge. STLs for the viewer are fine in build rounds
   (`viewer/README.md`): the person turns the model with them, and nothing is printed from them. So
-  are the STLs a tool writes to check the mesh (OpenSCAD's round): they stay in the run's own folder.
+  are the STLs a tool writes to check the mesh (OpenSCAD's round, into the project's `stl/`): they are
+  for checks and the viewer until the person approves.
 - BASIC-6. **Do only the work the change needs.** Speed matters. If a run didn't touch a part or a
   sketch, don't recapture its pictures or re-export its STL. Rebuild the whole design only when an
   edit in place can't do it (rule FUSION-31). Say in the status line what was skipped, so the person

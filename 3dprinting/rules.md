@@ -65,20 +65,6 @@ Then rules BAMBU-3–7, in order:
   `Metadata/project_settings.config`, or the part's own settings, before saying the project is
   ready. A rear fender came out at 15% infill after the person asked for 100%, because the 100% was
   only written down (2026-12-04).
-- BAMBU-18. **Before handing over a `.3mf`, check each slot's filament against the written choice**
-  (the table from rule BAMBU-5): its type (`filament_type`) and colour (`filament_colour`) in
-  `Metadata/project_settings.config`. `--settings-from` brings the other project's filaments with
-  its settings, and they can contradict the choice: a pendant test print came out in black, green
-  and white PLA while its README said white, black and clear PETG (2026-12-09). When they differ,
-  copy the right filament's settings in from a project that has that profile; never keep the wrong
-  ones. But filaments the person picked and saved in Bambu Studio win over both the table and any
-  reference project. Before writing a `.3mf` again, check whether they saved it since the agent last
-  wrote it (the file's time, or a diff against the last commit). If they changed a filament, keep
-  their choice in the new file and change the table to match; never "correct" their file back to the
-  table (the same pendant, 2026-12-09). The per-filament lists that hold two values per filament (a standard and a high-flow
-  nozzle, as `filament_extruder_variant` shows) are grouped by filament: filament 1's two values,
-  then filament 2's. Bambu Studio has no clear or translucent PETG profile for the X1C, so a clear
-  slot uses PETG HF with a pale colour swatch; say so in the table.
 
 ## Updating the 3MF after the design changes
 
@@ -224,6 +210,21 @@ project.
   screen tool refuses clicks on it with a Bambu Studio grant ("belongs to a different process").
   System Events lists no windows or buttons for Bambu Studio either. A timed-out quit doesn't always
   mean a prompt: that day it was on its home page with no project open, and a second quit worked.
+- BAMBU-18. **Before handing over a `.3mf`, check each slot's filament against the written choice**
+  (the table from rule BAMBU-5): its type (`filament_type`) and colour (`filament_colour`) in
+  `Metadata/project_settings.config`. `--settings-from` brings the other project's filaments with
+  its settings, and they can contradict the choice: a pendant test print came out in black, green
+  and white PLA while its README said white, black and clear PETG (2026-12-09). When they differ,
+  copy the right filament's settings in from a project that has that profile; never keep the wrong
+  ones. But filaments the person picked and saved in Bambu Studio win over both the table and any
+  reference project. Before writing a `.3mf` again, check whether they saved it since the agent last
+  wrote it (the file's time, or a diff against the last commit). If they changed a filament, keep
+  their choice in the new file and change the table to match; never "correct" their file back to the
+  table (the same pendant, 2026-12-09). The per-filament lists that hold two values per filament (a
+  standard and a high-flow nozzle, as `filament_extruder_variant` shows) are grouped by filament:
+  filament 1's two values, then filament 2's. Bambu Studio has no clear or translucent PETG profile
+  for the X1C (not verified), so a clear slot uses PETG HF with a pale colour swatch; say so in the
+  table.
 
 The script: `<kit>/3dprinting/build_3mf.py`.
 

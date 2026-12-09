@@ -23,7 +23,7 @@ The project folder is the one the .scad is in. It writes:
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
-import argparse, difflib, json, os, shlex, shutil, sys, time
+import argparse, difflib, json, os, re, shlex, shutil, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -50,10 +50,11 @@ def keep(out, path):
     # Saves the design that passed: out/.last-built.scad and out/.versions/NNN.scad when it changed.
     d = os.path.join(out, '.versions')
     os.makedirs(d, exist_ok=True)
-    old = sorted(f for f in os.listdir(d) if f.endswith('.scad'))
+    # By number, not by name: 1000.scad comes after 999.scad. Other files there are left alone.
+    old = sorted((int(f[:-5]), f) for f in os.listdir(d) if re.fullmatch(r'\d+\.scad', f))
     text = Path(path).read_text(encoding='utf8')
-    if not old or Path(os.path.join(d, old[-1])).read_text(encoding='utf8') != text:
-        shutil.copy(path, os.path.join(d, '%03d.scad' % (int(old[-1][:3]) + 1 if old else 1)))
+    if not old or Path(os.path.join(d, old[-1][1])).read_text(encoding='utf8') != text:
+        shutil.copy(path, os.path.join(d, '%03d.scad' % (old[-1][0] + 1 if old else 1)))
     shutil.copy(path, os.path.join(out, '.last-built.scad'))
 
 
@@ -231,7 +232,7 @@ def main():
         log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-15 and PRINT-4)'
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     probs = scad_parts.problems(done)
-    probs += scad_parts.overlap_problems(done, out, timeout=a.timeout)
+    probs += scad_parts.overlap_problems(done, out, timeout=a.timeout, jobs=a.jobs)
     for p in probs:
         log('PROBLEM: ' + p)
         failed.append(p)

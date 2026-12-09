@@ -175,7 +175,10 @@ def mouse_hint(project):
     missing: once per project (notes/.told.json), so the agent asks the person once."""
     if lib_installed() or mouse_found() is not True or read_told(project).get('agent-3dmouse-library'):
         return None
-    add_told(project, b'{"agent-3dmouse-library": "yes"}')
+    try:
+        add_told(project, b'{"agent-3dmouse-library": "yes"}')
+    except (BadInput, OSError):
+        pass             # a full or unwritable .told.json: the hint shows again next time, the server still starts
     return ("3D mouse: one is plugged in, but the viewer can't use it without 3Dconnexion's library. "
             "Ask the person whether to install it; on their yes, run: python3 %s --add-3d-mouse" % Path(__file__).resolve())
 
@@ -301,7 +304,7 @@ def save_note(project, body):
         png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
             if note.get('png', '').startswith(PNG_START) else None
         svg = note.pop('svg', '')
-    except (ValueError, binascii.Error, AttributeError) as e:
+    except (ValueError, binascii.Error, AttributeError, RecursionError) as e:   # RecursionError: nested too deep
         raise BadInput('the note is not readable: %s' % e)
     if not png or not png.startswith(b'\x89PNG'):
         raise BadInput('the note has no PNG picture')
@@ -520,17 +523,18 @@ class Handler(SimpleHTTPRequestHandler):
             size = 0
         if not 0 < size <= (MAX_NOTE if path == '/notes' else MAX_TOLD):
             return self.send_error(413)
-        if path == '/told':
-            try:
-                return self.send_json(200, add_told(self.project, self.rfile.read(size)))
-            except BadInput as e:
-                return self.send_json(400, {'error': str(e)})
-            except OSError as e:
-                return self.send_json(500, {'error': str(e)})
         try:
-            f = save_note(self.project, self.rfile.read(size))
-        except (BadInput, OSError) as e:
+            body = self.rfile.read(size)
+        except OSError as e:             # the body stopped coming (TimeoutError after self.timeout)
+            return self.send_json(408, {'error': 'the body stopped coming: %s' % e})
+        try:
+            if path == '/told':
+                return self.send_json(200, add_told(self.project, body))
+            f = save_note(self.project, body)
+        except BadInput as e:
             return self.send_json(400, {'error': str(e)})
+        except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
+            return self.send_json(500, {'error': str(e)})
         rel = f.relative_to(self.project).as_posix()
         print('note saved: %s' % f, flush=True)
         self.send_json(200, {'saved': rel})
@@ -560,7 +564,7 @@ def add_launch_entry(folder, project, attach=None):
             port = None
         if u.scheme != 'http' or u.hostname not in ('127.0.0.1', 'localhost') or not port:
             raise BadInput('--attach needs the address the server printed, like http://127.0.0.1:8770/')
-        entry = {'name': LAUNCH_NAME, 'url': 'http://%s:%d' % (u.hostname, u.port), 'port': u.port}
+        entry = {'name': LAUNCH_NAME, 'url': 'http://%s:%d' % (u.hostname, port), 'port': port}
     else:
         # The command by name, not this computer's path to it, so the entry says nothing about
         # where Python lives here. The kit's own path has to stay: it's outside the project.

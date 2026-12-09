@@ -98,7 +98,8 @@ def parse_value(text):
     t = text.strip()
     if t == 'undef':
         return None
-    j = re.sub(r'\bundef\b', 'null', t)
+    # undef outside strings only: "undef" as a string value stays a string.
+    j = re.sub(r'"(?:\\.|[^"\\])*"|\bundef\b', lambda m: m.group(0) if m.group(0)[0] == '"' else 'null', t)
     try:
         return json.loads(j)
     except json.JSONDecodeError:
@@ -234,11 +235,17 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
         elif 'Current top level object is empty' in line:
             r.empty = True
     if out.endswith('.echo') and os.path.exists(out):
-        # An .echo export writes the echo lines to the file, not the log.
+        # An .echo export writes the echo lines to the file, not the log. Each one already read from
+        # the log is matched off once, so the same echo three times stays three times.
+        from_log = list(r.echoes)
         for line in Path(out).read_text(encoding='utf8', errors='replace').splitlines():
             m = ECHO.match(line.strip())
-            if m and read_echo(m.group(1)) not in r.echoes:
-                r.echoes.append(read_echo(m.group(1)))
+            if m:
+                e = read_echo(m.group(1))
+                if e in from_log:
+                    from_log.remove(e)
+                else:
+                    r.echoes.append(e)
             elif BAD.match(line.strip()) and line.strip() not in r.warnings:
                 r.warnings.append(line.strip())
     if os.path.exists(summary):

@@ -73,7 +73,7 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 
 - **cad-apprentice-openscad:** design in OpenSCAD instead of Fusion, as one `.scad` file. Use it for
   any `.scad` design, or one meant for a Customize page on MakerWorld or Thingiverse.
-- **cad-apprentice-setup:** set up the kit for Fusion, or check that it still works. Use it before the first design.
+- **cad-apprentice-setup:** set up the kit for Fusion or OpenSCAD (BOSL2, `scad.py`), or check that it still works. Use it before the first design.
 - **cad-apprentice-test:** run the parameter test and fix what fails.
 - **cad-apprentice-print:** get an approved design ready to 3D print.
 - **cad-apprentice-fix:** find and fix why a run failed or never started.

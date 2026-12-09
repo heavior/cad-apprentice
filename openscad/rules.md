@@ -217,7 +217,7 @@ auditor judges the shared rule by this reading):
 |---|---|
 | DESIGN-1, name everything | There is no timeline. Modules and values get names a person can read: `module lid_lip()`, `lip_wall`, never `m2()` or `x3` |
 | DESIGN-3, favorites are plain values | A favorite is a parameter in a visible tab (rule SCAD-1). The lint stops a favorite that is a formula. `b.param(...)` is the Fusion way |
-| DESIGN-6, keep a value off 0 | `max(1, ...)`, with a comma and no unit: every size is in mm (rule SCAD-1) |
+| DESIGN-6, keep a value off 0 | `max(1, ...)`, with a comma and no unit: every size is in mm |
 | DESIGN-7, every parameter is used | The lint warns on a parameter set but never used |
 | DESIGN-8, favorites in a fixed order | The Customizer shows them in file order, so the visible tabs list them in that order. There is no `FAV_ORDER` |
 | PRINT-1, a chamfer on the plate edge | Draw it in the shape: a `hull()` of an inset bottom outline and the full one, or BOSL2's `chamfer=` on the bottom edges. The template's `shell(bottom=)` does it |

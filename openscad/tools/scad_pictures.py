@@ -169,7 +169,11 @@ def main():
     ap.add_argument('--name', default='close_up')
     ap.add_argument('--timeout', type=float, default=scad.TIMEOUT, help='seconds for each render')
     a = ap.parse_args()
-    size = tuple(int(x) for x in a.size.split('x'))
+    try:
+        size = tuple(int(x) for x in a.size.lower().split('x'))
+        assert len(size) == 2 and min(size) > 0
+    except (ValueError, AssertionError):
+        raise SystemExit('--size %s: give width x height in pixels, like 1600x1200' % a.size)
     defines = scad.parse_defines(a.D)
     if a.camera:
         png = os.path.join(a.outdir, a.name + '.png')

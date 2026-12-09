@@ -13,7 +13,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad, scad_params, scad_parts
 
-# Numbers that are not sizes: zero, one, halves, the right angles, a whole turn.
+# Numbers that are not sizes: zero, one, two, a half, right angles and their halves, a whole turn,
+# a hundred (percent), and the small overlaps that keep faces from touching.
 PLAIN = {0, 1, 2, -1, 0.5, 90, 180, 270, 360, -90, -180, 45, 0.01, 0.001, 100}
 NUM = re.compile(r'(?<![\w.$])(-?\d+\.?\d*(?:e-?\d+)?)(?![\w.])')
 LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-22); anything else must be copied in
@@ -45,6 +46,32 @@ def strip(line):
         else:
             out.append(c)
         i += 1
+    return ''.join(out)
+
+
+def no_comments(text):
+    # The text with // and /* */ comments blanked out (newlines kept, so line numbers stay) and strings
+    # kept: in_part("lid") and paint("black") count only in code, and a "//" inside a string is no comment.
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"' and text[j] != '\n':
+                j += 2 if text[j] == '\\' else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            out.append(''.join(ch if ch == '\n' else ' ' for ch in text[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
     return ''.join(out)
 
 
@@ -118,6 +145,7 @@ def lint(path, publish=False):
     found = []
     add = lambda lvl, no, msg: found.append((lvl, no, msg))
     lines = code_lines(text)
+    bare = no_comments(text)
     assigns = scad_params.top_level(text)
     names = {}
     for a in assigns:
@@ -147,16 +175,16 @@ def lint(path, publish=False):
                 add('ERROR', 0, 'more than one part but no in_part() module: each part goes in in_part("name") '
                     '(rule SCAD-5, see openscad/template/design.scad)')
             for p in lay['parts']:
-                if not re.search(r'in_part\s*\(\s*"%s"\s*\)' % re.escape(p), text):
+                if not re.search(r'in_part\s*\(\s*"%s"\s*\)' % re.escape(p), bare):
                     add('ERROR', names.get('parts', 0), 'part "%s" is in parts but no in_part("%s") shows it' % (p, p))
             if 'all' in lay['parts']:
                 add('ERROR', names.get('parts', 0), '"all" is the whole model, not a part name')
-        for no, code, raw, depth in lines:
-            for q in re.findall(r'in_part\s*\(\s*"([^"]*)"', raw.split('//')[0]):
+        for no, line in enumerate(bare.splitlines(), 1):
+            for q in re.findall(r'in_part\s*\(\s*"([^"]*)"', line):
                 if q not in lay['parts'] and q != 'all':
                     add('ERROR', no, 'in_part("%s"): "%s" is not in parts, so it is never exported (rule SCAD-5)'
                         % (q, q))
-        used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', text))
+        used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', bare))
         for no, code, raw, depth in lines:
             if re.search(r'\bpaint\s*\(\s*[^")\s]', code) and not re.match(r'^\s*module\s+paint\b', code):
                 add('WARNING', no, 'paint() of a variable: the kit can only check and export colors written as '

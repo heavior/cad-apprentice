@@ -224,9 +224,9 @@ waiting for a person's verdict. Notes are in the
 | | |
 | --- | --- |
 | Agent | Claude Code, Opus 5.5 |
-| Agent's working time | about 65 min |
-| Design | one `.scad` file, BOSL2; 3 parts (towers, deck, cables), 5 favorites, 24 hidden shares |
-| Round | about 15 s; the parameter test passes all 135 trials in about 4 min |
+| Agent's working time | about 65 min (one fresh agent with only the skill) |
+| Design | one `.scad` file, BOSL2; 3 parts (towers, deck, cables), 5 favorites, 23 hidden shares |
+| Round | about 15 s; the `night` parameter test passes all 133 trials in about 4.5 min |
 
 ## Demo: LEGO® train bridge
 

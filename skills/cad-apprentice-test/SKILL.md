@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-test
-description: Run the parameter test on a cad-apprentice design in Autodesk Fusion (Fusion 360) or OpenSCAD and fix what fails. It sets each parameter across its range, checks the design still builds, then checks it comes back the same. Use when the person asks to test a design, make it robust, or test some of its parameters. For a run that fails outside the test, use the cad-apprentice-fix skill.
+description: Run the parameter test on a cad-apprentice design in Autodesk Fusion (Fusion 360) or OpenSCAD and fix what fails. It sets each parameter across its range, checks the design still builds, then checks it comes back the same. Use when the person asks to test a design, check it holds up at every slider value, or test some of its parameters. For a run that fails outside the test, use the cad-apprentice-fix skill.
 ---
 
 # Test a design
@@ -41,6 +41,6 @@ fails, and `openscad/rules.md`, instead of the Fusion files.
 - `python3 <kit>/openscad/tools/scad_run.py <name>.scad check`, in a background shell.
 - Some parameters only: `check:width,height`. Random sets, when the person asks:
   `check:random=50`. The night test: `night`.
-- The log is `out/run.log`, the trials' details `out/trials.log`. Each failed trial prints the
+- The log is `out/run.log`, the trials' details included (`out/trials.log` only when `scad_trials.py` runs alone). Each failed trial prints the
   OpenSCAD command that repeats it.
 - After it passes, run `project_doc.py <name>.scad` so the project document's Tests section shows it.

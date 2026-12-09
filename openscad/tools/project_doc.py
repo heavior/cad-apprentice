@@ -166,7 +166,7 @@ def rel(project, path):
     return os.path.relpath(path, project).replace(os.sep, '/')
 
 
-def write(path, pictures=True, view_name='iso', jobs=None, timeout=600):
+def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT):
     project = os.path.dirname(os.path.abspath(path))
     stem = os.path.splitext(os.path.basename(path))[0]
     readme = os.path.join(project, 'README.md')

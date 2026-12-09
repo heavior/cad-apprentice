@@ -42,7 +42,8 @@ def layout(path):
         raise SystemExit('%s: parts must be a list of names, such as ["base", "lid"]' % path)
     colors = {p: [] for p in parts}
     for row in vals.get('colors') or []:
-        if not (isinstance(row, list) and len(row) == 2 and row[0] in colors and isinstance(row[1], list)):
+        if not (isinstance(row, list) and len(row) == 2 and row[0] in colors and isinstance(row[1], list)
+                and all(isinstance(c, str) for c in row[1])):
             raise SystemExit('%s: each colors row is ["part", ["color", ...]] for a part in parts; %r is not'
                              % (path, row))
         colors[row[0]] = row[1]
@@ -190,7 +191,7 @@ def problems(done):
     return out
 
 
-def overlaps(done, workdir, timeout=scad.TIMEOUT):
+def overlaps(done, workdir, timeout=scad.TIMEOUT, jobs=None):
     """Every pair of colors in a part, intersected: [(part, a, b, mm³)] for each pair over OVERLAP_MM3."""
     by = {}
     for t in done:
@@ -218,14 +219,14 @@ def overlaps(done, workdir, timeout=scad.TIMEOUT):
                 if os.path.exists(f):
                     os.remove(f)
 
-    with ThreadPoolExecutor(os.cpu_count() or 4) as ex:
+    with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
         return [x for x in ex.map(one, pairs) if x[3] is None or x[3] > OVERLAP_MM3]
 
 
-def overlap_problems(done, workdir, timeout=scad.TIMEOUT):
+def overlap_problems(done, workdir, timeout=scad.TIMEOUT, jobs=None):
     """The overlap check's findings as problem lines (rule SCAD-7), a run that failed included."""
     out = []
-    for p, a, b, v, why in overlaps(done, workdir, timeout):
+    for p, a, b, v, why in overlaps(done, workdir, timeout, jobs):
         if v is None:
             out.append('%s: could not check whether %s and %s overlap: %s (rule SCAD-7)' % (p, a, b, why))
         else:
