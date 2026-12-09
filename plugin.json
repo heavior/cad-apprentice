@@ -85,7 +85,7 @@
               "prompt": "Send my bracket.3mf to my Bambu printer and order two spools of PETG."
             },
             {
-              "description": "3D art in another tool. The rules are for parametric parts in Autodesk Fusion or OpenSCAD, not sculpting in Blender.",
+              "description": "3D art in another tool. The plugin is for parametric parts in Autodesk Fusion or OpenSCAD, not sculpting in Blender.",
               "prompt": "Sculpt a cartoon character in Blender for a short animation."
             }
           ]
@@ -93,7 +93,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "First release. CAD Apprentice is curated best practices for designing parts in Autodesk Fusion and getting them ready for 3D printing. Three read-only tools list, open and search the rules, including a reference of the kit's Python library. The plugin's skills let an agent build the part with you in Fusion on your Mac."
+        "release_notes": "First release. CAD Apprentice is curated best practices for designing parts in Autodesk Fusion or OpenSCAD and getting them ready for 3D printing. Three read-only tools list, open and search the Fusion and 3D printing rules, including a reference of the kit's Python library. The plugin's skills let an agent build the part with you in Fusion on your Mac, or in OpenSCAD."
       }
     }
   }
