@@ -30,9 +30,10 @@ def cylinder(cx, cy, z0, z1, r, n=64):
 
 
 # A STEP file (AP214) of an assembly of boxes, written by hand: each product is one or more boxes,
-# each in its own color, and the assembly places named copies of them.
+# each in its own color, or an assembly of its own, and the top assembly places named copies of them.
 def step_assembly(name, products, placed):
-    """products: {product name: [(x0, y0, z0, x1, y1, z1, (r, g, b)), ...]}
+    """products: {product name: [(x0, y0, z0, x1, y1, z1, (r, g, b)), ...] for a part,
+                  or {'placed': [...]} for a sub-assembly, listed after the products it places}
     placed: [(instance name, product name, (dx, dy, dz)), ...] in the assembly."""
     lines, n = [], [0]
 
@@ -95,25 +96,34 @@ def step_assembly(name, products, placed):
         styled.append(add("STYLED_ITEM('color',(%s),%s)" % (psa, brep)))
         return brep
 
-    reps = {}
+    reps, uses = {}, [0]
+
+    def assembly(pname, placed):
+        pd = product(pname)
+        origin = ax()
+        spots = [ax(off) for _, _, off in placed]
+        rep = add("SHAPE_REPRESENTATION('',(%s),%s)" % (','.join([origin] + spots), ctx))
+        add("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % pd), rep))
+        for (iname, child, _), spot in zip(placed, spots):
+            cpd, crep, corigin = reps[child]
+            uses[0] += 1
+            nauo = add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('%d','%s','',%s,%s,$)" % (uses[0], iname, pd, cpd))
+            t = add("ITEM_DEFINED_TRANSFORMATION('','',%s,%s)" % (corigin, spot))
+            rel = add("(REPRESENTATION_RELATIONSHIP('','',%s,%s)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(%s)"
+                      "SHAPE_REPRESENTATION_RELATIONSHIP())" % (crep, rep, t))
+            add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(%s,%s)" % (rel, add("PRODUCT_DEFINITION_SHAPE('','',%s)" % nauo)))
+        reps[pname] = (pd, rep, origin)
+
     for pname, boxes in products.items():
+        if isinstance(boxes, dict):
+            assembly(pname, boxes['placed'])
+            continue
         pd = product(pname)
         origin = ax()
         rep = add("ADVANCED_BREP_SHAPE_REPRESENTATION('',(%s),%s)" % (','.join([origin] + [box(*b) for b in boxes]), ctx))
         add("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % pd), rep))
         reps[pname] = (pd, rep, origin)
-
-    top = product(name)
-    spots = [ax(off) for _, _, off in placed]
-    top_rep = add("SHAPE_REPRESENTATION('',(%s),%s)" % (','.join([ax()] + spots), ctx))
-    add("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (add("PRODUCT_DEFINITION_SHAPE('','',%s)" % top), top_rep))
-    for i, ((iname, pname, _), spot) in enumerate(zip(placed, spots)):
-        pd, rep, origin = reps[pname]
-        nauo = add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('%d','%s','',%s,%s,$)" % (i + 1, iname, top, pd))
-        t = add("ITEM_DEFINED_TRANSFORMATION('','',%s,%s)" % (origin, spot))
-        rel = add("(REPRESENTATION_RELATIONSHIP('','',%s,%s)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(%s)"
-                  "SHAPE_REPRESENTATION_RELATIONSHIP())" % (rep, top_rep, t))
-        add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(%s,%s)" % (rel, add("PRODUCT_DEFINITION_SHAPE('','',%s)" % nauo)))
+    assembly(name, placed)
     add("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(%s),%s)" % (','.join(styled), ctx))
     return '\n'.join(["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('%s'),'2;1');" % name,
                       "FILE_NAME('%s.step','2026-01-01T00:00:00',(''),(''),'make_sample.py','','');" % name,
@@ -133,6 +143,21 @@ def sample_board():
     placed = [('PCB', 'PCB', (0, 0, 0)), ('U1', 'SOIC-8', (12, 15, 0)), ('R1', 'R_0603', (24, 10, 0)), ('R2', 'R_0603', (24, 15, 0)),
               ('R3', 'R_0603', (24, 20, 0)), ('D1', 'LED_5050', (32, 15, 0))]
     return step_assembly('sample board', products, placed)
+
+def sample_machine():
+    """An assembly as a CAD program exports it: sub-assemblies, a part placed twice under the names
+    the program gave each copy, and the parts in the order they were made, not by name."""
+    STEEL, BLUE, RED = (0.7, 0.7, 0.72), (0.2, 0.3, 0.7), (0.7, 0.2, 0.2)
+    products = {
+        'Frame': [(0, 0, 0, 60, 30, 4, STEEL)],
+        'Wheel': [(-5, -2, -5, 5, 2, 5, BLUE)],
+        'Bolt': [(-1, -1, 0, 1, 1, 6, STEEL)],
+        'Axle': {'placed': [('Wheel:1', 'Wheel', (0, -8, 0)), ('Wheel:2', 'Wheel', (0, 38, 0))]},
+        'Cab': [(0, 0, 0, 20, 30, 15, RED)],
+    }
+    placed = [('Frame:1', 'Frame', (0, 0, 0)), ('Front axle:1', 'Axle', (10, 0, 0)), ('Rear axle:1', 'Axle', (50, 0, 0)),
+              ('Cab:1', 'Cab', (35, 0, 4)), ('Bolt:1', 'Bolt', (5, 5, 4)), ('Bolt:2', 'Bolt', (5, 25, 4))]
+    return step_assembly('Machine', products, placed)
 
 
 if __name__ == '__main__':

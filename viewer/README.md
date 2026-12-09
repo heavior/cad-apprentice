@@ -61,7 +61,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   every moment, while dragging and with the 3D mouse.
 - **Parts:** the list at the top left follows the project's tree; the arrow by the title folds it.
   The eye next to each part or group switches it from shown to see-through to hidden. Hovering a
-  part names it.
+  row paints its parts red in the view, so one part stands out among hundreds. Hovering a part in
+  the view names it.
 - **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
   always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
@@ -111,7 +112,14 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 }
 ```
 
+- **The tree copies the design's own tree.** For a Fusion design that's its component tree:
+  the same names, nesting and order as Fusion's browser, and no groups made up. Only when the
+  design has no tree (loose STL files, a board) group the parts the way a person reads them best.
 - Each part has a `name` and one of `stl`, `step` or `children`; a group needs at least one part.
+- **Copies of one component** (Button 2, 3, 4 placed from Button 1) each need their STL in their
+  own place. Export each copy through its occurrence. If two copies' STL files come out the same,
+  the export took the component and every copy sits at the first one's spot: give each copy its
+  own `at` and `turn`.
 - `color` is optional; parts without one get colors in turn. A STEP part keeps the colors in its
   file unless it has one.
 - `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
@@ -129,9 +137,15 @@ to load.
 
 ### STEP files
 
-A `step` part (`.step` or `.stp`) shows as a group of the parts inside the file, named by their
-reference, such as `U1 · SOIC-8`. Parts placed more than once (R1, R2, R3…) go in a group named for
-their model, folded at the start. Each part keeps the colors in the file, face by face.
+A `step` part (`.step` or `.stp`) shows as a group of the parts inside the file, folded at the
+start, since a board holds hundreds of parts. Each part keeps the colors in the file, face by face.
+Inside, the parts follow the file:
+
+- **A file with sub-assemblies,** as Fusion and other CAD programs export, keeps its tree: every
+  level, in the file's order, each part under the name the program gave it (`Wheel:1`).
+- **A flat file,** as a board's is, has no tree to follow, so it's grouped to read: each part named
+  by its reference, such as `U1 · SOIC-8`, sorted by it, and parts placed more than once (R1, R2,
+  R3…) in a folded group named for their model.
 
 The page reads the file itself, in the background, with
 [occt-import-js](https://github.com/kovacsv/occt-import-js) (`occt/`, below). The file stays one
@@ -149,7 +163,8 @@ kicad-cli pcb export step --subst-models --drill-origin -o board.step board.kica
 (`--grid-origin` or `--user-origin 25x25mm` work too), or move it in `view.json` with `at`.
 `--subst-models` swaps in a STEP model for each footprint that only has a VRML one. KiCad 9.0.3
 was used for the tests. The board's top is at z = 0, so a board sitting on a part 6 mm high needs
-`"at": [x, y, 7.6]` for a 1.6 mm board.
+`"at": [x, y, 7.6]` for a 1.6 mm board. Export the STEP again whenever the `.kicad_pcb` is newer
+than it, or the viewer shows parts the board no longer has.
 
 When `view.json` goes wrong while the server runs, the page shows why, and so does
 `GET /scene.json`. The page waits until

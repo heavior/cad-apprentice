@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
+const EDGE = 0x1d232a;
+const HOT = 0xff1a1a, HOT_GLOW = 0x800000, HOT_EDGE = 0x8a0000;   // a hovered part: red, lit even in shade
 const NEXT = { shown: 'ghost', ghost: 'hidden', hidden: 'shown', mixed: 'shown' };
 const SAY = { shown: 'Shown', ghost: 'See-through', hidden: 'Hidden', mixed: 'Some shown' };
 const EYE = {
@@ -52,21 +54,40 @@ function readStep(url) {
   return job;
 }
 
-// A STEP file's tree as parts: chains of one part are skipped, parts placed more than once (R1,
-// R2…) go in a folded group named for their model, and the rest are named "R1 · R_0603".
+// A STEP file's tree as parts. A file with sub-assemblies comes from a CAD program: its tree stays
+// as the program has it, in its order, each part under its own name ("Wheel:1"). A flat file, as a
+// board's is, has no tree to follow, so it is grouped to read: parts placed more than once (R1,
+// R2…) in a folded group named for their model, the rest named "U1 · SOIC-8", sorted by name.
 function stepParts(nodes, color) {
-  while (nodes.length === 1 && nodes[0].children) nodes = nodes[0].children;      // the file's top assembly is the part itself
-  const flat = (n) => { while (n.children?.length === 1) n = { ...n.children[0], ref: n.children[0].ref ?? n.ref }; return n; };
-  nodes = nodes.map(flat).map((n) => (/^=>\[/.test(n.ref ?? '') ? { ...n, ref: null } : n));   // "=>[0:1:1:23]": a label, not a name
+  while (nodes.length === 1 && nodes[0].children && !nodes[0].ref) nodes = nodes[0].children;   // the file's top assembly is the part itself
+  nodes = nodes.map(placement);
+  return nodes.some((n) => n.children) ? cadTree(nodes, color) : boardList(nodes, color);
+}
+
+// A placement and the unnamed wrappers under it, as one part; "=>[0:1:1:23]" is a label, not a name.
+function placement(n) {
+  while (n.children?.length === 1 && !named(n.children[0])) n = { ...n.children[0], ref: n.ref };
+  return /^=>\[/.test(n.ref ?? '') ? { ...n, ref: null } : n;
+}
+const named = (n) => n.ref && !/^=>\[/.test(n.ref);
+const label = (n) => (!n.ref || n.ref === n.name ? n.name : `${n.ref} · ${n.name}`);
+
+function cadTree(nodes, color) {
+  return nodes.map((n) => (n.children
+    ? { name: n.ref ?? n.name, children: cadTree(n.children.map(placement), color) }
+    : { name: n.ref ?? n.name, shape: n.shape, color }));
+}
+
+function boardList(nodes, color) {
   const many = new Map();
   for (const n of nodes) if (n.ref) many.set(n.name, (many.get(n.name) ?? 0) + 1);
   const out = [], groups = new Map();
   for (const n of nodes) {
-    const part = n.children ? { children: stepParts(n.children, color) } : { shape: n.shape, color };
+    const part = { shape: n.shape, color };
     if (n.ref && many.get(n.name) > 1) {
       if (!groups.has(n.name)) { groups.set(n.name, { name: n.name, children: [], fold: true }); out.push(groups.get(n.name)); }
       groups.get(n.name).children.push({ ...part, name: n.ref });
-    } else out.push({ ...part, name: n.ref && n.ref !== n.name ? `${n.ref} · ${n.name}` : n.name });
+    } else out.push({ ...part, name: label(n) });
   }
   for (const g of groups.values()) g.children.sort((a, b) => byName(a.name, b.name));
   return out.sort((a, b) => byName(a.name, b.name));
@@ -90,6 +111,7 @@ export class Parts {
     this.leaves = new Map();           // path → leaf
     this.folded = new Set();           // paths of folded groups
     this.seen = new Set();             // groups seen before, so one folded at the start stays as the person left it
+    this.seenRead = new Set();         // STEP parts seen read, which start folded: a board has hundreds of parts
     this.files = new Map();            // a STEP part's path → { v, tree, busy, triedV, error }
   }
 
@@ -114,7 +136,8 @@ export class Parts {
         this.seen.add(path);
         if (p.step) {
           const f = this.files.get(path);
-          if (f?.tree) {           // read: a group of its parts
+          if (f?.tree) {           // read: a group of its parts, folded the first time
+            if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
             const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
               loading: f.busy && 'reading STEP…', error: f.error };
@@ -230,7 +253,7 @@ export class Parts {
     let eg;
     if (lines) { eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(lines, 3)); }
     else eg = new THREE.EdgesGeometry(geom, 30);
-    const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1d232a, transparent: true, opacity: 0.55 }));
+    const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: EDGE, transparent: true, opacity: 0.55 }));
     obj.add(mesh, edges);
     return obj;
   }
@@ -248,20 +271,22 @@ export class Parts {
     leaf.obj = null;
   }
 
-  // Shown, see-through or hidden, and the hover glow.
+  // Shown, see-through or hidden, and the hover color: solid red, so one part stands out among hundreds.
   paint(leaf) {
     if (!leaf.obj) return;
     const [mesh, edges] = leaf.obj.children;
     const ghost = leaf.state === 'ghost';
     leaf.obj.visible = leaf.state !== 'hidden';
-    mesh.material.color.setHex(leaf.vcol ? 0xffffff : leaf.color);
+    mesh.material.vertexColors = leaf.vcol && !leaf.hot;
+    mesh.material.color.setHex(leaf.hot ? HOT : leaf.vcol ? 0xffffff : leaf.color);
     mesh.material.transparent = ghost;
     mesh.material.opacity = ghost ? (leaf.hot ? 0.45 : 0.2) : 1;
     mesh.material.depthWrite = !ghost;
-    mesh.material.emissive.setHex(leaf.hot ? 0x5a3c00 : 0);
+    mesh.material.emissive.setHex(leaf.hot ? HOT_GLOW : 0);
     mesh.material.needsUpdate = true;
     mesh.renderOrder = ghost ? 1 : 0;
-    edges.material.opacity = ghost ? 0.18 : 0.55;
+    edges.material.color.setHex(leaf.hot ? HOT_EDGE : EDGE);
+    edges.material.opacity = leaf.hot ? 0.9 : ghost ? 0.18 : 0.55;
     edges.renderOrder = mesh.renderOrder;
     this.view.dirty = true;
   }

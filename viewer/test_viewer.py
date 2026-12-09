@@ -225,6 +225,12 @@ class Base(unittest.TestCase):
     def row(self, name):
         return self.page.locator('#parts .row').filter(has=self.page.locator('.name', has_text=name)).first
 
+    def unfold(self, name):
+        fold = self.row(name).locator('.fold')
+        if fold.text_content() == '▸':
+            fold.click()
+            self.page.mouse.move(1000, 30)          # off the list: a row under the mouse paints its part red
+
     def assertNear(self, a, b, tol, msg=None):
         a, b = (a, b) if isinstance(a, (list, tuple)) else ([a], [b])
         self.assertEqual(len(a), len(b), msg)
@@ -317,16 +323,17 @@ class PanelTest(Base):
         self.assertTrue(self.page.is_visible('#parts'))
         self.assertEqual(self.page.inner_text('#fold-all'), '▾')
 
-    def test_row_hover_lights_the_part(self):
+    def test_row_hover_paints_the_part_red(self):
         self.open()
-        glow = '() => T.leaf("%s").obj.children[0].material.emissive.getHex()' % POST
+        look = '() => { const [m, e] = T.leaf("%s").obj.children; return [m.material.color.getHex(), m.material.emissive.getHex(), e.material.color.getHex()]; }' % POST
+        before = self.ev(look)
         self.row(POST).hover()
-        self.assertEqual(self.ev(glow), 0x5a3c00)
+        self.assertEqual(self.ev(look), [0xff1a1a, 0x800000, 0x8a0000], 'red face, lit in shade, red edges')
         self.page.mouse.move(1000, 30)
-        self.assertEqual(self.ev(glow), 0)
+        self.assertEqual(self.ev(look), before)
         self.row('Arm').hover()
-        self.assertEqual(self.ev('() => ["Bar", "Hook"].map((n) => T.leaf(n).obj.children[0].material.emissive.getHex())'),
-                         [0x5a3c00, 0x5a3c00])
+        self.assertEqual(self.ev('() => ["Bar", "Hook"].map((n) => T.leaf(n).obj.children[0].material.color.getHex())'),
+                         [0xff1a1a, 0xff1a1a])
 
 
 # ---------------------------------------------------------------------------------------------
@@ -809,6 +816,11 @@ class StepTest(Base):
 
     def test_parts_inside_named_by_ref(self):
         self.open()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual([(r['name'], r['fold']) for r in self.rows()],
+                         [(PLATE, None), ('Board (6)', '▸'), ('Red board', None), ('Arm (1)', '▾'), (BAR, None)],
+                         'a read STEP file starts folded: a board has hundreds of parts')
+        self.unfold('Board')
         self.assertEqual([r['name'] for r in self.rows()],
                          [PLATE, 'Board (6)', 'D1 · LED_5050', 'PCB', 'R_0603 (3)', 'U1 · SOIC-8', 'Red board', 'Arm (1)', BAR])
         self.assertEqual(self.rows()[4]['fold'], '▸', 'parts placed more than once start folded')
@@ -821,6 +833,8 @@ class StepTest(Base):
 
     def test_colors_from_the_file(self):
         self.open()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.unfold('Board')
         rows = {r['name']: r for r in self.rows()}
         self.assertEqual(rows['PCB']['swatch'], 'rgb(26, 102, 51)')           # COLOUR_RGB 0.1, 0.4, 0.2
         self.assertEqual(rows['D1 · LED_5050']['swatch'], 'rgb(242, 242, 230)')
@@ -841,6 +855,16 @@ class StepTest(Base):
         self.assertNear(self.ev(WORLD_BOX, 'Arm / ' + BAR), [-5, -20, 48, 5, 30, 56], 1e-4)
         self.assertNear(self.ev('() => viewer.view.bounds.max.z'), 56, 1e-3)
 
+    def test_hover_paints_a_part_inside_red_then_gives_back_its_colors(self):
+        self.open()
+        self.until('() => viewer.parts.leaves.get("Board / PCB")?.obj')
+        look = '() => { const m = viewer.parts.leaves.get("Board / PCB").obj.children[0].material; return [m.vertexColors, m.color.getHex()]; }'
+        self.unfold('Board')
+        self.row('PCB').hover()
+        self.assertEqual(self.ev(look), [False, 0xff1a1a])
+        self.page.mouse.move(1000, 30)
+        self.assertEqual(self.ev(look), [True, 0xffffff], "the file's own colors again")
+
     def test_hit_and_hover_name_a_part_inside(self):
         self.open()
         x, y = self.ev('() => T.screen([12, 0, 9.2])')                       # the top of D1
@@ -850,11 +874,43 @@ class StepTest(Base):
         self.open()
         self.row('Red board').locator('.eye').click()
         self.until('() => viewer.parts.leaves.has("Red board / PCB") && viewer.parts.leaves.get("Red board / PCB").obj')
+        self.unfold('Board')
+        self.unfold('Red board')
         rows = [r for r in self.rows() if r['name'] in ('PCB', 'D1 · LED_5050')]
         self.assertEqual([r['swatch'] for r in rows], ['rgb(242, 242, 230)', 'rgb(26, 102, 51)', 'rgb(255, 0, 0)', 'rgb(255, 0, 0)'])
         self.assertEqual(self.ev('() => { const m = viewer.parts.leaves.get("Red board / PCB").obj.children[0].material; return [m.vertexColors, m.color.getHex()]; }'),
                          [False, 0xff0000])
         self.assertTrue(all(r['eye'] == 'shown' for r in self.rows() if r['name'] in ('PCB', 'D1 · LED_5050')))
+
+
+class CadTreeTest(Base):
+    """A STEP file from a CAD program keeps its component tree, every level of it, in its order."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        (cls.shared.dir / 'machine.step').write_text(make_sample.sample_machine())
+        (cls.shared.dir / 'view.json').write_text(json.dumps({'title': 'Machine', 'parts': [
+            {'name': PLATE, 'stl': 'stl/plate.stl'}, {'name': 'Machine', 'step': 'machine.step'}]}))
+
+    def test_tree_as_the_cad_program_has_it(self):
+        self.open()
+        self.until('() => viewer.parts.leaves.has("Machine / Frame:1")')
+        self.unfold('Machine')
+        self.assertEqual([r['name'] for r in self.rows()],
+                         [PLATE, 'Machine (8)', 'Frame:1', 'Front axle:1 (2)', 'Wheel:1', 'Wheel:2', 'Rear axle:1 (2)',
+                          'Wheel:1', 'Wheel:2', 'Cab:1', 'Bolt:1', 'Bolt:2'],
+                         "the program's order and names, sub-assemblies kept, no groups made up")
+
+    def test_parts_in_a_sub_assembly_each_in_place(self):
+        self.open()
+        self.until('() => viewer.parts.leaves.get("Machine / Rear axle:1 / Wheel:2")?.obj')
+        box = lambda path: self.ev('(f) => (%s)("Machine / %s")' % (WORLD_BOX, path))
+        for path, (x, y) in [('Front axle:1 / Wheel:1', (10, -8)), ('Rear axle:1 / Wheel:2', (50, 38)), ('Bolt:2', (5, 25))]:
+            b = box(path)
+            self.assertNear(((b[0] + b[3]) / 2, (b[1] + b[4]) / 2), (x, y), 0.01, path)
+        self.unfold('Machine')
+        self.assertEqual({r['name']: r['swatch'] for r in self.rows()}['Cab:1'], 'rgb(179, 51, 51)')   # COLOUR_RGB 0.7, 0.2, 0.2
 
 
 class StepChangesTest(Base):
@@ -872,11 +928,14 @@ class StepChangesTest(Base):
         data['parts'][1].update(at=[0, 0, 7.6], turn=[0, 0, 90])
         self.project.touch('view.json', json.dumps(data))
         self.until('() => viewer.parts.leaves.get("Board / PCB").place.elements[12] === 0')
+        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith('Board')], ['▸'], 'still folded')
         self.assertNear(self.ev(WORLD_BOX, 'Board / PCB'), [-30, 0, 6, 0, 40, 7.6], 1e-4)
         self.assertTrue(self.ev('() => viewer.parts.files.get("Board").tree.seen'), 'the file was not read again')
 
     def test_changed_file_read_again_keeping_each_parts_state(self):
         self.open()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.unfold('Board')
         self.row('U1').locator('.eye').click()
         self.row('U1').locator('.eye').click()                          # U1 hidden
         spot = "CARTESIAN_POINT('',(32.,15.,0.))"
@@ -884,6 +943,7 @@ class StepChangesTest(Base):
         self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
         self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
         self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").state'), 'hidden')
+        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith('Board')], ['▾'], 'opened stays open')
         self.assertFalse(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").obj?.visible ?? false'))
 
     def test_bad_file_gets_a_mark_and_keeps_the_last_good_one(self):

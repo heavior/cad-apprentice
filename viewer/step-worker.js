@@ -2,10 +2,12 @@
 // parts tree with each part's triangles, colors and edge lines. A new worker per file, ended after,
 // since the library keeps the memory it took (about 700 MB for a 7 MB board).
 //
-// occt-import-js turns the file into triangles. Two things it leaves out, this reads from the file:
+// occt-import-js turns the file into triangles. Three things it leaves out, this reads from the file:
 // - each placed part's own name, such as R12, which a board's file keeps on each placement
 //   (NEXT_ASSEMBLY_USAGE_OCCURRENCE); the library names parts by their model, such as R_0603;
-// - the colors on faces of parts placed more than once, which it loses (its issue #68).
+// - the colors on faces of parts placed more than once, which it loses (its issue #68);
+// - the levels below the first: the library hands back a sub-assembly (a CAD program's component
+//   with components inside) as one part holding all their solids. This splits them again.
 /* global occtimportjs */
 importScripts('occt/occt-import-js.js');
 
@@ -97,7 +99,36 @@ function readFile(text) {
     const shell = ents.get(refs(ents.get(solid)[1])[0]);
     return shell ? refs(shell[1]) : [];
   };
+  // A product's solids as the library lists them: its own, then each placed part's, in the file's
+  // order. Each solid is its face count, the check that the library's meshes are the same ones.
+  const layout = (pd, depth = 0) => {
+    if (!pd || depth > 30) return null;
+    const rep = repOf.get(pdsOf.get(pd));
+    const own = rep ? solidsIn(rep).map((sd) => facesOf(sd).length) : [];
+    const kids = [];
+    for (const [ref, name] of placed.get(pd) ?? []) {
+      const k = layout(pdOf.get(name), depth + 1);
+      if (!k) return null;
+      kids.push({ ref, name, ...k });
+    }
+    return { own, kids };
+  };
+
   return {
+    // A sub-assembly the library gave as one part: its meshes (indexes) dealt out to the parts
+    // placed in it, as a tree shaped like the library's, or null when the solids don't match.
+    split(product, meshes, faceCount) {
+      const t = layout(pdOf.get(product));
+      if (!t?.kids.length) return null;
+      let at = 0, ok = true;
+      const deal = (n, name, ref) => {
+        const own = n.own.map((faces) => { const m = meshes[at++]; if (m === undefined || faceCount(m) !== faces) ok = false; return m; });
+        const children = n.kids.map((k) => deal(k, k.name, k.ref));
+        return { name, ref, meshes: own, children: children.length ? children : undefined };
+      };
+      const tree = deal(t, product, null);
+      return ok && at === meshes.length ? tree : null;
+    },
     // The placements' names for a part's children, or null when they don't match the library's.
     names(product, children) {
       const list = placed.get(pdOf.get(product));
@@ -120,11 +151,15 @@ function readFile(text) {
 
 // ----- the tree -----
 function build(node, ref, r, file, buffers) {
+  if (!node.children?.length && node.meshes?.length > 1 && !node.split) {
+    const sub = file.split(node.name, node.meshes, (i) => r.meshes[i].brep_faces?.length ?? 0);
+    if (sub) node = { ...sub, split: true };
+  }
   const kids = node.children ?? [];
   const out = { name: node.name || 'part', ref };
   if (kids.length) {
-    const names = file.names(node.name, kids.map((k) => k.name)) ?? [];
-    out.children = kids.map((k, i) => build(k, names[i] ?? null, r, file, buffers));
+    const names = node.split ? kids.map((k) => k.ref) : file.names(node.name, kids.map((k) => k.name)) ?? [];
+    out.children = kids.map((k, i) => build(node.split ? { ...k, split: true } : k, names[i] ?? null, r, file, buffers));
   }
   if (node.meshes?.length) {
     const shape = merge(node.meshes.map((i) => r.meshes[i]), file.faceColors(node.name, node.meshes.map((i) => r.meshes[i])));
