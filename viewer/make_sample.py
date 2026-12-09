@@ -31,10 +31,11 @@ def cylinder(cx, cy, z0, z1, r, n=64):
 
 # A STEP file (AP214) of an assembly of boxes, written by hand: each product is one or more boxes,
 # each in its own color, or an assembly of its own, and the top assembly places named copies of them.
-def step_assembly(name, products, placed):
+def step_assembly(name, products, placed, program='make_sample.py'):
     """products: {product name: [(x0, y0, z0, x1, y1, z1, (r, g, b)), ...] for a part,
                   or {'placed': [...]} for a sub-assembly, listed after the products it places}
-    placed: [(instance name, product name, (dx, dy, dz)), ...] in the assembly."""
+    placed: [(instance name, product name, (dx, dy, dz)), ...] in the assembly.
+    program: the program the header says wrote the file."""
     lines, n = [], [0]
 
     def add(text):
@@ -126,7 +127,7 @@ def step_assembly(name, products, placed):
     assembly(name, placed)
     add("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(%s),%s)" % (','.join(styled), ctx))
     return '\n'.join(["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('%s'),'2;1');" % name,
-                      "FILE_NAME('%s.step','2026-01-01T00:00:00',(''),(''),'make_sample.py','','');" % name,
+                      "FILE_NAME('%s.step','2026-01-01T00:00:00',(''),(''),'%s','','');" % (name, program),
                       "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;", "DATA;",
                       *lines, "ENDSEC;", "END-ISO-10303-21;", ""])
 
@@ -143,6 +144,24 @@ def sample_board():
     placed = [('PCB', 'PCB', (0, 0, 0)), ('U1', 'SOIC-8', (12, 15, 0)), ('R1', 'R_0603', (24, 10, 0)), ('R2', 'R_0603', (24, 15, 0)),
               ('R3', 'R_0603', (24, 20, 0)), ('D1', 'LED_5050', (32, 15, 0))]
     return step_assembly('sample board', products, placed)
+
+def sample_kicad_board():
+    """A board as KiCad writes it: the header names KiCad, one footprint is a module with parts of
+    its own, refs that sort wrong as text (R10 before R2), a placement with a label for a name, and a
+    footprint with nothing in it."""
+    GREEN, BLACK, TIN, WHITE = (0.1, 0.4, 0.2), (0.1, 0.1, 0.1), (0.8, 0.8, 0.8), (0.95, 0.95, 0.9)
+    products = {
+        'PCB': [(0, 0, -1.6, 40, 30, 0, GREEN)],
+        'R_0603': [(-0.8, -0.4, 0, 0.8, 0.4, 0.45, BLACK)],
+        'Chip': [(-3, -3, 0, 3, 3, 1, BLACK)],
+        'Shield': [(-4, -4, 1, 4, 4, 2, TIN)],
+        'ESP32_module': {'placed': [('Chip', 'Chip', (0, 0, 0)), ('Shield', 'Shield', (0, 0, 0))]},
+        'Logo': [(-1, -1, 0, 1, 1, 0.1, WHITE)],
+        'TestPoint': [],
+    }
+    placed = [('PCB', 'PCB', (0, 0, 0)), ('R10', 'R_0603', (24, 10, 0)), ('R2', 'R_0603', (24, 20, 0)),
+              ('U1', 'ESP32_module', (10, 15, 0)), ('=>[0:1:1:7]', 'Logo', (32, 25, 0)), ('TP1', 'TestPoint', (5, 5, 0))]
+    return step_assembly('module board', products, placed, program='KiCad electronic assembly')
 
 def sample_machine():
     """An assembly as a CAD program exports it: sub-assemblies, a part placed twice under the names

@@ -11,6 +11,7 @@ WebGL in software (SwiftShader), so the pictures are real. The 3D mouse driver's
 so the tests never talk to a 3D mouse; its moves are made through the same navModel the library
 uses. A browser error on any page fails the test it happened in.
 """
+import functools
 import json
 import os
 import re
@@ -96,10 +97,12 @@ class Project:
         return sorted((self.dir / 'notes').glob('*.json'))
 
     def touch(self, rel, data):
-        """Writes a file and moves its time on, so the server sees a new version."""
+        """Writes a file and moves its time on, so the server sees a new version, even one written
+        twice in a row with the same size."""
         f = self.dir / rel
+        old = f.stat().st_mtime if f.exists() else 0
         f.write_bytes(data) if isinstance(data, bytes) else f.write_text(data)
-        t = time.time() + 5
+        t = max(time.time() + 5, old + 1)
         os.utime(f, (t, t))
 
 
@@ -129,6 +132,15 @@ HELPERS = r'''() => {
         fold: r.querySelector('.fold')?.textContent ?? null,
         swatch: r.querySelector('.swatch') ? getComputedStyle(r.querySelector('.swatch')).backgroundColor : null,
         bad: r.querySelector('.bad')?.title ?? null }));
+    },
+    // The color on screen at a world point.
+    pixel(p) {
+      const [x, y] = this.screen(p), r = v.canvas.getBoundingClientRect(), k = v.canvas.width / r.width;
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      const g = c.getContext('2d');
+      g.drawImage(v.canvas, (x - r.left) * k, (y - r.top) * k, 1, 1, 0, 0, 1, 1);
+      return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
     },
     snap() {
       draw();
@@ -230,6 +242,13 @@ class Base(unittest.TestCase):
         if fold.text_content() == '▸':
             fold.click()
             self.page.mouse.move(1000, 30)          # off the list: a row under the mouse fades the other parts
+
+    def wait_for(self, check, timeout=15):
+        """Waits on something only the test sees, such as a request it holds."""
+        end = time.time() + timeout
+        while not check():
+            self.assertLess(time.time(), end, 'waited too long')
+            self.page.wait_for_timeout(50)
 
     def assertNear(self, a, b, tol, msg=None):
         a, b = (a, b) if isinstance(a, (list, tuple)) else ([a], [b])
@@ -336,6 +355,41 @@ class PanelTest(Base):
         self.assertEqual({n: self.ev(look, n) for n in (PLATE, POST)}, before)
         self.row('Arm').hover()
         self.assertEqual([self.ev(look, n)[1] for n in (BAR, HOOK, PLATE, POST)], [1, 1, 0.25, 0.25])
+
+    def test_hover_lasts_while_the_list_is_drawn_again(self):
+        """The list is drawn again under a still mouse when a file loads or a group folds. The new row
+        never hears the mouse come in, so the hover is carried over, or dropped once the mouse left."""
+        self.open()
+        fade = '(n) => T.leaf(n).obj.children[0].material.opacity'
+        self.row(POST).hover()
+        self.assertEqual(self.ev('''(p) => { viewer.parts.draw();
+          return [viewer.parts.hotRow, [...viewer.parts.hotSet], T.leaf(p).obj.children[0].material.opacity]; }''', PLATE),
+                         [POST, [POST], 0.25], 'read before the browser could tell the new row anything')
+        self.row('Arm').hover()
+        self.ev('() => viewer.parts.trace("Arm / Bar")')       # as if the mouse were on the bar in the view
+        folded = self.ev('''(p) => { document.querySelector('#parts .row[data-path="Arm"] .fold').click();
+          const arm = document.querySelector('#parts .row[data-path="Arm"]');
+          return [arm.querySelector('.fold').textContent, viewer.parts.hotRow, arm.classList.contains('traced'),
+                  T.leaf("Bar").obj.children[0].material.opacity, T.leaf(p).obj.children[0].material.opacity]; }''', PLATE)
+        self.assertEqual(folded, ['▸', 'Arm', True, 1, 0.25], 'folded under the mouse: still hovered, still traced')
+        self.assertEqual(self.ev('() => { viewer.parts.mouse = null; viewer.parts.draw(); return viewer.parts.hotSet; }'), None,
+                         'the mouse is gone: the hover goes')
+        self.assertEqual(self.ev(fade, PLATE), 1)
+        self.row(POST).hover()
+        self.ev('() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+        self.assertEqual([self.ev('() => viewer.parts.hotSet'), self.ev(fade, PLATE)], [None, 1], 'the mouse left the page')
+
+    def test_a_faded_part_lets_what_is_behind_it_through(self):
+        """three.js has to build a see-through shader for a part that fades, so this checks pixels,
+        not only the material's settings."""
+        self.open()
+        spot = [30, -20, 6]                             # on the plate's top, clear of the post and the arm
+        before = self.ev('(p) => T.pixel(p)', spot)
+        self.row(POST).hover()
+        faded = self.ev('(p) => T.pixel(p)', spot)
+        self.assertGreater(sum(abs(a - b) for a, b in zip(before, faded)), 30, (before, faded))
+        self.page.mouse.move(1000, 30)
+        self.assertEqual(self.ev('(p) => T.pixel(p)', spot), before)
 
     def test_hovering_a_hidden_part_shows_it_see_through(self):
         self.open()
@@ -836,6 +890,41 @@ class ProjectChangesTest(Base):
         self.project.touch('stl/plate.stl', stl_box(-40, -25, 0, 40, 25, 6))
         self.until('() => T.rows()[0].bad === null')
 
+    def test_file_changed_again_while_loading_loads_the_newest(self):
+        self.open()
+        held = []
+        self.page.route('**/stl/plate.stl*', lambda r: held.append(r) if not held else r.continue_())
+        self.project.touch('stl/plate.stl', stl_box(-50, -25, 0, 50, 25, 6))
+        self.wait_for(lambda: held)
+        v1 = self.ev('() => T.leaf("%s").v' % PLATE)
+        self.project.touch('stl/plate.stl', stl_box(-60, -25, 0, 60, 25, 6))
+        self.until('(v) => T.leaf("%s").v !== v' % PLATE, v1)
+        held[0].fulfill(status=200, body=stl_box(-50, -25, 0, 50, 25, 6))      # the first change lands late
+        self.until('() => { const l = T.leaf("%s"); return !l.loading && l.meshV === l.v; }' % PLATE)
+        self.assertNear(self.ev('() => viewer.view.bounds.max.x'), 60, 1e-3)
+
+    def test_file_deleted_while_open_gets_a_mark(self):
+        self.open()
+        post = self.project.dir / 'stl/post.stl'
+        data = post.read_bytes()
+        post.unlink()
+        self.until('() => T.rows()[1].bad === "File not found"')
+        self.project.touch('stl/post.stl', data)
+        self.until('() => T.rows()[1].bad === null')
+
+    def test_hidden_part_too_big_to_peek_shows_its_size(self):
+        with open(self.project.dir / 'stl/huge.stl', 'wb') as f:
+            f.truncate(60 * 2 ** 20)                    # 60 MiB of nothing, written in no time
+        data = json.loads((self.project.dir / 'view.json').read_text())
+        data['parts'].append({'name': 'Huge', 'stl': 'stl/huge.stl', 'hidden': True})
+        self.project.touch('view.json', json.dumps(data))
+        asked = []
+        self.open(routes=[('**/stl/huge.stl*', lambda r: (asked.append(r.request.url), r.continue_()))])
+        self.assertIn('63 MB', self.row('Huge').inner_text())
+        self.row('Huge').hover()
+        self.page.wait_for_timeout(700)
+        self.assertEqual((asked, self.ev('() => T.leaf("Huge").obj')), ([], None), 'hovering it loads nothing')
+
     def test_missing_file_gets_a_mark(self):
         data = json.loads((self.project.dir / 'view.json').read_text())
         data['parts'].append({'name': 'Ghost file', 'stl': 'stl/nothing.stl'})
@@ -901,6 +990,35 @@ class StepTest(Base):
         self.assertFalse(self.ev(look, 'Red board / PCB')[0])
         self.assertEqual(self.ev(look, PLATE), [True, 1])
         self.assertEqual(self.ev('() => viewer.parts.leaves.get("Red board / PCB").state'), 'hidden')
+
+    def test_moving_on_to_another_row_before_the_wait_reads_nothing(self):
+        self.open()
+        self.row('Red board').hover()
+        self.row(PLATE).hover()                         # within the wait
+        self.page.wait_for_timeout(700)
+        self.assertIsNone(self.ev('() => viewer.parts.files.get("Red board")'))
+
+    def test_read_errors_say_why(self):
+        for status, why in ((500, 'the server said 500'), (200, 'the file is empty')):
+            self.open(routes=[('**/board.step*', functools.partial(lambda s, r: r.fulfill(status=s, body=b''), status))])
+            self.assertEqual([r['bad'] for r in self.rows() if r['name'] == 'Board'], ['Could not read board.step: ' + why])
+            self.page.close()
+            self.page = None
+
+    def test_a_reader_that_stops_says_so_and_the_next_file_still_reads(self):
+        first = [True]
+
+        def worker(r):
+            if first[0]:
+                first[0] = False
+                r.fulfill(status=200, content_type='text/javascript', body='throw new Error("out of memory")')
+            else:
+                r.continue_()
+        self.open(routes=[('**/step-worker.js', worker)])
+        bad = [r['bad'] for r in self.rows() if r['name'] == 'Board'][0]
+        self.assertTrue(bad.startswith('Could not read board.step: ') and 'out of memory' in bad, bad)
+        self.row('Red board').hover()
+        self.until('() => viewer.parts.leaves.get("Red board / PCB")?.obj?.visible === true', timeout=30000)
 
     def test_colors_from_the_file(self):
         self.open()
@@ -985,6 +1103,32 @@ class CadTreeTest(Base):
         self.assertEqual({r['name']: r['swatch'] for r in self.rows()}['Cab:1'], 'rgb(179, 51, 51)')   # COLOUR_RGB 0.7, 0.2, 0.2
 
 
+class BoardFileTest(Base):
+    """A board's file (KiCad wrote it) is grouped to read, even where a footprint has parts of its
+    own; the same file from another program keeps its tree as it is."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        kicad = make_sample.sample_kicad_board()
+        (cls.shared.dir / 'kicad.step').write_text(kicad)
+        (cls.shared.dir / 'plain.step').write_text(kicad.replace('KiCad electronic assembly', 'Some CAD program'))
+        (cls.shared.dir / 'view.json').write_text(json.dumps({'title': 'Boards', 'parts': [
+            {'name': 'KiCad', 'step': 'kicad.step'}, {'name': 'Plain', 'step': 'plain.step', 'at': [50, 0, 0]}]}))
+
+    def test_board_list_or_cad_tree_by_who_wrote_it(self):
+        self.open()
+        self.until('() => viewer.parts.leaves.has("KiCad / PCB") && viewer.parts.leaves.has("Plain / PCB")')
+        self.unfold('KiCad')
+        self.unfold('Plain')
+        self.unfold('R_0603')
+        self.assertEqual([r['name'] for r in self.rows()],
+                         ['KiCad (6)', 'Logo', 'PCB', 'R_0603 (2)', 'R2', 'R10', 'U1 · ESP32_module (2)', 'Chip', 'Shield',
+                          'Plain (6)', 'PCB', 'R10', 'R2', 'U1 (2)', 'Chip', 'Shield', 'Logo'],
+                         'KiCad: sorted, R2 before R10, a label is no name, the empty footprint left out')
+        self.assertNear(self.ev(WORLD_BOX, 'KiCad / U1 · ESP32_module / Shield'), [6, 11, 1, 14, 19, 2], 1e-4)
+
+
 class StepChangesTest(Base):
     """A STEP part follows its file and view.json."""
     fresh_project = True
@@ -1008,6 +1152,7 @@ class StepChangesTest(Base):
         self.open()
         self.until('() => viewer.parts.leaves.has("Board / PCB")')
         self.unfold('Board')
+        self.row('R_0603').locator('.fold').click()                     # a group inside, opened
         self.row('U1').locator('.eye').click()
         self.row('U1').locator('.eye').click()                          # U1 hidden
         spot = "CARTESIAN_POINT('',(32.,15.,0.))"
@@ -1015,7 +1160,8 @@ class StepChangesTest(Base):
         self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
         self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
         self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").state'), 'hidden')
-        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith('Board')], ['▾'], 'opened stays open')
+        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith(('Board', 'R_0603'))], ['▾', '▾'],
+                         'opened stays open, the group inside too')
         self.assertFalse(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").obj?.visible ?? false'))
 
     def test_bad_file_gets_a_mark_and_keeps_the_last_good_one(self):
