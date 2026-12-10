@@ -168,8 +168,10 @@ kicad-cli pcb export step --subst-models --drill-origin -o board.step board.kica
 
 (`--grid-origin` or `--user-origin 25x25mm` work too), or move it in `view.json` with `at`.
 `--subst-models` swaps in a STEP model for each footprint that only has a VRML one. KiCad 9.0.3
-was used for the tests. The board's top is at z = 0, so a board sitting on a part 6 mm high needs
-`"at": [x, y, 7.6]` for a 1.6 mm board. Export the STEP again whenever the `.kicad_pcb` is newer
+was used for the tests. KiCad's STEP export puts z = 0 at the board's bottom side, and its top at
+the board's thickness, so a board sitting on a part 6 mm high needs `"at": [x, y, 6]`. pcb-apprentice
+moves its board by `[0, 0, -thickness]` (`step_move` in its `case.json`) so the top sits at the case's
+z = 0. Export the STEP again whenever the `.kicad_pcb` is newer
 than it, or the viewer shows parts the board no longer has.
 
 When `view.json` goes wrong while the server runs, the page shows why, and so does
