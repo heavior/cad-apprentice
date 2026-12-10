@@ -101,8 +101,8 @@ The main deck and two side decks. Each deck is an open truss on both sides, with
 diagonals, a slab under the road between the side walls, floor ribs under the slab
 ([decisions.md](decisions.md) § 10), sidewalks, and a side wall that rises above the road as the railing. Each side deck is joined
 to its anchor block at the bridge's end. The two piers under the towers are in this part too, as they
-are grey ([decisions.md](decisions.md) § 3). No sidewalk runs round the legs: the balcony is there
-already ([decisions.md](decisions.md) § 11).
+are grey ([decisions.md](decisions.md) § 3). The sidewalks go round the legs on the balconies, in the
+towers part, as in the Fusion demo ([decisions.md](decisions.md) § 25).
 
 ![The truss, close-up](pictures/close_truss.png) ![Along the road](pictures/close_road.png)
 ![An anchor block](pictures/close_anchor.png)
@@ -208,7 +208,6 @@ Every run checks: the fail-fast lint, a clean solid for each part and color (bin
 - The person's verdict on the pictures and on every entry in [decisions.md](decisions.md).
 - No sketch was drawn before the build; the Fusion demo's sketch and gallery were the reference
   ([decisions.md](decisions.md) § 2).
-- No sidewalks round the legs ([decisions.md](decisions.md) § 11).
 - Thin parts: the cable bands (0.13 mm), hangers (0.30 mm), sidewalk (0.30 mm) and strut panel
   border (0.31 mm) at the defaults are under a 0.4 mm nozzle; the ways to print them are in
   [decisions.md](decisions.md) § 16. Over the ranges the thinnest is a portal strut bracket step out, 0.02 mm, with `road_clearance` high and the rest low. In the side view some hangers drop out, as they are under a pixel wide.

@@ -114,7 +114,7 @@ the person's earlier approved spec. Its numbers and sources are in
 - **Decision:** the truss holes start 0.01 mm under the slab, the slab runs 0.01 mm into each wall,
   and the floor ribs stop 0.01 mm short of the walls.
 
-## 11. No sidewalk round the legs (2026-12-08 23:30, agent's call)
+## 11. No sidewalk round the legs (2026-12-08 23:30, agent's call; replaced by § 25)
 
 - **Context:** the Fusion demo runs the sidewalks round the legs. Here the decks end on the faces of
   the leg at the road, and a flat road block fills the gap between the legs.
@@ -321,3 +321,23 @@ the person's earlier approved spec. Its numbers and sources are in
   is the agent's choice, like the railing's cap, not from a source. A share would change what the
   favorite means.
 - **Decision:** the help text says it is capped and where; `saddle_wall` gets a range of 0.2 to 1 mm.
+
+## 25. Nothing less than the Fusion demo; the sidewalks round the legs are the balconies (2026-12-10, the person's call)
+
+- **Context:** the person read § 11 as a missing feature and asked for a full match with the Fusion
+  demo: this demo may never do less than it, and may give a slider a wider range.
+- **What the check found:**
+  - The Fusion demo's sidewalks round the legs are its balconies: its build script says "The
+    sidewalks go round the legs on the balconies", and draws no other sidewalk there. This demo's
+    balcony has the same shape and sizes (`balconies()`), so § 11 misread the Fusion demo and nothing
+    was missing.
+  - All 28 sliders of the Fusion demo's `RANGES` are here with the same ranges, and `saddle_wall` is
+    one more. Some names are shorter here (§ 17).
+  - The road clearance cap at 0.6 of the room is the Fusion demo's own formula for its first portal
+    strut, not the agent's choice, as § 24 said.
+  - Two caps here have no Fusion twin: the leg base (§ 5) and the flute depth (§ 19). Each acts only
+    in a mix of slider ends that the Fusion demo's parameter test never tried (it tries each end alone,
+    then all low and all high). How the Fusion build does in those mixes is not checked.
+- **Decision:** § 11 is replaced: no new shape, and the README says where the sidewalks go round the
+  legs. Any later change keeps every Fusion slider and range here.
+
