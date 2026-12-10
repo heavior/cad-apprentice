@@ -8,8 +8,8 @@ MODE:
   check                a round, then the parameter test: ends, steps, extremes
   check:a,b            ... only for these parameters
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
-  night                a round, then all three stages and 20 random sets (after random sets that
-                       failed, the same seed again until it passes)
+  night                a round, then all three stages and 200 random sets, the random stage held to
+                       15 minutes (after random sets that failed, the same seed again until it passes)
   stl                  the parts and colors to STL with their checks, no pictures, and the
                        command that builds the Bambu Studio file
   changed              what changed in the .scad since the last round that passed (a diff)
@@ -29,7 +29,7 @@ import argparse, difflib, json, os, re, shutil, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials
+import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
 
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 60   # a part slower than this is said to be slow (rule SCAD-12); an assumption, see the rules
@@ -92,7 +92,8 @@ def record(out, path, mode, defines, done, test, trials, failed, seconds, stoppe
            'parts': [{'part': r['part'], 'color': r['color'], 'seconds': round(r['result'].seconds, 2),
                       'size': [round(x, 2) for x in r['mesh']['size']] if r['mesh'] and r['mesh']['size'] else None,
                       'volume': round(r['mesh']['volume'], 1) if r['mesh'] else None,
-                      'pieces': r['mesh']['pieces'] if r['mesh'] else None} for r in done]}
+                      'pieces': r['mesh']['pieces'] if r['mesh'] else None,
+                      'thin': r.get('thin')} for r in done]}
     if test is not None:
         rec['test'] = {'stages': list(trials['tests']), 'only': trials['only'], 'trials': test.count,
                        'failed': list(test.failed), 'seed': getattr(test, 'seed', trials['seed'])}
@@ -227,14 +228,22 @@ def main():
                                      r['result'].seconds, '' if r['result'].ok else ' FAILED'))
     # Thin walls, once each. A WALL echo at the top of the file prints in every part's run, so it names
     # no part; one inside a part's module names the parts it came from.
-    thin, whole = {}, [r for r in done if r['color'] is None and not r.get('empty')]
+    walls, whole = {}, [r for r in done if r['color'] is None and not r.get('empty')]
     for r in whole:
         for e in scad.echoes(r['result'], 'WALL'):
             if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
-                thin.setdefault((str(e[0]), e[1]), []).append(r['part'])
-    for (name, mm), where in thin.items():
+                walls.setdefault((str(e[0]), e[1]), []).append(r['part'])
+    for (name, mm), where in walls.items():
         log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-15 and PRINT-4)'
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
+    # Thin spots measured on the mesh itself, so what no WALL echo names is found too, and the project
+    # document can give measured sizes rather than the script's own claims.
+    for r in whole:
+        if r['mesh'] and r['mesh']['triangles'] and r['result'].ok:
+            r['thin'] = thin.measure(r['stl'])
+            said = thin.text(r['thin'])
+            if said:
+                log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-15)' % (thin.LIMIT_MM, r['part'], said))
     probs = scad_parts.problems(done)
     probs += scad_parts.overlap_problems(done, out, timeout=a.timeout, jobs=a.jobs)
     for p in probs:
@@ -307,7 +316,7 @@ def main():
         s = time.time()
         test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'), base=defines)
         try:
-            test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'])
+            test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'], budget=trials['budget'])
         except SystemExit as e:
             failed.append(str(e))
         for f in test.failed:

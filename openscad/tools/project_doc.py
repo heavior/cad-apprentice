@@ -14,7 +14,7 @@ import argparse, json, os, re, shutil, sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scad, scad_params, scad_parts, scad_pictures
+import scad, scad_params, scad_parts, scad_pictures, thin
 
 SECTIONS = ('What it is', 'Where it stands', 'How to change it', "How it's built", "Why it's like this",
             'Printing', 'Tests', 'Not done or not checked')
@@ -162,6 +162,17 @@ def load(path):
         return None
 
 
+def thinnest(t):
+    # The Printing table's cell for one part's thin.measure() result.
+    if not t:
+        return 'not measured'
+    found = [('wall', t['walls'][0][0]) if t['walls'] else None, ('detail', t['details'][0][0]) if t['details'] else None]
+    found = [f for f in found if f]
+    if not found:
+        return 'none under %.2f mm' % thin.LIMIT_MM
+    return ', '.join('%s %.2f mm' % f for f in sorted(found, key=lambda f: f[1]))
+
+
 def rel(project, path):
     return os.path.relpath(path, project).replace(os.sep, '/')
 
@@ -266,7 +277,7 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
     # Printing
     L += ['## Printing', '']
     if run and run.get('parts'):
-        L += ['| Part | Filament | Size (mm) | Volume (cm³) | Pieces |', '|---|---|---|---|---|']
+        L += ['| Part | Filament | Size (mm) | Volume (cm³) | Pieces | Thinnest, measured |', '|---|---|---|---|---|---|']
         for r in run['parts']:
             if r['color'] is not None:
                 continue
@@ -274,10 +285,16 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
             fil = (', '.join('%s %s' % (c['color'], '(%.1f cm³)' % (c['volume'] / 1000) if c['volume'] is not None
                                         else '(switched off)') for c in cols)
                    if cols else ', '.join(lay['colors'].get(r['part'], [])) or 'any one')
-            L.append('| %s | %s | %s | %s | %s |' % (
+            L.append('| %s | %s | %s | %s | %s | %s |' % (
                 r['part'], fil, ' × '.join('%.1f' % x for x in r['size']) if r['size'] else 'none',
-                '%.1f' % (r['volume'] / 1000) if r['volume'] is not None else 'none', r['pieces']))
-        L += ['', '*From the last run, %s. Grams and time come from a slicer, not from here.*' % run['date'], '']
+                '%.1f' % (r['volume'] / 1000) if r['volume'] is not None else 'none', r['pieces'], thinnest(r.get('thin'))))
+            if r.get('thin') and (r['thin']['walls'] or r['thin']['details']):
+                open_items.append('Part %s has spots thinner than %.2f mm, measured on its mesh: %s. A nozzle '
+                                  'of 0.4 mm may skip them (rule SCAD-15).' % (r['part'], thin.LIMIT_MM, thin.text(r['thin'])))
+        L += ['', '*From the last run, %s. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray '
+              'straight in, details by the width of each flat face), not taken from the script\'s numbers; "none '
+              'under %.2f mm" is all it can say above that. Grams and time come from a slicer, not from here.*'
+              % (run['date'], thin.LIMIT_MM), '']
     L += [d.hand('printing', 'Not printed yet.'), '']
 
     # Tests
@@ -307,8 +324,16 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
                     L.append('  - problem: %s' % cell(f))
             if rec['script'] != sha:
                 open_items.append('The script changed after the %s (%s), so its result may not hold now.' % (what.lower(), rec['date']))
-        L += ['', 'Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding '
-              'up to the part, no two colors or parts sharing space, and the pictures. Details in `out/run.log`.', '']
+        L += ['', 'Every run checks: the fail-fast lint, a clean solid for each part and color (binary STL too), the '
+              'colors adding up to the part, no two colors or parts sharing space, thin spots on each mesh, and the '
+              'pictures. Details in `out/run.log`.', '',
+              '**Without the kit:** these checks and this document come from the cad-apprentice kit '
+              '(`openscad/tools/`: `scad_run.py`, `project_doc.py`, `thin.py`), which is not copied into this '
+              'folder. Plain OpenSCAD can still render a part, `openscad -D \'part="NAME"\' -o NAME.stl %s.scad`, '
+              'and show it. It can\'t rerun the parameter test, the overlap check between parts and colors, the '
+              'binary-STL check or the thin-spot measure, and it can\'t rewrite this document. After a change made '
+              'without the kit, the numbers here describe the old script (its hash is at the bottom): say which of '
+              'them were not checked again.' % stem, '']
         if not test:
             open_items.append('The parameter test has not run: `scad_run.py %s.scad check`.' % stem)
 

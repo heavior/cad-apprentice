@@ -8,7 +8,7 @@ import os, unittest
 from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS
 from pathlib import Path
 import json
-import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc
+import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -361,7 +361,9 @@ class TrialHelpers(unittest.TestCase):
         self.assertIn('random', m['tests'])
         m = scad_trials.parse_mode('night')
         self.assertEqual(m['tests'], list(scad_trials.TESTS) + ['random'])
-        self.assertEqual(m['runs'], 20)
+        self.assertEqual((m['runs'], m['budget']), (scad_trials.NIGHT_RUNS, scad_trials.NIGHT_BUDGET_S))
+        self.assertGreaterEqual(m['runs'], 200)  # 20 missed faults in 3 of 100 mixes about half the time
+        self.assertIsNone(scad_trials.parse_mode('check:random=5')['budget'])
         with self.assertRaises(SystemExit):
             scad_trials.parse_mode('weekly')
 
@@ -764,10 +766,6 @@ class Failures(Folder):
         self.assertEqual(seen, [scad.TIMEOUT])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class AuditFixes(Folder):
     """The bugs the clean audit of the OpenSCAD branch found, one test each."""
 
@@ -832,6 +830,15 @@ class AuditFixes(Folder):
         self.assertEqual(len(sets), 4, '\n'.join(lines))
         self.assertTrue(all(set(s) == {'style', 'round_it'} for s in sets), sets)
 
+    def test_random_sets_past_the_time_limit_are_skipped_and_counted(self):
+        top = '/* [Look] */\n// Style\nstyle = "a"; // [a, b, c]\n'
+        p = self.write('d.scad', design(top, BODY.replace('width', '20')))
+        lines = []
+        t = scad_trials.Test(p, lines.append, jobs=1)
+        t.run(tests=['random'], runs=5, seed=3, budget=-1)  # the limit has passed before the first set
+        self.assertEqual((t.count, t.skipped, t.failed), (0, 5, []))
+        self.assertTrue(any('0 of 5 sets; 5 not run' in l and 'check:random=5,seed=3' in l for l in lines), lines)
+
     def test_versions_count_past_999_and_skip_other_files(self):
         out = os.path.join(self.dir, 'out')
         d = os.path.join(out, '.versions')
@@ -869,3 +876,55 @@ class AuditFixes(Folder):
         text = '\n'.join(lines)
         self.assertIn('wall: marked fixed-ok', text)
         self.assertNotIn('no such plain-value parameter', text)
+
+
+
+def box(dx, dy, dz):
+    # The 12 triangles of a box from the origin, faces pointing out.
+    return [tuple((p[0] * dx / 10, p[1] * dy / 10, p[2] * dz / 10) for p in t) for t in cube_triangles()]
+
+
+class ThinSpots(Folder):
+    """thin.py: thin spots measured on the mesh, so a missing WALL echo can't hide them."""
+
+    def test_a_thick_box_has_none(self):
+        r = thin.measure(write_stl(os.path.join(self.dir, 'a.stl'), box(5, 5, 5)))
+        self.assertEqual((r['walls'], r['details']), ([], []))
+        self.assertEqual(project_doc.thinnest(r), 'none under 0.32 mm')
+
+    def test_a_thin_plate_is_a_wall_and_its_edges_are_details(self):
+        r = thin.measure(write_stl(os.path.join(self.dir, 'b.stl'), box(5, 5, 0.3)))
+        self.assertAlmostEqual(r['walls'][0][0], 0.3, places=3)
+        self.assertAlmostEqual(r['details'][0][0], 0.3, places=3)
+        self.assertEqual(project_doc.thinnest(r), 'wall 0.30 mm, detail 0.30 mm')
+        self.assertIn('0.30 mm at (', thin.text(r))
+
+    def test_not_measured_says_so(self):
+        self.assertEqual(project_doc.thinnest(None), 'not measured')
+
+    def scad_stl(self, text):
+        if not scad.binary():
+            self.skipTest('no OpenSCAD')
+        p = self.write('t.scad', text)
+        out = os.path.join(self.dir, 't.stl')
+        self.assertTrue(scad.run(p, out).ok)
+        return thin.measure(out)
+
+    def test_a_band_standing_proud_of_a_cable_is_a_detail(self):
+        r = self.scad_stl('$fs = 0.4; $fa = 6; cylinder(d = 10, h = 5); cylinder(d = 10.26, h = 1);\n')
+        self.assertEqual(r['walls'], [])
+        self.assertAlmostEqual(r['details'][0][0], 0.13, places=2)
+
+    def test_a_narrow_slot_is_a_gap_not_a_detail(self):
+        r = self.scad_stl('difference() { cube([10, 5, 5]); translate([4.85, -1, 2]) cube([0.3, 7, 4]); }\n')
+        self.assertEqual((r['walls'], r['details']), ([], []))
+
+    def test_a_round_rod_at_the_nozzle_width_passes_and_a_thinner_one_does_not(self):
+        ok = self.scad_stl('$fs = 0.4; $fa = 6; cylinder(d = 0.4, h = 5);\n')
+        self.assertEqual((ok['walls'], ok['details']), ([], []))
+        bad = self.scad_stl('$fs = 0.4; $fa = 6; cylinder(d = 0.3, h = 5);\n')
+        self.assertTrue(bad['walls'])
+
+
+if __name__ == '__main__':
+    unittest.main()

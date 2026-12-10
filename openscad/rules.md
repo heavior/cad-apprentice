@@ -129,6 +129,12 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   the ways to print its thin parts.
   An echo at the top of the file is logged once for the whole design; one inside a part's module is
   logged with that part's name.
+  Every round also measures each part's mesh (`thin.py`) and logs spots under 0.32 mm as
+  `THIN (measured)`, echo or not: a band standing 0.13 mm proud of a cable has no WALL line. The
+  project document's Printing table gives these measured sizes. Never write a size claim such as
+  "nothing under 0.4 mm" by hand in the README or `decisions.md`: point to the table instead. A
+  measured spot is a report, like a WALL line: fix the ones the print needs (a band, a ledge that
+  should show), and say in `decisions.md` why one stays (a chamfer drawn as 0.2 mm layer steps).
   Echo shows 6 significant digits, so don't read finer values from it.
 - SCAD-16. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps

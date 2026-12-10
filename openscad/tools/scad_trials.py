@@ -15,7 +15,10 @@ Stages, quick ones first; the test stops after the first stage with a failure:
             tower over a narrow road breaks where neither all low nor all high looks.
   random    N sets of random values from every range, seed logged. Only when asked for. Every second
             set takes values anywhere in the ranges, not only on the slider steps: a typed value
-            or a -D can land between steps, and rounding bugs hide there.
+            or a -D can land between steps, and rounding bugs hide there. night asks for 200 sets
+            with a 15-minute limit on this stage: a fault that breaks 3 slider mixes in 100 (flat
+            triangles from a shrunk round, say) slips past 20 sets about half the time, past 200
+            almost never. Sets not started when the limit passes are skipped and counted in the log.
 A value whose line says `// fixed-ok: <why>` is a constant on purpose and isn't tried.
 A number with no range is tried a step either side (a whole number ±1, never below 1; else 0.8 and
 1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
@@ -35,6 +38,8 @@ import scad, scad_params, scad_parts, mesh
 
 TESTS = ('ends', 'steps', 'extremes')
 NOZZLE_MM = 0.4
+NIGHT_RUNS = 200         # random sets in a night run
+NIGHT_BUDGET_S = 15 * 60  # the random stage of a night stops starting new sets after this long
 
 
 def fmt(v):
@@ -83,6 +88,8 @@ class Test:
         self.thinnest = None
         self.slowest = (0.0, '')
         self.work = None     # made when the trials start, removed when they end
+        self.deadline = None # random sets not started by this time are skipped
+        self.skipped = 0
 
     def say(self, *a):
         with self.lock:
@@ -97,6 +104,10 @@ class Test:
                     return self.seen[key]
         if self.stop and os.path.exists(self.stop):
             raise Stop()
+        if self.deadline is not None and time.time() > self.deadline:
+            with self.lock:
+                self.skipped += 1
+            return []
         with self.lock:
             self.count += 1
             n = self.count
@@ -171,7 +182,8 @@ class Test:
             self.say('RANGE TOO WIDE: %s works from %s to %s, its range is %s to %s'
                      % (p['name'], fmt(g[held[0]]), fmt(g[held[1]]), fmt(g[0]), fmt(g[last])))
 
-    def run(self, only=None, tests=TESTS, runs=20, seed=None, skip=()):
+    def run(self, only=None, tests=TESTS, runs=20, seed=None, skip=(), budget=None):
+        # budget: seconds for the random stage; sets not started by then are skipped.
         ranges = scad.ranges
         params, no_range, formulas, others, fixed = [], [], [], [], []
         base = dict(self.base)
@@ -257,13 +269,21 @@ class Test:
                     seed = seed if seed is not None else int(time.time())
                     self.seed = seed
                     rng = random.Random(seed)
-                    self.say('random sets: %d, seed %d' % (runs, seed))
+                    self.say('random sets: %d, seed %d%s' % (runs, seed, ', time limit %d s' % budget if budget else ''))
+                    if budget:
+                        self.deadline = time.time() + budget
                     for k in range(runs):
                         s = [(p['name'], random_value(p, rng, k % 2 == 1)) for p in params]
                         s += [(p['name'], rng.choice(p['all'])) for p in others]
                         jobs.append(ex.submit(self.one, s, 'random %d of %d' % (k + 1, runs)))
                 for j in jobs:
                     j.result()
+                if self.deadline is not None:
+                    self.deadline = None
+                    if self.skipped:
+                        self.say('random sets: the time limit passed after %d of %d sets; %d not run. Run '
+                                 'check:random=%d,seed=%d (no time limit there) to try them all'
+                                 % (runs - self.skipped, runs, self.skipped, runs, self.seed))
                 if len(self.failed) > failed and t + 1 < len(tests):
                     self.say('the %s stage failed, so %s did not run' % (test, ', '.join(tests[t + 1:])))
                     break
@@ -304,11 +324,13 @@ def random_value(p, rng, between):
 
 def parse_mode(mode):
     """'check', 'check:width,height', 'check:extremes', 'check:random=50,seed=7', 'night' ->
-    dict(only, tests, runs, seed). night = the three stages plus 20 random sets."""
+    dict(only, tests, runs, seed, budget). night = the three stages plus NIGHT_RUNS random sets, the
+    random stage held to NIGHT_BUDGET_S."""
     kind, _, rest = mode.partition(':')
-    out = dict(only=None, tests=list(TESTS), runs=20, seed=None)
+    out = dict(only=None, tests=list(TESTS), runs=20, seed=None, budget=None)
     if kind == 'night':
         out['tests'] = list(TESTS) + ['random']
+        out['runs'], out['budget'] = NIGHT_RUNS, NIGHT_BUDGET_S
     elif kind != 'check':
         raise SystemExit('mode %s: use check, check:NAMES, check:extremes, check:random=N,seed=S or night' % mode)
     if rest:
@@ -358,7 +380,7 @@ def main():
     log = scad.Log(a.log or os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out', 'trials.log'))
     t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'), base=base)
     try:
-        t.run(m['only'], m['tests'], m['runs'], m['seed'], [s for s in a.skip.split(',') if s])
+        t.run(m['only'], m['tests'], m['runs'], m['seed'], [s for s in a.skip.split(',') if s], m['budget'])
     except SystemExit as e:
         t.failed.append(str(e))
     for f in t.failed:

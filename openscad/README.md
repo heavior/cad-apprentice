@@ -91,7 +91,7 @@ lines changed and `changed` mode shows them.
 | `check` | A round, then the parameter test: ends, steps, extremes |
 | `check:width,height` | The test for these parameters only |
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
-| `night` | A round, then the three stages and 20 random sets |
+| `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
 | `stl` | Parts and colors with their checks, no pictures; prints the command that builds the Bambu Studio file |
 | `changed` | What changed in the design since the last round that passed |
 
@@ -152,6 +152,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL, and whether it stays whole as binary STL |
+| `thin.py part.stl` | Thin walls and small details under 0.32 mm, measured on the mesh, with where each one is. Every round runs it; the README's Printing table shows the thinnest |
 
 ## The project document
 
