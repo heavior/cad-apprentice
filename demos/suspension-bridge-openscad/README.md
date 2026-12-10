@@ -34,11 +34,13 @@ uses a 0.4 mm nozzle.
 <!-- hand: stage -->
 Stage: build rounds (rule BASIC-8). Built while the person was asleep, so every choice is the agent's
 call, logged in [decisions.md](decisions.md), and the person has given no verdict yet. Not printed.
-A `night` run at 2026-12-09 00:03 passed with 0 of 135 trials failed; its log was replaced by the
-later runs, so only the latest test run (`night`) is on file (see Tests). The names were made clearer twice
-([decisions.md](decisions.md) § 17 and § 18) and `check` ran again after each.
+One fresh agent with only the skill built it in about 65 min, 2026-12-08 23:01 to 2026-12-09 00:06
+(from the session's message times).
+The latest `night` run, 2026-12-10 11:36, passed with 0 of 375 trials failed in about 21 min (see
+Tests). The names were made clearer twice ([decisions.md](decisions.md) § 17 and § 18) and `check`
+ran again after each.
 
-Next: the person's verdict on the pictures and on decisions 1–23, then whether it gets printed
+Next: the person's verdict on the pictures and on decisions 1–24, then whether it gets printed
 (and if so, how: [decisions.md](decisions.md) § 16).
 <!-- /hand -->
 
@@ -51,7 +53,7 @@ Open `suspension_bridge.scad` in OpenSCAD and change these in the Customizer, or
 | `tower_height` | Tower height, pier top to the top of the cable saddle (mm) | 150 | 133 to 781, step 1 | mm | low (28.0 × 1377.8 × 141.7 mm):<br><img src="pictures/range/tower_height_low_iso.png" alt="tower_height low" width="220"><br>high (52.9 × 1377.8 × 832.3 mm):<br><img src="pictures/range/tower_height_high_iso.png" alt="tower_height high" width="220"> |
 | `road_width` | Road width: the tower legs and the main cables are this far apart, centre to centre (mm) | 19.2 | 16 to 100, step 0.2 | mm | low (25.9 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_width_low_iso.png" alt="road_width low" width="220"><br>high (109.9 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_width_high_iso.png" alt="road_width high" width="220"> |
 | `main_span_length` | Main span: tower centre to tower centre (mm) | 897 | 300 to 1800, step 1 | mm | low (29.1 × 460.8 × 159.9 mm):<br><img src="pictures/range/main_span_length_low_iso.png" alt="main_span_length low" width="220"><br>high (29.1 × 2764.8 × 159.9 mm):<br><img src="pictures/range/main_span_length_high_iso.png" alt="main_span_length high" width="220"> |
-| `road_clearance` | Free height over the road inside each tower, up to the first strut (mm) | 27.3 | 10 to 150, step 0.1 | mm | low (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_low_iso.png" alt="road_clearance low" width="220"><br>high (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_high_iso.png" alt="road_clearance high" width="220"> |
+| `road_clearance` | Free height over the road inside each tower, up to the first strut (mm; capped at 0.6 of the room from the road to the leg tops, about 61 at the default tower height) | 27.3 | 10 to 150, step 0.1 | mm | low (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_low_iso.png" alt="road_clearance low" width="220"><br>high (29.1 × 1377.8 × 159.9 mm):<br><img src="pictures/range/road_clearance_high_iso.png" alt="road_clearance high" width="220"> |
 | `leg_thickness_share` | Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road) | 0.045 | 0.03 to 0.085, step 0.005 | share | low (27.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_low_iso.png" alt="leg_thickness_share low" width="220"><br>high (36.2 × 1377.8 × 159.9 mm):<br><img src="pictures/range/leg_thickness_share_high_iso.png" alt="leg_thickness_share high" width="220"> |
 
 *Pictures: iso view, Z up; the size under each is the whole design's box.*
@@ -72,10 +74,18 @@ bottom and stepped corbels where they meet the legs; the top one is plain. Below
 stacked X's with struts between them. A balcony runs round the legs at road level. A rounded saddle
 cover sits on each leg top ([decisions.md](decisions.md) § 13 and § 14).
 
-![One tower, close-up, iso view, Z up](pictures/close_tower.png)
+![One tower, close-up, iso view, Z up](pictures/close_tower.png) ![The tower alone, same camera](pictures/part_towers_close.png)
 
-*Close-up for scale: at the defaults the tower is 150 mm tall and its legs are 19.2 mm apart, centre
+*Close-ups for scale: at the defaults the tower is 150 mm tall and its legs are 19.2 mm apart, centre
 to centre.*
+
+Two settings change only the towers, so they are shown here from the same camera, at the ends of
+their ranges:
+
+| | low | high |
+|---|---|---|
+| `road_clearance` (10 to 150; capped, about 61 at the default tower height) | ![road_clearance low](pictures/close_tower_road_clearance_low.png) | ![road_clearance high](pictures/close_tower_road_clearance_high.png) |
+| `leg_thickness_share` (0.03 to 0.085) | ![leg_thickness_share low](pictures/close_tower_leg_thickness_share_low.png) | ![leg_thickness_share high](pictures/close_tower_leg_thickness_share_high.png) |
 <!-- /hand -->
 
 ![towers](pictures/part_towers_iso.png)
@@ -116,7 +126,7 @@ straight from band to band, as a real cable does between its hangers ([decisions
 § 12). A square hanger hangs every 50 ft (scaled) down to the deck ([decisions.md](decisions.md) § 4),
 with a cable band round the cable at its top. Each cable is one piece with its hangers and bands.
 
-This is the slowest part: about 2 s at the defaults.
+This is the slowest part: about 2.2 s at the defaults.
 <!-- /hand -->
 
 ![cables](pictures/part_cables_iso.png)
@@ -161,7 +171,7 @@ calls, made while the person was asleep; none is the person's own yet.
 - **Sharp edges everywhere but the saddle** (rule DESIGN-16): it is a model to look at, and at this
   scale a rounded edge on a 2 mm step would not show; the saddle cover is the one place a round reads
   as the real bridge's shape. An `assert` keeps its round smaller than the cover (§ 18).
-- **Thin parts are reported, not fixed** (rule SCAD-15, § 16): 18 sizes are watched, the Fusion demo's
+- **Thin parts are reported, not fixed** (rule SCAD-16, § 16): 18 sizes are watched, the Fusion demo's
   17 plus the cable band. At the defaults four are under a 0.4 mm nozzle: the cable bands 0.13 mm round
   the cable, the hangers 0.30 mm, the sidewalk 0.30 mm above the road and the portal strut panel's top
   and bottom border 0.31 mm. The Fusion demo has the same three of these it watches.
@@ -169,13 +179,13 @@ calls, made while the person was asleep; none is the person's own yet.
 
 ## Printing
 
-| Part | Filament | Size (mm) | Volume (cm³) | Pieces |
-|---|---|---|---|---|
-| towers | red | 29.1 × 908.2 × 150.0 | 26.1 | 2 |
-| deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 |
-| cables | black | 20.1 × 1377.1 × 112.3 | 2.0 | 2 |
+| Part | Filament | Size (mm) | Volume (cm³) | Pieces | Thinnest, measured |
+|---|---|---|---|---|---|
+| towers | red | 29.1 × 908.2 × 150.0 | 26.1 | 2 | detail 0.01 mm, wall 0.31 mm |
+| deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 | wall 0.29 mm, detail 0.30 mm |
+| cables | black | 20.1 × 1377.1 × 112.3 | 2.0 | 2 | detail 0.14 mm, wall 0.30 mm |
 
-*From the last run, 2026-12-09 14:50. Grams and time come from a slicer, not from here.*
+*From the last run, 2026-12-10 11:36. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray straight in, details by the width of each flat face), not taken from the script's numbers; "none under 0.32 mm" is all it can say above that. Grams and time come from a slicer, not from here.*
 
 <!-- hand: printing -->
 Not printed and not prepared for print: no `.3mf` (the task asked for none). The round's STLs in
@@ -185,10 +195,12 @@ print would need the deck in sections; that is not designed.
 
 ## Tests
 
-- **Last run:** 2026-12-09 14:50, `night` mode, passed, 498 s, script `f78d05f015bf`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
-  - Parameter test: stages ends, steps, extremes, random; 191 trials, 0 failed.
+- **Last run:** 2026-12-10 11:36, `night` mode, passed, 1318 s, script `19049f3b9c24`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
+  - Parameter test: stages ends, steps, extremes, random; 375 trials, 0 failed.
 
-Every run checks: the fail-fast lint, a clean solid for each part and color, the colors adding up to the part, no two colors or parts sharing space, and the pictures. Details in `out/run.log`.
+Every run checks: the fail-fast lint, a clean solid for each part and color (binary STL too), the colors adding up to the part, no two colors or parts sharing space, thin spots on each mesh, and the pictures. Details in `out/run.log`.
+
+**Without the kit:** these checks and this document come from the cad-apprentice kit (`openscad/tools/`: `scad_run.py`, `project_doc.py`, `thin.py`), which is not copied into this folder. Plain OpenSCAD can still render a part, `openscad -D 'part="NAME"' -o NAME.stl suspension_bridge.scad`, and show it. It can't rerun the parameter test, the overlap check between parts and colors, the binary-STL check or the thin-spot measure, and it can't rewrite this document. After a change made without the kit, the numbers here describe the old script (its hash is at the bottom): say which of them were not checked again.
 
 ## Not done or not checked
 
@@ -199,10 +211,16 @@ Every run checks: the fail-fast lint, a clean solid for each part and color, the
 - No sidewalks round the legs ([decisions.md](decisions.md) § 11).
 - Thin parts: the cable bands (0.13 mm), hangers (0.30 mm), sidewalk (0.30 mm) and strut panel
   border (0.31 mm) at the defaults are under a 0.4 mm nozzle; the ways to print them are in
-  [decisions.md](decisions.md) § 16. Over the ranges the thinnest is a bracket step out, 0.03 mm. In the side view some hangers drop out, as they are under a pixel wide.
+  [decisions.md](decisions.md) § 16. Over the ranges the thinnest is a portal strut bracket step out, 0.02 mm, with `road_clearance` high and the rest low. In the side view some hangers drop out, as they are under a pixel wide.
 - Not printed; no `.3mf`, no publish bundle.
 <!-- /hand -->
 
+From the design and its runs:
+
+- Part towers has spots thinner than 0.32 mm, measured on its mesh: 132 wall spots, thinnest 0.31 mm at (-7.15, -1.75, 121.22), 0.31 mm at (-7.15, 1.75, 121.22), 0.31 mm at (-7.15, 895.25, 121.22); 320 detail spots, thinnest 0.01 mm at (-10.98, -2.22, 102.12), 0.01 mm at (-10.98, 2.22, 102.12), 0.01 mm at (-10.98, 894.78, 102.12). A nozzle of 0.4 mm may skip them (rule SCAD-16).
+- Part deck has spots thinner than 0.32 mm, measured on its mesh: 9 wall spots, thinnest 0.29 mm at (-9.73, -5.02, 42.37), 0.29 mm at (-9.73, 902.02, 41.58), 0.29 mm at (-9.47, -5.02, 40.59); 6 detail spots, thinnest 0.30 mm at (-7.06, -116.61, 40.55), 0.30 mm at (-7.06, 1013.61, 40.55), 0.30 mm at (7.06, 1013.61, 40.55). A nozzle of 0.4 mm may skip them (rule SCAD-16).
+- Part cables has spots thinner than 0.32 mm, measured on its mesh: 504 wall spots, thinnest 0.30 mm at (-9.73, 266.88, 59.66), 0.30 mm at (-9.73, 330.98, 53.4), 0.30 mm at (-9.71, 384.4, 49.74); 1062 detail spots, thinnest 0.14 mm at (-9.6, 844.4, 127.82), 0.14 mm at (9.6, 844.4, 127.82), 0.14 mm at (-9.6, 52.6, 127.82). A nozzle of 0.4 mm may skip them (rule SCAD-16).
+
 ---
 
-Script hash: `f78d05f015bf` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.
+Script hash: `19049f3b9c24` (first 12 characters of `shasum -a 256 suspension_bridge.scad`). Update this document after editing the script: `project_doc.py suspension_bridge.scad`.

@@ -12,7 +12,7 @@ tower_height = 150; // [133:1:781]
 road_width = 19.2; // [16:0.2:100]
 // Main span: tower centre to tower centre (mm)
 main_span_length = 897; // [300:1:1800]
-// Free height over the road inside each tower, up to the first strut (mm)
+// Free height over the road inside each tower, up to the first strut (mm; capped at 0.6 of the room from the road to the leg tops, about 61 at the default tower height)
 road_clearance = 27.3; // [10:0.1:150]
 // Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road)
 leg_thickness_share = 0.045; // [0.03:0.005:0.085]
@@ -128,7 +128,7 @@ band_d = 1.4 * cable_d;
 // The saddle block the cable lies in: the ball plus a wall each side. The legs stop growing at
 // road_width / 1.4 while the cable grows with the tower, so a tall tower on a narrow road had a block
 // narrower than its cable, and the socket cut its top into loose slivers (decision 23).
-saddle_wall = 0.4;
+saddle_wall = 0.4;                     // range 0.2:0.1:1  the saddle block's wall each side of the cable ball (mm)
 saddle_top_across = max(tier_across[4] / 2, band_d + 2 * saddle_wall);  // fixed-ok: tier 5, the top
 // The railing top above the road, capped at 0.6 of the room under the bands at mid-span so the middle hangers keep a length.
 railing_h = min(railing_height_share * slab_h, 0.6 * (cable_mid - band_d / 2 - road_at_middle));

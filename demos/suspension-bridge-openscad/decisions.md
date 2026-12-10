@@ -78,7 +78,7 @@ the person's earlier approved spec. Its numbers and sources are in
 
 ## 7. The parts stay where they sit on the bridge, no build plate (2026-12-08 23:30, agent's call)
 
-- **Context:** rule SCAD-24 lays the parts out on one build plate. The task says no `.3mf` and no
+- **Context:** rule SCAD-25 lays the parts out on one build plate. The task says no `.3mf` and no
   print bundle, and the Fusion demo is a model for looks, not a print.
 - **Options:** lay the three parts out flat side by side; or keep them where they are on the bridge.
 - **Reason:** the parts are one bridge cut by color. Laid out flat, the cables would lose the shape
@@ -179,7 +179,7 @@ the person's earlier approved spec. Its numbers and sources are in
   floor of one nozzle width, which makes the bands at small sizes about three times as thick as now;
   (c) a print switch that leaves out the hangers and bands; (d) print at a larger tower height: the
   hangers reach 0.4 mm from a tower height of 202 mm, the bands from 464 mm.
-- **Reason:** rule BASIC-5 makes no print files before the person's verdict, and rules SCAD-15 and
+- **Reason:** rule BASIC-5 makes no print files before the person's verdict, and rules SCAD-16 and
   PRINT-4 ask for a fix at the defaults only in a design meant to print. At 1378 mm this one is for
   looks, and a fix changes the look. Which of (b), (c) or (d) fits
   depends on how and at what size the person wants it printed, and the deck would also need sections
@@ -209,7 +209,7 @@ the person's earlier approved spec. Its numbers and sources are in
 
 - **Context:** a clean audit of the demo (rule AUDIT) found inner names a fresh reader can't place:
   `ledge`, `tb_border`, `member`, `slab`, `cap`, `A`, `L`, `za`, `zb`, `du`. It also found that the
-  saddle cover's round (1.28 cells) had no `assert` against the cover's size (rule SCAD-30).
+  saddle cover's round (1.28 cells) had no `assert` against the cover's size (rule SCAD-31).
 - **Options:** leave the inner names, as they sit next to their comments; or rename them. For `ft`:
   rename it to something like `mm_per_ft`, or keep it.
 - **Reason:** a name has to make sense where it is used, not only where it is set. `ft` stays: every
@@ -307,3 +307,17 @@ the person's earlier approved spec. Its numbers and sources are in
   cover under it widens to match; the towers' socket opens upward into a groove, so nothing of the
   saddle sits over the cable. The towers are 2 pieces at 133, 150, 500, 544, 623 and 781, and at
   781 with the narrowest road and thinnest legs.
+
+## 24. Say that the road clearance is capped, and give the saddle wall a range (2026-12-10, agent's call)
+
+- **Context:** a clean audit found that `road_clearance` is capped at 0.6 of the room from the road
+  to the leg tops (about 61 mm at towers 150), so on the default tower the slider's top half does
+  nothing, and neither the help text nor this file said so. It also found `saddle_wall` (§ 23) with
+  no range, so the parameter test moved it one step only.
+- **Options:** narrow the slider; make the clearance a share of the tower; keep the slider and say it
+  is capped.
+- **Reason:** the cap is what keeps the four portal struts above the first one at every tower height;
+  the slider's top end is still reached on tall towers (781 mm gives room for about 320 mm). The 0.6
+  is the agent's choice, like the railing's cap, not from a source. A share would change what the
+  favorite means.
+- **Decision:** the help text says it is capped and where; `saddle_wall` gets a range of 0.2 to 1 mm.
