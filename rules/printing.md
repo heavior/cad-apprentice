@@ -94,9 +94,10 @@ range for the fit gauge (rule PRINT-7), never the value itself.
     out (118 kg against 119 kg), but it spun loose when turned about a third as hard (1 Nm against
     about 3 Nm).
   - Often: a heat-set insert (rule PRINT-10).
-  - By hand, no tools: a snap (rule PRINT-13) or magnets (rule PRINT-16).
-  - Printed threads only in big sizes (M6 and up); smaller ones strip or split. A large thread,
-    like a lid's, follows rule PRINT-18.
+  - By hand, no tools: a snap (rule PRINT-13), magnets (rule PRINT-16) or a large thread (rule
+    PRINT-18).
+  - Printed threads only in big sizes (M6 and up); smaller ones strip or split. From 20 mm across,
+    rule PRINT-18 takes over.
   - A screw hole runs with its axis vertical when it can, so the layers wrap around it. A hole along
     the layers can split them apart, comes out small at the top, and needs the teardrop or peaked
     top from rule PRINT-2.
@@ -173,41 +174,54 @@ range for the fit gauge (rule PRINT-7), never the value itself.
 
 ## Large printed threads
 
-- PRINT-18. **A large printed thread** (about 20 mm across and up) holds parts that turn together: a
-  lid or cap, two halves of a tube or body, a collar, a knob on a big bolt, a base on a column.
-  Small screws are rule PRINT-8.
-  - **Flanks at 45° or steeper.** With the axis vertical, a flank rises from the build plate at half
-    the thread angle: a standard 60° thread has 30° flanks, a 30° trapezoid thread 15°, and both sag
-    on the underside. A 90° thread (45° flanks) or a rounded profile prints with no supports.
-    Trapezoid and ACME threads are stronger in a lathe-cut part; on a printer, use one only after a
-    test print.
-  - **Coarse pitch, few turns.** Start from the bottle and jar standards: 6 threads per inch
-    (4.23 mm pitch) up to 77 mm across, 5 per inch (5.08 mm) from 83 to 120 mm, thread depth about
-    1.2–1.5 mm. A lid needs 1–2 turns (the "400" bottle finish is one turn, "410" one and a half,
-    "415" two; a mason jar about 370°). More turns only add twisting. For a quick turn, give it two
-    or three starts, as some bottle necks have. Layers are a small part of the pitch (one guide
-    says 1/6–1/8).
+- PRINT-18. **A large printed thread** (20 mm across and up) holds parts that turn together: a lid
+  or cap, two halves of a tube or body, a collar, a knob on a big bolt, a base on a column. Under
+  20 mm, rule PRINT-8. Words used here: the pitch is the distance from one ridge to the next; the
+  flanks are the two sloped sides of a ridge, and the thread angle is the angle between them; the
+  root is the bottom of the groove; a thread with two starts has two ridges wound side by side.
+  - **Flanks at least 45° from the build plate.** With the axis vertical, each flank rises from the
+    plate at half the thread angle (worked out, not tested by a source). A standard 60° thread
+    has 30° flanks and a 30° trapezoid thread 15°, so both overhang on the underside (rule
+    PRINT-2). A 90° thread has 45° flanks. Sources disagree: two guides and a printable thread set recommend
+    trapezoid threads (ACME is one kind) and report them working, so use one after a test print.
+    Round the root a little; a sharp corner there starts cracks.
+  - **Coarse pitch, few turns.** Start from the bottle and jar standards. Bottle necks have 8 ridges
+    per inch (3.18 mm pitch) from 18 to 24 mm across, 6 per inch (4.23 mm) from 28 to 77 mm, and 5
+    per inch (5.08 mm) from 83 to 120 mm; the thread is about 0.9–1.5 mm deep. Mason jars are
+    coarser: 4 per inch (6.35 mm) at 70 and 86 mm, 5 per inch at 89 mm, 1.8 mm deep. A lid needs
+    1–2 turns: the "400" bottle finish is one turn, "410" one and a half, "415" two, a mason jar
+    about one (370°). More turns only add twisting. For a quick turn, give it two or three starts,
+    as some bottle necks have. Layers are a small part of the pitch (one guide says 1/6–1/8).
   - **Blunt starts and chamfers.** End each thread square, not in a thin tail that breaks off, and
     give both parts a 45° chamfer of about 1 mm where they meet.
-  - **Clearance from a gauge, never guessed** (rules DESIGN-13, PRINT-7). Guides run from about 0.1
-    to 0.2 mm per side, and many don't say per side or on the diameter. No source tested how the gap
-    should grow with size, so the gauge for a large thread is a short ring at the real diameter, one
-    or two turns tall, at several clearances, printed lying the way the part will.
+  - **Clearance from a gauge, never guessed** (rules DESIGN-13, PRINT-7, TEST-3). Sources range
+    widely: guides say 0.1–0.2 mm per side, a printable thread set offers up to 0.8 mm, one maker
+    used 1.3 mm on the diameter, and many don't say per side or on the diameter. No source tested
+    how the gap should grow with size. So print a gauge at the real diameter: a short neck stub and
+    cap rings one or two turns tall, first at PRINT-7's coarse gaps, then a fine row around the
+    best one, lying the way the parts will print.
   - **Lay it for fit or for load.** For fit, the axis is vertical: the body upright, the lid upside
     down on its top. The first layers spread a little on the plate ("elephant's foot"), so the
     thread starts above a chamfer there, not on the plate itself. A vertical-axis thread is weakest
     between its layers: in one test all ten vertical printed screws broke along the layers, and one
     printed lying down took about twice the twist of the best of them. A thread that carries real
     load lies on its side, with one side cut flat (about a quarter of the diameter) or a teardrop
-    top (rule PRINT-2), and gets at least 3 walls and dense infill.
-  - **A buttress thread for a one-way load,** with its square face taking the load. Check which face
-    that is before picking it: on a body printed upright, a lid pulled down onto the rim loads the
-    thread's underside, the overhang, where a square face can't print.
-  - **Walls.** At least 3 perimeters (about 1.35 mm with a 0.4 mm nozzle) behind the thread's root;
-    guides ask 1.6–2.0 mm. Grip ridges go on the outside, on top of that wall.
-  - **A thread never seals.** Printed parts leak along their layers. Seal on a flat face with an
-    O-ring or a bought gasket (an O-ring is squeezed 20–30% of its thickness on a face seal and
-    stretched 0–5%), and let the lid stop on that face, not at the end of the thread.
+    top (rule PRINT-2), and gets at least 3 walls and dense infill. Sources disagree here too: one
+    guide says to print threads upright, and a study of printed nuts found a 45° tilt strongest.
+    When the load matters, test the part.
+  - **A buttress thread for a load from one side.** One face is square and takes the load; the
+    other slopes at 45°. It prints only with the square face on top as printed. On a body printed
+    upright, that face carries a part pushed down onto the thread: a collar, a weight on a column.
+    A lid pulled down onto a rim, or pressure inside, loads the other face on both parts (the lid
+    prints upside down), so a buttress thread doesn't help a lid.
+  - **Walls.** At least 3 walls (printed lines around the outside; about 1.35 mm with a 0.4 mm
+    nozzle) behind the thread's root; guides ask 1.6–2.0 mm. Grip ridges go on the outside, on top
+    of that wall.
+  - **A thread from a filament printer never seals.** Such prints leak along their layers (resin
+    prints can be watertight). Seal on a flat face with an O-ring or a bought gasket, and let the
+    lid stop on that face, not at the end of the thread. A face seal squeezes an O-ring 20–30% of
+    its thickness; an O-ring is never stretched more than 0–5%. Printed faces are rough, so pick a
+    soft O-ring or gasket and a seal face that lies flat in the layers.
   - **Not tested by any source we found:** where the parts stop when tight, a lock against shaking
     loose, and where the slicer's seam falls. When the design needs one of these, offer a test print
     (rule TEST-3) and mark it "not verified" in the README.

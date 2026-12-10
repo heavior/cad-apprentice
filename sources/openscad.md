@@ -48,7 +48,7 @@ ran on OpenSCAD 2026.10.11 with BOSL2 2.0.791 (see From practice).
 - [Tutorial: attachment parts](https://github.com/BelfrySCAD/BOSL2/wiki/Tutorial-Attachment-Parts): BOSL2 wiki. Placing children on the inside of a tube with named parts. No rule; too narrow.
 - [constants.scad](https://github.com/BelfrySCAD/BOSL2/wiki/constants.scad): BOSL2 wiki. `$slop` starts at 0, widens holes for fit, and is set after the include from a test print. Rules SCAD-20, SCAD-33.
 - [threading.scad](https://github.com/BelfrySCAD/BOSL2/wiki/threading.scad): BOSL2 wiki. Rods, nuts, trapezoid and buttress threads, `starts`, `blunt_start`, `bevel`, `teardrop` on the Y+ side, 4 × `$slop` on an inside thread's diameter. Rule SCAD-33.
-- [bottlecaps.scad](https://github.com/BelfrySCAD/BOSL2/wiki/bottlecaps.scad): BOSL2 wiki. Standard necks and caps ("400" bottle finishes, mason jars, PCO 1881); caps add 2 × `$slop` to the diameter, `generic_bottle_cap()` takes its own `tolerance` per side. The source code was read for the numbers. Rule SCAD-33.
+- [bottlecaps.scad](https://github.com/BelfrySCAD/BOSL2/wiki/bottlecaps.scad): BOSL2 wiki. Standard necks and caps ("400" bottle finishes, mason jars, PCO 1881). Read in the source code for the gaps: `sp_cap()` and `mason_cap()` add 2 × `$slop` plus a fifth of the thread depth, the bericap and 4841 caps 2 × `$slop`, the PCO caps have a fixed bore, and `generic_bottle_cap()` takes its own `tolerance` per side. Bottle neck pitches from the module's table (8 per inch from 18 to 24 mm). Rules SCAD-33, PRINT-18.
 - [CONTRIBUTING.md](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/CONTRIBUTING.md): BOSL2 repository. Contribution steps only, no style rules. No rule.
 
 ### MakerWorld Parametric Model Maker

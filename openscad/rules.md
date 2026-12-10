@@ -238,28 +238,36 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 
 ## Threads
 
-- SCAD-33. **Threads come from BOSL2, with `$slop` set.** OpenSCAD has no threads; BOSL2 does (rule
-  SCAD-23). Rule PRINT-18 says how to shape a large thread; this is how to draw it.
+- SCAD-33. **Threads come from BOSL2, with the gap set.** OpenSCAD has no threads; BOSL2 does
+  (rule SCAD-23). Rule PRINT-18 says how to shape a large thread; this is how to draw it.
   - Include `BOSL2/threading.scad` for rods and nuts, and `BOSL2/bottlecaps.scad` for standard necks
     and caps: `sp_neck()` and `sp_cap()` for the "400", "410" and "415" bottle finishes,
     `mason_neck()` and `mason_cap()` for 70, 86 and 89 mm jars, `pco1881_neck()` for soda bottles.
   - 45° flanks: `trapezoidal_threaded_rod()` and `trapezoidal_threaded_nut()` with
-    `thread_angle = 90`. `buttress_threaded_rod()` for a one-way load; `starts = 2` or more for a
-    quick turn.
-  - `$slop` is 0 unless the design sets it, and then a printed nut or cap gets no gap and won't go
-    on. Make it a parameter, set from the fit gauge (rule PRINT-7). The modules count it
-    differently: `threaded_nut()`, `trapezoidal_threaded_nut()` and the other rod masks add
-    4 × `$slop` to the diameter (2 × per side); the bottle caps (`sp_cap()`, `mason_cap()`,
-    `pco1881_cap()`) add 2 × `$slop` to the diameter, and `sp_cap()` and `mason_cap()` add a fifth of
-    the thread depth on top; `generic_bottle_cap()` ignores
-    `$slop` and takes `tolerance`, per side (0.2 mm by default). Echo the gap on the diameter, so the
-    README and the gauge name the same number.
-  - Keep `blunt_start` on (the default): BOSL2 squares off the thread's ends. `bevel = true`
-    chamfers the rod's ends.
-  - A thread hole cut sideways gets `teardrop = true`. The point goes on the Y+ side, so turn the
-    part so Y+ faces up as printed.
-  - An inside thread is a mask cut in `diff()`, `internal = true`, poking through on each open side
-    (rule SCAD-18).
+    `thread_angle = 90`. `buttress_threaded_rod()` has its square face on top (+Z), so it carries
+    a part pushed down onto it (rule PRINT-18). `starts = 2` or more for a quick turn.
+  - **The gap is a parameter** that starts at 0 and is set from the fit gauge (rules DESIGN-13,
+    SCAD-20, PRINT-7). BOSL2 counts it in four ways:
+    - `threaded_nut()`, `trapezoidal_threaded_nut()` and any rod with `internal = true` add
+      4 × `$slop` to the diameter (2 × per side). `$slop` is 0 unless set, so these get no gap.
+    - `sp_cap()` and `mason_cap()` add 2 × `$slop` plus a fifth of the thread depth, so they have a
+      small gap even at 0. `bericap38hf_cap()`, `bericap38cf_cap()` and `bottle4841_cap()` add
+      2 × `$slop`.
+    - `pco1881_cap()` and `pco1810_cap()` have a fixed bore that `$slop` doesn't change. Resize one
+      by hand, or use `generic_bottle_cap()`.
+    - `generic_bottle_cap()` ignores `$slop` and takes `tolerance`, per side, 0.2 mm by default.
+      Pass it the gauge's number.
+
+    Echo the whole gap on the diameter, so the README and the gauge name the same number.
+  - Keep `blunt_start` on (the default): BOSL2 squares off the thread's ends. `bevel = 1` gives
+    the 1 mm chamfer of rule PRINT-18; `bevel = true` makes it half the thread depth. On an
+    `internal = true` mask, the bevel widens the hole's mouth, which is the hole's chamfer.
+  - A thread hole cut sideways gets `teardrop = true`. The point is on the rod's Y+ side before
+    `orient`: with `orient = FWD` or `BACK` it points up; with `orient = RIGHT` or `LEFT`, add
+    `spin = 90`. The default point has a flat top, which is a bridge on a large hole (rule
+    PRINT-2); use `teardrop = "max"` for a full point.
+  - An inside thread is a mask with `internal = true`: tagged `"remove"` in `diff()` (rule
+    SCAD-31) or the second child of `difference()`, poking through on each open side (rule SCAD-18).
   - Speed: on one machine, at `$fa = 6` and `$fs = 0.4`, each thread from an M8 rod to an 86 mm
     mason neck rendered in 0.4–0.7 s, so a thread needs no special speed work (rule SCAD-13). A fine
     `$fn` on a large thread costs more; leave detail to `$fa` and `$fs`.

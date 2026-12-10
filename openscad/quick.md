@@ -42,8 +42,8 @@ rule ID that a tool names, not for reading first. Where each number below comes 
   extrudes: 0.1 s for a cable clip. BOSL2's point-list functions (`offset()`, `union()` on regions,
   `offset_sweep()`) for the same clip: 10.4 s. No `minkowski()` (0.07 s to 3.5 s in a test). Round a
   flat outline with `offset(r = R) offset(delta = -R)`, then extrude. Use BOSL2 only for what
-  OpenSCAD lacks: threads, gears, rounded 3D edges. A BOSL2 thread needs `$slop` set, or a printed
-  nut or cap gets no gap (rule SCAD-33).
+  OpenSCAD lacks: threads, gears, rounded 3D edges. BOSL2 threads count the gap in four different
+  ways; a nut gets none until `$slop` is set (rule SCAD-33).
 - **Binary STL breaks meshes that look fine.** Two faces a hair apart (1e-9 mm) in OpenSCAD's
   output merge when saved as 32-bit numbers, and their edges break. Faces that only touch do the
   same: make a cutter poke through by `eps = 0.01` on each open side, and make bodies that join
