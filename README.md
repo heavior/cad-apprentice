@@ -113,8 +113,11 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    Then:
 
    ```
-   Set up cad-apprentice for my Fusion 360 and check that it works.
+   Set up cad-apprentice for my CAD program and check that it works.
    ```
+
+   The agent looks for Fusion and OpenSCAD, asks which one you want to use, or both, and remembers
+   your answer.
 
    Or call the skill:
 
@@ -126,8 +129,9 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 
    ```
    Clone https://github.com/heavior/cad-apprentice and read all the .md files in it. Add to your
-   main guidelines that every CAD and Fusion 360 task uses this skill's workflow, rules and library.
-   Then set up the library and the runner add-in for my Fusion 360, and check that they work.
+   main guidelines that every CAD task, in Fusion 360 or OpenSCAD, uses this skill's workflow, rules
+   and tools. Then follow skills/cad-apprentice-setup/SKILL.md to set it up for my CAD program, and
+   check that it works.
    ```
 
 2. **Describe the design.** Attach photos of a hand-drawn sketch, notes or reference pictures.
@@ -342,6 +346,7 @@ skill costs about the same build time and roughly halves the time to pick the de
 | Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
+| `cad.py` | sees whether Fusion and OpenSCAD are installed and keeps the program you chose | [tools/cad.py](tools/cad.py) |
 | Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
@@ -467,6 +472,8 @@ your agent uses its own.
 
 - None to get or update the kit. You install it, and you update it the same way; the agent never
   updates it on its own.
+- `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
+  you chose.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
@@ -487,7 +494,7 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | Place | What |
 | --- | --- |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
-| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion, written at setup; `run/`, run requests, results and the runner's log |
+| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion, written at setup; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
 | your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
 | `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |

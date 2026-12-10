@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-openscad
-description: Design parts in OpenSCAD with the person, as one parametric .scad file (BOSL2 only when a shape needs it), with cad-apprentice's workflow, rules and tools (a fail-fast check, part and color STLs, mesh checks, pictures, the parameter test, the viewer, a one-file copy for MakerWorld or Thingiverse Customize). Use for any OpenSCAD or .scad task, or a design meant for a Customize page. For Autodesk Fusion, use the cad-apprentice skill.
+description: Design parts in OpenSCAD with the person, as one parametric .scad file (BOSL2 only when a shape needs it), with cad-apprentice's workflow, rules and tools (a fail-fast check, part and color STLs, mesh checks, pictures, the parameter test, the viewer, a one-file copy for MakerWorld or Thingiverse Customize). Use for any OpenSCAD or .scad task, a design meant for a Customize page, or any CAD task that names no program when the person's saved choice is OpenSCAD. For Autodesk Fusion, use the cad-apprentice skill.
 ---
 
 # cad-apprentice: CAD in OpenSCAD

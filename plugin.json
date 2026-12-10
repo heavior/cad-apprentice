@@ -35,7 +35,7 @@
         "privacyPolicyURL": "https://github.com/heavior/cad-apprentice/blob/main/PRIVACY.md",
         "termsOfServiceURL": "https://github.com/heavior/cad-apprentice/blob/main/LICENSE",
         "defaultPrompt": [
-          "Set up cad-apprentice for my Fusion 360 and check that it works."
+          "Set up cad-apprentice for my CAD program and check that it works."
         ],
         "brandColor": "#1F4E85",
         "composerIcon": "./assets/icon.png",

@@ -55,7 +55,7 @@ in [mcp.json](mcp.json). It has no account and no sign-in, sets no cookies and s
 ## What stays on your computer
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
-folder, and the viewer's notes there; `kit.txt`, run requests, logs and the 3D mouse library in
+folder, and the viewer's notes there; `kit.txt`, `cad.txt` (the program you chose), run requests, logs and the 3D mouse library in
 `~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and

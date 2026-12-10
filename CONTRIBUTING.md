@@ -44,6 +44,7 @@ private about your design.
   `python3 fusion/lib/cad_apprentice/test_thin.py`.
 - **Library changes,** in Fusion through the runner add-in: the tests in
   [fusion/tests/README.md](fusion/tests/README.md). They run in throwaway designs.
+- **`tools/cad.py`:** `python3 -m unittest discover tools`.
 - **OpenSCAD tools,** with OpenSCAD and BOSL2 installed: `python3 -m unittest discover openscad/tests`.
 - **3MF tools:** `python3 3dprinting/tests/run_tests.py`, as
   [3dprinting/3mf-test-scenarios.md](3dprinting/3mf-test-scenarios.md) says.

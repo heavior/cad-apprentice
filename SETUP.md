@@ -1,5 +1,10 @@
 # Setup
 
+First, which program: `python3 <kit>/tools/cad.py` says whether Fusion and OpenSCAD are installed
+and which one you chose. `python3 <kit>/tools/cad.py --use openscad` (or `fusion`, or `both`) saves
+the choice in `~/Library/Application Support/cad-apprentice/cad.txt`. The skills read it when you
+ask for a design without naming a program; with `both`, the agent asks for each design.
+
 This was built on a Mac with Fusion's own Python. For OpenSCAD there is nothing to set up inside
 it: run `python3 <kit>/openscad/tools/scad.py` to check that OpenSCAD (with the Manifold backend) and
 BOSL2 are found, and see [openscad/README.md](openscad/README.md#what-you-need). The steps below are
