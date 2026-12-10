@@ -292,9 +292,8 @@ With it, the reasons, the limits and what is untested sat in `README.md` and `de
 - **Not clean either way:** one skill bridge passed its own check but showed zero-area triangles
   in the deck at 18 of 30 random mixes in the hidden check.
 
-**In short:** for a small one-off part, skip the skill if speed matters. For a multi-part model, or
-anything you or another session will come back to, the skill costs about the same build time and
-roughly halves the time to pick the design up later.
+**In short:** for a multi-part model, or anything you or another session will come back to, the
+skill costs about the same build time and roughly halves the time to pick the design up later.
 
 ## Demo: LEGO® train bridge
 
