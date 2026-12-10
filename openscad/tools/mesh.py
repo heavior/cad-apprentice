@@ -115,7 +115,7 @@ def where(path):
 
 def check(path, pieces=1):
     """stl_check's result plus volume, and 'problems': a list of plain-words reasons it fails.
-    pieces: how many separate bodies the part should have (rule SCAD-14); None skips that check."""
+    pieces: how many separate bodies the part should have (rule SCAD-15); None skips that check."""
     r = stl_check.check(path)
     r['volume'] = volume(path)
     p = []
@@ -130,7 +130,7 @@ def check(path, pieces=1):
     if pieces is not None and r['pieces'] != pieces:
         p.append('%d separate pieces, expected %d. When that is meant (parts that print apart, or a sealed '
                  'hollow, which counts its inside surface as a piece too), say so in pieces = [["part", %d]] '
-                 '(rule SCAD-14)' % (r['pieces'], pieces, r['pieces']))
+                 '(rule SCAD-15)' % (r['pieces'], pieces, r['pieces']))
     flat, broken, at = binary_breaks(path) if r['triangles'] else (0, 0, None)
     r['binary_flat'], r['binary_broken'] = flat, broken
     # Triangles that only collapse leave a closed mesh once dropped (to_binary drops them, and so do

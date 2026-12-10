@@ -1,4 +1,4 @@
-"""Makes the one file a Customizer site takes (rule SCAD-23): the design with its own include and use
+"""Makes the one file a Customizer site takes (rule SCAD-24): the design with its own include and use
 files copied in, the BOSL2 include kept as it is (both sites bundle BOSL2), then checks the copy makes
 the same model as the original.
 

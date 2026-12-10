@@ -83,7 +83,7 @@ class Export(Folder):
 
     def test_template_plate_chamfer_and_plate_size(self):
         # Rule PRINT-1: the box's footprint at z = 0 is smaller than the box. At the largest sizes the
-        # "all" view still fits a 240 mm plate (rule SCAD-24).
+        # "all" view still fits a 240 mm plate (rule SCAD-25).
         p = self.template()
         stl = os.path.join(self.dir, 'box.stl')
         self.assertTrue(scad.run(p, stl, defines=[('part', 'box')]).ok)

@@ -60,6 +60,6 @@ When the person is there, these come first:
 
 - **Printing:** the cad-apprentice-print skill. It starts from `scad_run.py <name>.scad stl`.
 - **Pictures for a gallery:** the cad-apprentice-pictures skill.
-- **Publishing on MakerWorld or Thingiverse:** `openscad/README.md` § Publishing, and rule SCAD-25.
+- **Publishing on MakerWorld or Thingiverse:** `openscad/README.md` § Publishing, and rule SCAD-26.
   Ask for a clean audit by the cad-apprentice-auditor agent first (`rules/audit.md`).
 - **A run that fails or never starts:** the cad-apprentice-fix skill.

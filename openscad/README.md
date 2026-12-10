@@ -19,7 +19,7 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-32), for looking up; the s
   The kit was tested with OpenSCAD 2026.10.11 and BOSL2 2.0.791.
 - **BOSL2, only for a design that includes it,** in an OpenSCAD library folder (on a Mac,
   `~/Documents/OpenSCAD/libraries/BOSL2`). The template uses plain OpenSCAD; a design that needs
-  threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-22). MakerWorld and
+  threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and
   Thingiverse both have it.
 - **Pillow** for the pictures (`python3 -m pip install pillow`).
 
@@ -52,7 +52,7 @@ module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_
 ```
 
 Each part is drawn inside `in_part("name")`, each color inside `paint("color")`. With `part = "all"`
-the parts lie side by side on one plate, flat side down (rules SCAD-5 and SCAD-24); with one part's
+the parts lie side by side on one plate, flat side down (rules SCAD-5 and SCAD-25); with one part's
 name, that part sits on the plate as it prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
 
 ## A round
@@ -67,13 +67,13 @@ One round, in this order. The first failure stops the round, and the log says wh
    ranges, the switches, numbers that should be parameters, debug marks, slow settings, the files it
    reads. ERROR stops the round; WARNING and NOTE are printed.
 2. **Every part and every color to STL,** at once, as many as the computer has cores. Each must be
-   a clean solid with the right number of pieces (rule SCAD-14). The colors of a part must add up to
+   a clean solid with the right number of pieces (rule SCAD-15). The colors of a part must add up to
    the part (rule SCAD-8), and no two colors may fill the same space (rule SCAD-7): the tools
    intersect each pair. A color that is switched off (a stripe set to "no") renders empty, and
    that's fine. Walls echoed with `echo("WALL", name, mm)` under 0.4 mm are reported as THIN.
 3. **Each part where it sits in "all",** one STL per color, for the pictures and the viewer.
 4. **Pictures** from those STLs: iso, front, top and side, cropped, on white, with a scale bar on
-   the flat views (rule SCAD-20). They come from meshes, not OpenSCAD's preview, which shows
+   the flat views (rule SCAD-21). They come from meshes, not OpenSCAD's preview, which shows
    speckles where faces meet.
 5. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
 6. **The parameter test,** when the mode asks for it.
@@ -129,14 +129,14 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `part X: ... FAILED` and a `WARNING:` from OpenSCAD | OpenSCAD warned. Every warning fails a run (rule SCAD-10). Fix it, don't hide it |
 | `assert failed` | One of the design's own checks. The values broke a limit the design knows about |
 | `the model is empty` | A part drew nothing: an `in_part` name not in `parts`, or a switch that removes it all |
-| `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-17) |
+| `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-18) |
 | `2 separate pieces, expected 1` | Bodies that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
 | `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
 | `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear (rule SCAD-7) |
-| `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
-| `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-12) |
-| `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-12). Make it quicker before publishing |
+| `took over its time limit` | Too slow. Rule SCAD-13: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
+| `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-13) |
+| `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-13). Make it quicker before publishing |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
 
 To try one failed trial by hand, the log prints the command: `try it: openscad --hardwarnings -D ...`.
@@ -178,7 +178,7 @@ Studio file, one object per part, one filament slot per color. Then follow
 ## Publishing on MakerWorld or Thingiverse
 
 Both sites run the `.scad` in their own Customize page, so the person's buyers tune the favorites.
-Before upload (rule SCAD-25):
+Before upload (rule SCAD-26):
 
 1. `scad_lint.py design.scad --publish` passes.
 2. `scad_run.py design.scad check` passes, and the slowest part takes well under a minute.

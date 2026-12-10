@@ -31,7 +31,7 @@ When two rules pull apart, the one higher in this list wins.
 4. **The person sees the design before any print file.** No STL, `.3mf` or commit until they say it's
    right (rules BASIC-5, BAMBU-2).
 5. **Speed.** In Fusion, the time limits and the cheap checks first (rules FUSION-1–8); in OpenSCAD,
-   the render time (rule SCAD-12). Speed makes a
+   the render time (rule SCAD-13). Speed makes a
    check cheaper; it never drops one, so rules 6–8 still hold.
 6. **Never guess a tolerance** (rule DESIGN-13).
 7. **Ranges tested before a design is called done** (rule TEST-4).

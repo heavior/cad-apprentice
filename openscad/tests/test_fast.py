@@ -109,16 +109,16 @@ class Lint(Folder):
         self.assertEqual(levels(self.lint(design(TOP + '$fa = 6; $fs = 0.4;\n', BODY)), '$fa'), [])
 
     def test_shape_without_center_or_anchor(self):
-        self.assertIn('NOTE', levels(self.lint(design(TOP, BODY)), 'rule SCAD-18'))
+        self.assertIn('NOTE', levels(self.lint(design(TOP, BODY)), 'rule SCAD-19'))
         body = 'in_part("box") paint("white") cube([width, 10, 10], center = true);'
-        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-18'), [])
+        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-19'), [])
 
     def test_anchor_on_the_next_line(self):
         body = 'in_part("box") paint("white") cube([width, 10, 10],\n    center = true);'
-        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-18'), [])
+        self.assertEqual(levels(self.lint(design(TOP, body)), 'rule SCAD-19'), [])
 
     def test_template_says_where_shapes_sit(self):
-        self.assertEqual(levels(scad_lint.lint(TEMPLATE), 'rule SCAD-18'), [])
+        self.assertEqual(levels(scad_lint.lint(TEMPLATE), 'rule SCAD-19'), [])
 
     def test_letters_outside_ascii(self):
         text = design(TOP.replace('// Width of the box', '// Width of the box, 45\u00b0'), BODY)

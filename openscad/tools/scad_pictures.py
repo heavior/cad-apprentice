@@ -1,5 +1,5 @@
 """Pictures of a .scad design: preview mode (the only mode that shows colors), on a white background,
-zoomed and cropped to the model, dark lines where faces meet, a scale bar on the flat views (rule SCAD-20).
+zoomed and cropped to the model, dark lines where faces meet, a scale bar on the flat views (rule SCAD-21).
 
 Views: iso (a corner view, no scale bar: its lengths shrink with the angle), front, top, side. All are
 orthographic, so in front, top and side views one mm is the same number of pixels everywhere, and the

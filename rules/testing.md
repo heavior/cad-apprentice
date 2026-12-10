@@ -46,7 +46,7 @@ These rules come from fixing that.
   parameter that is a plain value, not a formula, gets `range=` and `step=`: the values it is meant to
   take. The test changes the values live in the one tab the run built, never by building again from
   scratch: one tab for all of a run's tests. (In OpenSCAD every trial is a fresh run by nature; rule
-  SCAD-16.)
+  SCAD-17.)
   - **Guess the range when you make the parameter,** save it in the script and go on with the design.
     Don't stop to ask. When the iteration is ready, list the new ranges with the pictures and offer the
     person a review.

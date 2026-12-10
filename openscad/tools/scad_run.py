@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
 
 VIEWS = ('iso', 'front', 'top', 'side')
-SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-12: one timed out at about 16 s)
+SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-13: one timed out at about 16 s)
 SLOW_TEST_S = 2    # a part slower than this makes the parameter test slow: it renders each part once a set
 VIEW_COLORS = scad_parts.VIEW_COLORS
 
@@ -234,7 +234,7 @@ def main():
             if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
                 walls.setdefault((str(e[0]), e[1]), []).append(r['part'])
     for (name, mm), where in walls.items():
-        log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-15 and PRINT-4)'
+        log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-16 and PRINT-4)'
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     # Thin spots measured on the mesh itself, so what no WALL echo names is found too, and the project
     # document can give measured sizes rather than the script's own claims.
@@ -248,7 +248,7 @@ def main():
                 r['thin'] = res
                 said = thin.text(res)
                 if said:
-                    log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-15)' % (thin.LIMIT_MM, r['part'], said))
+                    log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-16)' % (thin.LIMIT_MM, r['part'], said))
     thin_s = time.time() - s_thin
     s += thin_s  # the time line shows the thin check on its own
     probs = scad_parts.problems(done)
@@ -261,13 +261,13 @@ def main():
                                         slow['result'].seconds))
     for r in done:
         if r['color'] is None and r['result'].seconds > SLOW_PART_S:
-            log('SLOW: part %s takes %.0f s; over %d s a Customize site may give up (one MakerWorld design timed out at about 16 s, rule SCAD-12)'
+            log('SLOW: part %s takes %.0f s; over %d s a Customize site may give up (one MakerWorld design timed out at about 16 s, rule SCAD-13)'
                 % (r['part'], r['result'].seconds, SLOW_PART_S))
         elif r['color'] is None and r['result'].seconds > SLOW_TEST_S:
             log('SLOW FOR TESTS: part %s takes %.1f s, and the parameter test renders it once in each of its '
                 'sets: dozens in check, %d more in night. Find what is slow before the test: BOSL2 functions that work on point lists '
                 '(offset(), union(), offset_sweep()) run far slower than OpenSCAD\'s own offset() and hull() '
-                '(rule SCAD-12)' % (r['part'], r['result'].seconds, scad_trials.NIGHT_RUNS))
+                '(rule SCAD-13)' % (r['part'], r['result'].seconds, scad_trials.NIGHT_RUNS))
     step('parts', s)
     times.append(('thin', thin_s))
     print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
@@ -347,7 +347,7 @@ def main():
         log('to build the Bambu Studio file: %s' % print_cmd)
     if scad.CRASHES:
         log('OpenSCAD crashed %d time%s and passed on a retry (a crash of OpenSCAD itself, not the design; '
-            'say so if it keeps happening): %s' % (len(scad.CRASHES), '' if len(scad.CRASHES) == 1 else 's',
+            'say so in the report, rule SCAD-11): %s' % (len(scad.CRASHES), '' if len(scad.CRASHES) == 1 else 's',
                                                    '; '.join(scad.CRASHES[:5])))
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:

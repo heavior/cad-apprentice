@@ -1,7 +1,7 @@
 // A starting file for an OpenSCAD design (openscad/rules.md). A small box with a lid and a red stripe:
 // copy it, rename it, and replace the parts with your own.
 // Axes: X across the front, Y away from you, Z up from the build plate. Sizes in mm.
-// Plain OpenSCAD, no library: add include <BOSL2/std.scad> only when a shape needs it (rule SCAD-22).
+// Plain OpenSCAD, no library: add include <BOSL2/std.scad> only when a shape needs it (rule SCAD-23).
 
 /* [Size] */
 // Outside width of the box, left to right
@@ -39,9 +39,9 @@ lip_wall = wall - fit_gap;                  // the lid lip's own thickness
 plate_chamfer = min(0.6, wall / 2);         // 45 degrees at the build plate (rule PRINT-1). fixed-ok: 0.6 mm is about two layers, a design choice
 lead_in = min(0.6, lip_wall / 2);           // 45 degrees on the lip's top edge so the lid finds the box. fixed-ok: same choice
 eps = 0.01;                                 // fixed-ok: a cut reaches this far past a face so it cuts cleanly
-$fa = 6; $fs = 0.4;   // smooth enough to print, quick to render (rule SCAD-12)
+$fa = 6; $fs = 0.4;   // smooth enough to print, quick to render (rule SCAD-13)
 
-// Each thin wall the design makes, for the thin-wall check (rule SCAD-15). A wall that only one part
+// Each thin wall the design makes, for the thin-wall check (rule SCAD-16). A wall that only one part
 // has can be echoed inside that part's module instead, and the log then names that part.
 echo("WALL", "wall", wall);
 echo("WALL", "lid_thickness", lid_thickness);

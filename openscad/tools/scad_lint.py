@@ -2,10 +2,10 @@
 second, before any slow render, and finds what the kit's rules forbid (openscad/rules.md).
 
 ERROR lines stop the runner; WARNING lines are printed and the run goes on; NOTE lines are advice.
-A line can carry `// fixed-ok: <why>` to allow a bare number on it (rule SCAD-11).
+A line can carry `// fixed-ok: <why>` to allow a bare number on it (rule SCAD-12).
 
 Usage: scad_lint.py design.scad [--publish]     exit 1 when there is an ERROR
-  --publish  also the rules for a file going to MakerWorld or Thingiverse (rules SCAD-22 to SCAD-25, 27 and 31)
+  --publish  also the rules for a file going to MakerWorld or Thingiverse (rules SCAD-23 to SCAD-26, 28 and 32)
 """
 import argparse, os, re, sys
 from pathlib import Path
@@ -17,7 +17,7 @@ import scad, scad_params, scad_parts
 # a hundred (percent), and the small overlaps that keep faces from touching.
 PLAIN = {0, 1, 2, -1, 0.5, 90, 180, 270, 360, -90, -180, 45, 0.01, 0.001, 100}
 NUM = re.compile(r'(?<![\w.$])(-?\d+\.?\d*(?:e-?\d+)?)(?![\w.])')
-LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-22); anything else must be copied in
+LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-23); anything else must be copied in
 MAX_FN = 64
 
 
@@ -253,7 +253,7 @@ def lint(path, publish=False):
                 % (p['name'], '// [low:step:high]' if p['favorite'] else '// range low:step:high'))
         if p['favorite'] and isinstance(p['value'], bool):
             add('WARNING' if publish else 'NOTE', p['line'], '%s is true/false: a checkbox in OpenSCAD, but not on every '
-                'Customize site. Use %s = "yes"; // [yes, no] (rule SCAD-27)' % (p['name'], p['name']))
+                'Customize site. Use %s = "yes"; // [yes, no] (rule SCAD-28)' % (p['name'], p['name']))
         body = '\n'.join(code for no, code, raw, d in lines if no != p['line'])
         if not re.search(r'(?<![\w$])%s(?!\w)' % re.escape(p['name']), body):
             add('WARNING', p['line'], '%s is set but never used' % p['name'])
@@ -268,7 +268,7 @@ def lint(path, publish=False):
         add('WARNING', a['line'], '%s is above every Customizer tab, so the Customizer shows it as a favorite in a '
             '"Parameters" tab. Put it under a /* [Tab] */ or /* [Hidden] */ line (rule SCAD-1)' % a['name'])
 
-    # Bare sizes inside modules (rule SCAD-11), speed (rule SCAD-12).
+    # Bare sizes inside modules (rule SCAD-12), speed (rule SCAD-13).
     bare = []
     for no, code, raw, depth in lines:
         if depth == 0 and not re.match(r'\s*module\b', code) or 'fixed-ok' in raw:
@@ -284,12 +284,12 @@ def lint(path, publish=False):
                 bare.append((no, m.group(1)))
     if bare:
         add('NOTE', bare[0][0], '%d bare number%s inside modules: %s. A size belongs in a parameter or '
-            'a share of one; a fixed one says why with // fixed-ok: <why> (rule SCAD-11)'
+            'a share of one; a fixed one says why with // fixed-ok: <why> (rule SCAD-12)'
             % (len(bare), '' if len(bare) == 1 else 's',
                ', '.join('line %d (%s)' % b for b in bare[:8])))
     if not any(a['name'] in ('$fa', '$fs', '$fn') for a in assigns):
         add('WARNING', 0, 'no $fa and $fs at the top, so curves use OpenSCAD\'s coarse defaults. Add '
-            '$fa = 6; $fs = 0.4; (rule SCAD-12)')
+            '$fa = 6; $fs = 0.4; (rule SCAD-13)')
     loose_shapes = []
     # The code of all lines joined, so a call whose arguments run on to the next line is read whole.
     starts, joined = [], ''
@@ -308,28 +308,28 @@ def lint(path, publish=False):
             loose_shapes.append((no, m.group(1)))
     if loose_shapes:
         add('NOTE', loose_shapes[0][0], '%d shape%s without center= or anchor=: %s. Say where each one sits '
-            '(rule SCAD-18)' % (len(loose_shapes), '' if len(loose_shapes) == 1 else 's',
+            '(rule SCAD-19)' % (len(loose_shapes), '' if len(loose_shapes) == 1 else 's',
                                 ', '.join('line %d (%s)' % b for b in loose_shapes[:8])))
     for no, code, raw, depth in lines:
         m = re.search(r'\$fn\s*=\s*(\d+)', code)
         if m and depth == 0 and int(m.group(1)) > MAX_FN:
             add('WARNING', no, '$fn = %s for the whole file makes every curve slow. Use $fa and $fs, or $fn on the '
-                'one part that needs it (rule SCAD-12)' % m.group(1))
+                'one part that needs it (rule SCAD-13)' % m.group(1))
         if re.search(r'\bminkowski\s*\(', code):
             add('WARNING' if publish else 'NOTE', no, 'minkowski() is slow, and can time out on MakerWorld\'s Customize. '
-                'BOSL2\'s rounding= or offset() is quicker (rule SCAD-12)')
+                'BOSL2\'s rounding= or offset() is quicker (rule SCAD-13)')
 
-    # Debug marks left in (rule SCAD-31): ! renders only its piece, * drops one, % and # are preview only.
+    # Debug marks left in (rule SCAD-32): ! renders only its piece, * drops one, % and # are preview only.
     by_line = {}
     for no, mk in debug_marks(lines):
         by_line.setdefault(no, set()).add(mk)
     for no, marks in sorted(by_line.items()):
         for mk in sorted(marks, key='!*%#'.index):
-            add('ERROR' if mk in '!*%' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-31)' % (
+            add('ERROR' if mk in '!*%' or publish else 'WARNING', no, 'debug mark %s left in: %s (rule SCAD-32)' % (
                 mk, {'!': 'only this piece is exported, the rest is dropped', '*': 'this piece is switched off',
                      '%': 'this piece is a ghost, never exported', '#': 'this piece is only highlighted'}[mk]))
 
-    # Files it reads (rules SCAD-22, SCAD-23).
+    # Files it reads (rules SCAD-23, SCAD-24).
     for no, code, raw, depth in lines:
         for kind, f in re.findall(r'\b(include|use)\s*<([^>]+)>', raw.split('//')[0]):
             if f.startswith(LIBS_BOTH):
@@ -340,23 +340,23 @@ def lint(path, publish=False):
             here = os.path.join(os.path.dirname(os.path.abspath(path)), f)
             if publish:
                 add('ERROR', no, '%s <%s>: MakerWorld and Thingiverse take one file plus the libraries they bundle. Run '
-                    'scad_bundle.py to inline it (rule SCAD-23)' % (kind, f))
+                    'scad_bundle.py to inline it (rule SCAD-24)' % (kind, f))
             elif not os.path.exists(here):
                 add('NOTE', no, '%s <%s> is not next to the design; it comes from a library folder. Fine here, but it '
-                    'must be inlined or bundled before publishing (rule SCAD-23)' % (kind, f))
+                    'must be inlined or bundled before publishing (rule SCAD-24)' % (kind, f))
         if re.search(r'\bimport\s*\(', code) and publish:
-            add('ERROR', no, 'import() of a mesh: the Customizer sites take no extra files (rule SCAD-23)')
+            add('ERROR', no, 'import() of a mesh: the Customizer sites take no extra files (rule SCAD-24)')
         if re.search(r'\bsurface\s*\(', code) and publish:
-            add('ERROR', no, 'surface() reads a file: the Customizer sites take no extra files (rule SCAD-23)')
-    # Plain ASCII in a file going to the sites (rule SCAD-23).
+            add('ERROR', no, 'surface() reads a file: the Customizer sites take no extra files (rule SCAD-24)')
+    # Plain ASCII in a file going to the sites (rule SCAD-24).
     odd = [no for no, raw in enumerate(text.splitlines(), 1) if any(ord(c) > 127 for c in raw)]
     if odd:
         add('ERROR' if publish else 'NOTE', odd[0], 'letters outside plain ASCII on line%s %s: a published file '
-            'keeps names and comments in ASCII (rule SCAD-23)' % ('' if len(odd) == 1 else 's',
+            'keeps names and comments in ASCII (rule SCAD-24)' % ('' if len(odd) == 1 else 's',
                                                                 ', '.join(map(str, odd[:8]))))
     if publish and lay and len(lay['parts']) > 1:
         add('NOTE', 0, 'more than one part: MakerWorld exports what part="all" shows, so lay the parts out '
-            'flat on the plate there (rule SCAD-24)')
+            'flat on the plate there (rule SCAD-25)')
     return sorted(found, key=lambda x: ({'ERROR': 0, 'WARNING': 1, 'NOTE': 2}[x[0]], x[1]))
 
 

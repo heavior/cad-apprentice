@@ -290,7 +290,7 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
                 '%.1f' % (r['volume'] / 1000) if r['volume'] is not None else 'none', r['pieces'], thinnest(r.get('thin'))))
             if r.get('thin') and (r['thin']['walls'] or r['thin']['details']):
                 open_items.append('Part %s has spots thinner than %.2f mm, measured on its mesh: %s. A nozzle '
-                                  'of 0.4 mm may skip them (rule SCAD-15).' % (r['part'], thin.LIMIT_MM, thin.text(r['thin'])))
+                                  'of 0.4 mm may skip them (rule SCAD-16).' % (r['part'], thin.LIMIT_MM, thin.text(r['thin'])))
         L += ['', '*From the last run, %s. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray '
               'straight in, details by the width of each flat face), not taken from the script\'s numbers; "none '
               'under %.2f mm" is all it can say above that. Grams and time come from a slicer, not from here.*'

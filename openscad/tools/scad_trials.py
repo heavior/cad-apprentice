@@ -1,4 +1,4 @@
-"""The parameter test for a .scad design (rule SCAD-16): the same stages and log words as the Fusion one
+"""The parameter test for a .scad design (rule SCAD-17): the same stages and log words as the Fusion one
 (fusion/lib/README.md, The parameter test), run as many OpenSCAD calls at once as the computer has cores.
 
 Each trial renders every printable part with the trial's values (-D) and fails on any WARNING or ERROR,
@@ -298,7 +298,7 @@ class Test:
         if self.slowest[1]:
             self.say('slowest trial: %s, %.1f s' % (self.slowest[1], self.slowest[0]))
         if self.thin_hits:
-            self.say('thin parts in %d of %d trials, thinnest %s %.2f mm at %s (reported only, rule SCAD-15)'
+            self.say('thin parts in %d of %d trials, thinnest %s %.2f mm at %s (reported only, rule SCAD-16)'
                      % (self.thin_hits, self.count, self.thinnest[1], self.thinnest[0], self.thinnest[2]))
         return not stopped
 

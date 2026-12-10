@@ -196,7 +196,8 @@ class Result:
         if self.empty:
             return 'the model is empty: nothing to render'
         if self.code and self.code < 0:   # timeouts are caught above by their own flag
-            return 'OpenSCAD crashed (signal %d) twice in a row, not a design error the log can name' % -self.code
+            return ('OpenSCAD crashed (signal %d) twice in a row, not a design error the log can name '
+                    '(rule SCAD-11)' % -self.code)
         if self.code:
             last = [x for x in self.log.splitlines() if x.strip()]
             return 'OpenSCAD exited with %s: %s' % (self.code, last[-1] if last else 'no message')
