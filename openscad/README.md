@@ -115,9 +115,13 @@ test), so one way of reading covers both. Every trial is a fresh OpenSCAD run wi
 
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
 limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary
-STL (32-bit numbers, what slicers read). Colors, and parts that dig
-into each other, are checked at the round's values, not in every trial. Create the file `out/stop` to stop a long test after the trial
-that is running.
+STL (32-bit numbers, what slicers read). Create the file `out/stop` to stop a long test after the
+trial that is running.
+
+Each trial renders every part on its own. So how the parts fit together (none digging into
+another) and how the colors line up are checked only at the round's values, not in every trial. On
+a design with several parts or colors, check a few other mixes with a round at those values before
+you publish it, since buyers pick their own.
 
 ## When a run fails
 

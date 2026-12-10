@@ -79,7 +79,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 1. **Set up the skill, once.**
 
    **Claude Code:** install the skill as a plugin, straight from this GitHub repository. Claude
-   Code then uses it for every CAD task in Fusion 360 or OpenSCAD, so you don't need to change your guidelines.
+   Code then uses it for every CAD task in Fusion 360 or OpenSCAD.
 
    ```bash
    claude plugin marketplace add heavior/cad-apprentice
@@ -381,9 +381,6 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 - **Big updates are slow.** Editing most steps of a big design in place takes longer than a
   rebuild. Use `clean` mode for those iterations.
 - **Tested on a Mac only.** Nothing here was run on Windows yet.
-- **OpenSCAD: colors and part overlaps are checked at one set of values.** The parameter test
-  renders each part alone, so colors that add up to the part, colors that overlap and parts that
-  dig into each other are checked only at the round's values.
 
 ## Testing your design
 
