@@ -15,9 +15,10 @@ Speed work has two stages. In Fusion a slow step is easy to make, it costs time 
 after it, and a run that sits for minutes looks the same as one that hangs. So from the first run,
 the time limit catches a step that is far too slow, and the logs show progress (rules FUSION-1–4,
 FUSION-7, FUSION-8). Under its limit, a step is left alone in the build rounds: show the person the
-result first. Tuning the steps under their limit belongs to the parameter test (rules FUSION-5,
-FUSION-6; stage 3 in rule BASIC-8), where every step runs again in each trial. These rules come
-before every other Fusion rule and the shared ones, except the four above speed in
+result first, with each step written the cheap way from the start (rule FUSION-6). Tuning the steps
+under their limit belongs to the parameter test (rules FUSION-5, FUSION-6; stage 3 in rule BASIC-8),
+where every step runs again in each trial. These rules come before every other Fusion rule and the
+shared ones, except the four above speed in
 [rules.md § Rules that win](../rules.md#rules-that-win).
 
 - FUSION-1. **Every step has a time limit.** The library gives each step 2 s
@@ -52,14 +53,17 @@ before every other Fusion rule and the shared ones, except the four above speed 
 - FUSION-5. **In the parameter test stage, the slowest step gets a look.** The log's `slowest step:`
   line names it with its time and limit on every run. When it took more than half the step limit (1 s
   by default), look for a faster way as above, even under its limit. In the build rounds, leave it.
-- FUSION-6. **In the parameter test stage, look for slow features and make them cheaper.** The log
-  says "done in N s" for each step and Fusion call that took a second or more. Read those lines and name
-  any feature that takes far longer than others like it, or longer than its share of the run. Then
-  ask why Fusion works hard on it, and whether the design can give it less to do: a smaller sketch
-  (rule FUSION-19), a 3D pattern instead of sketch copies (rule FUSION-32), one symmetric row set to
-  Identical (rule FUSION-34), one fixed body instead of a list (rule FUSION-28), a cut into a plain block
-  instead of into a part already full of holes. Change the design when the shape stays the same, and
-  say what got faster. If the fix would change the shape, propose it with the timings instead.
+- FUSION-6. **Build the cheap way from the first round; hunt slow features in the parameter test.**
+  Writing a step the cheap way costs nothing extra, and changing it late costs a lot: later steps
+  depend on it, and a reorder needs a clean rebuild (rule FUSION-31). So from the first round, give
+  Fusion less to do: a smaller sketch (rule FUSION-19), a 3D pattern instead of sketch copies (rule
+  FUSION-32), one symmetric row set to Identical (rule FUSION-34), one fixed body instead of a list
+  (rule FUSION-28), a cut into a plain block instead of into a part already full of holes. In the
+  parameter test stage, read the log's "done in N s" lines (each step and Fusion call that took a
+  second or more) and name any feature that takes far longer than others like it, or longer than its
+  share of the run. Then ask why Fusion works hard on it, and whether the design can give it less to
+  do. Change the design when the shape stays the same, and say what got faster. If the fix would
+  change the shape, propose it with the timings instead.
   - **A feature in error is slow too.** Fusion retries it on every compute.
   - **Use the fewest features for the shape.** In one forum thread, 84 features did what 2 would. This
     doesn't override small sketches (rule FUSION-19) or one fillet per radius (rule FUSION-33).
