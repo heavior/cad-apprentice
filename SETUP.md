@@ -1,6 +1,9 @@
 # Setup
 
-This was built on a Mac with Fusion's own Python. `<kit>` below is the kit's folder: the plugin's
+This was built on a Mac with Fusion's own Python. For OpenSCAD there is nothing to set up inside
+it: run `python3 <kit>/openscad/tools/scad.py` to check that OpenSCAD (with the Manifold backend) and
+BOSL2 are found, and see [openscad/README.md](openscad/README.md#what-you-need). The steps below are
+for Fusion. `<kit>` below is the kit's folder: the plugin's
 folder if your agent installed it as a plugin, or your own copy.
 
 Fusion can't see where your agent keeps the kit, and a plugin's folder moves with each update. So

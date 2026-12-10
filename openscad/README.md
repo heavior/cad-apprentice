@@ -92,14 +92,15 @@ lines changed and `changed` mode shows them.
 | `check:width,height` | The test for these parameters only |
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
 | `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
-| `stl` | Parts and colors with their checks, no pictures; prints the command that builds the Bambu Studio file |
+| `stl` | Parts and colors with their checks, no pictures and no part-overlap check (that runs in a round); prints the command that builds the Bambu Studio file |
 | `changed` | What changed in the design since the last round that passed |
 
 Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a
 `check` or `night` run the parameter test steps around them instead of the file's values.
 `--jobs N` sets how many OpenSCAD runs go at once; `--timeout S` is the limit for one render
 (600 s by default, the same in every tool). `--quiet` keeps the screen to the summary; run.log
-still gets every line.
+still gets every line. `--no-pictures` skips the pictures, for quick fix rounds; the round's old
+pictures are still removed, so none passes for the new design.
 
 ### The parameter test
 
@@ -114,8 +115,8 @@ test), so one way of reading covers both. Every trial is a fresh OpenSCAD run wi
 
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
 limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary
-STL (32-bit numbers, what slicers read). Colors are checked at the
-round's values, not in every trial. Create the file `out/stop` to stop a long test after the trial
+STL (32-bit numbers, what slicers read). Colors, and parts that dig
+into each other, are checked at the round's values, not in every trial. Create the file `out/stop` to stop a long test after the trial
 that is running.
 
 ## When a run fails
@@ -135,7 +136,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear (rule SCAD-7) |
 | `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
 | `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-12) |
-| `SLOW: part X takes N s` | Not a failure, but a Customize site may give up. Make it quicker before publishing |
+| `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-12). Make it quicker before publishing |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
 
 To try one failed trial by hand, the log prints the command: `try it: openscad --hardwarnings -D ...`.

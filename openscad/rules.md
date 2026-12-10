@@ -88,7 +88,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   a time and ten at a time, never crashed. So the kit tries a crashed call once more and logs the
   crash; two crashes in a row fail the run. On a Mac every call runs inside `tools/nocrash.py`, so a
   crash never puts up macOS's "OpenSCAD quit unexpectedly" box (on the Mac it crashes now and then as
-  it starts: six times on 2026-12-10, each a segfault in its locale setup).
+  it starts: six times on 2026-12-10, each a segfault in its locale setup). The wrapper runs under a
+  python3 from python.org or Homebrew, never Apple's own `/usr/bin/python3`: macOS kills that one, with
+  a crash report, when it holds crashes back. With no other Python on PATH, OpenSCAD runs unwrapped.
 - SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
@@ -110,10 +112,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     OpenSCAD's language, not its geometry engine: in the kit's test, a cable clip built with them
     took 10.4 s a part, and another clip with plain `offset()` took 0.1 s.
   - Keep each part under about 2 s at the default. The parameter test renders each part once in
-    each of its 20 to 60 sets; the round says SLOW FOR TESTS over 2 s.
+    each of its sets, dozens of sets in `check` (more with more parameters) and 200 more in `night`; the round says SLOW FOR TESTS over 2 s.
   - Wrap a heavy piece that repeats in `render()`; it is worked out once.
   - Time the default and the heaviest slider values on every change; the kit logs each part's time
-    and flags a part over 60 s. MakerWorld publishes no time limit. One user's design worked at about
+    and flags a part over 10 s. MakerWorld publishes no time limit. One user's design worked at about
     10 s locally and timed out at about 16 s, so a design meant for MakerWorld stays under about 10 s
     at its default (not verified beyond that report).
 - SCAD-13. **A design states its checks with `assert()`.** Write

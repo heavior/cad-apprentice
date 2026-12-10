@@ -2,7 +2,7 @@
 overlap checks, the pictures, the viewer's parts list, and (when asked) the parameter test.
 The OpenSCAD side of the Fusion runner (fusion/tools/fusion_outputs.py); see openscad/README.md.
 
-Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--no-pictures] [--quiet]
+Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--timeout S] [--no-pictures] [--quiet]
 MODE:
   round                (the default) lint, parts, checks, pictures, view.json
   check                a round, then the parameter test: ends, steps, extremes
@@ -25,14 +25,14 @@ only the checks and the parameter test matter.
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
-import argparse, difflib, json, os, re, shutil, sys, time
+import argparse, concurrent.futures, difflib, json, os, re, shutil, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
 
 VIEWS = ('iso', 'front', 'top', 'side')
-SLOW_PART_S = 60   # a part slower than this is said to be slow (rule SCAD-12); an assumption, see the rules
+SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-12: one timed out at about 16 s)
 SLOW_TEST_S = 2    # a part slower than this makes the parameter test slow: it renders each part once a set
 VIEW_COLORS = scad_parts.VIEW_COLORS
 
@@ -184,7 +184,7 @@ def main():
         log('values: %s' % ', '.join('%s = %s' % (k, scad.literal(v)) for k, v in defines))
     n, _ = versions(out, path)
     if n is not None:
-        log('changed since the last round that passed: %d lines (scad_run.py %s changed)' % (n, a.scad))
+        log('changed since the last round that passed: %d lines (scad_run.py %s changed)' % (n, os.path.basename(a.scad)))
 
     # The round's own pictures go first, so after a failed round (lint included) no old picture passes for
     # the new design. Close-ups and range pictures are named otherwise and stay.
@@ -238,12 +238,19 @@ def main():
             % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     # Thin spots measured on the mesh itself, so what no WALL echo names is found too, and the project
     # document can give measured sizes rather than the script's own claims.
-    for r in whole:
-        if r['mesh'] and r['mesh']['triangles'] and r['result'].ok:
-            r['thin'] = thin.measure(r['stl'])
-            said = thin.text(r['thin'])
-            if said:
-                log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-15)' % (thin.LIMIT_MM, r['part'], said))
+    # Plain Python and slow on a dense mesh, so the parts are measured side by side, one process each.
+    s_thin = time.time()
+    todo = [r for r in whole if r['mesh'] and r['mesh']['triangles'] and r['result'].ok]
+    if todo:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, min(a.jobs or os.cpu_count() or 1,
+                                                                           len(todo)))) as ex:
+            for r, res in zip(todo, ex.map(thin.measure, [r['stl'] for r in todo])):
+                r['thin'] = res
+                said = thin.text(res)
+                if said:
+                    log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-15)' % (thin.LIMIT_MM, r['part'], said))
+    thin_s = time.time() - s_thin
+    s += thin_s  # the time line shows the thin check on its own
     probs = scad_parts.problems(done)
     probs += scad_parts.overlap_problems(done, out, timeout=a.timeout, jobs=a.jobs)
     for p in probs:
@@ -254,14 +261,15 @@ def main():
                                         slow['result'].seconds))
     for r in done:
         if r['color'] is None and r['result'].seconds > SLOW_PART_S:
-            log('SLOW: part %s takes %.0f s; over %d s the Customize sites may give up (rule SCAD-12)'
+            log('SLOW: part %s takes %.0f s; over %d s a Customize site may give up (one MakerWorld design timed out at about 16 s, rule SCAD-12)'
                 % (r['part'], r['result'].seconds, SLOW_PART_S))
         elif r['color'] is None and r['result'].seconds > SLOW_TEST_S:
             log('SLOW FOR TESTS: part %s takes %.1f s, and the parameter test renders it once in each of its '
-                '20 to 60 sets. Find what is slow before the test: BOSL2 functions that work on point lists '
+                'sets: dozens in check, %d more in night. Find what is slow before the test: BOSL2 functions that work on point lists '
                 '(offset(), union(), offset_sweep()) run far slower than OpenSCAD\'s own offset() and hull() '
-                '(rule SCAD-12)' % (r['part'], r['result'].seconds))
+                '(rule SCAD-12)' % (r['part'], r['result'].seconds, scad_trials.NIGHT_RUNS))
     step('parts', s)
+    times.append(('thin', thin_s))
     print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
 
     # 3. Each part where it sits in "all", for the pictures and the viewer.
@@ -325,9 +333,10 @@ def main():
     elif trials:
         log('the round failed, so the parameter test did not run')
 
-    # The part STLs in stl/ as binary, what slicers write and read. The checks above read OpenSCAD's ASCII
-    # output and also test it as binary (mesh.binary_breaks), so a part that passed holds up here.
-    if not failed:
+    # The part STLs in stl/ as binary, what slicers write and read, after a failed round too. The checks above
+    # read OpenSCAD's ASCII output and also test it as binary (mesh.binary_breaks), so a part that passed
+    # holds up here.
+    if os.path.isdir(stl):
         n = sum(mesh.to_binary(os.path.join(stl, f)) for f in sorted(os.listdir(stl)) if f.endswith('.stl'))
         log('stl/: %d part and color file%s as binary STL' % (n, '' if n == 1 else 's'))
     stopped = bool(test and test.stopped)

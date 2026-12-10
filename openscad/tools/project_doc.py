@@ -7,7 +7,7 @@ tests, and the footer with the script's hash. What a person or the agent writes 
 
 Run scad_run.py first: the document reads its out/last-run.json, out/last-test.json and pictures.
 
-Usage: project_doc.py design.scad [--no-pictures] [--view iso] [--jobs N]
+Usage: project_doc.py design.scad [--no-pictures] [--view iso] [--jobs N] [--timeout S]
        project_doc.py design.scad --check      exit 1 when README.md is stale or a section is missing
 """
 import argparse, json, os, re, shutil, sys
@@ -54,7 +54,7 @@ def unit(p):
                    (r'\bcount\b|number of|\bn\b', 'count'), (r'percent|%', '%')):
         if re.search(pat, text, re.I):
             return u
-    # The kit's designs keep sizes in mm (rule SCAD-1), so a plain number on a slider is taken as mm.
+    # The kit's designs keep sizes in mm (rule DESIGN-6), so a plain number on a slider is taken as mm.
     return 'mm' if p['low'] is not None else ''
 
 

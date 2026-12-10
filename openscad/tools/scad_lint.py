@@ -5,7 +5,7 @@ ERROR lines stop the runner; WARNING lines are printed and the run goes on; NOTE
 A line can carry `// fixed-ok: <why>` to allow a bare number on it (rule SCAD-11).
 
 Usage: scad_lint.py design.scad [--publish]     exit 1 when there is an ERROR
-  --publish  also the rules for a file going to MakerWorld or Thingiverse (rule SCAD-22 to SCAD-25)
+  --publish  also the rules for a file going to MakerWorld or Thingiverse (rules SCAD-22 to SCAD-25, 27 and 31)
 """
 import argparse, os, re, sys
 from pathlib import Path

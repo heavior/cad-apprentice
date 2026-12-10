@@ -245,6 +245,13 @@ class Round(Folder):
         with open(p, 'w', encoding='utf8') as f:
             f.write(text.replace('width = 60;', 'width = 70;'))
         self.assertIn('1 line changed since the last round that passed', run('changed').stdout)
+        # The second round logs what changed by the file's name only, and --no-pictures draws none.
+        self.assertEqual(run('round', '--no-pictures', '--quiet').returncode, 0)
+        with open(os.path.join(self.dir, 'out', 'run.log'), encoding='utf8') as fh:
+            log = fh.read()
+        self.assertIn('changed since the last round that passed', log)
+        self.assertIn('pictures: not drawn', log)
+        self.assertNotIn(os.path.dirname(os.path.abspath(p)), log)
         r = run('stl')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('build_3mf.py', r.stdout)

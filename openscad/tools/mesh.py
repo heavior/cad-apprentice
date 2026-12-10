@@ -52,8 +52,8 @@ def bad_edges(path, n=3, digits=5):
 
 
 def to_binary(path):
-    """Rewrite an STL as binary STL (32-bit numbers, what slicers write). Returns 1 when it rewrote the
-    file, 0 when it was binary already or empty."""
+    """Rewrite an STL as binary STL (32-bit numbers, what slicers write), without the triangles that
+    collapse at 32 bits. Returns 1 when it rewrote the file, 0 when it was binary already or empty."""
     import struct
     with open(path, 'rb') as f:
         head = f.read(84)
@@ -63,6 +63,10 @@ def to_binary(path):
     tris = stl_check.read(path)
     if not tris:
         return 0
+    # A triangle whose points merge at 32 bits has no area: slicers drop it, and so does this, so the file
+    # holds only real faces. check() fails the part when the faces left don't close (binary_breaks).
+    f32 = lambda q: tuple(array.array('f', q))
+    tris = [t for t in tris if len({f32(q) for q in t}) == 3]
     out = bytearray(b'binary STL'.ljust(80, b' ') + struct.pack('<I', len(tris)))
     for a, b, c in tris:
         u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
@@ -129,9 +133,10 @@ def check(path, pieces=1):
                  '(rule SCAD-14)' % (r['pieces'], pieces, r['pieces']))
     flat, broken, at = binary_breaks(path) if r['triangles'] else (0, 0, None)
     r['binary_flat'], r['binary_broken'] = flat, broken
-    if (flat or broken) and not r['open_edges'] and not r['same_way_edges']:
-        what = ' and '.join(x for x in ('%d triangles collapse' % flat if flat else '',
-                                        '%d edges break' % broken if broken else '') if x)
+    # Triangles that only collapse leave a closed mesh once dropped (to_binary drops them, and so do
+    # slicers): a sliver where two faces cross at a shallow angle. Edges that break are a real hole.
+    if broken and not r['open_edges'] and not r['same_way_edges']:
+        what = ' and '.join(x for x in ('%d triangles collapse' % flat if flat else '', '%d edges break' % broken))
         p.append('as binary STL (32-bit numbers, what slicers read) %s: points under about 1e-6 mm apart merge '
                  'into one. Most often a face lies exactly in the plane of another solid\'s face, or a corner '
                  'sits exactly on it: move one a hair (eps) into or out of the other.%s'

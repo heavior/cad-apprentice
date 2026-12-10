@@ -38,15 +38,16 @@ rule ID that a tool names, not for reading first. Where each number below comes 
 ## Traps the kit measured
 
 - **Speed decides how long every check takes.** The parameter test renders each part once per set
-  (20 to 100 sets), so keep each part under about 2 s. OpenSCAD's own `offset()`, `hull()` and
+  (dozens of sets in `check` (more with more parameters) and 200 more in `night`), so keep each part under about 2 s. OpenSCAD's own `offset()`, `hull()` and
   extrudes: 0.1 s for a cable clip. BOSL2's point-list functions (`offset()`, `union()` on regions,
   `offset_sweep()`) for the same clip: 10.4 s. No `minkowski()` (0.07 s to 3.5 s in a test). Round a
   flat outline with `offset(r = R) offset(delta = -R)`, then extrude. Use BOSL2 only for what
   OpenSCAD lacks: threads, gears, rounded 3D edges.
 - **Binary STL breaks meshes that look fine.** Two faces a hair apart (1e-9 mm) in OpenSCAD's
-  output merge when saved as 32-bit numbers, and triangles collapse. Faces that only touch do the
+  output merge when saved as 32-bit numbers, and their edges break. Faces that only touch do the
   same: make a cutter poke through by `eps = 0.01` on each open side, and make bodies that join
-  overlap by `eps`. The kit tests every part as binary STL.
+  overlap by `eps`. The kit tests every part as binary STL. A sliver triangle that only falls flat,
+  where two faces cross at a shallow angle, is left out of the file, as a slicer would.
 - **An unknown name is only a warning,** and the run still writes a wrong shape. The tools run with
   `--hardwarnings`, so every warning fails; don't call OpenSCAD around them.
 - **A name assigned twice keeps its last value everywhere in the scope,** and a value set inside
@@ -85,7 +86,7 @@ meet most:
 - `THIN (measured, under 0.32 mm)`: a spot on the part's mesh that thin, echo or not. The README's
   Printing table gives these measured sizes; never claim a minimum size by hand.
 - `parts X and Y share N mm³`: one part sits inside another; cut a socket or move it clear.
-- `SLOW FOR TESTS` (over 2 s a part) and `SLOW` (over 60 s): make it quicker first.
+- `SLOW FOR TESTS` (over 2 s a part) and `SLOW` (over 10 s): make it quicker first.
 
 ## Hand over: a later session picks up from the files
 

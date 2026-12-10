@@ -317,7 +317,7 @@ class SampleListTest(SharedPage):
         self.set_states({POST: 'ghost'})
         self.at(POST).locator('.eye').click()           # ghost -> hidden, the mouse still on the row
         self.assertEqual(self.states([POST]), ['hidden'])
-        self.assertFalse(self.look(POST)[0], 'just hidden: no see-through peek under the mouse')
+        self.assertFalse(self.look(POST)[0], 'hidden a moment ago: no see-through peek under the mouse')
         self.at(PLATE).hover()
         self.at(POST).hover()                            # back on its row: now it peeks
         self.assertEqual(self.look(POST), [True, True, 0.4, 0.3])

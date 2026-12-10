@@ -98,6 +98,9 @@ noted, with BOSL2 2.0.791, from the command line:
 - Unknown module, missing include and unknown variable: warning, file written, exit 0. With
   `--hardwarnings`: exit 1, no file. Failed `assert()`: exit 1, no file. An empty top-level result:
   exit 1. Rules SCAD-9, SCAD-10 and SCAD-13.
+- OpenSCAD crashed (signal 11) once in about 300 parameter-test trials, each rendering every part.
+  The same call then passed six times out of six, and 1250 more runs of those calls, alone and ten at
+  a time, never crashed. So the kit tries a crashed render once more. Rule SCAD-10.
 - Echo prints 6 significant digits (`0.1234567` shows as `0.123457`). Rule SCAD-15.
 - `--summary all --summary-file -` gives JSON with bounding box, facets and `simple`. Two cubes
   touching along one edge: old backend warned the mesh may not be a clean solid and reported

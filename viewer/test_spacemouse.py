@@ -48,7 +48,7 @@ RESET = r'''() => {
 # A 3D mouse that drifts, the way the library drives the page, and a check of where the view must be.
 # kind: pan (moves sideways), turn (turns about MIDDLE) or zoom.
 # Each frame it sends the view it read at the start, taken k steps on, and the size it read, scaled.
-# It notes the last change the viewer made: a look (fit, cube, keys) at its end, or the view just
+# It notes the last change the viewer made: a look (fit, cube, keys) at its end, or the view right
 # after a wheel, pointer or checkbox event. A step sent while a look runs is overwritten by it.
 HARNESS = r'''() => {
   const v = viewer.view, nav = viewer.nav, V = T.V, M = T.M, Q = v.camera.quaternion.constructor, Z = new V(0, 0, 1);

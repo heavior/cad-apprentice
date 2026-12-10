@@ -339,6 +339,17 @@ class TrialHelpers(unittest.TestCase):
         self.assertEqual(got['h high, the rest low'], dict(h=3, w=10, c=0.1))
         self.assertEqual(got['w low, the rest high'], dict(h=3, w=10, c=0.5))
 
+    def test_corners_with_two_parameters_have_no_repeats(self):
+        # "a high, the rest low" is the same set as "b low, the rest high": rendered once, not twice.
+        got = scad_trials.corners([dict(name='a', grid=[1, 2, 3]), dict(name='b', grid=[10, 20])])
+        self.assertEqual(sorted(sorted(dict(s).items()) for _n, s, _w in got), [[('a', 1), ('b', 20)], [('a', 3), ('b', 10)]])
+
+    def test_thin_is_the_openscad_one_after_scad(self):
+        # fusion/lib/cad_apprentice has a thin.py too; importing scad must not put it first.
+        import importlib, scad  # noqa: F401
+        import thin
+        self.assertTrue(hasattr(importlib.reload(thin), 'measure'), thin.__file__)
+
     def test_random_values_off_the_slider_steps(self):
         import random
         rng = random.Random(3)
@@ -396,7 +407,7 @@ class Crash(Folder):
         def run(args, **kw):
             calls.append(args)
             return mock.Mock(returncode=codes[len(calls) - 1], stdout='', stderr='')
-        return calls, mock.patch.object(scad.subprocess, 'run', run), mock.patch.multiple(
+        return calls, mock.patch.object(scad, 'call', run), mock.patch.multiple(
             scad, binary=lambda: 'openscad', manifold=lambda: False)
 
     def test_one_crash_is_retried_and_noted(self):
@@ -420,6 +431,40 @@ class Crash(Folder):
         with a, b:
             scad.run(self.write('d.scad', 'cube(1);'), os.path.join(self.dir, 'd.echo'))
         self.assertEqual(len(calls), 1)
+
+
+class NoCrashPython(Folder):
+    # Apple's own python3 is killed (EXC_GUARD, with a crash report) when it takes its crash ports.
+    def test_apple_pythons_are_known(self):
+        import nocrash
+        for p in ('/usr/bin/python3', '/Library/Developer/CommandLineTools/usr/bin/python3',
+                  '/Applications/Xcode.app/Contents/Developer/usr/bin/python3'):
+            self.assertTrue(nocrash.apple_python(p), p)
+        self.assertFalse(nocrash.apple_python('/opt/homebrew/bin/python3'))
+
+    def test_wrapper_never_runs_under_apple_python(self):
+        from unittest import mock
+        import nocrash
+        brew = self.write('bin/python3', '#!/bin/sh\n')
+        os.chmod(brew, 0o755)
+        del scad._WRAPPER[:]
+        try:
+            with mock.patch.object(nocrash, 'apple_python', lambda exe=None: exe is None), \
+                    mock.patch.dict(os.environ, {'PATH': os.path.dirname(brew)}):
+                self.assertEqual(scad.wrapper_python(), brew)
+            del scad._WRAPPER[:]
+            with mock.patch.object(nocrash, 'apple_python', lambda exe=None: True):
+                self.assertIsNone(scad.wrapper_python())
+        finally:
+            del scad._WRAPPER[:]
+
+    @unittest.skipUnless(os.path.exists('/usr/bin/python3') and os.uname().sysname == 'Darwin', 'Mac only')
+    def test_under_apple_python_it_runs_the_program_as_it_is(self):
+        import subprocess
+        p = subprocess.run(['/usr/bin/python3', '-I', scad.NOCRASH, '/bin/sh', '-c', 'exit 4'],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 4)
+        self.assertIn("Apple's own python3", p.stderr)
 
 
 class Pictures(Folder):
@@ -525,14 +570,26 @@ class Mesh(Folder):
             f.write('endsolid t\n')
         return p
 
-    def test_points_that_merge_in_binary_stl(self):
-        # 1e-9 mm apart: fine in ASCII and to the rounding check, broken once a slicer reads 32 bits.
-        r = mesh.check(self.write_ascii(self.sliver_tetra(1e-9)))
+    def test_slivers_that_collapse_in_binary_stl_are_dropped(self):
+        # 1e-9 mm apart: two sliver triangles fall flat at 32 bits, and the faces left still close,
+        # so the part passes and the binary file leaves the slivers out.
+        p = self.write_ascii(self.sliver_tetra(1e-9))
+        r = mesh.check(p)
         self.assertEqual((r['open_edges'], r['same_way_edges']), (0, 0))
-        self.assertEqual(r['binary_flat'], 2)
+        self.assertEqual((r['binary_flat'], r['binary_broken']), (2, 0))
+        self.assertEqual(r['problems'], [])
+        self.assertEqual(mesh.to_binary(p), 1)
+        self.assertEqual(len(mesh.stl_check.read(p)), 6)
+        r = mesh.check(p)
+        self.assertEqual((r['binary_flat'], r['binary_broken'], r['problems']), (0, 0, []))
+
+    def test_faces_a_hair_apart_break_in_binary_stl(self):
+        # Two boxes 3e-5 mm apart, 1 m up: apart in ASCII and to the rounding check, but at 32 bits (a step
+        # of 6e-5 there) the top of one and the bottom of the other land on the same points.
+        r = mesh.check(self.write_ascii(cube_triangles(z0=1000) + cube_triangles(z0=1010 + 3e-5)), pieces=2)
+        self.assertEqual((r['open_edges'], r['same_way_edges']), (0, 0))
+        self.assertGreater(r['binary_broken'], 0)
         self.assertTrue(any(x.startswith('as binary STL') and 'eps' in x for x in r['problems']), r['problems'])
-        r = mesh.check(write_stl(os.path.join(self.dir, 'b.stl'), self.sliver_tetra(1e-9)))
-        self.assertTrue(any(x.startswith('as binary STL') for x in r['problems']), r['problems'])
 
     def test_points_far_enough_apart_for_binary_stl(self):
         r = mesh.check(self.write_ascii(self.sliver_tetra(0.01)))

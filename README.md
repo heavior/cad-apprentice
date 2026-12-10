@@ -67,8 +67,8 @@ agent's rules start at [rules.md](rules.md), the index.
 
 ## How to start
 
-You need Autodesk Fusion and an AI coding agent that can run commands: Claude Code, Codex or
-another.
+You need Autodesk Fusion or OpenSCAD, and an AI coding agent that can run commands: Claude Code,
+Codex or another.
 
 The skill was tested on a Mac only. The logic should work anywhere, so you can ask your agent to
 tune it for Windows. If you do, please consider contributing back ([Contributing](#contributing)).
@@ -79,7 +79,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 1. **Set up the skill, once.**
 
    **Claude Code:** install the skill as a plugin, straight from this GitHub repository. Claude
-   Code then uses it for every CAD and Fusion 360 task, so you don't need to change your guidelines.
+   Code then uses it for every CAD task in Fusion 360 or OpenSCAD, so you don't need to change your guidelines.
 
    ```bash
    claude plugin marketplace add heavior/cad-apprentice
@@ -198,6 +198,12 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    The agent takes them in a new tab that links to your design, so your saved design isn't
    touched, and crops them tight.
 
+**In OpenSCAD** the steps are the same, with OpenSCAD in place of Fusion 360 in the prompts: "Set
+up cad-apprentice for OpenSCAD and check that it works", then "Now create the OpenSCAD design for
+me." Nothing is installed inside OpenSCAD; setup checks OpenSCAD and BOSL2. The design is one
+`.scad` file that you can tune in OpenSCAD's Customizer or publish on a Customize page. In Claude
+Code the skill is `/cad-apprentice:openscad`. Details: [openscad/README.md](openscad/README.md).
+
 ## Demo: Golden Gate bridge
 
 ![The suspension bridge: the whole bridge, one tower, the road, the hangers and cable bands, and the deck from below](demos/suspension-bridge/pictures/gallery/suspension_bridge.png)
@@ -255,7 +261,7 @@ waiting for a person's verdict. Notes are in the
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file for a Customize site; rules SCAD-1–31 | [openscad/](openscad/README.md) |
-| Skill files | tell the agent to use the kit for every CAD and Fusion 360 task: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
+| Skill files | tell the agent to use the kit for every CAD task in Fusion 360 or OpenSCAD: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Design rules server | the Fusion and 3D printing rules for agents that don't have the kit installed, over MCP, read-only; optional. The OpenSCAD rules aren't on it yet: they come with the kit | [mcp.json](mcp.json) |
 
 Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
@@ -314,8 +320,9 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 - **Big updates are slow.** Editing most steps of a big design in place takes longer than a
   rebuild. Use `clean` mode for those iterations.
 - **Tested on a Mac only.** Nothing here was run on Windows yet.
-- **OpenSCAD: colors are checked at one set of values.** The parameter test renders whole parts, so
-  colors that add up to the part and don't overlap are checked only at the round's values.
+- **OpenSCAD: colors and part overlaps are checked at one set of values.** The parameter test
+  renders each part alone, so colors that add up to the part, colors that overlap and parts that
+  dig into each other are checked only at the round's values.
 
 ## Testing your design
 
@@ -340,6 +347,10 @@ stage that fails, so a broken design shows up in a few trials, not at the end of
 4. **Random sets,** when you ask: each run picks a random value for every parameter at once. This
    finds mixes the other stages never try. The agent offers it once the first three pass.
 
+In OpenSCAD the test has the same stages. Its extremes also put each parameter at one end with the
+rest at the other, and a `night` run adds 200 random sets
+([openscad/README.md](openscad/README.md#the-parameter-test)).
+
 A full test can take a while. Ask your agent to run it, so it can find what breaks and improve the
 design:
 
@@ -362,8 +373,8 @@ The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exception 
 design rules server, only if you connect it. Your agent runs everything below on your Mac, and
 only for the design you asked for.
 
-**Prerequisites:** a Mac, Autodesk Fusion, `git`, `python3`, and an AI coding agent that can run
-commands: Claude Code, Codex or another. Pillow for `python3`, only to crop pictures
+**Prerequisites:** a Mac, Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
+it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, only to crop pictures
 (`python3 -m pip install Pillow`). Bambu Studio, only for the 3D print project. What the agent
 sets up: [SETUP.md](SETUP.md).
 
@@ -376,6 +387,9 @@ your agent uses its own.
   updates it on its own.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
+- For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
+  for each round and the parameter test, `project_doc.py`, `scad_pictures.py` and `scad_bundle.py`.
+  They call OpenSCAD from the command line; nothing is installed inside it.
 - `osascript`, to bring Fusion to the front when a run needs it there.
 - `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
   `open` to open its page.
@@ -393,7 +407,7 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion, written at setup; `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
-| your project folder | the build script, pictures, STLs and the 3MF project; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
+| your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
 | `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
 | `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
 | the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |

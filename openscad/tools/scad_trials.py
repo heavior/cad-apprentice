@@ -309,7 +309,8 @@ def corners(params):
     for p in params:
         for end, rest, word in ((-1, 0, 'high'), (0, -1, 'low')):
             s = [(q['name'], q['grid'][end] if q is p else q['grid'][rest]) for q in params]
-            out.append((p['name'], s, '%s %s, the rest %s' % (p['name'], word, 'low' if word == 'high' else 'high')))
+            if s not in [o[1] for o in out]:  # with two parameters, "a high" is "b low"
+                out.append((p['name'], s, '%s %s, the rest %s' % (p['name'], word, 'low' if word == 'high' else 'high')))
     return out
 
 

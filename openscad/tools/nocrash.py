@@ -1,6 +1,6 @@
 """Run a program so that, if it crashes, the Mac's "quit unexpectedly" box never pops up.
 
-    python3 nocrash.py /path/to/openscad args...
+    python3 nocrash.py /path/to/openscad args...      (a python3 from python.org or Homebrew, not Apple's)
 
 Why: OpenSCAD on the Mac sometimes crashes as it starts (a segfault in localeconv_l: its locale setup
 races a Qt thread that checks the app's code signature; seen 6 times on 2026-12-10). scad.py already
@@ -19,6 +19,11 @@ reported as usual, and this can never hang it.
 
 Exit code: the program's own; 128 + the signal when the program died of one (as a shell reports it),
 with one line on stderr. On anything but a Mac, or if the port can't be set, it just runs the program.
+
+Run it with a Python from python.org or Homebrew. Apple's own python3 (/usr/bin/python3, from Xcode or
+the Command Line Tools) is a guarded system program: macOS kills it, with a crash report, when it sets
+its crash ports. Under it the wrapper says so and runs the program as it is. scad.py picks a Python
+that isn't Apple's for the wrapper, and runs OpenSCAD without it when it finds none.
 """
 import ctypes, ctypes.util, os, platform, signal, struct, subprocess, sys, threading
 
@@ -26,10 +31,25 @@ EXC_MASK = (1 << 10) | (1 << 13)          # EXC_MASK_CRASH | EXC_MASK_CORPSE_NOT
 BEHAVIOR = 1 | 0x80000000                # EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES
 RAISE_ID = 2405                          # mach_exception_raise; the reply's id is this + 100
 
+# Apple's own Pythons (/usr/bin/python3 is Xcode's or the Command Line Tools') are guarded system programs:
+# the kernel kills one that sets its crash ports (EXC_GUARD), and that leaves a crash report. Never try there.
+APPLE = ('/usr/bin/', '/System/', '/Library/Developer/CommandLineTools/')
+
+
+def apple_python(exe=None):
+    """True for Apple's own python3: this one, or the program at exe (judged by its real path alone)."""
+    paths = [os.path.realpath(exe)] if exe else [os.path.realpath(sys.executable or ''), sys.base_prefix]
+    return any(x.startswith(APPLE) or '.app/Contents/Developer/' in x for x in paths if x)
+
 
 def _take_crashes():
     # Point this task's crash ports at a port of our own and answer on it in a thread. False if not possible.
     if sys.platform != 'darwin':
+        return False
+    if apple_python():
+        sys.stderr.write("nocrash: Apple's own python3 can't hold crashes back; running %s as it is. Run nocrash.py "
+                         "with another Python (one from python.org or Homebrew)\n"
+                         % os.path.basename(sys.argv[1] if len(sys.argv) > 1 else 'the program'))
         return False
     try:
         lib = ctypes.CDLL(ctypes.util.find_library('System'))
@@ -68,7 +88,7 @@ def _take_crashes():
 def main(argv):
     if not argv:
         raise SystemExit('usage: nocrash.py program [args...]')
-    _take_crashes()
+    held = _take_crashes()
     p = subprocess.Popen(argv)
     # Ctrl-C and a plain kill reach this process; pass them on so the program never runs on alone.
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -76,8 +96,8 @@ def main(argv):
     code = p.wait()
     if code < 0:
         name = signal.Signals(-code).name if -code in signal.valid_signals() else str(-code)
-        sys.stderr.write('nocrash: %s died of %s; the Mac crash box was held back\n'
-                         % (os.path.basename(argv[0]), name))
+        sys.stderr.write('nocrash: %s died of %s%s\n' % (os.path.basename(argv[0]), name,
+                                                        '; the Mac crash box was held back' if held else ''))
         return 128 - code
     return code
 

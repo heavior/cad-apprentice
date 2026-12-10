@@ -16,7 +16,8 @@ SELECTORS = ('part', 'parts', 'colors', 'pieces', '$color_only', '$part_only')
 TIMEOUT = 600  # seconds one render may take before it counts as failed; every tool's default
 
 # The Fusion side's range checks are plain Python; both sides use the same ones.
-sys.path.insert(0, os.path.join(KIT, 'fusion', 'lib', 'cad_apprentice'))
+# Appended, not put first: that folder has a thin.py of its own, and openscad/tools/thin.py must win.
+sys.path.append(os.path.join(KIT, 'fusion', 'lib', 'cad_apprentice'))
 import ranges  # noqa: E402
 
 
@@ -35,15 +36,37 @@ def binary():
     raise SystemExit('OpenSCAD not found. Install it (skills/cad-apprentice-setup) or set OPENSCAD=/path/to/openscad')
 
 
+_WRAPPER = []
+
+
+def wrapper_python():
+    """A Python that can run nocrash.py: this one, unless it is Apple's own, else a python3 on PATH that
+    isn't. None if there is none (OpenSCAD then runs as it is, and a crash puts up the Mac's box)."""
+    if not _WRAPPER:
+        import nocrash
+        found = None if nocrash.apple_python() else sys.executable
+        for name in () if found else ('python3', 'python3.13', 'python3.12', 'python3.11', 'python3.10'):
+            for d in os.environ.get('PATH', '').split(os.pathsep):
+                exe = os.path.join(d, name)
+                if os.access(exe, os.X_OK) and not nocrash.apple_python(exe):
+                    found = exe
+                    break
+            if found:
+                break
+        _WRAPPER.append(found)
+    return _WRAPPER[0]
+
+
 def call(args, timeout=None, cwd=None):
     """Run OpenSCAD (args[0] is binary()) and capture what it prints, like subprocess.run.
 
-    On a Mac it runs inside nocrash.py, so a crash never puts up macOS's "quit unexpectedly" box; the
-    return code is still minus the signal, as subprocess.run gives it. On a timeout or Ctrl-C both
+    On a Mac it runs inside nocrash.py (under wrapper_python(), never Apple's own python3), so a crash
+    never puts up macOS's "quit unexpectedly" box; the return code is still minus the signal, as
+    subprocess.run gives it. On a timeout or Ctrl-C both
     processes are stopped (they get a process group of their own) and the error is raised again.
     """
-    wrapped = sys.platform == 'darwin' and os.path.exists(NOCRASH)
-    full = [sys.executable, '-I', NOCRASH] + list(args) if wrapped else list(args)
+    wrapped = sys.platform == 'darwin' and os.path.exists(NOCRASH) and wrapper_python()
+    full = [wrapper_python(), '-I', NOCRASH] + list(args) if wrapped else list(args)
     p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
                          start_new_session=True)
     try:
