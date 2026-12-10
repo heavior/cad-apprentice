@@ -25,7 +25,7 @@ onmessage = async (e) => {
     const buffers = [];
     const tree = (r.root.children ?? []).map((n) => build(n, null, r, file, buffers)).filter(Boolean);
     if (!buffers.length) throw new Error('no shapes in the file');
-    postMessage({ tree, board: file.board }, buffers);
+    postMessage({ tree }, buffers);
   } catch (err) {
     postMessage({ error: err?.message ?? String(err) });
   }
@@ -115,8 +115,6 @@ function readFile(text) {
   };
 
   return {
-    // KiCad wrote the file: a board, its parts named for their footprints (the header's FILE_NAME).
-    board: /FILE_NAME\s*\([^;]*kicad/i.test(text.slice(0, 4000)),
     // A sub-assembly the library gave as one part: its meshes (indexes) dealt out to the parts
     // placed in it, as a tree shaped like the library's, or null when the solids don't match.
     split(product, meshes, faceCount) {

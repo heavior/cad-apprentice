@@ -1174,29 +1174,30 @@ class CadTreeTest(Base):
 
 
 class BoardFileTest(Base):
-    """A board's file (KiCad wrote it) is grouped to read, even where a footprint has parts of its
-    own; the same file from another program keeps its tree as it is."""
+    """A file whose parts are named like a board's (R10, U1) is listed as a board, even where a
+    footprint has parts of its own, whichever program wrote it. The same file with its copies named
+    as a CAD program names them ("R10:1") keeps its tree, in the file's order."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        kicad = make_sample.sample_kicad_board()
-        (cls.shared.dir / 'kicad.step').write_text(kicad)
-        (cls.shared.dir / 'plain.step').write_text(kicad.replace('KiCad electronic assembly', 'Some CAD program'))
+        (cls.shared.dir / 'a.step').write_text(make_sample.sample_module_board())
+        (cls.shared.dir / 'b.step').write_text(make_sample.sample_module_board(cad_names=True))
         (cls.shared.dir / 'view.json').write_text(json.dumps({'title': 'Boards', 'parts': [
-            {'name': 'KiCad', 'step': 'kicad.step'}, {'name': 'Plain', 'step': 'plain.step', 'at': [50, 0, 0]}]}))
+            {'name': 'First', 'step': 'a.step'}, {'name': 'Second', 'step': 'b.step', 'at': [50, 0, 0]}]}))
 
-    def test_board_list_or_cad_tree_by_who_wrote_it(self):
+    def test_board_list_by_part_names(self):
         self.open()
-        self.until('() => viewer.parts.leaves.has("KiCad / PCB") && viewer.parts.leaves.has("Plain / PCB")')
-        self.unfold('KiCad')
-        self.unfold('Plain')
+        self.until('() => viewer.parts.leaves.has("First / PCB") && viewer.parts.leaves.has("Second / PCB:1")')
+        self.unfold('First')
         self.unfold('R_0603')
+        self.unfold('Second')
         self.assertEqual([r['name'] for r in self.rows()],
-                         ['KiCad (6)', 'Logo', 'PCB', 'R_0603 (2)', 'R2', 'R10', 'U1 · ESP32_module (2)', 'Chip', 'Shield',
-                          'Plain (6)', 'PCB', 'R10', 'R2', 'U1 (2)', 'Chip', 'Shield', 'Logo'],
-                         'KiCad: sorted, R2 before R10, a label is no name, the empty footprint left out')
-        self.assertNear(self.ev(WORLD_BOX, 'KiCad / U1 · ESP32_module / Shield'), [6, 11, 1, 14, 19, 2], 1e-4)
+                         ['First (6)', 'Logo', 'PCB', 'R_0603 (2)', 'R2', 'R10', 'U1 · ESP32_module (2)', 'Chip', 'Shield',
+                          'Second (6)', 'PCB:1', 'R10:1', 'R2:1', 'U1:1 (2)', 'Chip', 'Shield', 'Logo'],
+                         'a board: sorted, R2 before R10, a label is no name, the empty footprint left out; '
+                         'CAD names: the tree in the file\'s order')
+        self.assertNear(self.ev(WORLD_BOX, 'First / U1 · ESP32_module / Shield'), [6, 11, 1, 14, 19, 2], 1e-4)
 
 
 class StepChangesTest(Base):

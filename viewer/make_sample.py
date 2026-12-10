@@ -145,10 +145,10 @@ def sample_board():
               ('R3', 'R_0603', (24, 20, 0)), ('D1', 'LED_5050', (32, 15, 0))]
     return step_assembly('sample board', products, placed)
 
-def sample_kicad_board():
-    """A board as KiCad writes it: the header names KiCad, one footprint is a module with parts of
-    its own, refs that sort wrong as text (R10 before R2), a placement with a label for a name, and a
-    footprint with nothing in it."""
+def sample_module_board(cad_names=False):
+    """A board as a board program writes it: parts named like R10 and U1, one footprint a module with
+    parts of its own, refs that sort wrong as text (R10 before R2), a placement with a label for a
+    name, and a footprint with nothing in it."""
     GREEN, BLACK, TIN, WHITE = (0.1, 0.4, 0.2), (0.1, 0.1, 0.1), (0.8, 0.8, 0.8), (0.95, 0.95, 0.9)
     products = {
         'PCB': [(0, 0, -1.6, 40, 30, 0, GREEN)],
@@ -161,7 +161,9 @@ def sample_kicad_board():
     }
     placed = [('PCB', 'PCB', (0, 0, 0)), ('R10', 'R_0603', (24, 10, 0)), ('R2', 'R_0603', (24, 20, 0)),
               ('U1', 'ESP32_module', (10, 15, 0)), ('=>[0:1:1:7]', 'Logo', (32, 25, 0)), ('TP1', 'TestPoint', (5, 5, 0))]
-    return step_assembly('module board', products, placed, program='KiCad electronic assembly')
+    if cad_names:                    # the same board, its copies named as a CAD program names them
+        placed = [(r if r.startswith('=>') else r + ':1', p, at) for r, p, at in placed]
+    return step_assembly('module board', products, placed)
 
 def sample_machine():
     """An assembly as a CAD program exports it: sub-assemblies, a part placed twice under the names

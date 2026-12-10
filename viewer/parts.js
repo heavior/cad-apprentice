@@ -56,14 +56,23 @@ function readStep(url) {
 }
 
 // A STEP file's tree as parts. A CAD program's file keeps its tree as the program has it, in its
-// order, each part under its own name ("Wheel:1"). A board's file, or any flat
-// file, has no tree to follow, so it is grouped to read: parts placed more than once (R1, R2…) in a
-// folded group named for their model, the rest named "U1 · SOIC-8", sorted by name. A footprint
-// with parts of its own keeps them under it.
-function stepParts(nodes, color, board) {
+// order, each part under its own name ("Wheel:1"). A board's file, or any flat file, has no tree
+// to follow, so it is grouped to read: parts placed more than once (R1, R2…) in a folded group
+// named for their model, the rest named "U1 · SOIC-8", sorted by name. A footprint with parts of
+// its own keeps them under it.
+function stepParts(nodes, color) {
   while (nodes.length === 1 && nodes[0].children && !nodes[0].ref) nodes = nodes[0].children;   // the file's top assembly is the part itself
   nodes = nodes.map(placement);
-  return board || !nodes.some((n) => n.children) ? boardList(nodes, color) : cadTree(nodes, color);
+  return isBoard(nodes) || !nodes.some((n) => n.children) ? boardList(nodes, color) : cadTree(nodes, color);
+}
+
+// A board, whichever program wrote it: at least two of its parts, and at least half of the named
+// ones, are named like a board's parts (R12, U1, J3, TP1). A CAD program names its copies "Wheel:1".
+const PART_REF = /^[A-Z]{1,3}\d+$/;
+function isBoard(nodes) {
+  const refs = nodes.filter(named).map((n) => n.ref);
+  const hits = refs.filter((r) => PART_REF.test(r)).length;
+  return hits >= 2 && hits * 2 >= refs.length;
 }
 
 // A placement and the unnamed wrappers under it, as one part; "=>[0:1:1:23]" is a label, not a name.
@@ -152,7 +161,7 @@ export class Parts {
           if (f?.tree) {           // read: a group of its parts, folded the first time
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
-            const node = { path, name, children: walk(stepParts(f.tree, color, f.board), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
@@ -196,7 +205,7 @@ export class Parts {
     for (const leaf of this.leaves.values()) if (leaf.path === path) leaf.loading = 'reading STEP…';
     this.draw();
     try {
-      ({ tree: f.tree, board: f.board } = await readStep(`project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`));
+      ({ tree: f.tree } = await readStep(`project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`));
       f.v = v;
       f.error = null;
     } catch (e) {

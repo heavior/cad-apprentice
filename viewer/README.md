@@ -152,6 +152,8 @@ Inside, the parts follow the file:
 - **A flat file,** as a board's is, has no tree to follow, so it's grouped to read: each part named
   by its reference, such as `U1 · SOIC-8`, sorted by it, and parts placed more than once (R1, R2,
   R3…) in a folded group named for their model.
+- **A file whose parts are named like a board's** (R12, U1, J3: at least two of them, and at least
+  half of the named parts) is grouped the same way, even when a module on it has parts of its own.
 
 The page reads the file itself, in the background, with
 [occt-import-js](https://github.com/kovacsv/occt-import-js) (`occt/`, below). The file stays one
