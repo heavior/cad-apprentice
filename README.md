@@ -10,7 +10,7 @@ ready for a Customize page on MakerWorld or Thingiverse: see [openscad/README.md
 It is a skill for AI agents, with a Python library and a set of rules, listed in [What's in it](#whats-in-it). The
 agent's rules start at [rules.md](rules.md), the index.
 
-**Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What's in it](#whats-in-it) ·
+**Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported steps](#supported-steps) · [Known limits](#known-limits) ·
 [Testing your design](#testing-your-design) ·
 [Prerequisites, permissions and data](#prerequisites-permissions-and-data) · [Uninstall](#uninstall) ·
@@ -233,6 +233,68 @@ waiting for a person's verdict. Notes are in the
 | Agent's working time | about 65 min (one fresh agent with only the skill) |
 | Design | one `.scad` file, BOSL2; 3 parts (towers, deck, cables), 5 favorites, 23 hidden shares |
 | Round | about 30 s for lint, parts, thin check, view and pictures; the `night` parameter test passes all 375 trials in about 21 min (both on a busy Mac) |
+
+## What the skill gains you in OpenSCAD (measured)
+
+We tested the OpenSCAD skill against no skill on two jobs: a desk-edge cable clip (one part, 5 sliders) and
+a suspension bridge (towers, deck and cables as separate parts, 5 sliders). Each job was built
+3 times with the skill and 3 times without, by fresh agents on the same model with the same request.
+Then a fresh session with no memory of the build picked up each design: it answered 3 questions
+from the files alone, then made a change. A hidden check, written before the builds, rendered every
+result at 43 sets of values. A blind judge scored each same-task pair without knowing which was which.
+Most runs went in same-task pairs on one shared computer, and its load changed a lot, so a
+single time is rough; look at the ranges.
+
+### Build time and tool calls (mean of 3 builds)
+
+| | Clip, skill | Clip, no skill | Bridge, skill | Bridge, no skill |
+|---|---|---|---|---|
+| Build time | 18 min (6–27) | **9 min** (7–10) | **48 min** (42–54) | 59 min (30–107) |
+| Tool calls | 62 | **25** | 117 | 112 |
+| README and decisions written | 3 of 3 | 0 of 3 | 3 of 3 | 0 of 3 |
+
+The skill costs time on a small part: a clip took about twice as long. The extra time goes into
+design reasoning, the kit's checks and the write-up. On the bridge the times are close: the skill
+builds were steadier (42–54 min), and the no-skill builds ranged from 30 to 107 min.
+
+### Picking the design up later
+
+| | With the skill | Without |
+|---|---|---|
+| Answers found in the files (of 18) | **17** | 8 |
+| Pick-up time, mean of 6 | **11 min** | 21 min |
+| Build + pick-up, clip | 31 min | **27 min** |
+| Build + pick-up, bridge | **58 min** | 82 min |
+
+Without the skill, a new session had to rebuild the reasons from the code, and often couldn't.
+With it, the reasons, the limits and what is untested sat in `README.md` and `decisions.md`.
+
+### Quality
+
+| | Skill | No skill |
+|---|---|---|
+| Blind judge wins | **6 of 6** | 0 of 6 |
+| Judge score, clip (of 100) | 84 | 79 |
+| Judge score, bridge (of 100) | **83** | 65 |
+| Failed renders in the hidden check | 0 | 0 |
+| Bridge renders with zero-area triangles (of 387) | 18 | 16 |
+| Slowest bridge part at the defaults | **0.3–0.6 s** | 0.5–2.7 s |
+| Parts that clash (deeper than 0.05 mm) | 0 | 0 |
+
+- **Bridges:** the skill builds won each pair by 16–22 points, mostly on docs, thin walls and
+  being ready to pick up. Two no-skill bridges looked a little closer to the reference.
+- **Clips:** the skill builds won on the docs. Without the docs score the parts were even, and in
+  one pair the judge would print the no-skill clip first, for its better-sized snap.
+- **Faults the pick-up sessions found in the originals:** without the skill, 5 of 6 designs had a
+  hidden fault inside the slider ranges (asserts failing, broken meshes at random mixes). With the
+  skill, 3 of 6 had a smaller one (a wrong number in the notes, one failing assert, a claim of no
+  shared space that was off by a 0.01 mm film).
+- **Not clean either way:** one skill bridge passed its own check but showed zero-area triangles
+  in the deck at 18 of 30 random mixes in the hidden check.
+
+**In short:** for a small one-off part, skip the skill if speed matters. For a multi-part model, or
+anything you or another session will come back to, the skill costs about the same build time and
+roughly halves the time to pick the design up later.
 
 ## Demo: LEGO® train bridge
 
