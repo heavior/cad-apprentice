@@ -56,7 +56,7 @@ function readStep(url) {
 }
 
 // A STEP file's tree as parts. A CAD program's file keeps its tree as the program has it, in its
-// order, each part under its own name ("Wheel:1"). A board's file (KiCad wrote it), or any flat
+// order, each part under its own name ("Wheel:1"). A board's file, or any flat
 // file, has no tree to follow, so it is grouped to read: parts placed more than once (R1, R2…) in a
 // folded group named for their model, the rest named "U1 · SOIC-8", sorted by name. A footprint
 // with parts of its own keeps them under it.

@@ -1561,7 +1561,7 @@ class Builder:
         return self.step(key, name, make, update, spec=(operation, target, tools, body_name, keep_tools, spec), uses=uses,
                          fixed=(('operation', operation),))
 
-    # A STEP file (a bought part, a circuit board from KiCad) as a component of its own inside the
+    # A STEP file (a bought part, a circuit board) as a component of its own inside the
     # current one, named name, where the file puts it. Place it with a joint, like any part. A file
     # that changes on disk is imported again: the old copy and the steps built on it are replaced.
     # The file is read in a tab of its own, closed again, and every body comes over with its color,

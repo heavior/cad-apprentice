@@ -131,7 +131,7 @@ with its colors as children when it has more than one (`openscad/README.md`).
 - `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
   `"turn": [x, y, z]` in degrees. It turns about the origin, about x, then y, then z, and then
   moves by `at`. A group's move carries its parts, and a part's own comes on top. Use them when a
-  file sits away from the others, as a board from KiCad does (below).
+  file sits away from the others, as a file from another program often does.
 - `hidden: true` starts a part, or a whole group, hidden.
 - `params` (optional) are the design's key values. The page doesn't show them; each note carries
   them, so you know which version the person drew on.
@@ -158,20 +158,6 @@ The page reads the file itself, in the background, with
 row with "reading STEP…" until it's read. That takes a while: a 200-part board took about 8 s, a
 950-part board about 15 s (on an M1 Max, in Node). A file that changes is read again; until
 then the old parts stay. Moving a part with `at` or `turn` reads nothing again.
-
-**Boards from KiCad.** KiCad puts the board at its place on the drawing sheet, often 100 mm or
-more from the origin. Either export from the board's own origin:
-
-```bash
-kicad-cli pcb export step --subst-models --drill-origin -o board.step board.kicad_pcb
-```
-
-(`--grid-origin` or `--user-origin 25x25mm` work too), or move it in `view.json` with `at`.
-`--subst-models` swaps in a STEP model for each footprint that only has a VRML one. KiCad 9.0.3
-was used for the tests. KiCad's STEP export puts z = 0 at the board's bottom side, and its top at
-the board's thickness, so a board sitting on a part 6 mm high needs `"at": [x, y, 6]`. To put the
-board's top at z = 0 instead, move it by `[0, 0, -thickness]`. Export the STEP again whenever the `.kicad_pcb` is newer
-than it, or the viewer shows parts the board no longer has.
 
 When `view.json` goes wrong while the server runs, the page shows why, and so does
 `GET /scene.json`. The page waits until
