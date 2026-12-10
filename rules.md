@@ -30,9 +30,9 @@ When two rules pull apart, the one higher in this list wins.
    BASIC-7).
 4. **The person sees the design before any print file.** No STL, `.3mf` or commit until they say it's
    right (rules BASIC-5, BAMBU-2).
-5. **Speed.** In Fusion, the time limits and the cheap checks first (rules FUSION-1–8); in OpenSCAD,
-   the render time (rule SCAD-13). Speed makes a
-   check cheaper; it never drops one, so rules 6–8 still hold.
+5. **Speed.** A step over its limit is fixed at once: in Fusion the 2 s time limit, in OpenSCAD a part
+   over 10 s. Tuning under those limits waits for the parameter test (rules FUSION-1–8, SCAD-13).
+   Speed makes a check cheaper; it never drops one, so rules 6–8 still hold.
 6. **Never guess a tolerance** (rule DESIGN-13).
 7. **Ranges tested before a design is called done** (rule TEST-4).
 8. **A clean audit by a fresh agent before publishing** ([rules/audit.md](rules/audit.md)).

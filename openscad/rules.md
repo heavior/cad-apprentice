@@ -119,8 +119,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     of sets in `check` (more with more parameters) and 200 more in `night`; the round says SLOW FOR
     TESTS over 2 s.
   - Wrap a heavy piece that repeats in `render()`; it is worked out once.
-  - Time the default and the heaviest slider values on every change; the kit logs each part's time
-    and flags a part over 10 s. MakerWorld publishes no time limit. One user's design worked at about
+  - The kit logs each part's time on every run and flags a part over 10 s; the parameter test times
+    the heaviest slider values too. MakerWorld publishes no time limit. One user's design worked at about
     10 s locally and timed out at about 16 s, so a design meant for MakerWorld stays under about 10 s
     at its default (not verified beyond that report).
 - SCAD-14. **A design states its checks with `assert()`.** Write

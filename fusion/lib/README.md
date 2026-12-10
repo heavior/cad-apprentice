@@ -435,8 +435,9 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
    helpers.py. A copy that differs gets a parameter there, not a second version.
 6. **Read the timings.** The log says "done in N s" after every Fusion call that took a second or more,
    and a step over its time limit stops the run. Spend effort on the slowest steps, for example a big
-   sketch that a small change redraws whole. Do it after every run, and change the design where it can
-   be built more simply ([fusion/rules.md § Speed](../rules.md#speed)).
+   sketch that a small change redraws whole. In the build rounds, only a step over its limit needs it;
+   in the parameter test stage, do it after every run, and change the design where it can be built
+   more simply ([fusion/rules.md § Speed](../rules.md#speed)).
    Those timings are for the script's calls. For how long Fusion takes to recompute each feature,
    `adsk.core.Application.get().executeTextCommand('fusion.DumpFeaturesByComputeTime')` returns one line
    per feature: design, feature, seconds, health.

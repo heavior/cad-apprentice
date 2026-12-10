@@ -11,9 +11,14 @@ steps, how a run works and how to read a failed one. To add a step or a helper t
 
 ## Speed
 
-Speed comes early. A slow step costs time on every run after it, and a run that sits for minutes
-looks the same as one that hangs. These rules come before every other Fusion rule and the shared
-ones, except the four above speed in [rules.md § Rules that win](../rules.md#rules-that-win).
+Speed work has two stages. In Fusion a slow step is easy to make, it costs time on every run
+after it, and a run that sits for minutes looks the same as one that hangs. So from the first run,
+the time limit catches a step that is far too slow, and the logs show progress (rules FUSION-1–4,
+FUSION-7, FUSION-8). Under its limit, a step is left alone in the build rounds: show the person the
+result first. Tuning the steps under their limit belongs to the parameter test (rules FUSION-5,
+FUSION-6; stage 3 in rule BASIC-8), where every step runs again in each trial. These rules come
+before every other Fusion rule and the shared ones, except the four above speed in
+[rules.md § Rules that win](../rules.md#rules-that-win).
 
 - FUSION-1. **Every step has a time limit.** The library gives each step 2 s
   (`cad_apprentice.STEP_SECONDS`). A step that goes over stops the run at its next Fusion call, with
@@ -44,11 +49,11 @@ ones, except the four above speed in [rules.md § Rules that win](../rules.md#ru
 - FUSION-4. **A script's own slow work gets a limit too.** A check or an export that isn't a step goes in
   `with cad_apprentice.slow(log, 'what', seconds=N, why='...'):`, which stops the run the same way.
   These seconds don't scale with `step_seconds`.
-- FUSION-5. **The slowest step gets a look on every run.** The log's `slowest step:` line names it with
-  its time and limit. When it took more than half the step limit (1 s by default), look for a faster
-  way as above, even under its limit.
-- FUSION-6. **On every run, look for slow features and make them cheaper.** The log says "done in N s"
-  for each step and Fusion call that took a second or more. After each run, read those lines and name
+- FUSION-5. **In the parameter test stage, the slowest step gets a look.** The log's `slowest step:`
+  line names it with its time and limit on every run. When it took more than half the step limit (1 s
+  by default), look for a faster way as above, even under its limit. In the build rounds, leave it.
+- FUSION-6. **In the parameter test stage, look for slow features and make them cheaper.** The log
+  says "done in N s" for each step and Fusion call that took a second or more. Read those lines and name
   any feature that takes far longer than others like it, or longer than its share of the run. Then
   ask why Fusion works hard on it, and whether the design can give it less to do: a smaller sketch
   (rule FUSION-19), a 3D pattern instead of sketch copies (rule FUSION-32), one symmetric row set to
