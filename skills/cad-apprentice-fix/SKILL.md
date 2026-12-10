@@ -30,7 +30,7 @@ A failure that cost time in a new way goes into `fusion/lib/README.md` § Faster
 
 1. **Read `out/run.log` from the bottom.** Look up the lines above `CHECK FAILED` in
    `openscad/README.md` § When a run fails.
-2. **Read `openscad/rules.md` and `rules/design.md` before you change the design.**
+2. **Look up the rule the log names** in `openscad/rules.md` before you change the design.
 3. **Fix the warning, never hide it.** Every OpenSCAD warning fails a run (rule SCAD-10).
 4. **A run that never starts:** `python3 <kit>/openscad/tools/scad.py` says what is missing; then
    use the cad-apprentice-setup skill.

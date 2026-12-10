@@ -112,6 +112,17 @@ noted, with BOSL2 2.0.791, from the command line:
   Rules SCAD-7 and SCAD-8.
 - BOSL2's local `shapes3d.scad` has `circum=` on `cyl()`. Rule SCAD-19.
 
+Tests run 2026-12-09, same versions, on two cable clips built for the same request:
+
+- `include <BOSL2/std.scad>` alone: 0.21 s. A clip whose outline used BOSL2's region `offset()` and
+  `union()` and an `offset_sweep()`: 10.4 s a part. A clip of the same kind built with OpenSCAD's own
+  `offset()` and `linear_extrude()`: 0.1 s. Rule SCAD-12.
+- The template's parts built with BOSL2 (`cuboid`, `up()`, `right()`): 0.2–0.3 s each. The same
+  parts in plain OpenSCAD: 0.1 s each, with the same meshes. Rule SCAD-22.
+- `--export-format param` evaluates the whole design: 10.6 s on the slow clip. With `part` set to a
+  name the design doesn't have, it built nothing and wrote the same parameter file in 0.2 s. Rule
+  SCAD-3.
+
 Rules from building designs with a person and from the kit's own tools, with no outside source
 beyond those listed for them: SCAD-4 and SCAD-5 (the hidden switches and `in_part()`), SCAD-6 and
 SCAD-8 (the `paint()` module and the color volume check), SCAD-11 (sizes from parameters, the

@@ -5,8 +5,9 @@ These rules apply to every CAD job in OpenSCAD, for any project, on top of the s
 audit). A project README can add facts, but it can't drop a rule here. Each rule's ID is SCAD and a
 number. Where they come from is in [sources/openscad.md](../sources/openscad.md).
 
-**Before you write or change a design, read [README.md](README.md):** the tools, how a round works and
-how to read a failed one. Start a new design from [template/design.scad](template/design.scad).
+**Before a design, read [quick.md](quick.md),** one page: what a file needs for the tools, the traps,
+the tools and the hand-over. These rules are for looking up a rule ID a tool names, and for the
+audit. [template/design.scad](template/design.scad) is a working example.
 
 The kit targets OpenSCAD 2026.10.11 with its fast backend (Manifold, the default in that build) and
 BOSL2, for printing at home and for the Customize pages on MakerWorld and Thingiverse. Where a rule

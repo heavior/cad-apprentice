@@ -223,6 +223,16 @@ class Round(Folder):
             self.assertTrue(os.path.exists(os.path.join(out, f)), f)
         pngs = [f for f in os.listdir(os.path.join(self.dir, 'pictures')) if f.endswith('.png')]
         self.assertTrue(pngs, 'a round shoots pictures')
+        # The part STLs are binary (what slicers use), and the log holds no folder path.
+        stl = os.path.join(self.dir, 'stl')
+        for f in [f for f in os.listdir(stl) if f.endswith('.stl')]:
+            with open(os.path.join(stl, f), 'rb') as fh:
+                data = fh.read()
+            self.assertEqual(len(data), 84 + 50 * int.from_bytes(data[80:84], 'little'), f + ' is not binary STL')
+        with open(os.path.join(out, 'run.log'), encoding='utf8') as fh:
+            text = fh.read()
+        self.assertNotIn(os.path.abspath(self.dir), text)
+        self.assertNotIn(os.path.expanduser('~'), text)
 
     def test_changed_stl_and_random(self):
         p = self.template()

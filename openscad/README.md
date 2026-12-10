@@ -6,8 +6,9 @@ before any render, every part and color to STL, mesh checks, pictures, the viewe
 the parameter test. They are plain Python 3 and call OpenSCAD from the command line, so nothing has
 to be installed inside OpenSCAD.
 
-The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-31). The shared rules in `rules/` hold for
-OpenSCAD too. Start a design from [template/design.scad](template/design.scad).
+Start with [quick.md](quick.md), one page: what a file needs, the traps, the tools, the hand-over.
+The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-31), for looking up; the shared rules in
+`rules/` hold for OpenSCAD too. [template/design.scad](template/design.scad) is a working example.
 
 ## What you need
 
@@ -30,7 +31,7 @@ OpenSCAD too. Start a design from [template/design.scad](template/design.scad).
   README.md        the project document, written by project_doc.py (rules/project-doc.md)
   decisions.md     the person's decisions
   pictures/        written by each round
-  stl/             one STL per part, one per color, and stl/view/ for the viewer
+  stl/             one binary STL per part, one per color, and stl/view/ for the viewer
   view.json        the viewer's parts list
   out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad, the passed versions
   publish/         the one-file copy for a Customize site (scad_bundle.py)
@@ -133,6 +134,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
 | `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear (rule SCAD-7) |
 | `took over its time limit` | Too slow. Rule SCAD-12: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
+| `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-12) |
 | `SLOW: part X takes N s` | Not a failure, but a Customize site may give up. Make it quicker before publishing |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
 

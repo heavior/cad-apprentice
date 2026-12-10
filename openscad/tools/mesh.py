@@ -51,6 +51,30 @@ def bad_edges(path, n=3, digits=5):
     return out
 
 
+def to_binary(path):
+    """Rewrite an STL as binary STL (32-bit numbers, what slicers write). Returns 1 when it rewrote the
+    file, 0 when it was binary already or empty."""
+    import struct
+    with open(path, 'rb') as f:
+        head = f.read(84)
+    size = os.path.getsize(path)
+    if len(head) == 84 and size == 84 + 50 * struct.unpack('<I', head[80:84])[0]:
+        return 0
+    tris = stl_check.read(path)
+    if not tris:
+        return 0
+    out = bytearray(b'binary STL'.ljust(80, b' ') + struct.pack('<I', len(tris)))
+    for a, b, c in tris:
+        u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        l = (n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5 or 1.0
+        out += struct.pack('<12fH', n[0] / l, n[1] / l, n[2] / l, *a, *b, *c, 0)
+    with open(path, 'wb') as f:
+        f.write(out)
+    return 1
+
+
 def binary_breaks(path):
     """The mesh as a slicer reads it from a binary STL: every number rounded to 32 bits, and points joined
     only when exactly equal. Returns (flat, broken, at): triangles whose points merged into a line or a

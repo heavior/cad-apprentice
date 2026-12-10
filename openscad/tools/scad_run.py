@@ -25,7 +25,7 @@ only the checks and the parameter test matter.
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
-import argparse, difflib, json, os, re, shlex, shutil, sys, time
+import argparse, difflib, json, os, re, shutil, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -297,8 +297,9 @@ def main():
     params = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
     if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params)
-        log('view.json: %d part%s for the viewer (viewer/serve.py %s)'
-            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's', shlex.quote(os.path.relpath(project))))
+        # No path in the log: a full path holds the account name, and the folder gets shared.
+        log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
+            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
 
     # 4. The parameter test.
     test = None
@@ -315,6 +316,11 @@ def main():
     elif trials:
         log('the round failed, so the parameter test did not run')
 
+    # The part STLs in stl/ as binary, what slicers write and read. The checks above read OpenSCAD's ASCII
+    # output and also test it as binary (mesh.binary_breaks), so a part that passed holds up here.
+    if not failed:
+        n = sum(mesh.to_binary(os.path.join(stl, f)) for f in sorted(os.listdir(stl)) if f.endswith('.stl'))
+        log('stl/: %d part and color file%s as binary STL' % (n, '' if n == 1 else 's'))
     stopped = bool(test and test.stopped)
     if not failed and not stopped:
         keep(out, path)

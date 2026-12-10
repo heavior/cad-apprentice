@@ -39,8 +39,8 @@ Look up the log's last lines in `fusion/lib/README.md` § When a run fails.
 
 ## OpenSCAD
 
-The same stages and log words. Read `openscad/README.md` § The parameter test and § When a run
-fails, and `openscad/rules.md`, instead of the Fusion files.
+The same stages and log words. Read `openscad/quick.md` instead of the Fusion files; look up a log
+line in `openscad/README.md` § When a run fails, and a rule ID in `openscad/rules.md`.
 
 - `python3 <kit>/openscad/tools/scad_run.py <name>.scad check`, in a background shell.
 - Some parameters only: `check:width,height`. Random sets, when the person asks:
