@@ -1,14 +1,24 @@
 # cad-apprentice
 
-**Human-friendly CAD, fast.** An AI agent designs a part with you in Autodesk Fusion and gets it
-ready for 3D printing. You ask, it builds and shows you pictures, you say what to change, iteration
-after iteration, until you approve.
+**Human-friendly CAD for your AI agent.** cad-apprentice turns Claude Code, Codex or another
+coding agent into a CAD designer you can talk to. Describe your idea, look at each result in the
+built-in 3D viewer, draw your notes on it, and go from a first sketch to a part ready to print.
 
-**Also in OpenSCAD.** The same workflow and rules work for a design written as one `.scad` file,
-ready for a Customize page on MakerWorld or Thingiverse: see [openscad/README.md](openscad/README.md).
+It knows 3D printing best practices, so you don't have to explain every detail. It aims for a part
+that prints well even where you didn't say how.
 
-It is a skill for AI agents, with a Python library and a set of rules, listed in [What's in it](#whats-in-it). The
-agent's rules start at [rules.md](rules.md), the index.
+It works with two programs:
+
+- **Autodesk Fusion,** professional CAD software. Here the skill is about speed and a tidy design:
+  runs go in the background, quick checks catch mistakes before Fusion's slow work, every sketch
+  and feature has a name, and every iteration is a saved version, so you can keep editing by hand.
+- **OpenSCAD,** a free CAD program where the design is a script. Here the skill is about a design
+  that explains itself: sliders you can tune, and its reasons, limits and changes written down next
+  to it ([openscad/README.md](openscad/README.md)). Another session, or another person, can pick it
+  up. In our test, a new session found 17 of 18 answers in the files with the skill and 8 without,
+  and picked the design up in about half the time ([measured](#what-the-skill-gains-you-in-openscad-measured)).
+
+With both you get the viewer, the parameter test and a project file for your slicer.
 
 **Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported steps](#supported-steps) · [Known limits](#known-limits) ·
@@ -18,52 +28,66 @@ agent's rules start at [rules.md](rules.md), the index.
 
 ## Key features
 
-### Human-friendly
+### User-friendly CAD
 
-- **Tidy timeline.** Every sketch, feature and body has a name. Each part is its own component with
-  its own timeline group.
-- **Respect for manual changes.** You can edit the design in Fusion between runs. The agent keeps
-  your features, parameter values, names and joints.
-- **Version history.** Each iteration is a saved version in Fusion, with a note on what changed. If
-  a feature breaks, the design goes back to the last saved version.
+- **Sketch first.** Before building anything, the agent shows a quick picture of how it understands
+  your idea and asks only the questions that matter. Then it works longer on its own and comes back
+  with pictures for your feedback.
 - **A 3D viewer beside the chat.** Turn the model, hide parts and draw notes on it for the agent,
   in a panel beside the chat when your agent app has one, else in your browser. It shows each new
   round by itself and works with a 3D mouse ([viewer](viewer/README.md)).
-- **3D printing automation.** The agent makes a 3MF project for your slicer and swaps in the new
-  parts after later changes ([3D printing](#3d-printing)).
+- **Documentation.** Every design keeps a project document: what it is, its parameters, parts,
+  print settings and tests, with your decisions in a file of their own.
+- **Version history.** In Fusion each iteration is a saved version with a note on what changed. In
+  OpenSCAD each round that passes keeps a copy, and the agent can show what changed since.
 
-### Fast robust designs
+### Robust parametric designs
 
-- **Parametric.** Every size is a named parameter or an expression.
-- **Fully constrained sketches.** Every sketch is fully constrained. Constraints tie sketch objects
-  to each other where they can.
-- **Best practices.** The rules say how to build features that survive parameter changes, print
-  well and recompute fast in Fusion ([rules.md](rules.md)).
+- **Parametric.** Every size is a named parameter or an expression, and your favorites are marked.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
-  design builds with no warnings. Each value is set, checked and put back, with no rebuild
-  ([Testing your design](#testing-your-design)).
-- **Parts stay put.** Every part is grounded or held by a joint, so a stray drag in Fusion can't
-  move it. After each build, the agent lists any part that can still be dragged.
+  design still builds, with no warnings ([Testing your design](#testing-your-design)).
+- **Checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
+  that would fail it halfway.
+- **Speed.** In Fusion the library times every call, so the agent sees what is slow and reworks the
+  slowest steps. In OpenSCAD the check flags slow settings.
 
-### Faster agentic work
+### No-hassle 3D printing
 
-- **Workflow with fewer interruptions.** Fast task clarification with sketches at the beginning.
-  Then longer autonomous design runs, and feedback cycles with images. Testing and optimization at
-  the end are fully autonomous.
-- **Autonomous Fusion control.** A runner add-in starts each run in Fusion in the background, even
-  behind a locked screen. With it, the agent takes over the screen less often, only to click in
-  Fusion, and gives it back right away. An agent that can control the screen asks for permission
-  once per session.
-- **Fast execution modes.** The agent chooses between an incremental update and a clean rebuild.
-  An incremental update redoes only the steps that changed. For large changes, building from scratch
-  is faster.
-- **Fail fast.** Fusion work is slow, so the design goes through quick checks first. Scripts read
-  the build script in seconds and stop the run on a mistake that would fail it halfway. Each step
-  gets 2 seconds; a slower one stops the run, unless the script gives it more time with a reason.
-- **Observability.** The library times every Fusion call on its own, so the agent never guesses
-  what is slow. It names the call a stuck run is in and reworks the slowest design steps.
-- **Adaptability.** When a design needs a step the library doesn't have, the agent adds it to the
-  library ([Contributing](#contributing)).
+- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and test
+  prints, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
+- **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
+  after each change. Your own settings in the slicer stay.
+- **Multicolor prints.** Each color is its own part with its own filament, checked so no two colors
+  overlap.
+- **Height range modifiers.** Bands across the part's height in another color, with no split part.
+
+More in [3D printing](#3d-printing).
+
+### Fast and readable Fusion 360 designs
+
+- **Tidy timeline.** Every sketch, feature and body has a name. Each part is its own component with
+  its own timeline group.
+- **Fully constrained sketches.** Constraints tie sketch objects to each other where they can.
+- **Your hand edits stay.** You can edit the design in Fusion between runs. The agent keeps your
+  features, parameter values, names and joints.
+- **Fast features.** The rules say how to build features that survive parameter changes and
+  recompute fast ([rules.md](rules.md)). The agent redoes only the steps that changed, or rebuilds
+  from scratch when that is faster.
+- **Runs in the background.** A runner add-in starts each run in Fusion, even behind a locked
+  screen. The agent takes over the screen only to click in Fusion, and gives it back right away.
+
+### Human-friendly OpenSCAD
+
+- **Documentation written for you.** A tool writes the project document from the design and the
+  last runs, with pictures at both ends of each range, and says when it is out of date.
+- **Hand-over between sessions.** A new session picks the design up from its files. In our test it
+  found 17 of 18 answers with the skill and 8 without, in about half the time
+  ([measured](#what-the-skill-gains-you-in-openscad-measured)).
+- **Mesh checks.** Every part and color must be a clean solid, the colors must add up to the part,
+  and walls too thin to print are flagged.
+- **Customizer.** One `.scad` file with sliders in tabs, for OpenSCAD's Customizer and the
+  Customize pages on MakerWorld and Thingiverse. One command makes the file to upload and checks it
+  gives the same model ([openscad/README.md](openscad/README.md)).
 
 ## How to start
 
