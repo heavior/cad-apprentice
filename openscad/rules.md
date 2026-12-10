@@ -113,7 +113,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     took 10.4 s a part, and another clip with plain `offset()` took 0.1 s.
   - Speed matters most in the parameter test, not in the first rounds. OpenSCAD is much faster than
     Fusion, and a slow step is rarer, so a first round shows the person the result and leaves its speed
-    alone, unless a part takes over 10 s (the round says SLOW). Before the parameter test, time the
+    alone, unless a part takes over 10 s (the round says SLOW). In the parameter test stage, time the
     slowest part's pieces one by one, and change a piece only where that saves a lot. The aim is each
     part under about 2 s at the default: the test renders each part once in each of its sets, dozens
     of sets in `check` (more with more parameters) and 200 more in `night`; the round says SLOW FOR

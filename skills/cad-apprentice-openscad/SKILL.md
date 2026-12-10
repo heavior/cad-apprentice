@@ -35,7 +35,7 @@ in `openscad/README.md` § When a run fails, picking up an existing design (its 
 1. `scad_run.py <name>.scad check` passes (the cad-apprentice-test skill has the details). After a
    fix, rerun only the failing set with its `-D` values; run the whole `check` once at the end.
 2. The slowest part takes under about 2 s at the defaults (the log's `slowest part:` line). Speed
-   comes before the parameter test, not in the first rounds (rule SCAD-13).
+   work belongs in the parameter test stage, not in the first rounds (rule SCAD-13).
 3. `project_doc.py <name>.scad` wrote `README.md`, its hand blocks are filled, and `decisions.md`
    lists each decision with its reason. A later session picks up from these files, not from this
    chat.
