@@ -1,7 +1,7 @@
 # OpenSCAD with the kit, on one page
 
 The only page to read before an OpenSCAD design. Build the design your own way; the kit's tools
-check what you build. The full rules ([rules.md](rules.md), SCAD-1 to SCAD-31) are for looking up a
+check what you build. The full rules ([rules.md](rules.md), SCAD-1 to SCAD-32) are for looking up a
 rule ID that a tool names, not for reading first. Where each number below comes from:
 [sources/openscad.md](../sources/openscad.md).
 

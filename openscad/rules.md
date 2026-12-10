@@ -83,11 +83,6 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   module, a missing include and an unknown name each gave a warning, wrote the file and exited 0. With
   `--hardwarnings` each stopped with exit 1. A failed `assert()` exits 1 and writes no file, and so
   does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
-  OpenSCAD sometimes crashes: the kit runs a crashed call once more, and two crashes in a row fail
-  the run. On a Mac every call runs inside `tools/nocrash.py`, so a crash puts up no box on the screen.
-  A crash that passed on the retry is OpenSCAD's fault, not the design's: change nothing, and mention
-  it in the report. A call that crashed twice gets one more run; if it crashes again, the design sets
-  off an OpenSCAD bug: find the part it crashes on, change how that part is built, and tell the person.
 - SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
@@ -227,6 +222,12 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   rest, `*` turns a piece off, `%` shows a ghost that is never exported, and `#` only highlights. A
   forgotten `!` exports a part of the model with no error. Lint fails `!`, `*` and `%`, since they
   change what is exported; `#` is a warning until `--publish`, then it fails too.
+- SCAD-32. **When OpenSCAD crashes, judge by the retry.** OpenSCAD itself crashes now and then (killed
+  by a signal, no message). The kit runs a crashed call once more, and two crashes in a row fail the
+  run. On a Mac every call runs inside `tools/nocrash.py`, so a crash puts up no box on the screen. A
+  crash that passed on the retry is OpenSCAD's fault, not the design's: change nothing, and mention it
+  in the report. A call that crashed twice gets one more run; if it crashes again, the design sets off
+  an OpenSCAD bug: find the part it crashes on, change how that part is built, and tell the person.
 
 ## How the shared rules read in OpenSCAD
 
