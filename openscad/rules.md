@@ -85,6 +85,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
   OpenSCAD sometimes crashes: the kit runs a crashed call once more, and two crashes in a row fail
   the run. On a Mac every call runs inside `tools/nocrash.py`, so a crash puts up no box on the screen.
+  A crash that passed on the retry is OpenSCAD's fault, not the design's: change nothing, and mention
+  it in the report. A call that crashed twice gets one more run; if it crashes again, the design sets
+  off an OpenSCAD bug: find the part it crashes on, change how that part is built, and tell the person.
 - SCAD-11. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
   copied number goes stale. A size inside a module is a parameter or a share of one. A number that
