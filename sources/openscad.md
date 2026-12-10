@@ -101,6 +101,10 @@ noted, with BOSL2 2.0.791, from the command line:
 - OpenSCAD crashed (signal 11) once in about 300 parameter-test trials, each rendering every part.
   The same call then passed six times out of six, and 1250 more runs of those calls, alone and ten at
   a time, never crashed. So the kit tries a crashed render once more. Rule SCAD-10.
+- On the Mac, OpenSCAD crashed six times on 2026-12-10 as it started (a segfault in its locale setup),
+  and each crash put up macOS's "quit unexpectedly" box. `tools/nocrash.py` holds that box back. It
+  can't run under Apple's own `/usr/bin/python3`: macOS kills that one, with a crash report, when it
+  takes its crash ports, so `scad.py` runs the wrapper under another python3, or without it.
 - Echo prints 6 significant digits (`0.1234567` shows as `0.123457`). Rule SCAD-15.
 - `--summary all --summary-file -` gives JSON with bounding box, facets and `simple`. Two cubes
   touching along one edge: old backend warned the mesh may not be a clean solid and reported
