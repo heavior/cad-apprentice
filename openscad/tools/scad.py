@@ -5,11 +5,12 @@ gets the same checks (rule SCAD-10): it never trusts the exit code alone. A run 
 or ERROR line, a failed assert(), a non-zero exit, a missing output file, an empty model or a run
 that takes longer than its time limit.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time
+import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = '/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD'
+NOCRASH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nocrash.py')
 # The selectors every design has in its Hidden tab (rule SCAD-4). They are never tried as parameters.
 SELECTORS = ('part', 'parts', 'colors', 'pieces', '$color_only', '$part_only')
 TIMEOUT = 600  # seconds one render may take before it counts as failed; every tool's default
@@ -34,6 +35,34 @@ def binary():
     raise SystemExit('OpenSCAD not found. Install it (skills/cad-apprentice-setup) or set OPENSCAD=/path/to/openscad')
 
 
+def call(args, timeout=None, cwd=None):
+    """Run OpenSCAD (args[0] is binary()) and capture what it prints, like subprocess.run.
+
+    On a Mac it runs inside nocrash.py, so a crash never puts up macOS's "quit unexpectedly" box; the
+    return code is still minus the signal, as subprocess.run gives it. On a timeout or Ctrl-C both
+    processes are stopped (they get a process group of their own) and the error is raised again.
+    """
+    wrapped = sys.platform == 'darwin' and os.path.exists(NOCRASH)
+    full = [sys.executable, '-I', NOCRASH] + list(args) if wrapped else list(args)
+    p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
+                         start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException as e:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        out, err = p.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            raise subprocess.TimeoutExpired(args, timeout, output=out, stderr=err) from None
+        raise
+    code = p.returncode
+    if wrapped and code > 128 and 'nocrash: ' in (err or ''):
+        code = 128 - code
+    return subprocess.CompletedProcess(args, code, out, err)
+
+
 _MANIFOLD = None
 
 
@@ -42,20 +71,20 @@ def manifold():
     # rounded shapes (0.5 s against 48 s on a rounded cube with 21 spheres cut out).
     global _MANIFOLD
     if _MANIFOLD is None:
-        out = subprocess.run([binary(), '--help'], capture_output=True, text=True)
+        out = call([binary(), '--help'])
         _MANIFOLD = 'manifold' in (out.stdout + out.stderr).lower()
     return _MANIFOLD
 
 
 def version():
-    out = subprocess.run([binary(), '--version'], capture_output=True, text=True)
+    out = call([binary(), '--version'])
     m = re.search(r'version\s+(\S+)', out.stdout + out.stderr)
     return m.group(1) if m else 'unknown'
 
 
 def library_dirs():
     # OpenSCAD's own list of library folders, from --info.
-    out = subprocess.run([binary(), '--info'], capture_output=True, text=True).stdout
+    out = call([binary(), '--info']).stdout
     dirs, on = [], False
     for line in out.splitlines():
         if line.startswith('OpenSCAD library path:'):
@@ -206,14 +235,14 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
     args += list(extra) + [scad]
     t0 = time.time()
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        p = call(args, timeout=timeout, cwd=cwd)
         if p.returncode < 0:
             # Killed by a signal (a segfault is -11): OpenSCAD itself crashed. In tests it happened once
             # in about 300 trials (each renders every part) and the same call then passed six times out
             # of six; 1250 more runs of those calls, alone and ten at a time, never crashed. Rare and not
             # tied to running in parallel, so try once more before calling it a failure, and keep a note.
             first = p.returncode
-            p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+            p = call(args, timeout=timeout, cwd=cwd)
             if p.returncode >= 0:
                 with _crash_lock:
                     CRASHES.append('%s%s: signal %d' % (os.path.basename(scad), ''.join(
