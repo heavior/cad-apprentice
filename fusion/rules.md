@@ -143,7 +143,7 @@ The shared rules for working with the person are BASIC-1–7 in [rules/basics.md
 ## The design in Fusion
 
 The shared design rules (names, parameters, favorites, edges, the setup, parts that go together)
-are DESIGN-1–26 in [rules/design.md](../rules/design.md); design for 3D printing is PRINT-1–17 in
+are DESIGN-1–26 in [rules/design.md](../rules/design.md); design for 3D printing is PRINT-1–18 in
 [rules/printing.md](../rules/printing.md).
 
 - FUSION-15. **A switch is a 0/1 parameter with no unit, used through `if()` inside Fusion expressions

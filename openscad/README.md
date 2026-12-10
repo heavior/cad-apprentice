@@ -7,7 +7,7 @@ the parameter test. They are plain Python 3 and call OpenSCAD from the command l
 to be installed inside OpenSCAD.
 
 Start with [quick.md](quick.md), one page: what a file needs, the traps, the tools, the hand-over.
-The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-32), for looking up; the shared rules in
+The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the shared rules in
 `rules/` hold for OpenSCAD too. [template/design.scad](template/design.scad) is a working example.
 
 ## What you need

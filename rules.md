@@ -43,12 +43,12 @@ When two rules pull apart, the one higher in this list wins.
 |---|---|---|
 | [rules/basics.md](rules/basics.md) | working with the person, pictures, the person's verdict, no silent failures, the stages of a job, the person's decisions, sourced numbers | BASIC-1–10 |
 | [rules/design.md](rules/design.md) | names, parameters, favorites, details, edges, joints, how it will be made, the setup, parts that go together | DESIGN-1–26 |
-| [rules/printing.md](rules/printing.md) | design for 3D printing, read only when the part will be printed: build-plate edges, overhangs and supports, pegs on their side, fixing print problems yourself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text | PRINT-1–17 |
+| [rules/printing.md](rules/printing.md) | design for 3D printing, read only when the part will be printed: build-plate edges, overhangs and supports, pegs on their side, fixing print problems yourself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text, large threads | PRINT-1–18 |
 | [rules/testing.md](rules/testing.md) | how much to check, test prints, ranges and the parameter test, judging a build, a design's own checks | TEST-1–7 |
 | [rules/project-doc.md](rules/project-doc.md) | the project folder and its README, so a person or a fresh session can pick a design up | DOC-1–8 |
 | [rules/audit.md](rules/audit.md) | the clean audit by a fresh agent: a verdict on every rule, and the report | AUDIT-1–10 |
 | [fusion/rules.md](fusion/rules.md) | Fusion only: speed, components, sketches, build scripts, features that survive changes, running a script, Fusion facts | FUSION-1–54 |
-| [openscad/rules.md](openscad/rules.md) | OpenSCAD only: parameters and the Customizer, parts and colors, checks, speed, geometry traps, publishing to the Customize sites, BOSL2 | SCAD-1–31 |
+| [openscad/rules.md](openscad/rules.md) | OpenSCAD only: parameters and the Customizer, parts and colors, checks, speed, geometry traps, publishing to the Customize sites, BOSL2, threads | SCAD-1–33 |
 | [3dprinting/rules.md](3dprinting/rules.md) | Bambu Studio only: from a finished design to a Bambu Studio project: parts, STLs, filaments, orientation, updates, publishing | BAMBU-1–18 |
 
 ## Steps

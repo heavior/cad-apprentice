@@ -95,8 +95,8 @@ range for the fit gauge (rule PRINT-7), never the value itself.
     about 3 Nm).
   - Often: a heat-set insert (rule PRINT-10).
   - By hand, no tools: a snap (rule PRINT-13) or magnets (rule PRINT-16).
-  - Printed threads only in big sizes (M6 and up); smaller ones strip or split. A big printed thread,
-    like a lid's, gets a chamfered start.
+  - Printed threads only in big sizes (M6 and up); smaller ones strip or split. A large thread,
+    like a lid's, follows rule PRINT-18.
   - A screw hole runs with its axis vertical when it can, so the layers wrap around it. A hole along
     the layers can split them apart, comes out small at the top, and needs the teardrop or peaked
     top from rule PRINT-2.
@@ -170,3 +170,44 @@ range for the fit gauge (rule PRINT-7), never the value itself.
   text on a top face or a side wall, not on the face on the build plate. A pin or post thinner than
   about 2 mm breaks easily: make it thicker or use a bought pin. Like rule DESIGN-5, a smaller
   detail is a warning, not a block.
+
+## Large printed threads
+
+- PRINT-18. **A large printed thread** (about 20 mm across and up) holds parts that turn together: a
+  lid or cap, two halves of a tube or body, a collar, a knob on a big bolt, a base on a column.
+  Small screws are rule PRINT-8.
+  - **Flanks at 45° or steeper.** With the axis vertical, a flank rises from the build plate at half
+    the thread angle: a standard 60° thread has 30° flanks, a 30° trapezoid thread 15°, and both sag
+    on the underside. A 90° thread (45° flanks) or a rounded profile prints with no supports.
+    Trapezoid and ACME threads are stronger in a lathe-cut part; on a printer, use one only after a
+    test print.
+  - **Coarse pitch, few turns.** Start from the bottle and jar standards: 6 threads per inch
+    (4.23 mm pitch) up to 77 mm across, 5 per inch (5.08 mm) from 83 to 120 mm, thread depth about
+    1.2–1.5 mm. A lid needs 1–2 turns (the "400" bottle finish is one turn, "410" one and a half,
+    "415" two; a mason jar about 370°). More turns only add twisting. For a quick turn, give it two
+    or three starts, as some bottle necks have. Layers are a small part of the pitch (one guide
+    says 1/6–1/8).
+  - **Blunt starts and chamfers.** End each thread square, not in a thin tail that breaks off, and
+    give both parts a 45° chamfer of about 1 mm where they meet.
+  - **Clearance from a gauge, never guessed** (rules DESIGN-13, PRINT-7). Guides run from about 0.1
+    to 0.2 mm per side, and many don't say per side or on the diameter. No source tested how the gap
+    should grow with size, so the gauge for a large thread is a short ring at the real diameter, one
+    or two turns tall, at several clearances, printed lying the way the part will.
+  - **Lay it for fit or for load.** For fit, the axis is vertical: the body upright, the lid upside
+    down on its top. The first layers spread a little on the plate ("elephant's foot"), so the
+    thread starts above a chamfer there, not on the plate itself. A vertical-axis thread is weakest
+    between its layers: in one test all ten vertical printed screws broke along the layers, and one
+    printed lying down took about twice the twist of the best of them. A thread that carries real
+    load lies on its side, with one side cut flat (about a quarter of the diameter) or a teardrop
+    top (rule PRINT-2), and gets at least 3 walls and dense infill.
+  - **A buttress thread for a one-way load,** with its square face taking the load. Check which face
+    that is before picking it: on a body printed upright, a lid pulled down onto the rim loads the
+    thread's underside, the overhang, where a square face can't print.
+  - **Walls.** At least 3 perimeters (about 1.35 mm with a 0.4 mm nozzle) behind the thread's root;
+    guides ask 1.6–2.0 mm. Grip ridges go on the outside, on top of that wall.
+  - **A thread never seals.** Printed parts leak along their layers. Seal on a flat face with an
+    O-ring or a bought gasket (an O-ring is squeezed 20–30% of its thickness on a face seal and
+    stretched 0–5%), and let the lid stop on that face, not at the end of the thread.
+  - **Not tested by any source we found:** where the parts stop when tight, a lock against shaking
+    loose, and where the slicer's seam falls. When the design needs one of these, offer a test print
+    (rule TEST-3) and mark it "not verified" in the README.

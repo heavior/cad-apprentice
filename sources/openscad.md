@@ -46,7 +46,9 @@ ran on OpenSCAD 2026.10.11 with BOSL2 2.0.791 (see From practice).
 - [Tutorial: attachment color](https://github.com/BelfrySCAD/BOSL2/wiki/Tutorial-Attachment-Color): BOSL2 wiki. A plain `color()` on a parent overrides its children; BOSL2's own recolor works only without it. Rule SCAD-6.
 - [Tutorial: basic positioning](https://github.com/BelfrySCAD/BOSL2/wiki/Tutorial-Attachment-Basic-Positioning): BOSL2 wiki. `anchor=`, `spin=`, `orient=` and the direction names. Rule SCAD-19.
 - [Tutorial: attachment parts](https://github.com/BelfrySCAD/BOSL2/wiki/Tutorial-Attachment-Parts): BOSL2 wiki. Placing children on the inside of a tube with named parts. No rule; too narrow.
-- [constants.scad](https://github.com/BelfrySCAD/BOSL2/wiki/constants.scad): BOSL2 wiki. `$slop` starts at 0, widens holes for fit, and is set after the include from a test print. Rule SCAD-20.
+- [constants.scad](https://github.com/BelfrySCAD/BOSL2/wiki/constants.scad): BOSL2 wiki. `$slop` starts at 0, widens holes for fit, and is set after the include from a test print. Rules SCAD-20, SCAD-33.
+- [threading.scad](https://github.com/BelfrySCAD/BOSL2/wiki/threading.scad): BOSL2 wiki. Rods, nuts, trapezoid and buttress threads, `starts`, `blunt_start`, `bevel`, `teardrop` on the Y+ side, 4 × `$slop` on an inside thread's diameter. Rule SCAD-33.
+- [bottlecaps.scad](https://github.com/BelfrySCAD/BOSL2/wiki/bottlecaps.scad): BOSL2 wiki. Standard necks and caps ("400" bottle finishes, mason jars, PCO 1881); caps add 2 × `$slop` to the diameter, `generic_bottle_cap()` takes its own `tolerance` per side. The source code was read for the numbers. Rule SCAD-33.
 - [CONTRIBUTING.md](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/CONTRIBUTING.md): BOSL2 repository. Contribution steps only, no style rules. No rule.
 
 ### MakerWorld Parametric Model Maker
@@ -129,6 +131,11 @@ Tests run 2026-12-09, same versions, on two cable clips built for the same reque
 - `--export-format param` evaluates the whole design: 10.6 s on the slow clip. With `part` set to a
   name the design doesn't have, it built nothing and wrote the same parameter file in 0.2 s. Rule
   SCAD-3.
+
+- BOSL2 threads at `$fa = 6`, `$fs = 0.4`, one part each: an M8 rod 0.42 s, an M8 nut 0.51 s, a
+  60 mm inside thread cut in a ring 0.65 s, a 90° trapezoid thread 60 mm across 0.48 s, an 80 mm
+  buttress 0.38 s, an 86 mm mason neck 0.7 s and cap 0.46 s, an M10 teardrop hole lying down 0.59 s.
+  With `$slop` unset, `get_slop()` returns 0. Rule SCAD-33.
 
 Rules from building designs with a person and from the kit's own tools, with no outside source
 beyond those listed for them: SCAD-4 and SCAD-5 (the hidden switches and `in_part()`), SCAD-6 and

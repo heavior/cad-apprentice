@@ -115,6 +115,35 @@ Magnets:
 - [Perfect flush magnet fit](https://forum.bambulab.com/t/perfect-flush-magnet-fit/205491): Bambu Lab forum, pocket 0.2 mm over, depth in whole layers, a chamfered rim, nothing above the top. Rule PRINT-16.
 - [How to embed magnets in 3D prints](https://www.positioniseverything.net/how-to-embed-magnets-in-3d-prints-a-safe-pause-and-place-workflow/): Position Is Everything, measure the real magnet, pause before the closing layer, mark which side faces out. Rule PRINT-16.
 
+Large threads:
+
+Read 2026-12-10 for rule PRINT-18. Few sources test threads 25–150 mm across: the pitch, depth and
+turns come from the bottle and jar standards as BOSL2 records them, and the clearance from guides
+for smaller threads. Where a number in the rule is a conversion (threads per inch to mm, flank
+angle from thread angle), it is worked out, not quoted.
+
+- [bottlecaps.scad](https://github.com/BelfrySCAD/BOSL2/wiki/bottlecaps.scad): BOSL2, the "400", "410" and "415" bottle finishes (6 threads per inch to 77 mm, 5 from 83 to 120 mm, one to two turns), mason jars (about 370°), two- and three-start necks. Rule PRINT-18.
+- [threading.scad](https://github.com/BelfrySCAD/BOSL2/wiki/threading.scad): BOSL2, a 90° thread "friendly for 3D printing", blunt starts, buttress, teardrop for sideways holes. Rule PRINT-18.
+- [Modeling with 3D printing in mind](https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135): Prusa, overhangs to 45–60°, wall widths by perimeter count, a chamfer on the bottom edge. Rule PRINT-18.
+- [Printing threads](https://forum.bambulab.com/t/printing-threads/78264): Bambu Lab forum, a slope flatter than 45° is trouble, a 50 mm bolt. Rule PRINT-18.
+- [3D printing threads](https://blog.snapmaker.com/blog/3d-printing-threads/): Snapmaker, coarse profiles, chamfers on both parts, print upright, 3–4 walls. Rule PRINT-18.
+- [3D printing threads and screws](https://www.sovol3d.com/blogs/news/3d-printing-threads-and-screws-how-to-design-reliable-fdm-fasteners): Sovol, 0.10–0.20 mm per side, layers 1/6–1/8 of the pitch, 1.6–2.0 mm walls, chamfers 0.8–1.5 mm. No test data shown. Rule PRINT-18.
+- [Threads](https://makersmakingchange.github.io/OpenAT_Design_Guide/Design_Elements_For_3D_Printed_Parts/Threads.html): OpenAT design guide, print upright or on the side with a quarter cut flat, trim the first turn. Rule PRINT-18.
+- [FDM design guide](https://www.stratasys.com/siteassets/sdm/content---website-storage/design-guides/dg_sdm_fdm_0725a.pdf): Stratasys Direct, ACME threads with rounded roots, a short dog point. Rule PRINT-18.
+- [Trapezoidal thread form](https://en.wikipedia.org/wiki/Trapezoidal_thread_form): Wikipedia, 30° trapezoid and 29° ACME, the standard pitch for each size. Rule PRINT-18.
+- [Buttress thread](https://en.wikipedia.org/wiki/Buttress_thread): Wikipedia, a square face for a load from one side. Rule PRINT-18.
+- [Torque testing 3D printed screws](https://hackaday.com/2024/12/03/torque-testing-3d-printed-screws): Hackaday, ten screws printed standing all broke along the layers; one printed lying down took about twice the twist. Rule PRINT-18.
+- [Putting 3D printed screw threads to the test](https://hackaday.com/2023/11/10/putting-3d-printed-screw-threads-to-the-test): Hackaday, infill changes a printed thread's strength. Rule PRINT-18.
+- [Printed metric nuts from ASA](https://www.mmscience.eu/journal/issues/june-2025/articles/analysis-of-3d-printed-metric-nuts-manufactured-by-the-mex-method-from-asa-material): MM Science Journal, the print angle changes a nut's strength. Rule PRINT-18.
+- [Thread tolerances on the MK3S](https://community.prusa3d.com/forum/original-prusa-i3-mk3s-mk3-how-do-i-print-this-printing-help/thread-tolerances-on-prusa-mk3s): Prusa forum, makers' clearances from about 0.1 mm to 1.3 mm on the diameter, coarse 2–3 mm pitch. Rule PRINT-18.
+- [CustomThreads](https://github.com/BalzGuenat/CustomThreads): coarse printable thread profiles for Fusion, 8–50 mm, with clearance classes. Rule PRINT-18.
+- [Watertight enclosures and pressure tests](https://formlabs.com/eu/white-papers/3d-printing-watertight-enclosures-and-pressure-testing-results/): Formlabs, FDM parts are not watertight, O-ring grooves. Rule PRINT-18.
+- [O-ring gland design](https://www.marcorubber.com/assets/site/userAssets/file/O-Ring_Gland_General_Design_Considerations02.pdf): Marco Rubber, face seal squeeze 20–30%, stretch 0–5%. Rule PRINT-18.
+
+Not loaded (blocked or seen only in search results), so no number comes from them: a Printables
+wide-mouth mason jar thread, an Onshape forum lid that shook loose, Prusa's pages on elephant's foot
+and the seam, all3dp.com and MakerWorld.
+
 ## From practice
 
 Rules PRINT-3 and PRINT-4, and PRINT-2's fixes other than the teardrop top, vertical holes and sacrificial layers, come from building designs with a person, so they have no outside source. Where a

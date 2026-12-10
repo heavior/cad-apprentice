@@ -1,7 +1,7 @@
 # OpenSCAD with the kit, on one page
 
 The only page to read before an OpenSCAD design. Build the design your own way; the kit's tools
-check what you build. The full rules ([rules.md](rules.md), SCAD-1 to SCAD-32) are for looking up a
+check what you build. The full rules ([rules.md](rules.md), SCAD-1 to SCAD-33) are for looking up a
 rule ID that a tool names, not for reading first. Where each number below comes from:
 [sources/openscad.md](../sources/openscad.md).
 
@@ -42,7 +42,8 @@ rule ID that a tool names, not for reading first. Where each number below comes 
   extrudes: 0.1 s for a cable clip. BOSL2's point-list functions (`offset()`, `union()` on regions,
   `offset_sweep()`) for the same clip: 10.4 s. No `minkowski()` (0.07 s to 3.5 s in a test). Round a
   flat outline with `offset(r = R) offset(delta = -R)`, then extrude. Use BOSL2 only for what
-  OpenSCAD lacks: threads, gears, rounded 3D edges.
+  OpenSCAD lacks: threads, gears, rounded 3D edges. A BOSL2 thread needs `$slop` set, or a printed
+  nut or cap gets no gap (rule SCAD-33).
 - **Binary STL breaks meshes that look fine.** Two faces a hair apart (1e-9 mm) in OpenSCAD's
   output merge when saved as 32-bit numbers, and their edges break. Faces that only touch do the
   same: make a cutter poke through by `eps = 0.01` on each open side, and make bodies that join
