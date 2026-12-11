@@ -144,7 +144,9 @@ built ones.
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
   doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box "Tell your agent: <what to
   do>", with a **Tell my agent** button that writes a `customizer` note holding the fix and the full
-  error at once. Stopping a Fusion build says
+  error at once. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
+  box says "Tell your agent: A step is slow in Fusion.", whose note names the slow steps and the
+  values that made them slow. Stopping a Fusion build says
   "Finishing the last Fusion run first": Fusion can't stop mid-build, so the next one waits for it.
 - **A Fusion build shows where it is.** The chip says **Waiting for Fusion… 3 s** until the runner
   add-in takes the request, then **Building in Fusion… 12 s**, and the box under it the step Fusion

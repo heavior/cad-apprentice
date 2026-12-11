@@ -495,7 +495,7 @@ edits into the script; old versions stay in the history), or export STLs for pri
 - A check reads the build script before Fusion runs it and stops the run in seconds on a mistake
   that would fail it halfway.
 - A step that runs past its time limit (2 seconds unless the script allows more) stops the run and
-  is named in the log. On a slow computer, `Builder(step_seconds=...)` raises every limit at once.
+  is named in the log. A preview in the viewer's Customizer goes on and names the step for the agent. On a slow computer, `Builder(step_seconds=...)` raises every limit at once.
 - `fusion_outputs.py run` exits 0 only when the log ends in `DONE` and no check after it failed.
 - If a feature breaks, the design goes back to the last saved version, so the next run starts from a
   good design.

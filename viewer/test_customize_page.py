@@ -82,6 +82,8 @@ WORKER = textwrap.dedent('''
         open(os.path.join(out, 'lid.stl'), 'wb').write(box(0, 0, 10, w, values['depth'], 12))
         r = {'ok': True, 'files': [{'stl': os.path.join(out, n + '.stl'), 'part': n, 'color': None}
                                    for n in ('body', 'lid')], 'seconds': 0.2}
+        if w == 66:                        # a Fusion step over its time limit: the preview still builds
+            r['slow'] = ['Hanger web: took 9.0 s, over its time limit of 2 s']
     open(os.path.join(out, 'result.json'), 'w').write(json.dumps(r))
 ''') % repr(PARAMS)
 
@@ -718,6 +720,28 @@ class Panel(unittest.TestCase):
                 self.assertEqual(len(fixes), 1)
                 self.assertEqual((fixes[0]['fix'], fixes[0]['asked']), ('Add a preview mode', True))
                 self.assertIn('never calls cad_apprentice.preview()', fixes[0]['text'])
+
+    def test_a_slow_step_shows_the_model_and_asks_for_the_agent(self):
+        # A step over its time limit doesn't stop a preview: the model is on screen, and the box offers
+        # to send the slow step to the agent, with the values that made it slow.
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '66')
+                self.chip_is('Preview')
+                box = '#cz-status .cz-error.agent'
+                pg.wait_for_selector(box)
+                self.assertEqual(pg.inner_text(box + ' span').strip(), 'Tell your agent: A step is slow in Fusion.')
+                self.assertIn('Hanger web: took 9.0 s', pg.get_attribute(box, 'title'))
+                self.assertNotIn('Change a value', self.says())
+                pg.click(box + ' button')
+                pg.wait_for_selector('#toast', state='visible')
+                fixes = [n for n in self.project.notes() if n.get('fix')]
+                self.assertEqual(len(fixes), 1)
+                self.assertEqual((fixes[0]['fix'], fixes[0]['all_values']['width']), ('A step is slow in Fusion', 66))
+                self.set_number('width', '45')
+                self.chip_is('Preview')
+                pg.wait_for_selector(box, state='detached')
 
     def test_the_agent_hears_of_resting_values(self):
         old = customize.NOTE_AFTER

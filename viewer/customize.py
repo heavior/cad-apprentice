@@ -31,6 +31,7 @@ PARAMS_TIMEOUT = 60      # seconds to read the parameter list
 BUSY_EVERY = 2           # seconds between looks at a round that holds the design
 MAX_TEXT = 1000          # characters in a text value with no max length of its own
 KEEP = 2                 # preview folders kept
+SLOW_SHORT = 'A step is slow in Fusion'  # a preview that built, with steps over their time limit
 NAME = re.compile(r'^[A-Za-z_$][A-Za-z0-9_]*$')
 SCRIPT = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 FUSION_MARK = 'cad_apprentice.preview('
@@ -47,6 +48,14 @@ def fusion_code(d):
         return None
     code = sorted(f for f in d.glob('*.py') if f.name != d.name + '.py' and f.is_file())
     return next((f for f in code if FUSION_MARK in read(f)), None)
+
+
+def slow_detail(slow):
+    # The steps a preview went on past (fusion/rules.md § Speed), as one sentence for the agent.
+    return ('the preview built, but %s took longer than %s time limit with these values: %s. Make %s faster, '
+            'or give %s more time with b.allow(seconds, why) (fusion/rules.md § Speed)'
+            % (('a step', 'its', slow[0], 'it', 'it') if len(slow) == 1 else
+               ('%d steps' % len(slow), 'their', '; '.join(slow), 'them', 'them')))
 
 
 def find(project, view=None):
@@ -413,6 +422,8 @@ class Customizer:
         last = self.last
         if last and not last.get('ok') and not last.get('you') and not last.get('cancelled') and last.get('error'):
             return last.get('short') or 'Fix the preview', last['error']
+        if last and last.get('ok') and last.get('slow'):
+            return SLOW_SHORT, slow_detail(last['slow'])
         return None
 
     def tell(self):
@@ -421,7 +432,9 @@ class Customizer:
         with self.cv:
             problem = self.problem(d)
         if problem:
-            return self.fix_note(d, *problem)
+            with self.cv:
+                shown = dict(self.shown) if self.shown and self.last and self.last.get('slow') else None
+            return self.fix_note(d, *problem, values=shown)
         with self.cv:
             values = self.current(d['baseline'])
             self.note_due = None
@@ -657,6 +670,9 @@ class Customizer:
         if r.get('ok'):
             self.files, self.shown = files, dict(values)
             self.last = {'ok': True, 'seconds': r.get('seconds', seconds)}
+            slow = [str(x) for x in r.get('slow') or []][:10]
+            if slow:
+                self.last['slow'] = slow
             self.note_due = (time.time() + NOTE_AFTER, dict(values)) if values != self.noted else None
             trash.extend(self.old_folders(out))
         else:
@@ -854,9 +870,9 @@ class Customizer:
         print('note saved: %s' % f, flush=True)
         return f
 
-    def fix_note(self, d, short, detail):
+    def fix_note(self, d, short, detail, values=None):
         note = {'kind': 'customizer', 'design': d.get('design'), 'engine': d.get('kind'), 'asked': True,
-                'fix': short, 'error': detail,
+                'fix': short, 'error': detail, **({'all_values': values} if values else {}),
                 'text': "The person asked you to fix what stops the viewer's Customizer: %s. %s%s" % (
                     short, detail[:1].upper() + detail[1:], '' if detail.endswith('.') else '.'),
                 'what_to_do': 'Fix it (the error says how), check that a preview renders, and tell the person '

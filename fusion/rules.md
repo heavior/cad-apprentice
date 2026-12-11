@@ -27,6 +27,10 @@ shared ones, except the four above speed in
   goes back like any failed run. A Fusion call that has started can't be stopped, so the run stops
   when that call ends. Fusion calls are watched only while a `LiveLog` is open; without one, a step
   over its limit stops at its end.
+  - **A preview is never stopped.** In the viewer's Customizer the person waits for a model, not
+    for a fast step, so a step over its limit there only logs "SLOW: <step>: took N s, over its time
+    limit of 2 s" and the build goes on. The panel offers to send it to you: make the step faster
+    for those values, as for any step over its limit.
   - **Run with nothing heavy beside it.** Another job on the machine (an image render, a router) slows
     Fusion, and a step fails its limit for no fault of its own ("Button notches: over its time limit of
     4 s" passed in 2.3 s once the other job was gone). Start a run only when the machine is free.

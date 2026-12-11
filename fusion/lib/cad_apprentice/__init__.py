@@ -165,7 +165,9 @@ class slow:
 # Builder.allow(seconds, why). A step or stretch over its limit stops the run at its next Fusion call
 # (while a LiveLog is open), or else at its end. A call already running can't be stopped, so a single
 # slow call ends first. Moving the timeline marker doesn't count (not_counted): it costs more the
-# longer the timeline is, and no step can make it cheaper.
+# longer the timeline is, and no step can make it cheaper. A preview (the viewer's Customizer) is
+# never stopped: the person waits for a model, not for a fast step, so a step over its limit is only
+# logged as a SLOW line at its end, for the panel to pass to the agent.
 STEP_SECONDS = 2
 # For each limited step or stretch running now, innermost last:
 # [what, deadline, seconds, why, fired, how to give it more time, seconds not counted]
@@ -186,7 +188,7 @@ def _too_slow(lim):
 
 
 def _check_limits():
-    if _paused[0]:
+    if _paused[0] or _preview is not None:
         return
     now = time.time()
     for lim in _limits:
@@ -211,7 +213,17 @@ class limit:
         # Caught here: plain Python with no Fusion call after the deadline, and a TooSlow that code
         # inside caught and dropped (a constraint attempt that logs and goes on). fired doesn't matter.
         if kind is None and self.took > self.lim[2]:
-            raise _too_slow(self.lim)
+            if _preview is not None:
+                _slow_in_preview(self.lim, self.took)
+            else:
+                raise _too_slow(self.lim)
+
+
+def _slow_in_preview(lim, took):
+    # A preview goes on past a step's limit; the log says which step, for the agent (class limit).
+    line = 'SLOW: %s: took %.1f s, over its time limit of %g s' % (lim[0], took, lim[2])
+    if _logs:
+        _logs[-1].append(line)
 
 
 class not_counted:

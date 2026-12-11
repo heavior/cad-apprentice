@@ -6,8 +6,8 @@
   fusion_preview.py PROJECT/scripts/fusion/NAME OUTDIR --values '{"block_width": 50}'
       has the CadApprenticeRunner add-in run the script in preview mode: the values in place of the
       script's, in an unsaved preview tab, STLs only, nothing saved, the person's tab back in front.
-      Writes OUTDIR/result.json: {"ok": true, "files": [{"stl", "part", "color"}], "seconds"} or
-      {"ok": false, "error"}.
+      Writes OUTDIR/result.json: {"ok": true, "files": [{"stl", "part", "color"}], "seconds"}, with
+      "slow": [steps over their time limit] when there were any, or {"ok": false, "error"}.
   fusion_preview.py PROJECT/scripts/fusion/NAME --close
       closes the script's preview tabs, unsaved: the values are back to the built ones.
 
@@ -246,7 +246,13 @@ def render(target, outdir, values):
     if not stls:
         return {'ok': False, 'short': 'Build wrote no STLs', 'error': 'the build wrote no STL files: its preview mode must call stls()'}
     files = [{'stl': os.path.abspath(os.path.join(outdir, f)), 'part': f[:-4], 'color': None} for f in stls]
-    return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
+    out = {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
+    # Steps over their time limit: a preview goes on past them (fusion/rules.md § Speed), and the panel
+    # passes them to the agent.
+    slow = [l[len('SLOW: '):].strip() for l in plain if l.startswith('SLOW: ')]
+    if slow:
+        out['slow'] = slow
+    return out
 
 
 def close(target):

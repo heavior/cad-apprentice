@@ -549,6 +549,12 @@ export class Customize {
       chip = 'Not updated yet'; tone = 'warn';
     } else if (s.previewing) {
       chip = s.last?.seconds != null ? `Preview · ${s.last.seconds} s` : 'Preview'; tone = 'on';
+      // A step over its time limit doesn't stop a preview; the agent can make it faster.
+      const slow = s.last?.slow || [];
+      if (slow.length) {
+        agent = true; short = 'A step is slow in Fusion';
+        detail = err = `the preview built, but ${slow.length === 1 ? 'a step' : `${slow.length} steps`} took longer than ${slow.length === 1 ? 'its' : 'their'} time limit: ${slow.join('; ')}`;
+      }
     } else {
       chip = 'Built values'; tone = '';
     }

@@ -236,7 +236,9 @@ code.
   Fusion call raises `TooSlow`, so the run stops and the design goes back to its last good version. Without a `LiveLog`, Fusion calls
   aren't watched, so the step stops at its end. A call that has started can't be stopped, so the run
   stops when it ends. Code that catches `TooSlow` and goes on doesn't save the step: it still stops at
-  its end. `finish()` logs the slowest step: "slowest step: Leg extrude, 1.4 s of its 2 s", with a note to
+  its end. In a preview (`cad_apprentice.preview()`) nothing is stopped: a step or stretch over its
+  limit logs `SLOW: <what>: took N s, over its time limit of M s` at its end, and the run goes on.
+  `finish()` logs the slowest step: "slowest step: Leg extrude, 1.4 s of its 2 s", with a note to
   look for a faster way when it took over half the step limit.
 
 ## The parameter test

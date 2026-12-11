@@ -4,6 +4,8 @@
 # Run 2: the same sketch inside allow(5, why) passes (5 s on the 2 s scale is 2.5 s at step_seconds=1),
 # and the log names it as the slowest step, with why.
 # Run 3: the same sketch with step_seconds=3, as a slow computer would set it, passes with no allow().
+# Run 4: the same sketch in a preview (the viewer's Customizer) goes on past its limit: the block after
+# it is built, and the log has a SLOW line naming the sketch, for the panel to pass to the agent.
 # Also: allow() refuses a missing why and a limit no higher than STEP_SECONDS, and allow(5) gives
 # 5 * step_seconds / 2. A slow() stretch with seconds= stops at its end. A TooSlow that the work inside
 # catches and drops still stops the limit at its end. Time inside not_counted (a marker move) doesn't
@@ -47,14 +49,21 @@ def main(args):
     os.makedirs(OUT_DIR, exist_ok=True)
     V = H.Verdict()
     out = {}
-    for label, allow, seconds in (('over', False, 1), ('allowed', True, 1), ('slow computer', False, 3)):
+    for label, allow, seconds in (('over', False, 1), ('allowed', True, 1), ('slow computer', False, 3), ('preview', False, 1)):
         doc, des = H.new_tab()
+        cad_apprentice._preview = {'values': {}, 'applied': []} if label == 'preview' else None
         try:
             v = {'allow': allow, 'refused': []}
             r = H.build(doc, des, describe, v, os.path.join(OUT_DIR, 'time-limit-%s.log' % label.replace(' ', '-')), step_seconds=seconds)
             log = r.get('log', [])
-            out[label] = {'error': r.get('error'), 'refused': v['refused'], 'log': [l for l in log if 'slowest' in l or 'STOPPED' in l]}
-            if label == 'over':
+            out[label] = {'error': r.get('error'), 'refused': v['refused'], 'log': [l for l in log if 'slowest' in l or 'STOPPED' in l or l.startswith('SLOW')]}
+            if label == 'preview':
+                V.expect(not r.get('error'), 'preview: a slow step stopped the preview: %s' % r.get('error'))
+                b = r.get('builder')
+                V.expect(b is not None and 'block' in b.visited, 'preview: the step after the slow one did not run')
+                V.expect(any(l.startswith('SLOW: Slow sketch: took ') and 'over its time limit of 1 s' in l for l in log),
+                         'preview: no SLOW line naming the sketch: %s' % out[label]['log'])
+            elif label == 'over':
                 V.expect('Slow sketch: over its time limit of 1 s' in (r.get('error') or ''),
                          'over: the run should stop on the slow sketch, got: %s' % r.get('error'))
                 b = r.get('builder')
@@ -66,6 +75,7 @@ def main(args):
                 V.expect(len(v['refused']) == 2 and all(v['refused']), '%s: allow() took a bad call: %s' % (label, v['refused']))
                 V.expect(v.get('scaled') == 5 * seconds / 2, '%s: allow(5) gave %s s, not %g' % (label, v.get('scaled'), 5 * seconds / 2))
         finally:
+            cad_apprentice._preview = None
             H.close_tab(doc)
     try:
         with cad_apprentice.slow(None, 'a slow check', seconds=1):

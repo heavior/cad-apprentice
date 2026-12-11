@@ -427,6 +427,28 @@ class Engine(unittest.TestCase):
         self.assertEqual(s['shown']['width'], 61)
         wait_for(lambda: any('error' in json.loads(n.read_text()) for n in self.notes()), 'the error note', 5)
 
+    def test_a_slow_step_builds_and_goes_to_the_agent(self):
+        # A Fusion preview goes on past a step's time limit (fusion/rules.md § Speed): the model shows,
+        # and Tell my agent sends the slow steps with the values that made them slow.
+        self.worker.write_text(FAKE.replace("'seconds': 0.1}",
+                                            "'seconds': 0.1, 'slow': ['Hanger web: took 9.0 s, over its time limit of 2 s']}", 1) % repr(PARAMS))
+        self.c.set_values({'width': 63})
+        s = self.idle()
+        self.assertTrue(s['last']['ok'])
+        self.assertEqual(s['last']['slow'], ['Hanger web: took 9.0 s, over its time limit of 2 s'])
+        self.assertEqual(s['shown']['width'], 63)
+        n = json.loads(Path(self.c.tell()).read_text())
+        self.assertEqual(n['fix'], customize.SLOW_SHORT)
+        self.assertIn('Hanger web: took 9.0 s', n['error'])
+        self.assertIn('b.allow(seconds, why)', n['error'])
+        self.assertEqual(n['all_values']['width'], 63)
+        # The next preview with no slow step clears it: Tell my agent is the values note again.
+        self.worker.write_text(FAKE % repr(PARAMS))
+        self.c.set_values({'width': 64})
+        s = self.idle()
+        self.assertNotIn('slow', s['last'])
+        self.assertNotIn('fix', json.loads(Path(self.c.tell()).read_text()))
+
     def test_params_that_are_not_json(self):
         self.worker.write_text('print("Warning: something")\nprint("[1, 2]")\n')
         self.touch_design()
@@ -730,6 +752,13 @@ class FusionWorker(unittest.TestCase):
         self.assertFalse(r.get('you'), 'a slow step is the agent\'s to speed up')
         self.assertIn('"Hanger web, main span"', r['error'])
         self.assertIn('2 s', r['error'])
+
+    def test_a_slow_step_in_a_preview_still_builds(self):
+        # The library logs a step over its limit as SLOW and goes on in a preview: the STLs come back.
+        self.runner(log='PREVIEW applied: block_width=50\n13:02:11 SLOW: Hanger web, main span: took 9.0 s, over its time limit of 2 s\nDONE\n')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(r['slow'], ['Hanger web, main span: took 9.0 s, over its time limit of 2 s'])
 
     def test_broken_script_is_the_agents(self):
         # A script that doesn't even compile fails with any values: the panel sends it to the agent.
