@@ -1,24 +1,17 @@
 # cad-apprentice
 
-**Human-friendly CAD for your AI agent.** cad-apprentice turns Claude Code, Codex or another
-coding agent into a CAD designer you can talk to. Describe your idea, look at each result in the
-built-in 3D viewer, draw your notes on it, and go from a first sketch to a part ready to print.
+Turn your agent into a human-friendly CAD environment.
 
-It knows 3D printing best practices, so you don't have to explain every detail. It aims for a part
-that prints well even where you didn't say how.
+Give it paper sketches and a general description → preview the result, draw your notes and share
+feedback in the built-in viewer → get a turn-key project for 3D printing.
 
-It works with two programs:
+- It knows CAD best practices and 3D printing design tricks, so you don't have to explain every
+  detail.
+- It writes down your specs and decisions, and tracks version history, so you can pick up your work
+  anytime in the future.
+- It tests designs and optimizes them for CAD performance, to create robust, future-proof designs.
 
-- **Autodesk Fusion,** professional CAD software. Here the skill is about speed and a tidy design:
-  runs go in the background, quick checks catch mistakes before Fusion's slow work, every sketch
-  and feature has a name, and every iteration is a saved version, so you can keep editing by hand.
-- **OpenSCAD,** a free CAD program where the design is a script. Here the skill is about a design
-  that explains itself: sliders you can tune, and its reasons, limits and changes written down next
-  to it ([openscad/README.md](openscad/README.md)). Another session, or another person, can pick it
-  up. In our test, a new session found 17 of 18 answers in the files with the skill and 8 without,
-  and picked the design up in about half the time ([measured](#what-the-skill-gains-you-in-openscad-measured)).
-
-With both you get the viewer, the parameter test and a project file for your slicer.
+**Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
 
 **Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported steps](#supported-steps) · [Known limits](#known-limits) ·
