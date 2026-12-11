@@ -71,11 +71,6 @@ More in [3D printing](#3d-printing).
 - **Runs automatically.** A runner add-in starts each run in Fusion, even behind a locked
   screen. The agent takes over the screen only to click in Fusion, and gives it back right away.
 
-### Human-friendly OpenSCAD
-
-- **Mesh checks.** Every part and color must be a clean solid, the colors must add up to the part,
-  and walls too thin to print are flagged.
-
 ## How to start
 
 You need one of the [supported CAD systems](#cad-apprentice), and an AI coding agent that can run
