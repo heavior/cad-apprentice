@@ -114,8 +114,9 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    ```
 
    It clones the kit into `~/cad-apprentice` (`--dir` picks another folder) and links its skills
-   into `~/.agents/skills`, where Codex reads them, and into `~/.claude/skills` when Claude Code is
-   there without the plugin. Then, in your agent:
+   into the skills folder of each agent it finds: `~/.agents/skills` for Codex (also when it finds
+   none), and `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up
+   with another copy of the kit, that copy stays the one in use. Then, in your agent:
 
    ```
    Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
@@ -128,8 +129,10 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    Codex, Claude Code, Cursor and dozens more agents:
 
    ```bash
-   npx skills add heavior/cad-apprentice
+   npx skills add -g heavior/cad-apprentice
    ```
+
+   `-g` installs them for all your projects; without it, only for the folder you're in.
 
    It installs the skills only. The first time you ask for a design, the agent offers to download
    the kit, the rules and tools the skills need.
@@ -443,8 +446,9 @@ your agent uses its own.
 
 **Commands the agent runs**
 
-- None to get or update the kit. You install it, and you update it the same way; the agent never
-  updates it on its own.
+- None to update the kit. You install it, and you update it the same way; the agent never updates
+  it on its own. To get it: `git clone`, only on your yes, when the skills came without the kit
+  (as with `npx skills add`).
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
@@ -467,6 +471,7 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | Place | What |
 | --- | --- |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
+| `~/cad-apprentice/` (or the folder you named) | only if you ran the installer or the agent downloaded the kit: the kit, a git clone |
 | `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
@@ -502,12 +507,15 @@ edits into the script; old versions stay in the history), or export STLs for pri
 
 ## Uninstall
 
-1. **The plugin,** if you installed it in Claude Code:
-   `claude plugin uninstall cad-apprentice@cad-apprentice`, then
-   `claude plugin marketplace remove cad-apprentice`. With the installer:
-   `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`, which removes
-   the skill links and `kit.txt`; then delete the kit folder (`~/cad-apprentice` unless you picked
-   another). With `npx skills add`: `npx skills remove`. In another agent, remove it the way you added it.
+1. **The skills,** the way you added them:
+   - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
+     `claude plugin marketplace remove cad-apprentice`.
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`
+     removes the skill links and `kit.txt`. Then delete the kit folder (`~/cad-apprentice` unless you
+     picked another).
+   - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
+     too, if the agent downloaded it.
+   - Another agent: remove it the way you added it.
 2. **The runner add-in:** in Fusion, open Utilities > Add-Ins, stop CadApprenticeRunner, then delete
    the folder `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner`.
 3. **The kit's data folder,** `~/Library/Application Support/cad-apprentice/`.

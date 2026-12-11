@@ -7,11 +7,12 @@ on:
     branches: [main]
 permissions:
   contents: write
+concurrency: release
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: Release the version if it is new
         env:
           GH_TOKEN: ${{ github.token }}
@@ -23,7 +24,7 @@ jobs:
           python3 - "$version" > notes.md <<'PY'
           import re, sys
           v = sys.argv[1]
-          m = re.search(r'^## %s\n(.+?)(?=^## |\Z)' % re.escape(v), open('CHANGELOG.md').read(), re.M | re.S)
+          m = re.search(r'^## %s(?:[ \t][^\n]*)?\n(.+?)(?=^## |\Z)' % re.escape(v), open('CHANGELOG.md').read(), re.M | re.S)
           if not m or not m.group(1).strip():
               sys.exit('CHANGELOG.md has no notes under "## %s"' % v)
           print(m.group(1).strip())

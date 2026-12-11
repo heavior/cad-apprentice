@@ -2,7 +2,7 @@
 
 python3 -m unittest discover tools
 """
-import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, textwrap, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +20,7 @@ def git(cwd, *args):
 class Installer(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / 'home'
         self.home.mkdir()
         patch = mock.patch.dict(os.environ, {'HOME': str(self.home)})
@@ -35,7 +36,7 @@ class Installer(unittest.TestCase):
         git(self.repo, 'init', '-q', '-b', 'main')
         git(self.repo, 'add', '.')
         git(self.repo, 'commit', '-q', '-m', 'kit')
-        self.kit = (self.home / 'cad-apprentice').resolve()
+        self.kit = self.home / 'cad-apprentice'
 
     def run_it(self, *argv):
         out = io.StringIO()
@@ -77,6 +78,13 @@ class Installer(unittest.TestCase):
         self.assertIn('Claude Code: left out', out)
         self.assertEqual(self.linked('.claude/skills'), [])
         self.install('--agent', 'claude')
+        self.assertEqual(self.linked('.claude/skills'), ['one', 'two'])
+
+    def test_a_disabled_plugin_does_not_keep_claude_code_out(self):
+        (self.home / '.claude/plugins').mkdir(parents=True)
+        (self.home / '.claude/plugins/known_marketplaces.json').write_text(json.dumps({'cad-apprentice': {}}))
+        (self.home / '.claude/settings.json').write_text(json.dumps({'enabledPlugins': {'cad-apprentice@cad-apprentice': False}}))
+        self.install()
         self.assertEqual(self.linked('.claude/skills'), ['one', 'two'])
 
     def test_another_install_of_a_skill_is_left_alone(self):
@@ -127,6 +135,60 @@ class Installer(unittest.TestCase):
         self.assertTrue(self.kit.is_dir())  # the kit folder may hold the person's own changes
         self.assertIn('Delete it yourself', out)
 
+    def test_a_broken_link_from_an_old_install_is_replaced(self):
+        self.install('--agent', 'codex')
+        shutil.rmtree(self.kit)  # the person deleted the kit, then installs it somewhere else
+        new = self.tmp / 'kits' / 'ca'
+        out = self.install('--agent', 'codex', '--dir', str(new))
+        self.assertIn('2 linked', out)
+        self.assertTrue(ci.same(self.home / '.agents/skills/one', new / 'skills/one'))
+        self.assertEqual(ci.kit_file().read_text(), '%s\n' % new)
+
+    def test_update_removes_links_to_skills_the_kit_no_longer_has(self):
+        self.install('--agent', 'codex')
+        git(self.repo, 'rm', '-q', '-r', 'skills/two')
+        git(self.repo, 'commit', '-q', '-m', 'no two')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('1 removed', out)
+        self.assertEqual(self.linked('.agents/skills'), ['one'])
+
+    def test_uninstall_works_when_the_kit_folder_is_gone(self):
+        self.install('--agent', 'all')
+        shutil.rmtree(self.kit)
+        out = self.run_it('uninstall')
+        self.assertEqual(self.linked('.agents/skills') + self.linked('.claude/skills'), [])
+        self.assertFalse(ci.kit_file().exists())
+        self.assertNotIn('Delete it yourself', out)
+
+    def test_a_kit_txt_naming_another_kit_stays(self):
+        # The Claude plugin's kit or a clone Fusion's setup points at: taking it over would move Fusion.
+        other = self.tmp / 'plugin-kit'
+        (other / ci.MARKER).parent.mkdir(parents=True)
+        (other / ci.MARKER).write_text('x\n')
+        ci.kit_file().parent.mkdir(parents=True)
+        ci.kit_file().write_text('%s\n' % other)
+        out = self.install('--agent', 'codex')
+        self.assertIn('left as it is', out)
+        self.assertEqual(ci.kit_file().read_text(), '%s\n' % other)
+        self.assertEqual(self.linked('.agents/skills'), ['one', 'two'])
+
+    def test_a_kit_behind_a_link_keeps_its_path_in_kit_txt(self):
+        # Fusion's setup writes the path with links kept; the installer must write the same one.
+        real = self.tmp / 'clones' / 'cad-apprentice'
+        self.install('--agent', 'codex', '--dir', str(real))
+        ci.kit_file().unlink()
+        (self.home / 'ca').symlink_to(real)
+        out = self.install('--agent', 'codex', '--dir', str(self.home / 'ca'))
+        self.assertEqual(ci.kit_file().read_text(), '%s\n' % (self.home / 'ca'))
+        self.assertIn('already linked', out)
+
+    def test_an_empty_kit_txt_is_no_kit(self):
+        ci.kit_file().parent.mkdir(parents=True)
+        ci.kit_file().write_text('\n')
+        with self.assertRaises(SystemExit) as e:
+            self.run_it('status')
+        self.assertIn('kit.txt is not there', str(e.exception))
+
     def test_uninstall_keeps_a_kit_txt_that_names_another_kit(self):
         self.install()
         ci.kit_file().write_text('/somewhere/else\n')
@@ -143,11 +205,25 @@ class Release(unittest.TestCase):
         self.assertEqual(ci.version(KIT), v)
         self.assertIn('path = ".claude-plugin/plugin.json"', (KIT / 'pyproject.toml').read_text())
 
+    def notes(self, version, changelog):
+        """Run the release workflow's own notes script on a CHANGELOG."""
+        yml = (KIT / '.github/workflows/release.yml').read_text()
+        script = textwrap.dedent(re.search(r"<<'PY'\n(.+?)\n\s*PY\n", yml, re.S).group(1))
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CHANGELOG.md').write_text(changelog)
+            return subprocess.run([sys.executable, '-c', script, version], cwd=d, capture_output=True, text=True)
+
     def test_the_changelog_has_the_version(self):
-        v = ci.version(KIT)
-        log = (KIT / 'CHANGELOG.md').read_text()
-        section = re.search(r'^## %s\n(.+?)(?=^## |\Z)' % re.escape(v), log, re.M | re.S)
-        self.assertTrue(section and section.group(1).strip(), 'CHANGELOG.md has no notes under "## %s"' % v)
+        r = self.notes(ci.version(KIT), (KIT / 'CHANGELOG.md').read_text())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.strip())
+
+    def test_the_notes_script_takes_only_its_own_section(self):
+        log = '# Changes\n\n## 1.1.0 - 2027-01-05\n\n- new\n\n## 1.0.0\n\n- old\n'
+        self.assertEqual(self.notes('1.1.0', log).stdout.strip(), '- new')
+        self.assertEqual(self.notes('1.0.0', log).stdout.strip(), '- old')
+        self.assertNotEqual(self.notes('1.0', log).returncode, 0)
+        self.assertNotEqual(self.notes('1.2.0', log).returncode, 0)
 
     def test_every_skill_reads_as_strict_yaml(self):
         # A ': ' inside an unquoted value is a nested mapping to a strict YAML reader, which then skips
@@ -158,7 +234,8 @@ class Release(unittest.TestCase):
                 key, _, value = line.partition(': ')
                 self.assertRegex(key, r'^[a-z-]+$', '%s: %r' % (f, line))
                 self.assertNotIn(': ', value, '%s: the %s has ": " in it; reword or quote it' % (f.relative_to(KIT), key))
-                self.assertFalse(value.endswith(':') or value.startswith(('"', "'", '[', '{', '&', '*', '!', '|', '>')),
+                self.assertNotIn(' #', value, '%s: the %s has " #" in it, which starts a YAML comment' % (f.relative_to(KIT), key))
+                self.assertFalse(value.endswith(':') or value.startswith(('"', "'", '[', '{', '&', '*', '!', '|', '>', '`', '@', '%', '#')),
                                  '%s: %r' % (f.relative_to(KIT), line))
 
     def test_the_installer_needs_nothing_but_python(self):

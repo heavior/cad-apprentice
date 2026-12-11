@@ -269,7 +269,7 @@ def setup(a):
         print('kit.txt: %s' % (used or 'not there'))
         print('this kit: %s' % kit)
         print('add-in: %s' % ('in place' if same else 'missing or out of date'))
-        if used != kit or not same:
+        if not used or os.path.realpath(used) != os.path.realpath(kit) or not same:
             sys.exit('Fusion is not set up for this kit; run setup, then restart Fusion')
         print('Fusion uses this kit')
         return

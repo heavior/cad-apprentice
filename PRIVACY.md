@@ -20,8 +20,9 @@ the kit works without it.
   and Firebase Hosting keeps IP addresses for a few months to detect abuse. The kit keeps no data of
   yours anywhere but your own computer. Files it writes there stay until you delete them.
 - **Your controls:** don't connect the design rules server, and nothing is sent to it. Remove the
-  plugin, the runner add-in, the kit's data folder and the design folders in Fusion's Scripts
-  folder, and nothing of the kit is left. [Uninstall](README.md#uninstall) lists each one.
+  plugin (or, if you used the installer, the kit folder and its skill links), the runner add-in, the
+  kit's data folder and the design folders in Fusion's Scripts folder, and nothing of the kit is
+  left. [Uninstall](README.md#uninstall) lists each one.
 
 ## What leaves your computer
 
@@ -37,6 +38,8 @@ Apart from the design rules server below, none of it is sent by the kit's own co
 - **npm** serves 3Dconnexion's 3D mouse library, once, if you say yes to installing it. Nothing of
   yours is sent.
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
+- **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
+  yours is sent.
 
 ## The design rules server
 
@@ -59,7 +62,7 @@ folder, and the viewer's notes there; `kit.txt`, `cad.txt` (the program you chos
 `~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and
-STLs); and a copy of the runner add-in in Fusion's AddIns folder. If you installed the plugin, your agent keeps a copy of it in its own plugin folder. If you ran the installer, it cloned the kit from GitHub into a folder you picked and linked its skills into `~/.agents/skills` and `~/.claude/skills`; it sends nothing anywhere.
+STLs); and a copy of the runner add-in in Fusion's AddIns folder. If you installed the plugin, your agent keeps a copy of it in its own plugin folder. If you ran the installer, it cloned the kit from GitHub into a folder you picked and linked its skills into the skills folder of each agent it found (`~/.agents/skills`, `~/.claude/skills`).
 [Prerequisites, permissions and data](README.md#prerequisites-permissions-and-data) lists every
 place.
 

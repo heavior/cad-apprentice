@@ -38,9 +38,10 @@ private about your design.
 
 **Releases.** Each version that reaches `main` is a GitHub Release, made by
 [.github/workflows/release.yml](.github/workflows/release.yml) when the version in
-`.claude-plugin/plugin.json` is new. Bump it there and in `plugin.json` (the installer reads it
-from there too), and add the version's notes under `## <version>` in [CHANGELOG.md](CHANGELOG.md);
-the tests in `tools/` check both.
+`.claude-plugin/plugin.json` is new. Bump the version in `.claude-plugin/plugin.json` (the release
+and the installer read it there) and in the root `plugin.json`. Add the version's notes under a
+heading `## <version>` in [CHANGELOG.md](CHANGELOG.md), with nothing after it on the line but,
+if you like, a space and a date. The tests in `tools/` check both.
 
 ## Run the tests
 

@@ -6,17 +6,21 @@ Run it straight from GitHub, with nothing to install first but uv and git:
 
 install    clones the kit into a folder (~/cad-apprentice unless --dir), links each of its skills into
            each agent's skills folder, and writes the kit's folder to kit.txt, where the skills and
-           Fusion find it. It installs nothing inside Fusion or OpenSCAD: that is the agent's
-           cad-apprentice-setup skill, which asks first. Run again, it changes only what is missing.
-update     pulls the kit's latest version (git pull --ff-only) and links any new skill.
-uninstall  removes the skill links into the kit, and kit.txt if it names the kit. It leaves the kit
-           folder, which may hold your own changes: delete it yourself.
+           Fusion find it. A kit.txt that already names another kit stays as it is. It installs
+           nothing inside Fusion or OpenSCAD: that is the agent's cad-apprentice-setup skill, which
+           asks first. Run again, it changes only what is missing.
+update     pulls the kit's latest version (git pull --ff-only), links any new skill and removes links
+           to skills the kit no longer has.
+uninstall  removes the skill links into the kit, even if the kit folder is gone, and kit.txt if it
+           names the kit. It leaves the kit folder, which may hold your own changes: delete it
+           yourself.
 status     says where the kit is, its version, and which skills are linked where.
 
 --agent claude, codex or all picks the agents; without it, each agent whose folder is there
 (~/.claude, ~/.codex), and Codex's folder when none is. Claude Code is left out when the kit's
 Claude Code plugin is installed, since the plugin already gives it the skills. --repo installs a
-fork. It uses only Python's standard library, so uvx has nothing else to fetch.
+fork. The command uses only Python's standard library; uv fetches the build tool, hatchling, from
+PyPI the first time.
 """
 import argparse, json, os, shutil, subprocess, sys
 from pathlib import Path
@@ -58,12 +62,21 @@ def skills(kit):
     return sorted(p.parent.name for p in (Path(kit) / 'skills').glob('*/SKILL.md'))
 
 
-def plugin_installed():
-    """True when Claude Code has the kit's plugin marketplace, so it gets the skills from the plugin."""
+def read_json(path):
     try:
-        known = json.loads((home() / '.claude' / 'plugins' / 'known_marketplaces.json').read_text())
+        return json.loads(Path(path).read_text())
     except (OSError, ValueError):
-        return False
+        return None
+
+
+def plugin_installed():
+    """True when Claude Code has the kit's plugin, so it gets the skills from the plugin. Claude Code
+    lists enabled plugins in settings.json; where it doesn't, the kit's marketplace being known is
+    the best sign there is."""
+    enabled = (read_json(home() / '.claude' / 'settings.json') or {}).get('enabledPlugins')
+    if isinstance(enabled, dict) and any(k.startswith('cad-apprentice@') for k in enabled):
+        return any(v for k, v in enabled.items() if k.startswith('cad-apprentice@'))
+    known = read_json(home() / '.claude' / 'plugins' / 'known_marketplaces.json')
     return isinstance(known, dict) and 'cad-apprentice' in known
 
 
@@ -80,10 +93,31 @@ def agents(choice):
     return found or ['codex']
 
 
+def same(a, b):
+    return os.path.realpath(a) == os.path.realpath(b)
+
+
+def target(link):
+    """Where a link points, as an absolute path, whether or not that is still there."""
+    return Path(os.path.normpath(os.path.join(os.path.dirname(link), os.readlink(link))))
+
+
 def points_into_a_kit(link):
-    """True for a link to a skill folder inside a kit: one this installer made, safe to replace."""
-    target = Path(os.path.realpath(link))
-    return target.parent.name == 'skills' and is_kit(target.parent.parent)
+    """True for a link to a skill folder inside a kit, or a broken one that was: one this installer
+    made, safe to replace."""
+    t = Path(os.path.realpath(link))
+    if t.parent.name == 'skills' and is_kit(t.parent.parent):
+        return True
+    return not os.path.exists(link) and target(link).name == link.name and target(link).parent.name == 'skills'
+
+
+def links_into(kit, folder):
+    """The links in an agent's skills folder that point into this kit's skills folder."""
+    if not folder.is_dir():
+        return []
+    skills_dir = Path(kit) / 'skills'
+    return sorted(p for p in folder.iterdir() if p.is_symlink() and
+                  (target(p).parent == skills_dir or same(target(p).parent, skills_dir)))
 
 
 def link(kit, agent):
@@ -106,7 +140,12 @@ def link(kit, agent):
             continue
         dest.symlink_to(src)
         made.append(skill)
-    print('%s, %s: %d linked, %d already linked' % (name, folder, len(made), len(kept)))
+    stale = [p for p in links_into(kit, folder) if not p.exists()]
+    for p in stale:
+        p.unlink()
+    print('%s, %s: %d linked, %d already linked%s' % (
+        name, folder, len(made), len(kept),
+        ', %d removed (skills the kit no longer has)' % len(stale) if stale else ''))
     for skill in left:
         print('  left %s alone: it is there from another install. The skill still finds this kit '
               'through kit.txt; remove that copy (for example `npx skills remove %s`) and run this '
@@ -114,20 +153,30 @@ def link(kit, agent):
     return made
 
 
-def write_kit_file(kit):
+def read_kit_file():
+    """The folder kit.txt names, or None when it is missing or empty."""
     f = kit_file()
-    old = f.read_text().strip() if f.is_file() else None
-    if old == str(kit):
-        print('kit.txt: %s' % kit)
+    old = f.read_text().strip() if f.is_file() else ''
+    return Path(old) if old else None
+
+
+def write_kit_file(kit):
+    old = read_kit_file()
+    if old and same(old, kit):
+        print('kit.txt: %s' % old)
         return
+    if old and is_kit(old):
+        # Another kit is in use (Fusion's setup or the Claude plugin wrote it). Taking it over would
+        # move Fusion to this kit, and the plugin's check would move it back.
+        print('kit.txt: left as it is, %s: that kit stays the one Fusion and the linked skills use.\n'
+              '  To use this one instead: python3 %s setup' % (old, Path(kit) / MARKER))
+        return
+    f = kit_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name('kit.txt.tmp')
     tmp.write_text(str(kit) + '\n')
     os.replace(tmp, f)
     print('kit.txt: %s (was %s)' % (kit, old or 'not there'))
-    if old and is_kit(old):
-        print('  Fusion used the kit in %s until now. If you use Fusion, ask your agent to check the '
-              'setup, so Fusion runs this kit' % old)
 
 
 def git(*args):
@@ -138,25 +187,36 @@ def git(*args):
 
 
 def need_git():
-    if not shutil.which('git'):
+    # On a Mac without the Command Line Tools, /usr/bin/git is there but only asks to install them.
+    ok = shutil.which('git') and subprocess.run(['git', '--version'], capture_output=True).returncode == 0
+    if not ok:
         sys.exit('git is not installed. On a Mac, `xcode-select --install` installs it; then run this again')
+
+
+def folder(path):
+    # Absolute, with links kept, the way Fusion's setup writes the kit's folder.
+    return Path(os.path.abspath(os.path.expanduser(str(path))))
 
 
 def the_kit(a):
     """The kit's folder: --dir, else the one in kit.txt."""
     if a.dir:
-        return Path(a.dir).expanduser().resolve()
-    f = kit_file()
-    if f.is_file():
-        return Path(f.read_text().strip())
+        return folder(a.dir)
+    kit = read_kit_file()
+    if kit:
+        return kit
     sys.exit('no kit found: kit.txt is not there. Name the kit with --dir, or run install')
 
 
 def install(a):
     need_git()
-    kit = Path(a.dir or home() / 'cad-apprentice').expanduser().resolve()
+    kit = folder(a.dir or home() / 'cad-apprentice')
     if is_kit(kit):
         print('the kit is already in %s (version %s); `update` gets the latest' % (kit, version(kit)))
+        if a.repo != REPO and (kit / '.git').exists():
+            r = subprocess.run(['git', '-C', str(kit), 'remote', 'get-url', 'origin'], capture_output=True, text=True)
+            if r.stdout.strip() != a.repo:
+                print('  it was cloned from %s, not %s: --repo applies only to a new clone' % (r.stdout.strip(), a.repo))
     elif kit.exists() and (not kit.is_dir() or any(kit.iterdir())):
         sys.exit('%s is there and is not the kit. Pick another folder with --dir' % kit)
     else:
@@ -198,29 +258,27 @@ def update(a):
 
 def uninstall(a):
     kit = the_kit(a)
-    for agent in AGENTS:
-        name, rel, _ = AGENTS[agent]
-        gone = []
-        for skill in skills(kit):
-            dest = home() / rel / skill
-            if dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(kit / 'skills' / skill):
-                dest.unlink()
-                gone.append(skill)
+    for name, rel, _ in AGENTS.values():
+        gone = links_into(kit, home() / rel)
+        for p in gone:
+            p.unlink()
         if gone:
             print('%s: removed %d skill links' % (name, len(gone)))
-    f = kit_file()
-    if f.is_file() and f.read_text().strip() == str(kit):
-        f.unlink()
+    old = read_kit_file()
+    if old and same(old, kit):
+        kit_file().unlink()
         print('removed kit.txt')
-    print('Left: the kit folder %s, which may hold your own changes. Delete it yourself; the rest is '
-          'in the kit README, § Uninstall' % kit)
+    if kit.exists():
+        print('Left: the kit folder %s, which may hold your own changes. Delete it yourself; the rest '
+              'is in the kit README, § Uninstall' % kit)
+    else:
+        print('The rest is in the kit README, § Uninstall')
 
 
 def status(a):
     kit = the_kit(a)
     print('kit: %s, version %s%s' % (kit, version(kit), '' if is_kit(kit) else ' (NOT the kit)'))
-    f = kit_file()
-    print('kit.txt: %s' % (f.read_text().strip() if f.is_file() else 'not there'))
+    print('kit.txt: %s' % (read_kit_file() or 'not there'))
     for agent, (name, rel, _) in AGENTS.items():
         linked = [s for s in skills(kit)
                   if os.path.realpath(home() / rel / s) == os.path.realpath(kit / 'skills' / s)]
