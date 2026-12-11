@@ -331,6 +331,13 @@ def save_note(project, body, shown=None):
         raise
     note['picture'] = name + '.png'
     note['marks_svg'] = name + '.svg'
+    # The page names the values of the scene it shows (the scene's own customizer_values): a view
+    # locked by marks keeps its scene while newer previews come in. A page that names none (an older
+    # one) gets the server's newest.
+    if 'customizer_values' in note:
+        shown = note.pop('customizer_values')
+        if shown is not None and not isinstance(shown, dict):
+            raise BadInput('customizer_values must be an object or null')
     if shown is not None:
         note['customizer_values'] = shown
         note['customizer_text'] = ('The model in this picture is a Customizer preview, built with '

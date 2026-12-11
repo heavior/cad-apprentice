@@ -113,6 +113,29 @@ class Checks(unittest.TestCase):
             customize.check(PARAMS, {'width': 1000})
         self.assertEqual(customize.check(PARAMS, {'width': 50}), {'width': 50})
 
+    def test_a_number_too_big_for_a_float(self):
+        self.assertFalse(customize.number(10 ** 400))
+        with self.assertRaises(customize.BadValues):
+            customize.check(PARAMS, {'width': 10 ** 400})
+
+    def test_the_built_value_passes_unchecked(self):
+        # The design's own default out of its range is the agent's to fix: it never stops the person
+        # changing another value. A new value still must be in range.
+        base = {'width': 5}
+        self.assertEqual(customize.check(PARAMS, {'width': 5, 'shape': 'square'}, base), {'width': 5, 'shape': 'square'})
+        with self.assertRaisesRegex(customize.BadValues, 'at least 10'):
+            customize.check(PARAMS, {'width': 6}, base)
+        with self.assertRaisesRegex(customize.BadValues, 'at least 10'):
+            customize.check(PARAMS, {'width': 5})
+
+    def test_a_problem_row_takes_no_value(self):
+        rows = PARAMS + [{'name': 'gap', 'label': 'Gap', 'kind': 'problem', 'value': None, 'problem': 'its range is wrong'}]
+        with self.assertRaisesRegex(customize.BadValues, "Gap: can't be set here: its range is wrong"):
+            customize.check(rows, {'gap': 3})
+
+    def test_a_vector_with_no_value(self):
+        self.assertEqual(customize.wrong({'name': 'v', 'label': 'V', 'kind': 'vector', 'value': None}, [1]), '0 numbers')
+
 
 class Find(unittest.TestCase):
     def setUp(self):
@@ -138,7 +161,9 @@ class Find(unittest.TestCase):
 
     def test_fusion_needs_preview_mode(self):
         self.script('old', preview=False)
-        self.assertTrue(customize.find(self.p)['none'])
+        d = customize.find(self.p)
+        self.assertEqual(d['short'], 'Add a preview mode')
+        self.assertIn('scripts/fusion/old', d['why'])
         self.script('block')
         d = customize.find(self.p)
         self.assertEqual((d['kind'], d['design']), ('fusion', 'scripts/fusion/block/build.py'))
@@ -167,6 +192,7 @@ class Find(unittest.TestCase):
         self.assertIn('not a .scad file', customize.find(self.p, {'customize': {'openscad': '../x.scad'}})['why'])
         self.assertIn('has no build code', customize.find(self.p, {'customize': {'fusion': 'nope'}})['why'])
         self.assertIn('must be an object', customize.find(self.p, {'customize': 'a.scad'})['why'])
+        self.assertIn('view.json must be an object', customize.find(self.p, ['a.scad'])['why'])
 
 
 class Engine(unittest.TestCase):
@@ -271,6 +297,39 @@ class Engine(unittest.TestCase):
         self.assertTrue(n['asked'])
         self.assertTrue(n['rendered'])
         self.assertEqual(n['values'], {'width': 45, 'shape': 'square'})
+
+    def test_tell_with_no_design(self):
+        (self.p / 'box.scad').unlink()
+        with self.assertRaisesRegex(customize.BadValues, 'no design to customize'):
+            self.c.tell()
+        self.assertEqual(self.notes(), [])
+
+    def test_a_design_change_alone_writes_no_note(self):
+        # The design's own change renders the person's values again (D17), but they were told of
+        # already: no second values note.
+        with mock.patch.object(customize, 'NOTE_AFTER', 0.2):
+            self.c.set_values({'width': 47})
+            self.idle()
+            wait_for(lambda: self.notes(), 'the values note', 5)
+            self.touch_design()
+            self.c.status()
+            self.idle()
+            time.sleep(0.6)
+        self.assertEqual(len(self.notes()), 1)
+
+    def test_scene_names_the_values_it_shows(self):
+        self.c.set_values({'width': 52})
+        self.idle()
+        scene = self.c.swap({'parts': [{'name': 'Body', 'stl': 'stl/body.stl'}]})
+        self.assertEqual(scene['customizer_values']['width'], 52)
+
+    def test_close_twice(self):
+        self.c.set_values({'width': 22, 'delay': 20})
+        wait_for(lambda: self.c.proc is not None and self.c.state == 'rendering', 'the render to start')
+        proc = self.c.proc
+        self.c.close()
+        self.c.close()                                           # the idle timer and the shutdown
+        self.assertIsNotNone(proc.poll())
 
     def test_note_after_the_values_rest(self):
         with mock.patch.object(customize, 'NOTE_AFTER', 0.3):
@@ -527,6 +586,16 @@ class FusionTab(unittest.TestCase):
         self.c.close()
         wait_for(lambda: self.closed() == 1, 'the tab to close')
 
+    def test_a_cancelled_preview_still_closes_the_tab(self):
+        # A Cancel leaves no preview on screen, but Fusion may have opened the tab.
+        self.c.set_values({'width': 55, 'delay': 10})
+        wait_for(lambda: self.c.state == 'rendering', 'the render to start')
+        self.c.stop_render()
+        self.idle()
+        self.assertFalse(self.c.status()['previewing'])
+        self.c.close()
+        wait_for(lambda: self.closed() == 1, 'the tab to close')
+
     def test_never_previewed_closes_nothing(self):
         self.c.status()
         self.c.close()
@@ -543,7 +612,7 @@ class FusionBusy(unittest.TestCase):
             d = {'kind': 'fusion', 'target': Path(t) / 'scripts' / 'fusion' / 'block'}
             with mock.patch.object(customize, 'fusion_scripts', lambda: scripts):
                 self.assertEqual(c.busy(d), '')
-                (scripts / 'block' / 'run.lock').write_text('%d preview..block-1' % os.getpid())
+                (scripts / 'block' / 'run.lock').write_text('%d preview.block-1' % os.getpid())
                 self.assertEqual(c.busy(d), '')                  # the panel's own preview
                 (scripts / 'block' / 'run.lock').write_text('%d block-20261210-1' % os.getpid())
                 self.assertIn('the agent is building the design in Fusion', c.busy(d))
@@ -582,7 +651,8 @@ class FusionWorker(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def runner(self, log='PREVIEW applied: block_width=50\nDONE\n', status='done', stl=True, delay=0.0, seen=None):
+    def runner(self, log='PREVIEW applied: block_width=50\nDONE\n', status='done', stl=True, delay=0.0, seen=None,
+               error='Traceback\nValueError: nope'):
         # Takes the first request like the add-in: requests -> active -> results, writing the log and STL.
         def go():
             end = time.time() + 10
@@ -604,7 +674,7 @@ class FusionWorker(unittest.TestCase):
                 Path(out, 'block.log').write_text(log)
                 if stl:
                     Path(out, 'block.stl').write_text('solid\nendsolid\n')
-            (self.run / 'results' / reqs[0].name).write_text(json.dumps({'status': status, 'error': 'Traceback\nValueError: nope'}))
+            (self.run / 'results' / reqs[0].name).write_text(json.dumps({'status': status, 'error': error}))
             active.unlink()
         th = threading.Thread(target=go, daemon=True)
         th.start()
@@ -742,6 +812,38 @@ class FusionWorker(unittest.TestCase):
         self.assertIn('could not build Hangers and bands', r['error'])
         self.assertNotIn('tab closed', r['error'])
 
+    def test_stopped_names_its_own_reason(self):
+        self.runner(log='Traceback (most recent call last):\nValueError: an older error\n'
+                        'STOPPED: these values break the model: the deck is thinner than the cables\n' + self.CLEANUP[len('STOPPED: see the error above\n'):])
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertEqual(r['short'], 'These values break the build')
+        self.assertIn('the deck is thinner than the cables', r['error'])
+        self.assertNotIn('older error', r['error'])
+
+    def test_broken_steps_with_no_stopped(self):
+        self.runner(log='PREVIEW applied: block_width=50\nBROKEN: 2 steps failed: Fillet, Shell\n'
+                        'NOT GOING BACK: the design was never saved\npreview failed: its tab closed, unsaved\n')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertIn('BROKEN: 2 steps failed: Fillet, Shell', r['error'])
+
+    def test_an_unsaved_tab_is_the_persons(self):
+        self.runner(status='refused', log=None, error='Fusion has tabs with unsaved changes: Bracket v3. Save or close them first')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertEqual(r['short'], 'Save or close your Fusion tab')
+        self.assertTrue(r['you'])
+        self.assertIn('Bracket v3', r['error'])
+
+    def test_waiting_for_the_lock_is_a_stage(self):
+        lock = self.scripts / 'block' / 'run.lock'
+        lock.write_text('%d block-agent' % os.getpid())
+        th = threading.Thread(target=lambda: fp.render(str(self.target), str(self.out), {'block_width': 50}))
+        th.start()
+        wait_for(lambda: (self.out / 'stage').exists(), 'the stage')
+        self.assertTrue((self.out / 'stage').read_text().startswith('waiting '))
+        self.runner()
+        lock.unlink()
+        th.join(10)
+
     def test_too_slow_step_is_the_agents(self):
         self.runner(log='Traceback (most recent call last):\n  File x\n    _check_limits()\n'
                         'cad_apprentice.TooSlow: Hanger web, main span: over its time limit of 2 s. Look for a faster way first\n'
@@ -803,7 +905,7 @@ class FusionWorker(unittest.TestCase):
 
     def test_agent_run_waits_for_a_preview(self):
         d = str(self.scripts / 'block')
-        Path(d, 'run.lock').write_text('%d preview..block-x' % os.getpid())
+        Path(d, 'run.lock').write_text('%d preview.block-x' % os.getpid())
         got = []
         th = threading.Thread(target=lambda: got.append(fo.lock(d, 'block-agent')))
         th.start()
@@ -867,7 +969,7 @@ class FusionWorker(unittest.TestCase):
         self.addCleanup(lambda: (other.kill(), other.wait()))
         (self.scripts / 'block' / 'run.lock').write_text('%d block-1' % other.pid)
         t0 = time.time()
-        self.assertIsNone(fp.hold(str(self.scripts / 'block'), 'preview..x', time.time() + 0.3))
+        self.assertIsNone(fp.hold(str(self.scripts / 'block'), 'preview.x', time.time() + 0.3))
         self.assertLess(time.time() - t0, 3)
 
     def test_stopped_before_fusion_starts_it(self):

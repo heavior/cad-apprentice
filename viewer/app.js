@@ -81,6 +81,7 @@ const vec = (v, d = 2) => v.toArray().map((x) => round(x, d));
 // live view, so new parts are fine.
 // params aren't shown: they go into each note, so the agent knows which values the picture shows.
 let title = '', params = {}, applied = null, pending = null, fitted = false;
+let shownValues = null;   // the Customizer values the scene on screen was built with; null: the saved parts
 
 async function poll() {
   await readScene(false);
@@ -116,6 +117,7 @@ function apply(text) {
   pending = null;
   title = data.title;
   params = data.params ?? {};
+  shownValues = data.preview ? data.customizer_values ?? null : null;
   document.title = `${title} · viewer`;
   $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
     className: 'preview-tag', textContent: 'preview',
@@ -316,6 +318,7 @@ async function saveNote(r, s) {
     camera: s.camera,
     parts: s.parts,
     params,
+    customizer_values: shownValues,
     geometry: s.geometry,
     marks: r.marks,
     png: r.png,

@@ -464,6 +464,18 @@ class SaveNoteTest(Base):
         self.assertEqual((f.parent / (stem + '.png')).read_bytes(), PNG_BYTES)
         self.assertEqual(sorted(p.name for p in f.parent.iterdir()), sorted([stem + '.png', stem + '.svg', stem + '.json']))
 
+    def test_the_page_names_the_values_it_shows(self):
+        # A view locked by marks keeps its scene while newer previews come in: the page's own values
+        # win over the server's newest, and null means the built design.
+        f = serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'customizer_values': {'width': 45}}).encode(), {'width': 60})
+        self.assertEqual(json.loads(f.read_text())['customizer_values'], {'width': 45})
+        f = serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'customizer_values': None}).encode(), {'width': 60})
+        self.assertNotIn('customizer_values', json.loads(f.read_text()))
+        f = serve.save_note(self.project, json.dumps(GOOD_NOTE).encode(), {'width': 60})
+        self.assertEqual(json.loads(f.read_text())['customizer_values'], {'width': 60})
+        with self.assertRaisesRegex(serve.BadInput, 'customizer_values must be an object'):
+            serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'customizer_values': [1]}).encode())
+
     def test_json_layout(self):
         f = serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'a': 1}).encode())
         stem = f.name[:-len('.json')]

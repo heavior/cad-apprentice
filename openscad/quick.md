@@ -9,9 +9,10 @@ rule ID that a tool names, not for reading first. Where each number below comes 
 
 1. **Parameters at the top, before the first module or `{`,** in tabs (`/* [Size] */`). Each one a
    plain number or word, with a comment line above it (its help text) and its range after it:
-   `wall = 2.4; // [1.6:0.2:4]`. A sum like `12 + 0.5` never reaches the Customizer. Values in
-   `/* [Hidden] */` carry `// range low:step:high` (the parameter test tries them) or
-   `// fixed-ok: why` (it leaves them alone). Fits a person sets from a test print (a gap around a
+   `wall = 2.4; // [1.6:0.2:4]`. A sum like `12 + 0.5` never reaches the Customizer. Details a
+   person may tune go in visible tabs named "(optional)" after the favorites (rule SCAD-1); only the
+   kit's switches and fixed values go in `/* [Hidden] */`, each with `// range low:step:high` (the
+   parameter test tries it) or `// fixed-ok: why` (it leaves it alone). Fits a person sets from a test print (a gap around a
    cable, a squeeze, a clearance) are favorites in a `/* [Fit] */` tab after the others, never Hidden.
 2. **The kit's switches in the Hidden tab,** copied as they are:
 

@@ -162,8 +162,14 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
   - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
     the design lacks) and tell the person what you found. Change nothing unasked.
-  - A Fusion design shows the panel only once a round wrote `stl/params.json`. An older Fusion
-    script needs the preview mode first (rule FUSION-55).
+  - A note with `asked: true` and `fix` (the panel's **Fix it**): the person asked, so fix what it
+    names, run a round, and say what changed.
+  - A note with `slow`: some steps went over their time limit in the preview. Say which, and offer
+    to speed them up or give them more time (fusion/rules.md § Speed).
+  - A note whose values are the built ones: the person went back to the design as it is. Nothing to
+    do.
+  - Until a round writes `stl/params.json`, a Fusion design's panel says to build it once in Fusion.
+    An older Fusion script needs the preview mode first (rule FUSION-55); the panel says so.
 - **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
   (rule BASIC-9), like one said in chat.
 - **When the server stops** (it prints "stopped" after an hour with no page open), stop the

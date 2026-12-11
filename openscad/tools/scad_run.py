@@ -26,7 +26,7 @@ only the checks and the parameter test matter.
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
 is saved as passed), or CHECK FAILED with the reasons above it. Exit 0 only for DONE.
 """
-import argparse, concurrent.futures, difflib, json, os, re, shutil, sys, time
+import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, sys, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -401,6 +401,14 @@ def unmark_running():
             pass
 
 
+class Killed(BaseException):
+    """SIGTERM or SIGHUP: the round stops as for Ctrl-C, so out/running goes and the log ends."""
+
+
+def killed(signum, _frame):
+    raise Killed(signal.Signals(signum).name)
+
+
 def end_log(e):
     """An error stopped the run after its log was opened: write the line the log always ends with."""
     log = OPEN_LOG[0]
@@ -409,6 +417,9 @@ def end_log(e):
     if isinstance(e, KeyboardInterrupt):
         log('interrupted (Ctrl-C)')
         log('STOPPED')
+    elif isinstance(e, Killed):
+        log('stopped by %s' % e)
+        log('STOPPED')
     else:
         log('CHECK FAILED: %s' % (e if isinstance(e, SystemExit) else '%s: %s' % (type(e).__name__, e)))
         log('CHECK FAILED')
@@ -416,6 +427,11 @@ def end_log(e):
 
 
 if __name__ == '__main__':
+    # A tool's time limit or a closed terminal: without this, out/running stays, and a later process
+    # given the same number would look like a round still running to the viewer's Customizer.
+    for sig in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, sig):
+            signal.signal(getattr(signal, sig), killed)
     try:
         main()
     except BaseException as e:

@@ -62,6 +62,7 @@ def wrapper_python():
 _LIVE = set()
 _live_lock = threading.Lock()
 _STOPPED = []
+_SUMMARIES = set()       # the summary files of the runs in flight, so stop_all() can delete them
 
 
 def stop_all():
@@ -73,6 +74,14 @@ def stop_all():
         try:
             os.killpg(pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
+            pass
+    # A caller that exits at once (os._exit) never reaches run()'s own clean-up.
+    with _live_lock:
+        files = list(_SUMMARIES)
+    for f in files:
+        try:
+            os.remove(f)
+        except OSError:
             pass
 
 
@@ -167,7 +176,8 @@ def literal(v):
         return ('%.10g' % v) if isinstance(v, float) else str(v)
     if isinstance(v, (list, tuple)):
         return '[' + ', '.join(literal(x) for x in v) + ']'
-    return json.dumps(str(v))
+    # Characters past the basic set stay as they are: OpenSCAD reads a \ud83d\ude00 pair as two junk ones.
+    return json.dumps(str(v), ensure_ascii=False)
 
 
 def parse_value(text):
@@ -267,9 +277,13 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
         os.remove(out)
     fd, summary = tempfile.mkstemp(suffix='.json', prefix='scad-summary-')
     os.close(fd)
+    with _live_lock:
+        _SUMMARIES.add(summary)
     try:
         return _run(r, scad, out, defines, extra, TIMEOUT if timeout is None else timeout, cwd, render, summary)
     finally:   # even on Ctrl-C, so no empty summary files pile up in the temp folder
+        with _live_lock:
+            _SUMMARIES.discard(summary)
         if os.path.exists(summary):
             os.remove(summary)
 

@@ -40,7 +40,7 @@ export function wrong(p, v) {
     case 'text': case 'font': case 'color': {
       if (typeof v !== 'string') return 'text';
       const most = p.maxlength || 1000;
-      if (v.length > most) return `at most ${most} characters`;
+      if ([...v].length > most) return `at most ${most} characters`;   // characters, as Python counts them
       if (/[\x00-\x1f]/.test(v)) return 'one line of text';
       return '';
     }
@@ -90,6 +90,9 @@ export class Customize {
   build() {
     const b = this.box;
     this.chip = el('span', { className: 'chip' });
+    // The chip says where the preview is; a screen reader hears it change, as it hears the words.
+    this.chip.setAttribute('aria-live', 'polite');
+    this.chip.setAttribute('aria-atomic', 'true');
     this.head = el('button', { id: 'cz-head', type: 'button' },
       el('span', { className: 'cz-name', textContent: 'Customize' }), this.chip, el('span', { className: 'cz-arrow' }));
     this.head.onclick = () => this.setOpen(!this.open);
@@ -132,6 +135,8 @@ export class Customize {
   setLive(on) {
     this.live = on;
     localStorage.setItem(this.mine('live'), on ? 'on' : 'off');
+    // A change still resting goes out now (on) or waits for Update (off), never on its own timer.
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; this.unsent = true; }
     if (on && this.unsent) this.send();
     this.show();
   }
@@ -144,6 +149,8 @@ export class Customize {
     localStorage.setItem('cz-open', open ? '' : 'no');
     this.layout();
     if (open && WIDE.matches) this.head.focus();
+    // Closed from its head: the panel is gone, so the focus goes to the button that opens it again.
+    else if (!open && WIDE.matches && (this.box.contains(document.activeElement) || document.activeElement === document.body)) this.openButton.focus();
   }
 
   // Where the panel sits, and how much of the window the view gets.
@@ -168,8 +175,17 @@ export class Customize {
     this.polling = true;
     try {
       const mark = this.posts;
-      const r = await fetch('customize.json', { cache: 'no-store' });
-      const s = r.ok ? await r.json() : null;
+      let s = null;
+      try {
+        const r = await fetch('customize.json', { cache: 'no-store' });
+        if (!r.ok) throw new Error(`the server said ${r.status}`);
+        s = await r.json();
+        if (this.readError) { this.readError = ''; this.show(); }
+      } catch (e) {
+        // Only no answer at all means the server stopped; an answer the panel can't use is a page error.
+        if (e instanceof TypeError) throw e;
+        if (this.readError !== e.message) { this.readError = e.message; this.show(); }
+      }
       if (s && this.offline) {
         // The server is back. A new one starts from the built values and has no preview open, so
         // the values on this page wait to go out again, as if just changed.
@@ -178,7 +194,7 @@ export class Customize {
       }
       // Asked before a change went out: its values are older than that change's answer.
       if (s && mark === this.posts) this.take(s);
-      if (s && this.unsent && this.live && !this.sending && !this.timer && !this.commenting()) this.send();
+      if (s && this.unsent && this.live && !this.sending && !this.timer && !this.error && !this.commenting()) this.send();
       if (s && this.status) {
         if (['rendering', 'busy', 'stopping'].includes(this.status.state) || this.sending || this.timer) next = FAST;
       }
@@ -212,7 +228,7 @@ export class Customize {
       const kept = localStorage.getItem(this.mine('live'));
       this.live = kept ? kept === 'on' : s.kind !== 'fusion';
     }
-    if (old && s.seq !== old.seq) this.sceneNow();
+    if (old && s.seq !== old.seq) { this.sceneNow(); this.error = ''; }
     const sig = JSON.stringify([s.params, s.baseline, s.why]);
     if (sig !== this.sig) {
       // New parameters (the design changed): the controls again, with the server's values.
@@ -245,6 +261,7 @@ export class Customize {
   // The values changed in the panel: a render once they rest for `wait` ms (0: now).
   change(values, wait, all = false) {
     this.vals = all ? { ...values } : { ...this.vals, ...values };
+    this.error = '';
     if (all) { this.bad.clear(); for (const [k, r] of this.rows) { r.set(this.vals[k]); r.mark(''); } }
     clearTimeout(this.timer);
     this.timer = null;
@@ -262,17 +279,25 @@ export class Customize {
     this.posts++;
     this.unsent = false;
     this.show();
-    try {
-      this.take(await this.post('customize', { values: this.vals }));
-      this.error = '';
-    } catch (e) {
-      if (e instanceof TypeError) { this.offline = true; this.unsent = true; this.error = ''; }   // no answer at all
-      else this.error = `The values were not sent: ${e.message}`;
-    } finally {
-      this.sending--;
-      this.show();
-      this.soon();
-    }
+    // One POST at a time, in order: each takes the values as they are when it goes, so the last one
+    // the server gets is the newest.
+    const go = async () => {
+      try {
+        this.take(await this.post('customize', { values: this.vals }));
+        this.error = '';
+      } catch (e) {
+        // Not taken: the values still wait to go out (the next change, or Update, sends them).
+        this.unsent = true;
+        if (e instanceof TypeError) { this.offline = true; this.error = ''; }   // no answer at all
+        else this.error = `The values were not sent: ${e.message}`;
+      } finally {
+        this.sending--;
+        this.show();
+        this.soon();
+      }
+    };
+    this.chain = (this.chain ?? Promise.resolve()).then(go, go);
+    return this.chain;
   }
 
   async cancel() {
@@ -340,13 +365,22 @@ export class Customize {
   }
 
   row(p) {
-    const id = `cz-${p.name}`;
+    const id = `czp-${p.name}`;      // czp-: never one of the panel's own ids (cz-head, cz-set…)
     const label = el('label', { htmlFor: id, textContent: p.label || p.name, title: `${p.name}${p.help ? ` — ${p.help}` : ''}` });
     const reset = el('button', { type: 'button', className: 'cz-reset1', textContent: '↺' });
     reset.setAttribute('aria-label', `${p.label} back to the built value`);
     const err = el('div', { className: 'cz-err', id: `${id}-err`, hidden: true });
     const help = p.help && p.help !== p.label ? el('div', { className: 'cz-help', id: `${id}-help`, textContent: p.help }) : null;
-    const problem = p.problem ? el('div', { className: 'cz-problem', id: `${id}-problem`, textContent: p.problem }) : null;
+    // A value the person can't set here: a row OpenSCAD leaves out (kind "problem"), or one with no
+    // value of its own (a formula in Fusion). It shows, with why, and is never sent.
+    const fixed = p.kind === 'problem' || (p.value == null && this.status.baseline?.[p.name] == null);
+    // The built value outside what the design allows: the design's own, so it doesn't stop a render;
+    // the row says so.
+    const baseWhy = !fixed && this.status.baseline && p.name in this.status.baseline ? wrong(p, this.status.baseline[p.name]) : '';
+    const why = [p.problem || (fixed && p.kind !== 'problem' ? 'Set by the design (a formula): can\'t be changed here.' : ''),
+      baseWhy ? `The built value ${this.text(this.status.baseline[p.name])} isn't ${baseWhy}: your agent may fix the design.` : '']
+      .filter(Boolean).join(' ');
+    const problem = why ? el('div', { className: 'cz-problem', id: `${id}-problem`, textContent: why }) : null;
     const ctl = el('div', { className: 'cz-ctl' });
     const dot = el('span', { className: 'cz-dot', title: 'Changed: not the value the model was built with' });
     dot.setAttribute('role', 'img');
@@ -367,7 +401,8 @@ export class Customize {
     reset.onclick = () => { r.mark(''); r.set(base()); this.change({ [p.name]: base() }, 0); };
     // Each kind: its inputs, set(v) to show a value, and the events that send one.
     const word = (w) => p.options?.find((o) => String(o.value).toLowerCase() === w);
-    const kind = p.kind === 'choice' && p.switch && word('yes') && word('no') ? 'switch' : p.kind;
+    const kind = fixed ? 'fixed' : p.kind === 'choice' && p.switch && word('yes') && word('no') ? 'switch' : p.kind;
+    if (fixed) reset.hidden = true;
     const edit = (v, wait) => { r.mark(wrong(p, v)); this.change({ [p.name]: v }, wait); };
     if (kind === 'number') {
       const box = el('input', { id, type: 'text', inputMode: 'decimal', className: 'cz-num', autocomplete: 'off' });
@@ -467,6 +502,9 @@ export class Customize {
       box.oninput = () => { paint(box.value); edit(box.value, TYPE_WAIT); };
       box.onkeydown = (e) => { if (e.key === 'Enter' && !this.bad.size) this.send(); };
       box.onblur = () => { if (this.timer && !this.bad.size) this.send(); };
+    } else if (kind === 'fixed') {
+      ctl.append(el('span', { className: 'cz-fixed', textContent: p.value == null ? '—' : this.text(p.value) }));
+      r.set = () => {};
     } else {
       ctl.append(el('span', { className: 'cz-help', textContent: `Can't be set here (${p.kind}).` }));
       r.set = () => {};
@@ -511,7 +549,7 @@ export class Customize {
     let chip, tone, words = [], err = '', short = '', detail = '', agent = false;
     if (this.offline) {
       chip = 'Server stopped'; tone = 'warn';
-      words.push(`The viewer's server has stopped, and with it ${s.kind === 'fusion' ? 'any preview in Fusion' : 'any render'}. Start it again and this panel picks up where it was${this.unsent ? ': your values go out then' : ''}.`);
+      words.push(`The viewer's server has stopped, and with it ${s.kind === 'fusion' ? 'any preview in Fusion' : 'any render'}. Start it again and this panel picks up where it was${this.unsent ? (this.live ? ': your values go out then' : ': press Update then to render your values') : ''}.`);
     } else if (!s.available) {
       chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
       short = s.short || 'Fix the Customizer';
@@ -530,6 +568,8 @@ export class Customize {
       if (s.state === 'stopping' && s.busy_why) words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
       if (stuck) words.push(`Fusion hasn't taken this preview after ${Math.round(st.for)} s. Is Fusion open with the CadApprenticeRunner add-in running (Utilities > Add-Ins)?`);
       else if (st?.step === 'building' && st.now) words.push(`Now: ${st.now}`);
+    } else if (s.queued && !this.unsent) {
+      chip = 'Sending…'; tone = 'busy';
     } else if (this.bad.size) {
       chip = 'Not updated yet'; tone = 'warn';
       words.push(`Fix the value${this.bad.size > 1 ? 's' : ''} marked in red: nothing renders until then.`);
@@ -562,7 +602,7 @@ export class Customize {
     const urge = this.unsent && !this.bad.size;
     this.update.classList.toggle('primary', urge);
     this.update.classList.toggle('plain', !urge);
-    if (this.error) { err = this.error; short = ''; agent = false; }
+    if (this.error || this.readError) { err = this.error || `The panel can't read the Customizer's state: ${this.readError}`; short = ''; agent = false; }
     for (const c of [this.chip, this.openButton.querySelector('.chip')]) {
       c.textContent = chip;
       c.className = `chip ${tone}`;
@@ -576,7 +616,7 @@ export class Customize {
       const send = el('button', { type: 'button', className: 'plain', textContent: 'Tell my agent',
         title: 'Leave this for your agent as a note in the project' });
       send.onclick = () => this.tellAgent();
-      send.disabled = this.telling;
+      send.disabled = this.telling || commenting;
       kids.push(el('div', { className: 'cz-error agent', title: full },
         el('span', {}, el('strong', { textContent: 'Tell your agent: ' }), `${short}.`), send));
     } else if (err) {

@@ -265,6 +265,8 @@ class Values(unittest.TestCase):
         self.assertEqual(scad.literal(True), 'true')
         self.assertEqual(scad.literal(2.5), '2.5')
         self.assertEqual(scad.literal([1, 'x']), '[1, "x"]')
+        # Past the basic set a character goes in as it is: OpenSCAD reads a \\u escape pair as two junk ones.
+        self.assertEqual(scad.literal('caf\u00e9 \U0001F600'), '"caf\u00e9 \U0001F600"')
 
     def test_parse_value(self):
         self.assertEqual(scad.parse_value('["a", 2]'), ['a', 2])
@@ -821,6 +823,16 @@ class Failures(Folder):
         finally:
             scad_run.OPEN_LOG[:] = []
         self.assertEqual(read_text(log.path).splitlines()[-1], 'STOPPED')
+
+    def test_killed_log_ends_with_stopped(self):
+        # SIGTERM or SIGHUP (a tool's time limit, a closed terminal) stops the round as Ctrl-C does.
+        log = scad.Log(os.path.join(self.dir, 'run.log'), quiet=True)
+        scad_run.OPEN_LOG[:] = [log]
+        try:
+            scad_run.end_log(scad_run.Killed('SIGTERM'))
+        finally:
+            scad_run.OPEN_LOG[:] = []
+        self.assertEqual(read_text(log.path).splitlines()[-2:], ['stopped by SIGTERM', 'STOPPED'])
 
     def test_unknown_view(self):
         from scad_pictures import shoot_all

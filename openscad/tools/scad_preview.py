@@ -4,7 +4,8 @@
   scad_preview.py design.scad OUTDIR --values '{"width": 40}'
       renders every part where it sits in the "all" view, one STL per color, the same files and
       names as the view STLs a round writes (scad_run.py), into OUTDIR, and writes OUTDIR/result.json:
-      {"ok": true, "files": [{"stl", "part", "color"}], "seconds"} or {"ok": false, "error"}.
+      {"ok": true, "files": [{"stl", "part", "color"}], "seconds"} or {"ok": false, "short", "error",
+      "you"}: short is the few words the panel shows, you is true when other values may fix it.
 
 Stopped with SIGTERM (a newer change came in), it kills its OpenSCAD runs at once and exits.
 The values go in with -D only (rule SCAD-30). It checks nothing about them: the viewer does.
@@ -18,6 +19,7 @@ TIMEOUT = 120      # seconds one part may take; a live preview that takes longer
 # Half the cores, so the agent's own round, run at the same time, isn't starved.
 JOBS = max(1, (os.cpu_count() or 2) // 2)
 MORE = 'More'
+PARSE = re.compile(r'Parser error|syntax error', re.I)
 # Words a caption names a unit with, and how the panel shows it. A file has no unit field, so the
 # caption is all there is: "(mm)", "(mm; capped at …)", "in degrees", "Wall, mm".
 UNITS = {'mm': 'mm', 'millimeter': 'mm', 'millimeters': 'mm', 'millimetre': 'mm', 'millimetres': 'mm',
@@ -83,7 +85,9 @@ def params(path):
                 q['step'] = f.get('step', q['step'])
             q['value'] = whole(f.get('initial'), src)
         elif p['problem'] and (p['tab'] or '').lower() != 'hidden':
-            pass                      # in a visible tab, left out by OpenSCAD: the row shows why
+            # In a visible tab, left out by OpenSCAD: the row shows why, with no control; the panel
+            # never sends it (customize.py keeps it out of the values).
+            q['kind'], q['value'] = 'problem', None
         elif p['low'] is not None and scad_params.numeric(p):
             q['tab'], q['more'] = MORE, True
             q['value'] = whole(p['value'], src)
@@ -121,13 +125,23 @@ def render(path, outdir, values):
     if bad:
         t = bad[0]
         why = t['result'].why()
+        where = '%s%s: ' % (t['part'], ' (%s)' % t['color'] if t['color'] else '')
+        if PARSE.search(why):
+            # The file itself doesn't read: no value fixes that, so it is the agent's.
+            return {'ok': False, 'short': 'Design has an error', 'error': where + why}
         if t['result'].timed_out:
             why = 'took over %d s, so it was stopped' % TIMEOUT
         return {'ok': False, 'you': True, 'short': ('%s took too long' if t['result'].timed_out else '%s failed with these values') % t['part'],
-                'error': '%s%s: %s' % (t['part'], ' (%s)' % t['color'] if t['color'] else '', why)}
+                'error': where + why}
     files = [{'stl': os.path.abspath(t['stl']), 'part': t['part'], 'color': t['color']} for t in done]
     if not files:
         return {'ok': False, 'short': 'These values give an empty model', 'you': True, 'error': 'every part came out empty with these values'}
+    # A part with nothing left: export_view() drops it as a color switched off, but the agent's next
+    # round would stop on it ("the model is empty"), so the preview says so now.
+    gone = [p for p in lay['parts'] if p != 'all' and not any(t['part'] == p for t in done)]
+    if gone:
+        return {'ok': False, 'short': '%s is empty with these values' % gone[0], 'you': True,
+                'error': '%s came out empty with these values: a round would stop on it' % ', '.join(gone)}
     return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
 
 
@@ -148,7 +162,13 @@ def main(argv):
     os.makedirs(outdir, exist_ok=True)
     box = {}
     # The render runs in a thread so the main one is free to take SIGTERM at once.
-    t = threading.Thread(target=lambda: box.update(r=render(path, outdir, values)), daemon=True)
+    def work():
+        try:
+            box['r'] = render(path, outdir, values)
+        except BaseException as e:         # SystemExit too: scad_parts.layout() stops on a design error with it
+            box['r'] = {'ok': False, 'short': 'Design error', 'error': str(e) or type(e).__name__}
+
+    t = threading.Thread(target=work, daemon=True)
     t.start()
     while t.is_alive():
         t.join(0.2)

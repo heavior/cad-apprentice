@@ -415,7 +415,9 @@ mode through [fusion_preview.py](../tools/fusion_preview.py). The template's `En
 
 - **`cad_apprentice.preview(VALUES)`**, before `describe()`: from then on `b.param(name, ...)` uses
   the person's number for that parameter, in its own unit, in place of the script's value. The range
-  is still checked against the script's own value.
+  is still checked against the script's own value; the library never checks the person's number
+  against it. The viewer does, before it sends the number, so a direct `fusion_preview.py` call with a
+  value out of range goes into the model as it is.
 - **`cad_apprentice.preview_tab(app, log, NAME, CODE)`** gives the tab to build in, and the person's
   tab to bring back. A preview tab of this script is reused while the script's `.py` files are the
   same, so a second preview only redoes what the values changed. Code that changed since gets a new

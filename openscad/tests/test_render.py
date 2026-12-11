@@ -485,6 +485,17 @@ no_range = 3;
         self.assertFalse(res['ok'])
         self.assertTrue(res['error'])
 
+    @needs_openscad
+    def test_a_formula_favorite_is_a_problem_row(self):
+        # OpenSCAD leaves a formula out of its Customizer: the panel shows the row with why, and no control.
+        import scad_preview
+        p = self.write('f.scad', design('/* [Size] */\n// Width\nwidth = 20; // [10:5:40]\n// Depth\ndepth = width / 2;\n',
+                                        'in_part("box") paint("white") cube([width, depth, 10]);'))
+        by_name = {q['name']: q for q in scad_preview.params(p)}
+        self.assertEqual(by_name['width']['kind'], 'number')
+        self.assertEqual(by_name['depth']['kind'], 'problem')
+        self.assertIsNone(by_name['depth']['value'])
+
 
 if __name__ == '__main__':
     unittest.main()

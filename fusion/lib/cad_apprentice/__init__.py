@@ -776,6 +776,8 @@ def preview_tab(app, log, name, code):
             continue
         if tag == key and not d.isSaved and found is None:
             found = d
+        elif d.isSaved:
+            continue                    # saved by the person: theirs now, never closed here
         else:
             d.close(False)
             log.append('an older preview tab of %s closed, unsaved' % name)
@@ -1003,6 +1005,10 @@ class Builder:
         saw = attrs.itemByName(GROUP, 'saw.' + name)
         wrote_v = self._new_names(wrote.value) if wrote else None
         saw_v = self._new_names(saw.value) if saw else None
+        if _preview is not None and name in _preview['applied']:
+            # A preview always builds with the person's value: a change made by hand in the preview
+            # tab doesn't stick, so "PREVIEW applied" is true.
+            wrote_v = saw_v = None
         made = p is None
         if made:
             try:

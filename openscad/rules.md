@@ -37,10 +37,11 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   comprehension. Lint catches a top-level name set twice; inside a module, OpenSCAD's own warning
   comes back as rule SCAD-2.
 - SCAD-3. **Every number has a range written next to it.** A favorite is a plain number with
-  `// [low:step:high]`: `wall = 2; // [1:0.2:5]`. A value written as a sum, even `12 + 0.5`, never
-  reaches the Customizer, and without a range it guesses the step. A hidden value carries
-  `// range low:step:high`; the Customizer ignores it and the parameter test reads it. A hidden value
-  that is a constant on purpose (a tolerance like `eps`, a standard size) carries
+  `// [low:step:high]`: `wall = 2; // [1:0.2:5]`, and so is a detail in an "(optional)" tab (rule
+  SCAD-1). A value written as a sum, even `12 + 0.5`, never reaches the Customizer, and without a
+  range it guesses the step. A value left in Hidden (rare: one a downloader must not tune) carries
+  `// range low:step:high`; the Customizer ignores it, the parameter test reads it, and the viewer's
+  preview lists it under "More". A hidden value that is a constant on purpose (a tolerance like `eps`, a standard size) carries
   `// fixed-ok: <why>` instead of a range, and the test leaves it alone; a value with a range is
   tried even when it carries fixed-ok too. Check what the
   Customizer sees after every change to the parameter block: `scad_params.py` lists it from

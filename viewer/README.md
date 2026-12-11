@@ -167,8 +167,9 @@ values given as `-D`, up to 2 minutes per part, several parts at a time.
 open). The first preview opens a new unsaved tab; later ones build in that same tab and change only
 what the values changed. The person's own tab comes back to the front after each. The tab is never
 saved, and it closes when the values go back to the built ones or the viewer stops. The parameters
-come from `stl/params.json`, which `collect` copies after a normal round, so a design needs one round
-before the panel shows. A preview and the agent's own run never build the same design at once: the
+come from `stl/params.json`, which `collect` copies after a normal round: until a round writes it, the
+panel says to build the design once in Fusion. A script with no preview mode yet gets a panel that
+says to add one. A preview and the agent's own run never build the same design at once: the
 one that comes second waits (the agent's run up to 12 minutes, then it stops and says why). The
 viewer stops waiting on a Fusion preview after 10 minutes.
 

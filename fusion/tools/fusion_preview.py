@@ -27,7 +27,11 @@ MARK = 'PREVIEW_READY'
 NOTE = 'cad_apprentice.preview('
 MORE = 'More'
 # Errors in the script's own code, which no value causes or fixes.
-CODE_ERROR = re.compile(r'\b(SyntaxError|IndentationError|TabError|NameError|ImportError|ModuleNotFoundError)\b')
+CODE_ERROR = re.compile(r'\b(SyntaxError|IndentationError|TabError|NameError|ImportError|ModuleNotFoundError)\b'
+                        r'|the script never set')     # preview_check(): a value the script has no param() for
+# Lines a run writes after the failure, while it cleans up: never the cause.
+CLEANUP = re.compile(r'NOT GOING BACK|preview failed|marker to the end|could not put the marker|closed the test tab|went back')
+UNSAVED = re.compile(r'tabs with unsaved changes: (.+?)\. Save or close')
 EXCEPTION = re.compile(r'^[\w.]*(Error|Exception|TooSlow)\b')    # a traceback's last line
 TOO_SLOW = re.compile(r'TooSlow: (.+?): over its time limit of ([\d.]+ s)')
 WAIT = 10 * 60   # seconds; the request expires after this, so a late one never runs
@@ -180,8 +184,10 @@ def ask(d, rid, args, give_up, outdir=None):
         except FileNotFoundError:
             # Fusion took it already and can't stop a build halfway: let it finish while this
             # still holds run.lock, so nothing else starts in the preview tab meanwhile (D11).
+            # A fresh deadline: the panel's own give-up may have been what stopped it, and the
+            # build still needs its time to finish.
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            wait_for(result, give_up, queued)
+            wait_for(result, time.time() + WAIT, queued)
         raise
     finally:
         try:
@@ -201,6 +207,7 @@ def render(target, outdir, values):
                 'error': 'Fusion is not open. Open it (the CadApprenticeRunner add-in starts with it), then change a value again.'}
     d = os.path.join(fo.SCRIPTS, name)
     rid = '%s%s-%s-%04x' % (fo.PREVIEW, name, time.strftime('%Y%m%d-%H%M%S'), random.getrandbits(16))
+    stage(outdir, 'waiting')            # for run.lock: the last preview or the agent's own build
     held = hold(d, rid)
     try:
         r = ask(d, rid, {'name': name, 'mode': 'preview', 'out': os.path.abspath(outdir), 'values': values},
@@ -210,6 +217,12 @@ def render(target, outdir, values):
     if r is None:
         return {'ok': False, 'short': 'Start the runner add-in', 'error': 'Fusion did not take the preview in %d minutes. Is the CadApprenticeRunner add-in '
                                       'running? (Utilities > Add-Ins in Fusion)' % (WAIT // 60)}
+    unsaved = UNSAVED.search(str(r.get('error') or '')) if r.get('status') == 'refused' else None
+    if unsaved:
+        # The runner never runs while one of the person's tabs has unsaved changes (a crash would lose
+        # them): the person saves or closes it.
+        return {'ok': False, 'short': 'Save or close your Fusion tab', 'you': True,
+                'error': 'Save or close your Fusion tab %s, then change a value again: Fusion runs nothing while a tab has unsaved changes.' % unsaved.group(1)}
     if r.get('status') == 'refused':
         return {'ok': False, 'short': 'Fusion refused the run', 'error': 'Fusion did not run it: ' + str(r.get('error') or 'refused')}
     if r.get('status') == 'expired':
@@ -222,16 +235,27 @@ def render(target, outdir, values):
     lines = read(log).splitlines() if os.path.exists(log) else []
     plain = [l.split(' ', 1)[1] if l[:2].isdigit() and ' ' in l else l for l in lines]
     if not any(l.strip() == 'DONE' for l in plain[-5:]):
-        # The cause is the error just before "STOPPED". After it a real run still writes its cleanup
-        # (the marker move, "NOT GOING BACK", "preview failed: its tab closed"), which says nothing.
-        stop = max((i for i, l in enumerate(plain) if l.startswith('STOPPED')), default=len(plain))
-        bad = [l.strip() for l in plain[:stop] if l.strip() and not l.startswith(' ')] or \
-              [l.strip() for l in plain if l.strip() and not l.startswith(' ')]
-        last = next((l for l in reversed(bad) if EXCEPTION.match(l)),
-                    next((l for l in reversed(bad) if 'Error' in l or 'Exception' in l), bad[-1] if bad else 'no log'))
+        # The cause is the STOPPED line's own reason ("STOPPED: these values break the model: ..."),
+        # or, when it says to look above, the error just before it. After it a real run still writes
+        # its cleanup (the marker move, "NOT GOING BACK", "preview failed: its tab closed"), which
+        # says nothing.
+        stop = max((i for i, l in enumerate(plain) if l.startswith('STOPPED')), default=None)
+        own = plain[stop][len('STOPPED'):].strip(' :') if stop is not None else ''
+        broken = next((l for l in plain if l.startswith('BROKEN: ')), None)
+        if own and 'see the error above' not in own and 'did not come back' not in own:
+            last = own
+        elif broken and stop is None:
+            last = broken             # finish() found broken steps; no STOPPED follows it
+        else:
+            keep = lambda l: l.strip() and not l.startswith(' ') and not CLEANUP.search(l)
+            bad = [l.strip() for l in plain[:stop] if keep(l)] or [l.strip() for l in plain if keep(l)]
+            last = next((l for l in reversed(bad) if EXCEPTION.match(l)),
+                        next((l for l in reversed(bad) if 'Error' in l or 'Exception' in l), bad[-1] if bad else 'no log'))
         if CODE_ERROR.search(last):
             # The script itself is broken: no value fixes it, so it is the agent's.
             return {'ok': False, 'short': 'Build script is broken', 'error': 'the build script has an error: ' + last}
+        # Previews skip the time limits (they log SLOW: instead), so this is a guard for a slow()
+        # stretch or an older library that still raises TooSlow.
         slow = TOO_SLOW.search(last)
         if slow:
             # A step over its time limit (fusion/rules.md § Speed): the agent speeds it up or gives it

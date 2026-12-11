@@ -207,7 +207,7 @@ class Panel(unittest.TestCase):
         return self.page.inner_text('#cz-status') if self.page.is_visible('#cz-status') else ''
 
     def row(self, name):
-        return self.page.locator('.cz-row').filter(has=self.page.locator('#cz-' + name))
+        return self.page.locator('.cz-row').filter(has=self.page.locator('#czp-' + name))
 
     def body_width(self):
         """How wide the Body part on screen is, in mm."""
@@ -227,7 +227,7 @@ class Panel(unittest.TestCase):
             self.page.click('.cz-group[data-group="%s"] > summary' % name)
 
     def set_number(self, name, text, enter=True):
-        box = self.page.locator('#cz-' + name)
+        box = self.page.locator('#czp-' + name)
         box.fill(text)
         if enter:
             box.press('Enter')
@@ -294,7 +294,7 @@ class Panel(unittest.TestCase):
                 self.assertEqual(self.ev('() => [...document.querySelectorAll(".cz-group")].map((g) => [g.dataset.group, g.open])'),
                                  [['Size', True], ['Look', True], ['Test', True], ['More', False]])
                 visible = lambda: [n for n in ('width', 'depth', 'shape', 'holes', 'label', 'size', 'delay', 'fail')
-                                   if self.ev('(n) => !!document.getElementById("cz-" + n)?.closest("details[open]")', n)]
+                                   if self.ev('(n) => !!document.getElementById("czp-" + n)?.closest("details[open]")', n)]
                 self.assertEqual(visible(), ['width', 'depth', 'shape', 'holes', 'label', 'size', 'delay', 'fail'])
                 # Folding a group hides its values, keeps the rest, and is kept for the next visit.
                 pg.click('.cz-group[data-group="Look"] > summary')
@@ -303,33 +303,33 @@ class Panel(unittest.TestCase):
                 self.assertEqual(self.ev(fold), 'shut')
                 self.tab('Look')
                 pg.wait_for_function(fold + ' === "open"')    # toggle fires a moment later
-                self.assertEqual(pg.locator('#cz-shape option').all_inner_texts(), ['Round', 'Square'])
-                self.assertEqual(pg.get_attribute('#cz-holes', 'role'), 'switch')
-                self.assertEqual(pg.get_attribute('#cz-label', 'maxlength'), '5')
+                self.assertEqual(pg.locator('#czp-shape option').all_inner_texts(), ['Round', 'Square'])
+                self.assertEqual(pg.get_attribute('#czp-holes', 'role'), 'switch')
+                self.assertEqual(pg.get_attribute('#czp-label', 'maxlength'), '5')
                 self.assertEqual(pg.locator('.cz-vec').count(), 3)
                 # More: folded at first, holds the rest, with their own help.
                 self.assertEqual(pg.inner_text('#cz-more summary'), 'More')
-                self.assertFalse(pg.is_visible('#cz-wall'))
+                self.assertFalse(pg.is_visible('#czp-wall'))
                 pg.click('#cz-more summary')
-                self.assertTrue(pg.is_visible('#cz-wall'))
+                self.assertTrue(pg.is_visible('#czp-wall'))
                 self.assertIn('the wall of the lid', self.row('wall').inner_text())
                 self.assertEqual(pg.inner_text('#cz .cz-design'), 'OpenSCAD · box.scad')
                 # The label's tooltip has the name and help; the unit is shown.
                 self.tab('Size')
-                self.assertEqual(pg.get_attribute('label[for="cz-width"]', 'title'), 'width — how wide the body is')
+                self.assertEqual(pg.get_attribute('label[for="czp-width"]', 'title'), 'width — how wide the body is')
                 self.assertEqual(self.row('width').locator('.cz-top').inner_text().strip(), 'Width')
                 # The unit sits right of the box, and the boxes line up whether a row has a unit or not.
                 edge = lambda sel: self.ev('(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; }', sel)
-                box, unit = edge('#cz-width'), edge('#cz-width ~ .cz-unit')
-                self.assertEqual(pg.inner_text('#cz-width ~ .cz-unit'), 'mm')
+                box, unit = edge('#czp-width'), edge('#czp-width ~ .cz-unit')
+                self.assertEqual(pg.inner_text('#czp-width ~ .cz-unit'), 'mm')
                 self.assertLess(box[1], unit[0])
                 self.assertLess(unit[0] - box[1], 8, 'the unit is close to its box')
-                self.assertEqual(edge('#cz-depth')[1], box[1])
+                self.assertEqual(edge('#czp-depth')[1], box[1])
                 self.tab('Look')
-                self.assertEqual(edge('#cz-count')[1], box[1], 'a box with − and + lines up with the others')
-                self.assertEqual(edge('#cz-size-2')[1], box[1])
+                self.assertEqual(edge('#czp-count')[1], box[1], 'a box with − and + lines up with the others')
+                self.assertEqual(edge('#czp-size-2')[1], box[1])
                 self.tab('Test')
-                self.assertEqual(edge('#cz-delay')[1], box[1], 'a box with no unit lines up too')
+                self.assertEqual(edge('#czp-delay')[1], box[1], 'a box with no unit lines up too')
                 self.tab('Size')
                 self.assertIn('how wide the body is', self.row('width').inner_text())
 
@@ -365,28 +365,28 @@ class Panel(unittest.TestCase):
                 pg = self.page
                 slider = self.row('width').locator('input[type=range]')
                 slider.fill('70')               # moves it and fires input, like a drag that ends at 70
-                self.assertEqual(pg.input_value('#cz-width'), '70')
+                self.assertEqual(pg.input_value('#czp-width'), '70')
                 self.chip_is('Not updated yet', 2000)
                 self.chip_is('Preview')
                 self.wait_body(70)
-                pg.focus('#cz-width')
+                pg.focus('#czp-width')
                 pg.keyboard.press('ArrowUp')
                 pg.keyboard.press('Shift+ArrowUp')
-                self.assertEqual(pg.input_value('#cz-width'), '81')
+                self.assertEqual(pg.input_value('#czp-width'), '81')
                 self.chip_is('Preview')
                 self.wait_body(81)
                 # Arrows stop at the ends.
                 for _ in range(3):
                     pg.keyboard.press('Shift+ArrowUp')
-                self.assertEqual(pg.input_value('#cz-width'), '100')
+                self.assertEqual(pg.input_value('#czp-width'), '100')
 
     def test_typing_waits_then_renders(self):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
                 renders = len(self.project.renders())
-                pg.fill('#cz-width', '')
-                pg.type('#cz-width', '55', delay=50)
+                pg.fill('#czp-width', '')
+                pg.type('#czp-width', '55', delay=50)
                 self.chip_is('Not updated yet', 2000)
                 self.chip_is('Preview', 15000)
                 self.wait_body(55)
@@ -394,8 +394,8 @@ class Panel(unittest.TestCase):
                 self.assertEqual([v['width'] for v in self.project.renders()[renders:]], [55],
                                  'typing "55" rendered more than once (or rendered 5)')
                 # Leaving the box sends at once.
-                pg.fill('#cz-width', '57')
-                pg.focus('#cz-depth')
+                pg.fill('#czp-width', '57')
+                pg.focus('#czp-depth')
                 self.chip_is('Preview')
                 self.wait_body(57)
 
@@ -410,20 +410,20 @@ class Panel(unittest.TestCase):
                 self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs at least 10. Not rendered.')
                 self.assertTrue(self.chip().startswith('Not updated yet'))
                 self.assertIn('marked in red', self.says())
-                self.assertEqual(pg.input_value('#cz-width'), '5', 'the value was changed for the person')
+                self.assertEqual(pg.input_value('#czp-width'), '5', 'the value was changed for the person')
                 self.set_number('width', '12abc')
                 self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs a number. Not rendered.')
                 # A second wrong value: both red, and the words say values.
                 self.tab('Look')
-                pg.fill('#cz-size-1', '20')
-                pg.press('#cz-size-1', 'Enter')
+                pg.fill('#czp-size-1', '20')
+                pg.press('#czp-size-1', 'Enter')
                 self.assertEqual(self.row('size').locator('.cz-err').inner_text(), 'Needs each at most 10. Not rendered.')
                 self.assertIn('values marked in red', self.says())
                 pg.wait_for_timeout(1000)
                 self.assertEqual(self.project.c.asked, asked, 'a wrong value was sent')
                 # Fixed, it renders.
-                pg.fill('#cz-size-1', '4')
-                pg.press('#cz-size-1', 'Enter')
+                pg.fill('#czp-size-1', '4')
+                pg.press('#czp-size-1', 'Enter')
                 self.tab('Size')
                 self.set_number('width', '30')
                 self.chip_is('Preview')
@@ -435,11 +435,11 @@ class Panel(unittest.TestCase):
             with self.at(size):
                 pg = self.page
                 self.tab('Look')
-                pg.select_option('#cz-shape', label='Square')
+                pg.select_option('#czp-shape', label='Square')
                 self.row('holes').locator('label.cz-switchbox').click()
                 self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'On')
-                pg.fill('#cz-label', 'hey')
-                pg.press('#cz-label', 'Enter')
+                pg.fill('#czp-label', 'hey')
+                pg.press('#czp-label', 'Enter')
                 self.chip_is('Preview')
                 self.project.idle()
                 shown = self.project.c.status()['shown']
@@ -447,7 +447,7 @@ class Panel(unittest.TestCase):
                 self.assertEqual(pg.locator('.cz-row.changed').count(), 3, 'a dot on each changed value')
                 pg.click('#cz-foot button:text-is("Reset all")')
                 self.chip_is('Built values')
-                self.assertEqual(pg.input_value('#cz-label'), 'hi')
+                self.assertEqual(pg.input_value('#czp-label'), 'hi')
                 self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'Off')
                 self.assertEqual(self.ev('() => document.querySelectorAll(".cz-row.changed").length'), 0)
 
@@ -461,7 +461,7 @@ class Panel(unittest.TestCase):
                 self.assertTrue(pg.is_visible('#cz-foot button:text-is("Update")'))
                 before = len(self.project.renders())
                 self.set_number('width', '70', enter=False)
-                pg.locator('#cz-width').blur()
+                pg.locator('#czp-width').blur()
                 self.chip_is('Not updated yet')
                 self.assertIn('Press Update to render these values.', self.says())
                 self.assertIn('primary', pg.get_attribute('#cz-foot button:text-is("Update")', 'class'))
@@ -480,7 +480,7 @@ class Panel(unittest.TestCase):
                 self.assertFalse(pg.is_checked('#cz-live'))
                 # Turning it back on sends what's waiting.
                 self.set_number('width', '74', enter=False)
-                pg.locator('#cz-width').blur()
+                pg.locator('#czp-width').blur()
                 self.chip_is('Not updated yet')
                 pg.click('label.cz-liverow')
                 self.chip_is('Preview')
@@ -556,8 +556,8 @@ class Panel(unittest.TestCase):
         for path in ('**/customize.json*', '**/customize', '**/scene.json*'):
             pg.route(path, lambda r: r.abort())
         self.chip_is('Server stopped', 10000)
-        pg.fill('#cz-width', '52')
-        pg.focus('#cz-depth')
+        pg.fill('#czp-width', '52')
+        pg.focus('#czp-depth')
         pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("your values go out then")', timeout=5000)
         self.assertNotIn('Failed to fetch', self.says())
         self.assertEqual(self.chip(), 'Server stopped')
@@ -577,38 +577,38 @@ class Panel(unittest.TestCase):
                 # A number with no range: − and + beside the box, no slider.
                 self.assertEqual(self.row('count').locator('input[type=range]').count(), 0)
                 self.row('count').locator('button.cz-step:text-is("+")').click()
-                self.assertEqual(pg.input_value('#cz-count'), '4')
+                self.assertEqual(pg.input_value('#czp-count'), '4')
                 self.chip_is('Preview')
                 self.project.idle()
                 self.assertEqual(self.project.renders()[-1]['count'], 4)
                 self.row('count').locator('button.cz-step:text-is("−")').click()
                 self.row('count').locator('button.cz-step:text-is("−")').click()
-                self.assertEqual(pg.input_value('#cz-count'), '2')
+                self.assertEqual(pg.input_value('#czp-count'), '2')
                 # A color: the swatch shows the hex, picking one fills the box and renders.
-                self.assertEqual(pg.input_value('#cz-tint + input[type=color]'), '#ff8800')
-                pg.locator('#cz-tint + input[type=color]').evaluate(
+                self.assertEqual(pg.input_value('#czp-tint + input[type=color]'), '#ff8800')
+                pg.locator('#czp-tint + input[type=color]').evaluate(
                     '(e) => { e.value = "#00aa44"; e.dispatchEvent(new Event("input", { bubbles: true })); }')
-                self.assertEqual(pg.input_value('#cz-tint'), '#00aa44')
+                self.assertEqual(pg.input_value('#czp-tint'), '#00aa44')
                 self.chip_is('Preview')
                 self.project.idle()
                 last = self.project.renders()[-1]
                 self.assertEqual((last['count'], last['tint']), (2, '#00aa44'))
-                pg.fill('#cz-tint', 'red')        # a name: the swatch can't show it, the box keeps it
-                self.assertIn('none', pg.get_attribute('#cz-tint + input[type=color]', 'class'))
+                pg.fill('#czp-tint', 'red')        # a name: the swatch can't show it, the box keeps it
+                self.assertIn('none', pg.get_attribute('#czp-tint + input[type=color]', 'class'))
 
     def test_labels_help_and_errors_are_tied(self):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                about = pg.get_attribute('#cz-width', 'aria-describedby').split()
-                self.assertEqual(about, ['cz-width-help', 'cz-width-err'])
-                self.assertEqual(pg.inner_text('#cz-width-help'), 'how wide the body is')
+                about = pg.get_attribute('#czp-width', 'aria-describedby').split()
+                self.assertEqual(about, ["czp-width-help", "czp-width-err"])
+                self.assertEqual(pg.inner_text('#czp-width-help'), 'how wide the body is')
                 self.assertFalse(self.row('width').locator('.cz-dot').is_visible())
                 self.set_number('width', '5')
-                self.assertEqual(pg.get_attribute('#cz-width', 'aria-invalid'), 'true')
-                self.assertEqual(pg.inner_text('#cz-width-err'), 'Needs at least 10. Not rendered.')
+                self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'true')
+                self.assertEqual(pg.inner_text('#czp-width-err'), 'Needs at least 10. Not rendered.')
                 self.set_number('width', '50')
-                self.assertEqual(pg.get_attribute('#cz-width', 'aria-invalid'), 'false')
+                self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'false')
                 dot = self.row('width').locator('.cz-dot')
                 self.assertTrue(dot.is_visible())
                 self.assertEqual(dot.get_attribute('aria-label'), 'changed')
@@ -635,7 +635,7 @@ class Panel(unittest.TestCase):
                 # Esc does the same.
                 self.set_number('delay', '19')
                 self.chip_is('Rendering')
-                pg.locator('#cz-delay').blur()
+                pg.locator('#czp-delay').blur()
                 pg.keyboard.press('Escape')
                 self.chip_is('Stopped', 5000)
                 self.wait_body(40)
@@ -666,7 +666,7 @@ class Panel(unittest.TestCase):
                 self.chip_is('Preview')
                 self.wait_body(w)
                 self.tab('Test')
-                pg.locator('#cz-fail').check()
+                pg.locator('#czp-fail').check()
                 # The chip says what went wrong in a few words, and hovering it gives the detail.
                 self.chip_is('Body failed with these values')
                 self.assertIn('the body broke at width %d' % w, pg.get_attribute('#cz-head .chip', 'title'))
@@ -682,7 +682,7 @@ class Panel(unittest.TestCase):
                 ok = self.ev('''() => { const e = document.querySelector('#cz-status .cz-error'), p = document.getElementById('cz');
                   return e.getBoundingClientRect().right <= p.getBoundingClientRect().right; }''')
                 self.assertTrue(ok)
-                pg.locator('#cz-fail').uncheck()
+                pg.locator('#czp-fail').uncheck()
                 self.chip_is('Preview')
 
     def test_tell_my_agent(self):
@@ -789,11 +789,11 @@ class Panel(unittest.TestCase):
                 if self.narrow:
                     pg.click('#cz-head')
                 self.assertTrue(self.ev('() => document.getElementById("cz-set").disabled'))
-                self.assertTrue(pg.is_disabled('#cz-width'))
+                self.assertTrue(pg.is_disabled('#czp-width'))
                 self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
                 if not self.narrow:
                     self.assertEqual(self.says(), 'Save or discard your marks to change values.')
-                r = pg.locator('#cz-width').bounding_box()
+                r = pg.locator('#czp-width').bounding_box()
                 pg.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
                 self.assertTrue(pg.is_visible('.abubble'))
                 self.assertEqual(pg.inner_text('.abubble'), 'Save or discard your marks to change values')
@@ -805,7 +805,7 @@ class Panel(unittest.TestCase):
                 pg.wait_for_selector('#annotate', state='hidden')
                 if self.narrow:
                     pg.click('#cz-head')
-                self.assertFalse(pg.is_disabled('#cz-width'))
+                self.assertFalse(pg.is_disabled('#czp-width'))
 
     def test_reload_keeps_the_values(self):
         for size in WIDTHS:
@@ -817,7 +817,7 @@ class Panel(unittest.TestCase):
                 pg.wait_for_function(LOADED, timeout=30000)
                 pg.evaluate(HELPERS)
                 self.chip_is('Preview')
-                self.assertEqual(pg.input_value('#cz-width'), '72')
+                self.assertEqual(pg.input_value('#czp-width'), '72')
                 self.wait_body(72)
 
     def test_waits_for_the_agents_round(self):
@@ -850,7 +850,7 @@ class Panel(unittest.TestCase):
                 self.assertFalse(pg.is_visible('#cz-set'))
                 view.write_text(good)
                 self.chip_is('Built values', 10000)
-                self.assertTrue(pg.is_visible('#cz-width'))
+                self.assertTrue(pg.is_visible('#czp-width'))
 
 
 class NoDesign(unittest.TestCase):

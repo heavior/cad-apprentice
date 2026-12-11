@@ -62,6 +62,8 @@ def find(project, view=None):
     """Which design this project's Customizer renders: {"kind", "target", "design", "built_with"},
     or {"why"} when there is none. view is view.json's data, if the project has one."""
     project = Path(project).resolve()
+    if view is not None and not isinstance(view, dict):
+        return {'short': 'Fix view.json', 'why': 'view.json must be an object ({...}), not %s' % type(view).__name__}
     c = (view or {}).get('customize')
     if c is not None:
         if not isinstance(c, dict):
@@ -91,6 +93,13 @@ def find(project, view=None):
             return {'kind': 'openscad', 'target': scads[0], 'design': scads[0].name, 'built_with': {}}
         d, code = fusion[0]
         return {'kind': 'fusion', 'target': d, 'design': code.relative_to(project).as_posix(), 'code': code, 'built_with': None}
+    if not scads and not fusion:
+        # A Fusion script with no preview mode yet: the agent adds one (fusion/template/build.py).
+        bare = [d.name for d in sorted(project.glob('scripts/fusion/*'))
+                if SCRIPT.match(d.name) and d.is_dir() and any(f.name != d.name + '.py' for f in d.glob('*.py'))]
+        if len(bare) == 1:
+            return {'short': 'Add a preview mode', 'why': 'the Fusion script scripts/fusion/%s has no preview mode: add one as '
+                    'fusion/template/build.py has it (cad_apprentice.preview(...)), then run a normal round' % bare[0]}
     if scads or fusion:
         return {'short': 'Name the design in view.json', 'why': 'more than one design here (%s); name one in view.json\'s "customize"'
                 % ', '.join([f.name for f in scads] + [d.name for d, _ in fusion])}
@@ -114,12 +123,17 @@ def inside(project, rel):
 
 
 def number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:          # an int too big for a float: no design takes it
+        return False
 
 
-def check(params, values):
+def check(params, values, base=None):
     """The values with each one checked against its parameter; raises BadValues naming the first
-    one that's wrong. Only names from the list are taken: OpenSCAD reads a -D name as code."""
+    one that's wrong. Only names from the list are taken: OpenSCAD reads a -D name as code. A value
+    equal to its built one (base) passes unchecked: the design's own default is the agent's to fix,
+    and must never stop the person changing another value."""
     if not isinstance(values, dict):
         raise BadValues('expected {"name": value}')
     by = {p['name']: p for p in params}
@@ -128,6 +142,11 @@ def check(params, values):
         p = by.get(k)
         if p is None:
             raise BadValues('%s: no such parameter' % k)
+        if p['kind'] == 'problem':
+            raise BadValues('%s: can\'t be set here: %s' % (p.get('label') or k, p.get('problem') or 'the design must fix it'))
+        if base is not None and k in base and same(v, base[k]) and type(v) is type(base[k]):
+            out[k] = base[k]
+            continue
         why = wrong(p, v)
         if why:
             raise BadValues('%s: %s' % (p['label'], why))
@@ -163,7 +182,7 @@ def wrong(p, v):
             return 'one line of text'
         return None
     if kind == 'vector':
-        n = len(p['value']) if isinstance(p.get('value'), list) else None
+        n = len(p['value']) if isinstance(p.get('value'), list) else 0
         if not isinstance(v, list) or len(v) != n or not all(number(x) for x in v):
             return '%s numbers' % n
         lo, hi = p.get('low'), p.get('high')
@@ -233,6 +252,17 @@ def fusion_scripts():
 
 
 def alive(pid):
+    if os.name == 'nt':            # os.kill(pid, 0) would end the process there
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -265,6 +295,11 @@ class Customizer:
         self.out = None            # the running render's folder, for its stage (Fusion)
         self.cancel = 0            # the last change a Cancel stopped: that one and the ones before it
         self.closer = None         # the worker closing the Fusion preview tab, while it runs
+        self.tab_open = False      # a Fusion preview tab may be open: set when a Fusion worker starts,
+                                   # cleared only when a close worker ends well. A Cancel or a give-up
+                                   # leaves no files on screen, but may leave the tab.
+        self.dirty = False         # the person sent values no values note has told about yet: a render
+                                   # the design's own change starts (D17) writes no note of its own
         self.params_lock = threading.Lock()
         self.seq = 0               # goes up whenever what the scene shows, or the status, changes
         self.shown = None          # the values the preview files on screen were built with
@@ -296,7 +331,8 @@ class Customizer:
         if not params:
             return {**d, 'why': answer.get('error') or 'the design has no parameters for the Customizer', 'short': answer.get('short')}
         built = d['built_with'] if d['built_with'] is not None else answer.get('built_with') or {}
-        base = {p['name']: p['value'] for p in params}
+        # A row the panel shows only to say why it can't be set (kind "problem") has no value to send.
+        base = {p['name']: p['value'] for p in params if p['kind'] != 'problem'}
         base.update({k: v for k, v in built.items() if k in base})
         return {**d, 'params': params, 'baseline': base}
 
@@ -366,6 +402,8 @@ class Customizer:
                    'values': values, 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
                    'last': self.last, 'shown': self.shown if self.files is not None else base,
+                   # A change taken but not started yet: the page says it is on its way.
+                   'queued': self.asked != self.handled and self.state == 'idle',
                    'previewing': self.files is not None,
                    'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None}
             # Values changed since the model on screen was built (D8).
@@ -395,12 +433,15 @@ class Customizer:
         d = self.design()
         if 'why' in d:
             raise BadValues(d['why'])
-        new = check(d['params'], values)
+        if not isinstance(values, dict):
+            raise BadValues('expected {"name": value}')
+        new = check(d['params'], values, d['baseline'])
         with self.cv:
             merged = self.current(d['baseline'])
             merged.update(new)
             self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
             self.asked += 1
+            self.dirty = True
             self.note_due = None       # the note waits for these values to rest
             self.start()
             self.cv.notify_all()
@@ -431,6 +472,8 @@ class Customizer:
         d = self.design()
         with self.cv:
             problem = self.problem(d)
+        if not problem and 'why' in d:     # nothing to tell: no design here
+            raise BadValues(d['why'])
         if problem:
             with self.cv:
                 shown = dict(self.shown) if self.shown and self.last and self.last.get('slow') else None
@@ -451,17 +494,22 @@ class Customizer:
     def close(self):
         """The server is stopping: end any worker, so none is left running."""
         with self.cv:
+            if self.closed:            # the idle timer and the shutdown both call it
+                return
             self.closed = True
             self.cv.notify_all()
             proc = self.proc
-            shown = self.files is not None
-            closer, self.closer = self.closer, None
-        for p in (proc, closer):
-            if p:
-                self.kill(p)
+            shown = self.files is not None or self.tab_open
+            closer = self.closer
+        if proc:
+            self.kill(proc)
         # Let a render that just ended finish writing its note before the server goes.
         if self.thread and self.thread is not threading.current_thread():
             self.thread.join(5)
+        # A tab close already under way is left to finish: killing it would take its request back
+        # and leave the tab open.
+        if closer and closer.poll() is None:
+            return
         # A Fusion preview tab left open would sit unsaved in Fusion after the viewer is gone.
         if shown or proc:
             try:
@@ -489,9 +537,12 @@ class Customizer:
                     due = None
                     n, values = self.asked, dict(self.want)
             if due:
-                d = self.design()
-                if 'why' not in d:
-                    self.values_note(d, due[1])
+                try:
+                    d = self.design()
+                    if 'why' not in d:
+                        self.values_note(d, due[1])
+                except Exception as e:     # a lost note, but the thread lives on
+                    print('customizer note not written: %s: %s' % (type(e).__name__, e), flush=True)
                 continue
             try:
                 self.handle(n, values)
@@ -516,7 +567,7 @@ class Customizer:
         # person set it is dropped, a new one gets its built value.
         values = self.current_from(values, d['baseline'])
         try:
-            values = {**values, **check(d['params'], values)}
+            values = {**values, **check(d['params'], values, d['baseline'])}
         except BadValues as e:
             # A range or a list of choices changed under a value the person set.
             with self.cv:
@@ -530,11 +581,11 @@ class Customizer:
         if values == d['baseline']:
             # All back to the built values: the saved parts again, no render (D7).
             with self.cv:
-                had = self.files is not None
+                had = self.files is not None or self.tab_open
                 self.files = self.shown = None
                 self.last = None
                 self.handled, self.seq = n, self.seq + 1
-                self.note_due = (time.time() + NOTE_AFTER, values) if self.noted not in (None, values) else None
+                self.note_due = (time.time() + NOTE_AFTER, values) if self.dirty and self.noted not in (None, values) else None
             if had and d['kind'] == 'fusion':
                 self.close_fusion_tab(d)
             return
@@ -559,29 +610,41 @@ class Customizer:
         if closer and closer.poll() is None:
             self.kill(closer)              # a tab close still waiting would close this new preview
         with self.cv:
-            if self.newer(n):              # closed, cancelled or changed while the folder was made
+            # Closed, cancelled or changed while the folder was made: checked under the same lock as
+            # the start, so a Cancel can't land between the two.
+            gone = self.newer(n)
+            if gone:
                 self.give_up(n)
-                gone = True
             else:
-                gone = False
+                self.start_worker(n, d, cmd, out)
+            proc = self.proc
         if gone:
             shutil.rmtree(out, ignore_errors=True)
             return
-        with self.cv:
-            self.state, self.busy_why, self.started = 'rendering', '', time.time()
-            self.out = out
+        if proc is None:               # it didn't start; start_worker said why
+            return
+        self.watch(n, d, values, out, proc)
+
+    def start_worker(self, n, d, cmd, out):
+        # Under the lock: the worker for values n.
+        self.state, self.busy_why, self.started = 'rendering', '', time.time()
+        self.out = out
+        self.seq += 1
+        try:
+            self.proc = subprocess.Popen(cmd, cwd=str(self.project), stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                         start_new_session=True)
+        except OSError as e:
+            self.proc, self.out = None, None
+            self.last = {'ok': False, 'short': "Renderer didn't start", 'error': "couldn't start the worker: %s" % e}
+            self.state, self.started, self.handled = 'idle', None, n
             self.seq += 1
-            try:
-                self.proc = subprocess.Popen(cmd, cwd=str(self.project), stdin=subprocess.DEVNULL,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                             start_new_session=True)
-            except OSError as e:
-                self.proc, self.out = None, None
-                self.last = {'ok': False, 'short': "Renderer didn't start", 'error': "couldn't start the worker: %s" % e}
-                self.state, self.started, self.handled = 'idle', None, n
-                self.seq += 1
-                return
-            proc = self.proc
+            return
+        if d['kind'] == 'fusion':
+            self.tab_open = True
+
+    def watch(self, n, d, values, out, proc):
+        # Waits for the worker, stops it for newer values or a Cancel, and takes its result.
         give_up = time.time() + (FUSION_GIVE_UP if d['kind'] == 'fusion' else 10 ** 9)
         err = []
         reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
@@ -597,11 +660,13 @@ class Customizer:
                     self.busy_why = 'finishing the last Fusion run first' if patient else ''
                     self.seq += 1
                 elif time.time() > give_up:
-                    stopped, patient = 'slow', False
+                    # Fusion may still build it: the worker lets go of run.lock only once Fusion is
+                    # done, so it is left to end on its own (the next preview waits for it).
+                    stopped, patient = 'slow', True
                 else:
                     self.cv.wait(0.1)
                     continue
-            self.kill(proc, max(0, give_up - time.time()) if patient else KILL_AFTER)
+            self.kill(proc, max(KILL_AFTER, give_up - time.time()) if patient else KILL_AFTER, hard=not patient)
             break
         reader.join(1)
         if not reader.is_alive():
@@ -673,7 +738,7 @@ class Customizer:
             slow = [str(x) for x in r.get('slow') or []][:10]
             if slow:
                 self.last['slow'] = slow
-            self.note_due = (time.time() + NOTE_AFTER, dict(values)) if values != self.noted else None
+            self.note_due = (time.time() + NOTE_AFTER, dict(values)) if self.dirty and values != self.noted else None
             trash.extend(self.old_folders(out))
         else:
             self.last = {'ok': False, 'short': r.get('short'), 'you': bool(r.get('you')), 'error': str(r.get('error') or 'the render failed'), 'seconds': seconds}
@@ -740,21 +805,30 @@ class Customizer:
                          'color': f.get('color') if isinstance(f.get('color'), str) else None})
         return good
 
-    def kill(self, proc, patience=KILL_AFTER):
-        """SIGTERM, then SIGKILL after `patience` s, to the worker and anything it started in its group."""
-        for sig in (signal.SIGTERM, signal.SIGKILL):
+    def kill(self, proc, patience=KILL_AFTER, hard=True):
+        """SIGTERM, then SIGKILL after `patience` s, to the worker and anything it started in its group.
+        hard=False: no SIGKILL; a worker still going after `patience` s is left to end on its own. A
+        Fusion worker whose build Fusion took must not die before it: it holds the design's run.lock."""
+        for sig in (signal.SIGTERM, getattr(signal, 'SIGKILL', signal.SIGTERM)):
             try:
-                os.killpg(proc.pid, sig)
-            except (ProcessLookupError, PermissionError):
+                if hasattr(os, 'killpg'):
+                    os.killpg(proc.pid, sig)
+                elif sig == signal.SIGTERM:
+                    proc.terminate()
+                else:
+                    proc.kill()
+            except (ProcessLookupError, PermissionError, OSError):
                 try:
                     proc.send_signal(sig)
-                except ProcessLookupError:
+                except (ProcessLookupError, OSError):
                     return
             try:
                 proc.wait(patience if sig == signal.SIGTERM else KILL_AFTER)
                 return
             except subprocess.TimeoutExpired:
-                continue
+                if not hard:
+                    threading.Thread(target=proc.wait, daemon=True).start()     # reaped when it ends
+                    return
 
     def close_fusion_tab(self, d):
         """Values back to the built ones: the preview tab in Fusion closes (D12). Best effort."""
@@ -764,7 +838,12 @@ class Customizer:
                                  stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             return
-        threading.Thread(target=p.wait, daemon=True).start()     # reaped when it ends
+        def reap():
+            ok = p.wait() == 0
+            with self.cv:
+                if ok and self.proc is None and self.closer in (p, None):
+                    self.tab_open = False
+        threading.Thread(target=reap, daemon=True).start()
         with self.cv:
             if self.closed:
                 return                 # the server is going: this one is left to finish on its own
@@ -800,8 +879,12 @@ class Customizer:
         file no part names is added at the end. Called by scene(); changes data in place."""
         with self.cv:
             files = list(self.files) if self.files is not None else None
+            shown = dict(self.shown) if files is not None else None
         if files is None:
             return data
+        # The page sends these back with a picture note: the values of the scene it shows, which a
+        # locked view keeps while newer previews come in (D18).
+        data['customizer_values'] = shown
         by = {Path(f['stl']).name: f for f in files}
         used = set()
 
@@ -867,6 +950,7 @@ class Customizer:
             return None
         with self.cv:
             self.noted = dict(values)
+            self.dirty = False
         print('note saved: %s' % f, flush=True)
         return f
 

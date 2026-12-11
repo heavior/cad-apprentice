@@ -349,7 +349,9 @@ def place_stl(out, what, path):
     if all(abs(m[i] - (1.0 if i in (0, 5, 10, 15) else 0.0)) < 1e-9 for i in range(16)):
         return
     data = bytearray(open(path, 'rb').read())
-    if len(data) < 84:
+    if len(data) < 84 or len(data) != 84 + 50 * struct.unpack_from('<I', data, 80)[0]:
+        # Not a whole binary STL (cut short, or ASCII): left as written, and the build goes on.
+        out.append('STL %s not moved: it is not a whole binary STL' % os.path.basename(path))
         return
     bb = what.boundingBox
     want = ([bb.minPoint.x * 10, bb.minPoint.y * 10, bb.minPoint.z * 10],

@@ -39,6 +39,8 @@ refused('R12 a step of 0', 'n', '4', '', 2, 8, 0)
 expect(ranges.load(ranges.store(0.2, 1.0, 0.05)) == (0.2, 1.0, 0.05), 'R13 store and load round-trip')
 expect(ranges.text(0.15000000000000002, 'mm') == '0.15 mm' and ranges.text(3, '') == '3', 'R14 values print clean')
 expect([ranges.text(x, 'mm') for x in ranges.grid(0.2, 0.4, 0.05)] == ['0.2 mm', '0.25 mm', '0.3 mm', '0.35 mm', '0.4 mm'], 'R15 grid without float drift')
+expect(ranges.text(1500000, 'mm') == '1500000 mm' and ranges.number(ranges.text(1500000, 'mm'), 'mm') == 1500000,
+       'R16 a big value prints so number() reads it back (not 1.5e+06)')
 
 print('%d failed' % len(fails))
 sys.exit(1 if fails else 0)

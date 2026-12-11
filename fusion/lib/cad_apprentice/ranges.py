@@ -14,7 +14,8 @@ def number(expr, unit):
 
 # 12.5, 'mm' -> '12.5 mm'.
 def text(n, unit):
-    return ('%g %s' % (round(n, 6), unit or '')).strip()
+    # 10 digits: '%g' keeps only 6, and a big value would print as 1e+06, which number() can't read.
+    return ('%.10g %s' % (round(n, 6), unit or '')).strip()
 
 
 def check(name, expr, unit, low, high, step):
