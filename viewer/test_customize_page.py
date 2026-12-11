@@ -521,12 +521,14 @@ class Panel(unittest.TestCase):
         # A Fusion render shows the stage the server reads: in the runner's queue (and, after a while,
         # the likely cause), or building with the build log's step.
         pg = self.open('wide')
-        stage = {'step': 'queued', 'for': 3.0, 'now': ''}
+        stage, extra = None, {}
         def rendering(route):
             s = route.fetch().json()
-            s.update(kind='fusion', state='rendering', elapsed=3.0, stage=dict(stage))
+            s.update({'kind': 'fusion', 'state': 'rendering', 'elapsed': 3.0, 'stage': dict(stage) if stage else None, **extra})
             route.fulfill(status=200, content_type='application/json', body=json.dumps(s))
         pg.route('**/customize.json*', rendering)
+        self.chip_is('Sending to Fusion', 5000)              # the worker hasn't queued it yet: never "Rendering"
+        stage = {'step': 'queued', 'for': 3.0, 'now': ''}
         self.chip_is('Waiting for Fusion', 5000)
         self.assertNotIn('CadApprenticeRunner', pg.inner_text('#cz-status'))
         stage['for'] = 20.0
@@ -535,8 +537,35 @@ class Panel(unittest.TestCase):
         self.chip_is('Building in Fusion', 5000)
         pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("Now: make Tower front")', timeout=5000)
         self.assertNotIn('CadApprenticeRunner', pg.inner_text('#cz-status'))
+        # A newer value while Fusion builds: it can't stop halfway, so the panel says it finishes first,
+        # still with the step Fusion is on.
+        extra.update(state='stopping', busy_why='finishing the last Fusion run first')
+        stage.update(now='export tower_1.stl')
+        self.chip_is('Stopping', 5000)
+        pg.wait_for_function('() => /Finishing the last Fusion run first[.] Now: export tower_1[.]stl/.test(document.querySelector("#cz-status").textContent)', timeout=5000)
         pg.unroute('**/customize.json*')
         self.chip_is('Built values', 5000)
+
+    def test_server_stopped_and_back(self):
+        # The server stops: the panel says so instead of the browser's "Failed to fetch", keeps the
+        # value changed meanwhile, and sends it once the server answers again.
+        pg = self.open('wide')
+        asked = self.project.c.asked
+        for path in ('**/customize.json*', '**/customize', '**/scene.json*'):
+            pg.route(path, lambda r: r.abort())
+        self.chip_is('Server stopped', 10000)
+        pg.fill('#cz-width', '52')
+        pg.focus('#cz-depth')
+        pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("your values go out then")', timeout=5000)
+        self.assertNotIn('Failed to fetch', self.says())
+        self.assertEqual(self.chip(), 'Server stopped')
+        self.assertEqual(self.project.c.asked, asked, 'a value reached the server while it was down')
+        for path in ('**/customize.json*', '**/customize', '**/scene.json*'):
+            pg.unroute(path)
+        self.chip_is('Preview', 15000)
+        self.wait_body(52)
+        self.project.idle()
+        self.assertEqual(self.project.renders()[-1]['width'], 52)
 
     def test_steppers_and_color(self):
         for size in WIDTHS:

@@ -28,6 +28,8 @@ NOTE = 'cad_apprentice.preview('
 MORE = 'More'
 # Errors in the script's own code, which no value causes or fixes.
 CODE_ERROR = re.compile(r'\b(SyntaxError|IndentationError|TabError|NameError|ImportError|ModuleNotFoundError)\b')
+EXCEPTION = re.compile(r'^[\w.]*(Error|Exception|TooSlow)\b')    # a traceback's last line
+TOO_SLOW = re.compile(r'TooSlow: (.+?): over its time limit of ([\d.]+ s)')
 WAIT = 10 * 60   # seconds; the request expires after this, so a late one never runs
 
 
@@ -220,11 +222,23 @@ def render(target, outdir, values):
     lines = read(log).splitlines() if os.path.exists(log) else []
     plain = [l.split(' ', 1)[1] if l[:2].isdigit() and ' ' in l else l for l in lines]
     if not any(l.strip() == 'DONE' for l in plain[-5:]):
-        bad = [l.strip() for l in plain if l.strip() and not l.startswith(' ')]
-        last = next((l for l in reversed(bad) if 'Error' in l or 'Exception' in l), bad[-1] if bad else 'no log')
+        # The cause is the error just before "STOPPED". After it a real run still writes its cleanup
+        # (the marker move, "NOT GOING BACK", "preview failed: its tab closed"), which says nothing.
+        stop = max((i for i, l in enumerate(plain) if l.startswith('STOPPED')), default=len(plain))
+        bad = [l.strip() for l in plain[:stop] if l.strip() and not l.startswith(' ')] or \
+              [l.strip() for l in plain if l.strip() and not l.startswith(' ')]
+        last = next((l for l in reversed(bad) if EXCEPTION.match(l)),
+                    next((l for l in reversed(bad) if 'Error' in l or 'Exception' in l), bad[-1] if bad else 'no log'))
         if CODE_ERROR.search(last):
             # The script itself is broken: no value fixes it, so it is the agent's.
             return {'ok': False, 'short': 'Build script is broken', 'error': 'the build script has an error: ' + last}
+        slow = TOO_SLOW.search(last)
+        if slow:
+            # A step over its time limit (fusion/rules.md § Speed): the agent speeds it up or gives it
+            # more time. Other values may pass, but the person can't fix the step.
+            return {'ok': False, 'short': 'A step is too slow in Fusion',
+                    'error': 'Fusion stopped the build: the step "%s" took longer than its limit of %s with these values. '
+                             'Your agent can make it faster or give it more time (fusion/rules.md § Speed).' % (slow.group(1), slow.group(2))}
         return {'ok': False, 'short': 'These values break the build', 'you': True, 'error': 'the build failed with these values: ' + last}
     if not any(l.startswith('PREVIEW applied:') for l in plain):
         return {'ok': False, 'short': 'Script ignored the values', 'error': 'the build script ran without the values: it never called cad_apprentice.preview_check()'}

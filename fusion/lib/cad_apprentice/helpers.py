@@ -1,7 +1,7 @@
 # Helpers every design script used to copy in. A script imports the ones it needs:
 #   from cad_apprentice.helpers import mm, p3, sketch_tools, report_sketch, flat_face
 # A copy that differs gets a parameter here, not a second version in the script.
-import os, re
+import os, re, struct
 import adsk.core, adsk.fusion
 from . import slow, timeline_items, TooSlow
 
@@ -312,11 +312,65 @@ def report(des, out, bodies=None):
 def write_stl(des, out, what, path):
     # One STL, always at High mesh refinement, Fusion's finest preset, so curves print smooth. what: a
     # body, an occurrence or a component. precheck stops a script that exports an STL any other way.
+    # The part is written where it sits in the design. Fusion writes an occurrence, or a body in one,
+    # where its component has it, without the occurrence's move (seen 2026-12-11: both towers of the
+    # bridge at y 0, though Tower:2 is 897 mm along), so two copies of a part landed on one spot in
+    # the viewer. place_stl moves the mesh by the occurrence's transform when Fusion didn't.
     em = des.exportManager
     opts = em.createSTLExportOptions(what, path)
     opts.meshRefinement = adsk.fusion.MeshRefinementSettings.MeshRefinementHigh
+    opts.isBinaryFormat = True
     with slow(out, 'export %s' % os.path.basename(path)):
         em.execute(opts)
+    place_stl(out, what, path)
+
+
+def stl_box(data):
+    # The (min, max) corners of a binary STL's vertices, in mm.
+    lo, hi = [float('inf')] * 3, [float('-inf')] * 3
+    for i in range(struct.unpack_from('<I', data, 80)[0]):
+        f = struct.unpack_from('<12f', data, 84 + 50 * i)
+        for k in (3, 6, 9):
+            for j in range(3):
+                lo[j] = min(lo[j], f[k + j])
+                hi[j] = max(hi[j], f[k + j])
+    return lo, hi
+
+
+def place_stl(out, what, path):
+    # Move a just-written STL to where `what` sits in the design, if Fusion wrote it elsewhere: by the
+    # occurrence's transform, when the moved mesh is nearer Fusion's own box for `what` (in the root's
+    # space) than the mesh as written. A body box can be a little looser than its mesh, so "nearer",
+    # not "equal".
+    occ = what if isinstance(what, adsk.fusion.Occurrence) else getattr(what, 'assemblyContext', None)
+    if occ is None:
+        return
+    m = occ.transform2.asArray()           # row-major 4 x 4, the move in cm
+    if all(abs(m[i] - (1.0 if i in (0, 5, 10, 15) else 0.0)) < 1e-9 for i in range(16)):
+        return
+    data = bytearray(open(path, 'rb').read())
+    if len(data) < 84:
+        return
+    bb = what.boundingBox
+    want = ([bb.minPoint.x * 10, bb.minPoint.y * 10, bb.minPoint.z * 10],
+            [bb.maxPoint.x * 10, bb.maxPoint.y * 10, bb.maxPoint.z * 10])
+    off = lambda box: max(abs(a - b) for c in range(2) for a, b in zip(box[c], want[c]))
+    before = off(stl_box(data))
+    r = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]]
+    t = [m[3] * 10, m[7] * 10, m[11] * 10]
+    moved = bytearray(data)
+    for i in range(struct.unpack_from('<I', data, 80)[0]):
+        o = 84 + 50 * i
+        f = list(struct.unpack_from('<12f', data, o))
+        for k in range(4):                 # the normal turns; the three corners turn and move
+            x, y, z = f[3 * k:3 * k + 3]
+            f[3 * k:3 * k + 3] = [r[j][0] * x + r[j][1] * y + r[j][2] * z + (t[j] if k else 0) for j in range(3)]
+        struct.pack_into('<12f', moved, o, *f)
+    after = off(stl_box(moved))
+    if after < before:
+        open(path, 'wb').write(bytes(moved))
+        out.append('STL %s moved to where %s sits in the design (box off by %.1f mm, was %.1f)'
+                   % (os.path.basename(path), occ.name, after, before))
 
 
 # ---------- The saved design ----------

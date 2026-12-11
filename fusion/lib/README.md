@@ -144,7 +144,7 @@ More on some of these:
   constraint, `sizer` one dimension set to an expression), faces and bodies
   (`flat_face`, `face_edges`, `main_body`, `loose_pieces`), pictures (`camera`, `planes_off`,
   `hide_sketches`, `sketch_pictures`: each sketch alone, square on), the log's closing `report` (sketches,
-  timeline health, bodies, favorites), STL files (`write_stl`), bodies that overlap (`overlaps`: pairs and the shared volume, for multicolor parts; `others=` checks one set against another; each box is read from Fusion once) and the saved design (`saved_design`, `wipe`,
+  timeline health, bodies, favorites), STL files (`write_stl`: a body or an occurrence, each copy of a part written where it sits in the design), bodies that overlap (`overlaps`: pairs and the shared volume, for multicolor parts; `others=` checks one set against another; each box is read from Fusion once) and the saved design (`saved_design`, `wipe`,
   `order_favorites`). Import what
   you need: `from cad_apprentice.helpers import mm, p3, sketch_tools`.
 - **`tag(entity, name)` and `tagged(sketch, name)`** mark a sketch point or curve so another sketch

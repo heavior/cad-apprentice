@@ -74,6 +74,7 @@ export class Customize {
     this.sending = 0;                  // POSTs on their way
     this.posts = 0;                    // POSTs sent so far: a look sent before the last one is old news
     this.unsent = false;               // values changed here and not sent yet (live off, or the comments open)
+    this.offline = false;              // the server stopped answering
     this.telling = false;
     this.live = true;                  // set per project and engine when the first status comes (take())
     this.liveFor = null;
@@ -169,12 +170,22 @@ export class Customize {
       const mark = this.posts;
       const r = await fetch('customize.json', { cache: 'no-store' });
       const s = r.ok ? await r.json() : null;
+      if (s && this.offline) {
+        // The server is back. A new one starts from the built values and has no preview open, so
+        // the values on this page wait to go out again, as if just changed.
+        this.offline = false;
+        if (this.vals && s.values && !sameVals(this.vals, s.values)) this.unsent = true;
+      }
       // Asked before a change went out: its values are older than that change's answer.
       if (s && mark === this.posts) this.take(s);
+      if (s && this.unsent && this.live && !this.sending && !this.timer && !this.commenting()) this.send();
       if (s && this.status) {
         if (['rendering', 'busy', 'stopping'].includes(this.status.state) || this.sending || this.timer) next = FAST;
       }
-    } catch { /* the server stopped: app.js says so in its banner */ }
+    } catch {
+      // The server stopped: the panel says so, and app.js puts up its banner.
+      if (!this.offline) { this.offline = true; this.show(); }
+    }
     this.polling = false;
     if (this.hurry) next = FAST;
     this.hurry = false;
@@ -255,7 +266,8 @@ export class Customize {
       this.take(await this.post('customize', { values: this.vals }));
       this.error = '';
     } catch (e) {
-      this.error = `The values were not sent: ${e.message}`;
+      if (e instanceof TypeError) { this.offline = true; this.unsent = true; this.error = ''; }   // no answer at all
+      else this.error = `The values were not sent: ${e.message}`;
     } finally {
       this.sending--;
       this.show();
@@ -497,7 +509,10 @@ export class Customize {
     // A problem says what to do in a few words, and hovering it gives the detail. One the person can't
     // fix from here (files, scripts, a crash) is the agent's: the box says so, with a button to send it.
     let chip, tone, words = [], err = '', short = '', detail = '', agent = false;
-    if (!s.available) {
+    if (this.offline) {
+      chip = 'Server stopped'; tone = 'warn';
+      words.push(`The viewer's server has stopped, and with it ${s.kind === 'fusion' ? 'any preview in Fusion' : 'any render'}. Start it again and this panel picks up where it was${this.unsent ? ': your values go out then' : ''}.`);
+    } else if (!s.available) {
       chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
       short = s.short || 'Fix the Customizer';
     } else if (s.state === 'busy') {
@@ -509,7 +524,8 @@ export class Customize {
       const st = s.stage;
       const stuck = st?.step === 'queued' && st.for >= QUEUE_WARN;
       chip = s.state === 'stopping' ? 'Stopping…' : st?.step === 'queued' ? `Waiting for Fusion… ${secs} s`
-        : st?.step === 'building' ? `Building in Fusion… ${secs} s` : `Rendering… ${secs} s`;
+        : st?.step === 'building' ? `Building in Fusion… ${secs} s`
+        : s.kind === 'fusion' ? `Sending to Fusion… ${secs} s` : `Rendering… ${secs} s`;
       tone = stuck ? 'warn' : 'busy';
       if (s.state === 'stopping' && s.busy_why) words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
       if (stuck) words.push(`Fusion hasn't taken this preview after ${Math.round(st.for)} s. Is Fusion open with the CadApprenticeRunner add-in running (Utilities > Add-Ins)?`);

@@ -233,8 +233,8 @@ class Engine(unittest.TestCase):
         self.assertIn('it broke at 70', s['last']['error'])
         self.assertEqual(s['shown']['width'], 60)                 # still the last good one
         self.assertTrue(s['stale'])
-        errs = [json.loads(f.read_text()) for f in self.notes()]
-        self.assertTrue(any('it broke at 70' in json.dumps(n) for n in errs), 'no note told the agent of the error')
+        # The note is written just after the state turns idle, outside the lock: wait for it.
+        wait_for(lambda: any('it broke at 70' in f.read_text() for f in self.notes()), 'a note telling the agent of the error', 5)
 
     def test_busy_answer_is_not_a_note(self):
         self.c.set_values({'busy': True})
@@ -702,6 +702,34 @@ class FusionWorker(unittest.TestCase):
         self.assertIn('the build failed', r['error'])
         self.assertIn('the fillet failed', r['error'])
         self.assertTrue(r['you'], 'a step that fails with these values is the person\'s to change')
+
+    # The tail a real stopped preview writes after STOPPED (seen 2026-12-11): the marker move, the
+    # "NOT GOING BACK" line and the tab closing. The panel showed "preview failed: its tab closed".
+    CLEANUP = ('STOPPED: see the error above\n    marker to the end\n    marker to the end: done in 49.1 s\n'
+               'NOT GOING BACK: the design was never saved, so there is no version to go back to.\n'
+               'preview failed: its tab closed, unsaved\n')
+
+    def test_failed_build_names_the_cause_not_the_cleanup(self):
+        # As the bridge wrote it at tower_height 160: Fusion's own error inside, the library's after it.
+        self.runner(log='Traceback (most recent call last):\n  File x\nRuntimeError: 3 : Combine3 / Compute Failed\n\n'
+                        'During handling of the above exception, another exception occurred:\n\n  File y\n'
+                        'Exception: Fusion could not build Hangers and bands joined to the main span cable: '
+                        'Failed to perform boolean operation.\n\n' + self.CLEANUP)
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertEqual(r['short'], 'These values break the build')
+        self.assertIn('could not build Hangers and bands', r['error'])
+        self.assertNotIn('tab closed', r['error'])
+
+    def test_too_slow_step_is_the_agents(self):
+        self.runner(log='Traceback (most recent call last):\n  File x\n    _check_limits()\n'
+                        'cad_apprentice.TooSlow: Hanger web, main span: over its time limit of 2 s. Look for a faster way first\n'
+                        + self.CLEANUP)
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertFalse(r['ok'])
+        self.assertEqual(r['short'], 'A step is too slow in Fusion')
+        self.assertFalse(r.get('you'), 'a slow step is the agent\'s to speed up')
+        self.assertIn('"Hanger web, main span"', r['error'])
+        self.assertIn('2 s', r['error'])
 
     def test_broken_script_is_the_agents(self):
         # A script that doesn't even compile fails with any values: the panel sends it to the agent.

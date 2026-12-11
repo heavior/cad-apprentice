@@ -446,6 +446,9 @@ class Customizer:
         for p in (proc, closer):
             if p:
                 self.kill(p)
+        # Let a render that just ended finish writing its note before the server goes.
+        if self.thread and self.thread is not threading.current_thread():
+            self.thread.join(5)
         # A Fusion preview tab left open would sit unsaved in Fusion after the viewer is gone.
         if shown or proc:
             try:
