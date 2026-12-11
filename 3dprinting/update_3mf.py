@@ -26,10 +26,10 @@ Usage:
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
   count of objects, parts, copies or plates isn't the one expected.
 """
-import math, os, re, shutil, struct, subprocess, sys, time, uuid, zipfile
+import math, os, re, shutil, subprocess, sys, time, uuid, zipfile
 import xml.etree.ElementTree as ET
 
-from build_3mf import DOWN, GAP, approved, bed_size, part_names, xml_attr, xml_text
+from build_3mf import DOWN, GAP, approved, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
 
 IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
 
@@ -42,46 +42,6 @@ def apply(m, p, move=True):
     """A point times a 3MF transform (12 numbers, rows of a 4x3 matrix)."""
     t = m[9:12] if move else (0, 0, 0)
     return tuple(p[0] * m[k] + p[1] * m[3 + k] + p[2] * m[6 + k] + t[k] for k in range(3))
-
-
-def box(pts):
-    lo = [min(p[k] for p in pts) for k in range(3)]
-    hi = [max(p[k] for p in pts) for k in range(3)]
-    return lo, hi
-
-
-def fmt(vals):
-    return ' '.join('%.9g' % v for v in vals)
-
-
-def read_stl(path):
-    data = open(path, 'rb').read()
-    n = struct.unpack_from('<I', data, 80)[0] if len(data) >= 84 else -1
-    if len(data) == 84 + 50 * n:
-        return [(t[0:3], t[3:6], t[6:9]) for t in (struct.unpack_from('<9f', data, 84 + 50 * i + 12) for i in range(n))]
-    v = [tuple(map(float, m)) for m in re.findall(rb'vertex\s+(\S+)\s+(\S+)\s+(\S+)', data)]
-    return [tuple(v[i:i + 3]) for i in range(0, len(v), 3)]
-
-
-def new_mesh(path):
-    """The STL as a Bambu mesh: shared vertices, centred on its outline like Bambu Studio does."""
-    idx, verts, faces = {}, [], []
-    for t in read_stl(path):
-        f = []
-        for p in t:
-            if p not in idx:
-                idx[p] = len(verts)
-                verts.append(p)
-            f.append(idx[p])
-        if len(set(f)) == 3:
-            faces.append(f)
-    lo, hi = box(verts)
-    c = [(lo[k] + hi[k]) / 2 for k in range(3)]
-    verts = [tuple(p[k] - c[k] for k in range(3)) for p in verts]
-    xml = ('<mesh>\n    <vertices>\n' + ''.join('     <vertex x="%.9g" y="%.9g" z="%.9g"/>\n' % p for p in verts)
-           + '    </vertices>\n    <triangles>\n' + ''.join('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % tuple(f) for f in faces)
-           + '    </triangles>\n   </mesh>')
-    return xml, verts, c, len(faces)
 
 
 def mesh_verts(text, mid):
@@ -338,7 +298,7 @@ def main():
             return g.group(0)
         body = re.sub(r'<part id="(\d+)"[^>]*>(.*?)</part>', fix_part(oid), body, flags=re.S)
         # Bambu Studio counts only the model parts here, not modifiers (seen in a project with modifiers).
-        total = sum(int(n) for n in re.findall(r'<part id="\d+" subtype="normal_part">.*?<mesh_stat face_count="(\d+)"', body, re.S))
+        total = sum(int(n) for n in re.findall(r'<part id="\d+" subtype="normal_part"[^>]*>.*?<mesh_stat face_count="(\d+)"', body, re.S))
         body = re.sub(r'<metadata face_count="\d+"/>', '<metadata face_count="%d"/>' % total, body, count=1)
         return '<object id="%s">%s</object>' % (oid, body)
     ms = re.sub(r'<object id="(\d+)">(.*?)</object>', fix_object, ms, flags=re.S)

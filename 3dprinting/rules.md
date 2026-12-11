@@ -190,8 +190,7 @@ project.
   It prints how many settings changed and any it couldn't copy.
 - **To look at it in Bambu Studio,** pack it into one file:
   `python3 <kit>/3dprinting/make_template.py <kit>/3dprinting/template_3mf template.3mf`.
-  Bambu Studio's command line refuses a project with no parts ("file is empty"); it is a settings
-  source for `build_3mf.py`.
+  It has no parts: it is a settings source for `build_3mf.py`, not a project to print.
 
 ## Building the 3MF from the command line
 
@@ -237,21 +236,19 @@ project instead, its filaments too: check them against the project's choice (rul
 
 What it does, and why:
 
-1. Runs Bambu Studio's command line (`--export-3mf`, with an assemble list from
-   `--load-assemble-list`) to turn the STLs into objects. The parts named in one `--object` become
-   one object, each part where its STL puts it. Bambu Studio puts every object on **one plate**.
-2. Its system presets (`--load-settings` with the X1C machine, process and filament `.json` files)
-   **don't pull in their parent presets**. The result had a 200 × 200 mm bed, 100 mm height and
-   the wrong start G-code. So the script throws those settings away and copies
-   `Metadata/project_settings.config` from the template, or from `--settings-from`. Each part
-   uses filament 1 unless `--filament PART=N` says another slot; the settings must hold that many
-   filaments.
-3. Edits the files inside the zip: one `<plate>` per object in `Metadata/model_settings.config`, named
-   after the object, and each object's `transform` in `3D/3dmodel.model` moved to the middle of its
-   plate. Plates sit one bed plus a fifth apart, in rows of ⌈√n⌉, as Bambu Studio lays them out.
+1. Writes every file inside the `.3mf` (a zip) itself, in plain Python, laid out the way Bambu
+   Studio writes a new project. Bambu Studio isn't needed to build it, only to open it. Each STL
+   becomes one part. The parts named in one `--object` become one object, each part where its STL
+   puts it; every other part is an object of its own.
+2. Copies `Metadata/project_settings.config` from the template, or from `--settings-from`, as is.
+   Each part uses filament 1 unless `--filament PART=N` says another slot; the settings must hold
+   that many filaments.
+3. One `<plate>` per object in `Metadata/model_settings.config`, named after the object, and each
+   object's `transform` in `3D/3dmodel.model` puts it in the middle of its plate. Plates sit one bed
+   plus a fifth apart, in rows of ⌈√n⌉, as Bambu Studio lays them out.
 4. `--down OBJECT=FACE` turns an object (a joined one turns as a whole) so that face lies on the plate (rule BAMBU-6).
 
-Only plate 1 gets pictures from the command line; Bambu Studio draws the rest when it opens.
+It writes no plate pictures; Bambu Studio draws them when it opens the file.
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
 `build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`.

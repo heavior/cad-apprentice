@@ -3,7 +3,7 @@
 Run: TMPDIR=3dprinting/tests/run/tmp/ python3 -m unittest test_build_3mf   (from this folder)
 or all groups through run_tests.py.
 """
-import json, os, re, shutil, subprocess, sys, time, zipfile
+import json, os, re, shutil, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -110,58 +110,8 @@ def stl_set(folder, shapes, ascii_names=()):
     return [write_stl(os.path.join(folder, n + '.stl'), t, ascii=n in ascii_names) for n, t in shapes]
 
 
-FAKE_MARK = '''#!/bin/sh
-touch "%s"
-exec "%s" "$@"
-'''
-
-# Bambu Studio's command line, then every component of the export turned 90 degrees about z with
-# its mesh turned back, so where each part sits doesn't change, only how the transform says it.
-FAKE_TURN = r'''#!/usr/bin/env python3
-import re, subprocess, sys, zipfile
-REAL = %r
-p = subprocess.run([REAL] + sys.argv[1:])
-if p.returncode:
-    sys.exit(p.returncode)
-out = sys.argv[sys.argv.index('--export-3mf') + 1]
-z = zipfile.ZipFile(out)
-order = [i.filename for i in z.infolist()]
-files = {n: z.read(n) for n in order}
-z.close()
-R = [0, 1, 0, -1, 0, 0, 0, 0, 1]      # x -> -y... rows of a point-times-matrix turn
-RI = [0, -1, 0, 1, 0, 0, 0, 0, 1]     # the turn back
-def mul(a, b):
-    lin = [sum(a[3 * r + j] * b[3 * j + c] for j in range(3)) for r in range(3) for c in range(3)]
-    t = [a[9 + 0] * b[c] + a[9 + 1] * b[3 + c] + a[9 + 2] * b[6 + c] + b[9 + c] for c in range(3)] if len(a) > 9 else [b[9 + c] for c in range(3)]
-    return lin + t
-model = files['3D/3dmodel.model'].decode()
-turned = []
-def comp(m):
-    tag = m.group(0)
-    t = list(map(float, re.search(r'transform="([^"]+)"', tag).group(1).split()))
-    new = mul(R + [0, 0, 0], t)
-    turned.append((re.search(r'p:path="([^"]+)"', tag).group(1).lstrip('/'), re.search(r'objectid="(\d+)"', tag).group(1)))
-    return re.sub(r'transform="[^"]+"', 'transform="%%s"' %% ' '.join(repr(v) for v in new), tag)
-model = re.sub(r'<component [^>]*/>', comp, model)
-files['3D/3dmodel.model'] = model.encode()
-for path, oid in turned:
-    text = files[path].decode()
-    def obj(m):
-        def v(mm):
-            x, y, zz = float(mm.group(1)), float(mm.group(2)), float(mm.group(3))
-            q = (x * RI[0] + y * RI[3] + zz * RI[6], x * RI[1] + y * RI[4] + zz * RI[7], x * RI[2] + y * RI[5] + zz * RI[8])
-            return '<vertex x="%%r" y="%%r" z="%%r"/>' %% q
-        return re.sub(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/>', v, m.group(0))
-    text = re.sub(r'<object id="%%s"[^>]*>.*?</object>' %% oid, obj, text, count=1, flags=re.S)
-    files[path] = text.encode()
-with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-    for n in order:
-        z.writestr(n, files[n])
-'''
-
-
-def build_with(bambu, out, stls, down=None, settings_from=None, tmp=None, raw_down=(), extra=()):
-    """build_3mf.py with its BAMBU pointed at another program, in its own TMPDIR."""
+def build_with(out, stls, down=None, settings_from=None, tmp=None, raw_down=(), extra=()):
+    """build_3mf.py in its own TMPDIR, so a test can see it leaves nothing there."""
     args = [out, '--approved', 'test run'] + list(stls) + list(extra)
     for part, face in (down or {}).items():
         args += ['--down', '%s=%s' % (part, face)]
@@ -169,27 +119,15 @@ def build_with(bambu, out, stls, down=None, settings_from=None, tmp=None, raw_do
         args += ['--down', d]
     if settings_from:
         args += ['--settings-from', settings_from]
-    code = 'import sys; sys.path.insert(0, %r); import build_3mf; build_3mf.BAMBU = %r; sys.argv = %r; build_3mf.main()' % (
-        PRINT, bambu, ['build_3mf.py'] + args)
     e = env()
     if tmp:
         e['TMPDIR'] = tmp + '/'
-    return subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=e, timeout=600, cwd=RUN)
-
-
-def marker_bambu(folder):
-    """A Bambu Studio stand-in that leaves a file behind when it runs, then runs the real one."""
-    mark = os.path.join(folder, 'bambu-ran')
-    fake = os.path.join(folder, 'bambu-mark.sh')
-    with open(fake, 'w') as f:
-        f.write(FAKE_MARK % (mark, BAMBU))
-    os.chmod(fake, 0o755)
-    return fake, mark
+    return subprocess.run([sys.executable, os.path.join(PRINT, 'build_3mf.py')] + args, capture_output=True, text=True, env=e, timeout=600, cwd=RUN)
 
 
 def leftovers(tmp):
-    """Folders left in a test's TMPDIR, except Bambu Studio's own."""
-    return sorted(n for n in os.listdir(tmp) if n != 'bamboo_model')
+    """Files left in a test's TMPDIR."""
+    return sorted(os.listdir(tmp))
 
 
 class B(Case):
@@ -200,106 +138,90 @@ class B(Case):
         d = workdir(name)
         tmp = os.path.join(d, 'tmp')
         os.makedirs(tmp)
-        fake, mark = marker_bambu(d)
-        return d, tmp, fake, mark
+        return d, tmp
 
-    def assertCleanError(self, r, out, tmp, mark=None, words=()):
+    def assertCleanError(self, r, out, tmp, words=()):
         msg = (r.stdout + r.stderr).strip()
         self.assertNotEqual(r.returncode, 0, 'no error: ' + msg)
         self.assertNotIn('Traceback', r.stderr, 'a Python traceback, not a clear error: ' + r.stderr[-600:])
         for w in words:
             self.assertIn(w, msg)
         self.assertFalse(os.path.exists(out), 'an output file was written')
-        self.assertEqual(leftovers(tmp), [], 'temp folder left behind')
-        if mark:
-            self.assertFalse(os.path.exists(mark), 'Bambu Studio ran before the error')
+        self.assertEqual(leftovers(tmp), [], 'temp files left behind')
         return msg.splitlines()[-1]
 
     def test_B21_not_approved(self):
-        d, tmp, fake, mark = self.gap_setup('b21')
+        d, tmp = self.gap_setup('b21')
         stls = stl_set(d, [('cube', box(20, 20, 20))])
         out = os.path.join(d, 'out.3mf')
         for extra in ([], ['--approved', ' ']):
             with self.subTest(approved=extra):
-                code = 'import sys; sys.path.insert(0, %r); import build_3mf; build_3mf.BAMBU = %r; sys.argv = %r; build_3mf.main()' % (
-                    PRINT, fake, ['build_3mf.py', out] + stls + extra)
                 e = env()
                 e['TMPDIR'] = tmp + '/'
-                r = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, env=e, timeout=600, cwd=RUN)
-                last = self.assertCleanError(r, out, tmp, mark, words=['--approved'])
+                r = subprocess.run([sys.executable, os.path.join(PRINT, 'build_3mf.py'), out] + stls + extra,
+                                   capture_output=True, text=True, env=e, timeout=600, cwd=RUN)
+                last = self.assertCleanError(r, out, tmp, words=['--approved'])
         self.note('error: ' + last)
 
     def test_B13_down_missing_part(self):
-        d, tmp, fake, mark = self.gap_setup('b13')
+        d, tmp = self.gap_setup('b13')
         stls = stl_set(d, [('cube', box(20, 20, 20))])
         out = os.path.join(d, 'out.3mf')
-        r = build_with(fake, out, stls, down={'ghost': '-y'}, tmp=tmp)
-        last = self.assertCleanError(r, out, tmp, mark, words=['ghost'])
+        r = build_with(out, stls, down={'ghost': '-y'}, tmp=tmp)
+        last = self.assertCleanError(r, out, tmp, words=['ghost'])
         self.note('error: ' + last)
 
     def test_B14_down_bad_face(self):
-        d, tmp, fake, mark = self.gap_setup('b14')
+        d, tmp = self.gap_setup('b14')
         stls = stl_set(d, [('cube', box(20, 20, 20))])
         out = os.path.join(d, 'out.3mf')
         lines = []
         for raw in ('cube=-q', 'cube'):
             with self.subTest(down=raw):
-                r = build_with(fake, out, stls, raw_down=[raw], tmp=tmp)
-                lines.append(self.assertCleanError(r, out, tmp, mark, words=FACES))
+                r = build_with(out, stls, raw_down=[raw], tmp=tmp)
+                lines.append(self.assertCleanError(r, out, tmp, words=FACES))
         self.note('errors: ' + ' / '.join(lines))
 
     def test_B15_same_name_two_folders(self):
-        d, tmp, fake, mark = self.gap_setup('b15')
+        d, tmp = self.gap_setup('b15')
         a = write_stl(os.path.join(d, 'a', 'part.stl'), box(20, 20, 20))
         b = write_stl(os.path.join(d, 'b', 'part.stl'), box(30, 10, 5))
         out = os.path.join(d, 'out.3mf')
-        r = build_with(fake, out, [a, b], tmp=tmp)
-        last = self.assertCleanError(r, out, tmp, mark, words=['part.stl'])
+        r = build_with(out, [a, b], tmp=tmp)
+        last = self.assertCleanError(r, out, tmp, words=['part.stl'])
         self.note('error: ' + last)
 
-    def test_B16_bambu_fails(self):
-        d, tmp, fake, mark = self.gap_setup('b16')
+    def test_B16_bad_stl(self):
+        d, tmp = self.gap_setup('b16')
         empty = os.path.join(d, 'empty.stl')
         open(empty, 'w').close()
         out = os.path.join(d, 'out.3mf')
-        r = build_with(BAMBU, out, [empty], tmp=tmp)
-        # Bambu Studio's own words for it, seen on 2.07: "The input is an empty file".
-        self.assertCleanError(r, out, tmp, words=['empty file'])
-        # An open mesh: Bambu Studio loads it, so it must build or fail cleanly.
+        lines = []
+        for stls, words in (([empty], ['empty.stl', 'no triangles']), ([os.path.join(d, 'gone.stl')], ['gone.stl', 'no such file'])):
+            with self.subTest(stls=stls):
+                r = build_with(out, stls, tmp=tmp)
+                lines.append(self.assertCleanError(r, out, tmp, words=words))
+        # An open mesh: the script doesn't repair meshes, so it builds.
         opened = write_stl(os.path.join(d, 'open.stl'), open_cube())
         out2 = os.path.join(d, 'open.3mf')
-        r2 = build_with(BAMBU, out2, [opened], tmp=tmp)
+        r2 = build_with(out2, [opened], tmp=tmp)
         self.assertNotIn('Traceback', r2.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stderr[-800:])
         self.assertEqual(leftovers(tmp), [])
-        self.note('empty STL: Bambu\'s lines in the error, temp folder gone; open mesh: %s' % (
-            'builds' if r2.returncode == 0 else 'clean error'))
+        self.note('errors: %s; open mesh builds' % ' / '.join(lines))
 
-    def test_B17_component_turn(self):
+    def test_B17_turn_on_item(self):
         d = workdir('b17')
         stls = stl_set(d, [('lblock', l_block()), ('bar', box(120, 20, 10)), ('cube', box(20, 20, 20))])
-        # Does Bambu Studio's own --arrange 1 turn anything? Look at a plain export with a long bar.
-        raw = os.path.join(d, 'raw.3mf')
-        bar = write_stl(os.path.join(d, 'longbar.stl'), box(240, 8, 8))
-        P = '/Applications/BambuStudio.app/Contents/Resources/profiles/BBL'
-        p = subprocess.run([BAMBU, '--load-settings', P + '/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;' + P + '/process/0.20mm Standard @BBL X1C.json',
-                        '--load-filaments', P + '/filament/Bambu PLA Matte @BBL X1C.json', '--load-filament-ids', '1,1,1,1',
-                        '--arrange', '1', '--export-3mf', raw] + stls + [bar], capture_output=True, text=True, env=env(), cwd=d, timeout=600)
-        self.assertTrue(os.path.exists(raw), 'plain export failed: ' + (p.stdout + p.stderr)[-600:])
-        pr = S.Project(raw)
-        comp_turns = sum(1 for cs in pr.wrappers.values() for c in cs if [round(v, 6) for v in c['transform'][:9]] != [1, 0, 0, 0, 1, 0, 0, 0, 1])
-        item_turns = sum(1 for i in pr.items if [round(v, 6) for v in i['transform'][:9]] != [1, 0, 0, 0, 1, 0, 0, 0, 1])
-        # The stand-in turns every component; the build must come out the same as a plain one.
-        fake = os.path.join(d, 'bambu-turn.py')
-        with open(fake, 'w') as f:
-            f.write(FAKE_TURN % BAMBU)
-        os.chmod(fake, 0o755)
-        out = os.path.join(d, 'turned.3mf')
-        r = build_with(fake, out, stls, down={'lblock': '-y'})
+        out = os.path.join(d, 'b17.3mf')
+        r = build(out, stls, down={'lblock': '-y'})
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        self.assertNotEqual([c['transform'][:9] for c in S.Project(out).wrappers[list(S.Project(out).wrappers)[0]]][0][:2], [1, 0], 'stand-in did not turn')
-        notes = check_build(self, out, stls, down={'lblock': '-y'}, stdout=r.stdout, name='turned')
-        self.note('plain export: %d component turns, %d item turns (build_3mf replaces the item transform); with turned components: %s'
-                  % (comp_turns, item_turns, '; '.join(notes)))
+        pr = S.Project(out)
+        # Each component only moves its part to where the STL put it; the turn from --down is on the item.
+        turned = [c['transform'] for cs in pr.wrappers.values() for c in cs if [round(v, 6) for v in c['transform'][:9]] != [1, 0, 0, 0, 1, 0, 0, 0, 1]]
+        self.assertEqual(turned, [])
+        notes = check_build(self, out, stls, down={'lblock': '-y'}, stdout=r.stdout, name='b17')
+        self.note('no component turns, the turn is on the item; ' + '; '.join(notes))
 
     def test_B18_filament_per_part(self):
         d = workdir('b18')
@@ -332,18 +254,18 @@ class B(Case):
         self.assertAlmostEqual(o['items'][0]['world']['lowest'], 0, delta=0.01)
         notes = ['one object of 3 parts on filaments 1, 2, 2, offsets kept', self.assertSlices(out, 'b18')]
         # Clean errors: a slot the settings don't have, a part that isn't there, and --down on a part inside an object.
-        d2, tmp, fake, mark = self.gap_setup('b18-errors')
+        d2, tmp = self.gap_setup('b18-errors')
         stls2 = stl_set(d2, [('frame', box(30, 30, 4)), ('inlay', box(10, 10, 2, 10, 10, 4))])
         out2 = os.path.join(d2, 'out.3mf')
         for extra, words in ((['--filament', 'inlay=3'], ['3', '2 filament']), (['--object', 'p=frame,ghost'], ['ghost']),
                              (['--object', 'p=frame,inlay', '--down', 'inlay=+z'], ['inside object p'])):
             with self.subTest(extra=extra):
-                r = build_with(fake, out2, stls2, tmp=tmp, extra=extra)
-                notes.append(self.assertCleanError(r, out2, tmp, mark, words=words))
+                r = build_with(out2, stls2, tmp=tmp, extra=extra)
+                notes.append(self.assertCleanError(r, out2, tmp, words=words))
         self.note('; '.join(notes))
 
     def test_B19_reference_without_settings(self):
-        d, tmp, fake, mark = self.gap_setup('b19')
+        d, tmp = self.gap_setup('b19')
         stls = stl_set(d, [('cube', box(20, 20, 20))])
         plain = os.path.join(d, 'plain.3mf')
         with zipfile.ZipFile(plain, 'w') as z:
@@ -365,8 +287,8 @@ class B(Case):
         for ref in (plain, notzip, os.path.join(d, 'missing.3mf'), twisted):
             with self.subTest(ref=os.path.basename(ref)):
                 out = os.path.join(d, 'out.3mf')
-                r = build_with(fake, out, stls, settings_from=ref, tmp=tmp)
-                lines.append(self.assertCleanError(r, out, tmp, mark, words=[os.path.basename(ref)]))
+                r = build_with(out, stls, settings_from=ref, tmp=tmp)
+                lines.append(self.assertCleanError(r, out, tmp, words=[os.path.basename(ref)]))
         self.note('errors: ' + ' / '.join(lines))
 
     # ---------- the rest of B ----------
@@ -494,7 +416,8 @@ class B(Case):
     def test_B9_binary_and_ascii(self):
         d = workdir('b9')
         stls = stl_set(d, [('bin_cube', box(20, 20, 20)), ('ascii_lblock', l_block())], ascii_names=('ascii_lblock',))
-        self.assertTrue(open(stls[1], 'rb').read(5) == b'solid')
+        with open(stls[1], 'rb') as f:
+            self.assertEqual(f.read(5), b'solid')
         out = os.path.join(d, 'b9.3mf')
         r = build(out, stls)
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
@@ -556,9 +479,8 @@ class B(Case):
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
             outs.append(out)
         a, b = S.summarize(outs[0]), S.summarize(outs[1])
-        # The plan asks for the same plates, transforms and meshes. The order of files inside the
-        # zip is not one of them: Bambu Studio writes the mesh files in a different order each run.
-        order_same = a['files'] == b['files']
+        # The same plates, transforms and meshes, and the same files in the same order inside the zip.
+        self.assertEqual(a['files'], b['files'], 'zip file order differs')
         for s in (a, b):
             s.pop('path')
             s['files'] = sorted(s['files'])
@@ -568,10 +490,9 @@ class B(Case):
         same = [n for n in meshes if pa.raw[n] == pb.raw[n]]
         self.assertEqual(same, meshes, 'mesh files differ')
         diff = sorted(n for n in pa.names if pa.raw[n] != pb.raw.get(n))
-        self.note('same plates, transforms and meshes; files that differ in bytes: %s; zip file order %s'
-                  % (', '.join(diff) or 'none', 'the same' if order_same else 'differs (Bambu Studio writes mesh files in any order)'))
+        self.note('same plates, transforms, meshes and zip order; files that differ in bytes: %s' % (', '.join(diff) or 'none'))
 
-    def test_B20_plate_pictures(self):
+    def test_B20_no_plate_pictures(self):
         d = workdir('b20')
         stls = stl_set(d, [('a', box(20, 20, 20)), ('b', box(30, 20, 10)), ('c', box(10, 10, 30))])
         out = os.path.join(d, 'b20.3mf')
@@ -579,13 +500,18 @@ class B(Case):
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         s = S.summarize(out)
         keys = ('thumbnail_file', 'thumbnail_no_light_file', 'top_file', 'pick_file')
-        self.assertTrue(all(k in s['plates'][0]['meta'] for k in keys))
-        for k in keys:
-            self.assertIn(s['plates'][0]['meta'][k], s['files'])
-        for pl in s['plates'][1:]:
+        for pl in s['plates']:
             self.assertFalse(any(k in pl['meta'] for k in keys))
+        self.assertEqual([n for n in s['files'] if n.endswith('.png')], [])
+        # Every file a _rels file points at is in the zip.
+        with zipfile.ZipFile(out) as z:
+            names = set(z.namelist())
+            rels = [n for n in names if n.endswith('.rels')]
+            missing = [t for n in rels for t in re.findall(r'Target="([^"]+)"', z.read(n).decode()) if t.lstrip('/') not in names]
+        self.assertTrue(rels)
+        self.assertEqual(missing, [])
         notes = check_build(self, out, stls, stdout=r.stdout, name='b20')
-        self.note('pictures on plate 1 only; ' + '; '.join(notes))
+        self.note('no pictures, none named; Bambu Studio draws them when it opens the file; ' + '; '.join(notes))
 
     def test_B22_xml_signs_in_names(self):
         d = workdir('b22')

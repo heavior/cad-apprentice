@@ -1,7 +1,7 @@
 """Build a Bambu Studio .3mf from STLs: one plate per object, print settings from one of the person's own projects.
 
-Runs with no screen control: Bambu Studio's command line makes the meshes, then the files inside
-the .3mf (a zip) are edited directly. See 3dprinting/rules.md.
+Plain Python, no Bambu Studio needed: it writes every file inside the .3mf (a zip) itself, laid out
+as Bambu Studio writes a new project. See 3dprinting/rules.md.
 
 Usage:
   python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<their words>" [--settings-from REF.3mf]
@@ -27,16 +27,9 @@ Usage:
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
-import argparse, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import argparse, os, re, struct, sys, tempfile, time, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
 
-BAMBU = '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio'
-PROFILES = '/Applications/BambuStudio.app/Contents/Resources/profiles/BBL'
-# Only so the command line runs. Its presets don't resolve their parents (a 200 mm bed, the wrong
-# start G-code), so the settings are replaced from --settings-from afterwards.
-MACHINE = PROFILES + '/machine/Bambu Lab X1 Carbon 0.4 nozzle.json'
-PROCESS = PROFILES + '/process/0.20mm Standard @BBL X1C.json'
-FILAMENT = PROFILES + '/filament/Bambu PLA Matte @BBL X1C.json'
 # Rows of a 3MF matrix (a point times it) that turn the named face down onto the plate.
 DOWN = {
     '-z': [1, 0, 0, 0, 1, 0, 0, 0, 1],
@@ -196,130 +189,158 @@ def main():
     if max(filament.values(), default=1) > have:
         sys.exit('--filament: slot %d asked for, but the settings from %s hold %d filament(s). Pass '
                  '--settings-from a project with enough filaments' % (max(filament.values()), a.settings_from, have))
-    work = tempfile.mkdtemp()
-    try:
-        build(a, objects, joined, filament, down, settings, work)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    meshes = {}
+    for part, path in zip(order, a.stls):
+        if not os.path.isfile(path):
+            sys.exit('%s: no such file' % path)
+        meshes[part] = new_mesh(path)
+    build(a, objects, joined, filament, down, settings, meshes)
 
 
-def bambu_lines(text, n=10):
-    """The last lines of Bambu Studio's output that say something: no trace, debug or info lines."""
-    out = []
-    for line in text.splitlines():
-        m = re.match(r'\[[^\]]*\] \[0x[0-9a-f]+\] \[(\w+)\]\s*(.*)', line)
-        if m:
-            if m.group(1) in ('trace', 'debug', 'info'):
-                continue
-            line = m.group(2)
-        if line.strip():
-            out.append('  ' + line.strip())
-    return out[-n:]
+def box(pts):
+    lo = [min(p[k] for p in pts) for k in range(3)]
+    hi = [max(p[k] for p in pts) for k in range(3)]
+    return lo, hi
 
 
-def build(a, objects, joined, filament, down, settings, work):
-    raw = os.path.join(work, 'raw.3mf')
-    stl = {os.path.splitext(os.path.basename(x))[0]: os.path.abspath(x) for x in a.stls}
-    # Bambu Studio's assemble list: parts with the same assemble_index become one object, each where
-    # its STL puts it, with its own filament.
-    rows = []
-    for k, (name, parts) in enumerate(objects):
-        for part in parts:
-            row = {'path': stl[part], 'count': 1, 'filaments': [filament.get(part, 1)]}
-            if name in joined:
-                row['assemble_index'] = [k + 1]
-            rows.append(row)
-    listed = os.path.join(work, 'assemble.json')
-    with open(listed, 'w', encoding='utf-8') as f:
-        json.dump({'plates': [{'plate_name': '', 'need_arrange': False, 'objects': rows}]}, f, ensure_ascii=False)
-    cmd = [BAMBU, '--load-settings', MACHINE + ';' + PROCESS, '--load-filaments', ';'.join([FILAMENT] * max(filament.values(), default=1)),
-           '--load-assemble-list', listed, '--export-3mf', raw]
-    p = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
-    if p.returncode != 0 or not os.path.exists(raw):
-        sys.exit('Bambu Studio\'s command line failed (exit %d), nothing written. Its last lines:\n%s'
-                 % (p.returncode, '\n'.join(bambu_lines(p.stdout + '\n' + p.stderr)) or '  (none)'))
-    src = zipfile.ZipFile(raw)
-    files = {i.filename: src.read(i.filename) for i in src.infolist()}
-    files['Metadata/project_settings.config'] = settings.encode()
+def fmt(vals):
+    return ' '.join('%.9g' % v for v in vals)
+
+
+def read_stl(path):
+    """The triangles of a binary or text STL, each as three points."""
+    data = open(path, 'rb').read()
+    n = struct.unpack_from('<I', data, 80)[0] if len(data) >= 84 else -1
+    if len(data) == 84 + 50 * n:
+        return [(t[0:3], t[3:6], t[6:9]) for t in (struct.unpack_from('<9f', data, 84 + 50 * i + 12) for i in range(n))]
+    v = [tuple(map(float, m)) for m in re.findall(rb'vertex\s+(\S+)\s+(\S+)\s+(\S+)', data)]
+    return [tuple(v[i:i + 3]) for i in range(0, len(v), 3)]
+
+
+def new_mesh(path):
+    """The STL as a Bambu mesh: shared vertices, centred on its outline like Bambu Studio does.
+    Returns the mesh's XML, its vertices, the centre it was moved from and its triangle count."""
+    idx, verts, faces = {}, [], []
+    for t in read_stl(path):
+        f = []
+        for p in t:
+            if p not in idx:
+                idx[p] = len(verts)
+                verts.append(p)
+            f.append(idx[p])
+        if len(set(f)) == 3:
+            faces.append(f)
+    if not faces:
+        sys.exit('%s has no triangles (an empty or broken STL), nothing written. Export it again' % path)
+    lo, hi = box(verts)
+    c = [(lo[k] + hi[k]) / 2 for k in range(3)]
+    verts = [tuple(p[k] - c[k] for k in range(3)) for p in verts]
+    xml = ('<mesh>\n    <vertices>\n' + ''.join('     <vertex x="%.9g" y="%.9g" z="%.9g"/>\n' % p for p in verts)
+           + '    </vertices>\n    <triangles>\n' + ''.join('     <triangle v1="%d" v2="%d" v3="%d"/>\n' % tuple(f) for f in faces)
+           + '    </triangles>\n   </mesh>')
+    return xml, verts, c, len(faces)
+
+
+HEAD = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+        'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n')
+MODEL_REL = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel'
+
+
+def build(a, objects, joined, filament, down, settings, meshes):
+    """Write the .3mf: the files inside it laid out as Bambu Studio itself writes a new project
+    (seen in an export from its 2.09 command line), with the settings from --settings-from."""
+    stl = {os.path.splitext(os.path.basename(x))[0]: x for x in a.stls}
     bw, bh = bed_size(settings)
     n = len(objects)
     cols = max(1, round(n ** 0.5) + (1 if n ** 0.5 > round(n ** 0.5) else 0))
-
-    m = files['3D/3dmodel.model'].decode()
-    ms = files['Metadata/model_settings.config'].decode()
-    # Each object Bambu Studio made, found by the STLs its parts came from; then named after the
-    # object, and its parts after their STLs (Bambu Studio says assemble_1 and white_1).
-    owner = {part: name for name, parts in objects for part in parts}
-    ids = {}
-
-    def rename(g):
-        block = g.group(0)
-        stems = [os.path.splitext(os.path.basename(xml_text(v)))[0] for v in re.findall(r'<metadata key="source_file" value="([^"]+)"', block)]
-        name = owner[stems[0]]
-        ids[name] = g.group(1)
-        block = re.sub(r'(<object id="\d+">\s*<metadata key="name" value=")[^"]*"', lambda h: h.group(1) + xml_attr(name) + '"', block, count=1)
-        return re.sub(r'(<part id="\d+"[^>]*>\s*<metadata key="name" value=")[^"]*("(?:(?!</part>).)*?<metadata key="source_file" value="([^"]+)")',
-                      lambda h: h.group(1) + xml_attr(os.path.splitext(os.path.basename(xml_text(h.group(3))))[0]) + h.group(2), block, flags=re.S)
-    ms = re.sub(r'<object id="(\d+)">.*?</object>', rename, ms, flags=re.S)
-    meshes = {}
-
-    def vertices(path, oid):
-        if path not in meshes:
-            meshes[path] = files[path.lstrip('/')].decode()
-        body = re.search(r'<object id="%s"[^>]*>\s*<mesh>(.*?)</mesh>' % oid, meshes[path], re.S).group(1)
-        return ((float(x), float(y), float(z)) for x, y, z in re.findall(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"', body))
-    pts = {}
-    for oid, comps in re.findall(r'<object id="(\d+)"[^>]*>\s*<components>(.*?)</components>', m, re.S):
-        pts[oid] = []
-        for c in re.findall(r'<component [^>]*/>', comps):
-            path = re.search(r'p:path="([^"]+)"', c).group(1)
-            sub = re.search(r' objectid="(\d+)"', c).group(1)
-            t = list(map(float, re.search(r'transform="([^"]+)"', c).group(1).split()))
-            # The whole transform, turn included: a point times its 4 x 3 matrix.
-            pts[oid] += [tuple(x * t[k] + y * t[3 + k] + z * t[6 + k] + t[9 + k] for k in range(3)) for x, y, z in vertices(path, sub)]
-    plates = []
-    new_id = max([int(v) for v in re.findall(r'<metadata key="identify_id" value="(\d+)"/>', ms)] or [0])
+    found = re.search(r'"version":\s*"([^"]+)"', settings)
+    version = found.group(1) if found else '02.07.01.57'
+    today = time.strftime('%Y-%m-%d', time.gmtime())
+    meta = [('Application', 'BambuStudio-' + version), ('BambuStudio:3mfVersion', '1'), ('Copyright', ''), ('CreationDate', today),
+            ('Description', ''), ('Designer', ''), ('DesignerCover', ''), ('DesignerUserId', ''), ('License', ''),
+            ('ModificationDate', today), ('Origin', ''), ('ProfileCover', ''), ('ProfileDescription', ''), ('ProfileTitle', ''), ('Title', '')]
+    files = {
+        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
+                               ' <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n'
+                               ' <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n'
+                               ' <Default Extension="png" ContentType="image/png"/>\n <Default Extension="gcode" ContentType="text/x.gcode"/>\n</Types>\n',
+    }
+    resources, items, rels, ms_objects, plates, cuts = [], [], [], [], [], []
+    next_id, source = 1, 0
     for i, (name, parts) in enumerate(objects):
-        oid = ids[name]
+        k = i + 1
+        path = '3D/Objects/object_%d.model' % k
+        sub, comps, ms_parts, pts, faces = [], [], [], [], 0
+        for j, part in enumerate(parts):
+            xml, verts, c, nf = meshes[part]
+            mid = next_id
+            next_id += 1
+            sub.append('  <object id="%d" p:UUID="%04x%04x-81cb-4c03-9d28-80fed5dfa1dc" type="model">\n   %s\n  </object>\n' % (mid, k, j, xml))
+            comps.append('    <component p:path="/%s" objectid="%d" p:UUID="%04x%04x-b206-40ff-9872-83e8017abed1" transform="%s"/>\n'
+                         % (path, mid, k, j, fmt([1, 0, 0, 0, 1, 0, 0, 0, 1] + c)))
+            pts += [tuple(p[m] + c[m] for m in range(3)) for p in verts]
+            faces += nf
+            # A part in a joined object carries its own filament; a part on its own takes the object's.
+            ms_parts.append('    <part id="%d" subtype="normal_part" uuid="%s">\n      <metadata key="name" value="%s"/>\n'
+                            '      <metadata key="matrix" value="%s"/>\n      <metadata key="source_file" value="%s"/>\n'
+                            '      <metadata key="source_object_id" value="%d"/>\n      <metadata key="source_volume_id" value="0"/>\n'
+                            '      <metadata key="source_offset_x" value="%.9g"/>\n      <metadata key="source_offset_y" value="%.9g"/>\n'
+                            '      <metadata key="source_offset_z" value="%.9g"/>\n%s'
+                            '      <mesh_stat face_count="%d" edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>\n'
+                            % (mid, uuid.uuid4(), xml_attr(part), fmt([1, 0, 0, c[0], 0, 1, 0, c[1], 0, 0, 1, c[2], 0, 0, 0, 1]),
+                               xml_attr(os.path.basename(stl[part])), source, c[0], c[1], c[2],
+                               '      <metadata key="extruder" value="%d"/>\n' % filament.get(part, 1) if name in joined else '', nf))
+            source += 1
+        oid = next_id
+        next_id += 1
+        files[path] = HEAD + ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n' + ''.join(sub) + ' </resources>\n <build/>\n</model>\n'
+        rels.append(' <Relationship Target="/%s" Id="rel-%d" Type="%s"/>\n' % (path, k, MODEL_REL))
+        resources.append('  <object id="%d" p:UUID="%08x-61cb-4c03-9d28-80fed5dfa1dc" type="model">\n   <components>\n%s   </components>\n  </object>\n'
+                         % (oid, k, ''.join(comps)))
+        # Turn the named face down, centre the object on its own plate and stand it on the plate.
         r = DOWN[down.get(name, '-z')]
-        q = [(x * r[0] + y * r[3] + z * r[6], x * r[1] + y * r[4] + z * r[7], x * r[2] + y * r[5] + z * r[8]) for x, y, z in pts[oid]]
-        lo = [min(p[k] for p in q) for k in range(3)]
-        hi = [max(p[k] for p in q) for k in range(3)]
+        q = [(x * r[0] + y * r[3] + z * r[6], x * r[1] + y * r[4] + z * r[7], x * r[2] + y * r[5] + z * r[8]) for x, y, z in pts]
+        lo, hi = box(q)
         if hi[0] - lo[0] > bw or hi[1] - lo[1] > bh:
             print('WARNING: %s is %.0f x %.0f mm, bigger than the %.0f x %.0f bed' % (name, hi[0] - lo[0], hi[1] - lo[1], bw, bh))
         cx, cy = bw / 2 + (i % cols) * bw * GAP, bh / 2 - (i // cols) * bh * GAP
-        tr = [cx - (lo[0] + hi[0]) / 2, cy - (lo[1] + hi[1]) / 2, -lo[2]]
-        m = re.sub(r'(<item objectid="%s" [^>]*transform=")[^"]+"' % oid, lambda g: g.group(1) + ' '.join('%g' % v for v in r + tr) + '"', m)
-        found = re.search(r'<model_instance>\s*<metadata key="object_id" value="%s"/>.*?</model_instance>' % oid, ms, re.S)
-        if found:
-            inst = found.group(0)
-        else:
-            # An object that isn't on any plate (bigger than the bed) gets a plate of its own.
-            new_id += 1
-            inst = ('<model_instance>\n      <metadata key="object_id" value="%s"/>\n      <metadata key="instance_id" value="0"/>\n'
-                    '      <metadata key="identify_id" value="%d"/>\n    </model_instance>' % (oid, new_id))
-        # Only plate 1 has pictures from the command line; Bambu Studio draws the rest.
-        thumbs = '' if i else ''.join('    <metadata key="%s" value="Metadata/%s"/>\n' % kv for kv in (
-            ('thumbnail_file', 'plate_1.png'), ('thumbnail_no_light_file', 'plate_no_light_1.png'), ('top_file', 'top_1.png'), ('pick_file', 'pick_1.png')))
+        items.append('  <item objectid="%d" p:UUID="%08x-b1ec-4553-aec9-835e5b724bb4" transform="%s" printable="1"/>\n'
+                     % (oid, oid, fmt(r + [cx - (lo[0] + hi[0]) / 2, cy - (lo[1] + hi[1]) / 2, -lo[2]])))
+        ms_objects.append('  <object id="%d">\n    <metadata key="name" value="%s"/>\n%s    <metadata face_count="%d"/>\n%s  </object>\n'
+                          % (oid, xml_attr(name), '' if name in joined else '    <metadata key="extruder" value="%d"/>\n' % filament.get(parts[0], 1),
+                             faces, ''.join(ms_parts)))
         plates.append('  <plate>\n    <metadata key="plater_id" value="%d"/>\n    <metadata key="plater_name" value="%s"/>\n'
                       '    <metadata key="locked" value="false"/>\n    <metadata key="filament_map_mode" value="Auto For Flush"/>\n'
-                      '    <metadata key="gcode_file" value=""/>\n%s    %s\n  </plate>\n' % (i + 1, xml_attr(name), thumbs, inst))
-        print('plate %d: %-18s %.1f x %.1f x %.1f mm, %s down' % (i + 1, name, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], down.get(name, '-z')))
+                      '    <metadata key="gcode_file" value=""/>\n    <model_instance>\n      <metadata key="object_id" value="%d"/>\n'
+                      '      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="%d"/>\n    </model_instance>\n  </plate>\n'
+                      % (k, xml_attr(name), oid, 49 + k))
+        cuts.append(' <object id="%d">\n  <cut_id id="0" check_sum="1" connectors_cnt="0"/>\n </object>\n' % k)
+        print('plate %d: %-18s %.1f x %.1f x %.1f mm, %s down' % (k, name, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], down.get(name, '-z')))
         if name in joined:
             print('         parts: %s' % ', '.join('%s (filament %d)' % (part, filament.get(part, 1)) for part in parts))
         elif filament.get(name, 1) != 1:
             print('         filament %d' % filament[name])
-    ms = re.sub(r'  <plate>.*?</plate>\n', lambda g: ''.join(plates), ms, count=1, flags=re.S)
-    files['3D/3dmodel.model'] = m.encode()
-    files['Metadata/model_settings.config'] = ms.encode()
+    files['3D/3dmodel.model'] = (HEAD + ''.join(' <metadata name="%s">%s</metadata>\n' % kv for kv in meta) + ' <resources>\n' + ''.join(resources)
+                                 + ' </resources>\n <build p:UUID="%s">\n%s </build>\n</model>\n' % (uuid.uuid4(), ''.join(items)))
+    files['3D/_rels/3dmodel.model.rels'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+                                            + ''.join(rels) + '</Relationships>\n')
+    files['Metadata/project_settings.config'] = settings
+    files['Metadata/model_settings.config'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + ''.join(ms_objects) + ''.join(plates)
+                                               + '  <assemble>\n  </assemble>\n</config>\n')
+    files['Metadata/cut_information.xml'] = '<?xml version="1.0" encoding="utf-8"?>\n<objects>\n' + ''.join(cuts) + '</objects>\n'
+    files['Metadata/slice_info.config'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <header>\n    <header_item key="X-BBL-Client-Type" value="slicer"/>\n'
+                                           '    <header_item key="X-BBL-Client-Version" value="%s"/>\n  </header>\n</config>\n' % version)
+    files['Metadata/filament_sequence.json'] = '{"plate_1":{"nozzle_sequence":[],"optimal_assignment":[],"sequence":[]}}'
+    files['_rels/.rels'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+                            ' <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="%s"/>\n</Relationships>\n' % MODEL_REL)
     # Write next to the target, then link it in: a crash leaves no half-written .3mf, and a file that
     # appeared since the check in main() is never overwritten.
     fd, tmp = tempfile.mkstemp(suffix='.3mf.tmp', dir=os.path.dirname(os.path.abspath(a.out)))
     os.close(fd)
     try:
         with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
-            for i in src.infolist():
-                z.writestr(i.filename, files[i.filename])
+            for name, data in files.items():
+                z.writestr(name, data.encode() if isinstance(data, str) else data)
         os.link(tmp, a.out)
     except FileExistsError:
         sys.exit('%s exists: update its meshes instead of rebuilding it' % a.out)

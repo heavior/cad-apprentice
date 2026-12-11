@@ -16,8 +16,8 @@ The scripts:
 
 ## 1. How the tests run
 
-- **No Fusion, no screen.** Plain Python (stdlib `unittest`) plus Bambu Studio's command line,
-  the way `build_3mf.py` already runs. Nothing is opened in Bambu Studio, and no screenshots are
+- **No Fusion, no screen.** Plain Python (stdlib `unittest`). Bambu Studio's command line only
+  slices the results (below). Nothing is opened in Bambu Studio, and no screenshots are
   taken (3dprinting/rules.md: do it all in the background). So these tests can run any time, not
   only at night.
 - **Test files, made by the test.** Small STLs written by the test itself, binary and ASCII:
@@ -33,8 +33,8 @@ The scripts:
   printer settings, named by the `B11_REF_3MF` environment variable; if it is unset or missing,
   that part of B11 is skipped and listed, not failed.
 - **Where it writes.** Only in `<kit>/3dprinting/tests/run/`. Never in a project
-  folder. `build_3mf.py` makes a temp work folder, so every test runs the scripts with `TMPDIR` set to
-  `run/tmp/`. `update_3mf.py` backs up into `.backups/` next to the project, which in a test is
+  folder. Every test runs the scripts with `TMPDIR` set to `run/tmp/`, and checks they leave nothing
+  there. `update_3mf.py` backs up into `.backups/` next to the project, which in a test is
   inside `run/`. A check at the
   start and the end of the run: every `.3mf` under the `CAD_PROJECTS` folder (your design projects) is byte for byte the same as at the
   start. The tests' own
@@ -50,7 +50,7 @@ The scripts:
   Most checks compare two summaries.
 - **Bambu Studio quit, and the U group alone.** `update_3mf.py` refuses to run while any process's
   command line holds `BambuStudio.app/Contents/MacOS/BambuStudio`. The person's own window counts,
-  and so does the command line that B tests start. So they quit Bambu Studio before the night,
+  and so does the slicing command line that the B tests start. So they quit Bambu Studio before the night,
   and the U
   tests never run while a B test is running.
 - **Slicing as the final check.** Try Bambu Studio's command line to slice every plate of an output
@@ -104,30 +104,26 @@ The scripts:
 - **B14** **(gap)** A face that doesn't exist (`--down part=-q`): today a Python `KeyError`. And
   `--down part` with no `=`: today a `ValueError`. Expected: a clear error listing the six faces.
 - **B15** **(gap)** Two STLs with the same file name from different folders: their objects collide
-  by name. Expected: a clear error before Bambu Studio runs.
-- **B16** **(gap)** Bambu Studio's command line fails (a broken or empty STL): today its output is
-  thrown away, the error says only that the command failed, and the temp folder stays behind.
-  Expected: Bambu Studio's last lines in the error, and the temp folder removed.
-- **B17** **(gap)** The object offset is read, but not any turn Bambu Studio's command line puts in
-  an object's transform. The objects go in through an assemble list with no arrange, so the
-  command line shouldn't turn them. The test looks at Bambu Studio's own `--arrange 1` with a long
-  bar, then builds with a stand-in: a small script that runs the real Bambu Studio command line and then
-  turns every part in its output. If a turn is missed, sizes and centres
-  come out wrong. Expected: the full transform is used.
+  by name. Expected: a clear error, nothing written.
+- **B16** A broken STL: an empty file, or one that isn't there. Expected: a clear error naming
+  the file, nothing written, no temp file left. An open mesh builds: the script doesn't repair
+  meshes, and Bambu Studio says so when it opens the file.
+- **B17** Each part's component only moves it to where its STL put it; the turn from `--down` is on
+  the object's item in `3D/3dmodel.model`. Expected: no component holds a turn, and the sizes and
+  centres after the item's transform are right (§ 2).
 - **B18** A multicolor object: `--object badge=frame,inlay,strip` with `--filament inlay=2` and
   `--filament strip=2`, plus a loose cube. Expected: two plates (badge, cube); the badge's parts
   named after their STLs on filaments 1, 2, 2, still placed as their STLs put them; the cube on
   filament 1. Clean errors for a slot the settings don't hold, a part that isn't in the list, and
   `--down` on a part inside an object.
 - **B19** **(gap)** A reference `.3mf` with no `project_settings.config` (a plain 3MF from another
-  program): today a `KeyError` after Bambu Studio has already run, and the temp folder stays.
+  program): once a `KeyError`.
   Expected: the reference is checked first, a clear error, nothing written. The same for a
   reference whose `printable_area` lists the bed corners out of order (Bambu Studio would slice
   plate 1 again in place of every other plate, with no error).
-- **B20** Plate pictures: only plate 1 has them, and Bambu Studio's slice (§ 1) doesn't complain
-  about the missing ones.
-- **B21** No `--approved`, or a blank one: a clear error naming the flag, before Bambu Studio runs,
-  nothing written (the person sees the design before any `.3mf`).
+- **B20** No plate pictures: no `.png` in the zip, no plate naming one, and no `_rels` file pointing
+  at a missing one. Bambu Studio's slice (§ 1) doesn't complain.
+- **B21** No `--approved`, or a blank one: a clear error naming the flag, nothing written (the person sees the design before any `.3mf`).
 - **B22** Parts named `a&b` and `c<d"e>`: the project's XML reads back, and the plates carry those
   names.
 - **B23** The `.3mf` is written to a temp file next to it and linked in, so a crash leaves no
@@ -213,7 +209,7 @@ Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and 
 ## 4. Order
 
 1. The summary helper and the § 2 checks, proved on B1.
-2. The **(gap)** scenarios B13–B17 and B19. Fix each in `build_3mf.py`, one commit per ID.
+2. The **(gap)** scenarios B13–B15 and B19. Fix each in `build_3mf.py`, one commit per ID.
 3. The rest of B, then R.
 4. The U group, alone (§ 1). With Bambu Studio open they can't run, and each is listed as a
    skip, "Bambu Studio is open". A failure is fixed in `update_3mf.py`, one commit per ID.
@@ -233,7 +229,7 @@ must-ask ones.
 
 | What | Why |
 |---|---|
-| Run `/Applications/BambuStudio.app/Contents/MacOS/BambuStudio` from the shell (export and slice) | Building and slicing test projects. No window, no printer |
+| Run `/Applications/BambuStudio.app/Contents/MacOS/BambuStudio` from the shell (slice only) | Slicing test projects. No window, no printer |
 | `python3` on the tests, `build_3mf.py` and `update_3mf.py` | Running them |
 | Edit `build_3mf.py` and `update_3mf.py`; create the tests in `scripts/print/` | Fixes and tests |
 | Read the `.3mf` that `B11_REF_3MF` names and copy it into the test folder | B11 |
