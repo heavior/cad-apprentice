@@ -13,8 +13,8 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 **Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
 
-**Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
-[3D printing](#3d-printing) · [Supported steps](#supported-steps) · [Known limits](#known-limits) ·
+**Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
+[3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) · [Known limits](#known-limits) ·
 [Testing your design](#testing-your-design) ·
 [Prerequisites, permissions and data](#prerequisites-permissions-and-data) · [Uninstall](#uninstall) ·
 [Contributing](#contributing) · [License and notices](#license-and-notices)
@@ -23,31 +23,34 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 ### User-friendly CAD
 
-- **Sketch first.** Before building anything, the agent shows a quick picture of how it understands
-  your idea and asks only the questions that matter. Then it works longer on its own and comes back
-  with pictures for your feedback.
-- **A 3D viewer beside the chat.** Turn the model, hide parts and draw notes on it for the agent,
-  in a panel beside the chat when your agent app has one, else in your browser. It shows each new
-  round by itself and works with a 3D mouse ([viewer](viewer/README.md)).
-- **Documentation.** Every design keeps a project document: what it is, its parameters, parts,
-  print settings and tests, with your decisions in a file of their own.
+- **Quick sketch first.** Send your sketches (photos of paper drawings work well) and your
+  thoughts. The agent renders quick pictures to confirm the idea with you.
+- **See the result and share feedback.** The built-in 3D viewer lets you spin the model, hide parts
+  and draw notes, in a panel beside the agent's chat. It works with a 3D mouse
+  ([viewer](viewer/README.md)).
+- **Automatic documentation.** For each design project the agent keeps track of its purpose,
+  description, parameters, parts and your decisions.
+  - Pick up your work anytime in a fresh agentic session.
 - **Version history.** In Fusion each iteration is a saved version with a note on what changed. In
   OpenSCAD each round that passes keeps a copy, and the agent can show what changed since.
 
-### Robust parametric designs
+### Robust and fast parametric designs
 
-- **Parametric.** Every size is a named parameter or an expression, and your favorites are marked.
+- **Parametric.** Every size is a named parameter or an expression, so you change any number in one
+  place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design still builds, with no warnings ([Testing your design](#testing-your-design)).
-- **Checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
+- **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
   that would fail it halfway.
-- **Speed.** In Fusion the library times every call, so the agent sees what is slow and reworks the
-  slowest steps. In OpenSCAD the check flags slow settings.
+- **Designs optimized for fast rendering.** The agent follows best practices for creating fast
+  features, times each operation and reworks the slow steps, so iterations and tests run faster.
 
 ### No-hassle 3D printing
 
-- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and test
-  prints, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
+- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and assembly,
+  so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
+- **Test prints.** The agent helps you make small test parts that check a fit, a tolerance or a
+  thin wall before the full print.
 - **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
   after each change. Your own settings in the slicer stay.
 - **Multicolor prints.** Each color is its own part with its own filament, checked so no two colors
@@ -61,31 +64,22 @@ More in [3D printing](#3d-printing).
 - **Tidy timeline.** Every sketch, feature and body has a name. Each part is its own component with
   its own timeline group.
 - **Fully constrained sketches.** Constraints tie sketch objects to each other where they can.
-- **Your hand edits stay.** You can edit the design in Fusion between runs. The agent keeps your
-  features, parameter values, names and joints.
-- **Fast features.** The rules say how to build features that survive parameter changes and
-  recompute fast ([rules.md](rules.md)). The agent redoes only the steps that changed, or rebuilds
-  from scratch when that is faster.
-- **Runs in the background.** A runner add-in starts each run in Fusion, even behind a locked
+- **You can edit the Fusion design directly.** The agent keeps your features, parameter values,
+  names and joints on its next run.
+- **Fast iterations.** The agent redoes only the steps that changed, or rebuilds from scratch when
+  that is faster.
+- **Runs automatically.** A runner add-in starts each run in Fusion, even behind a locked
   screen. The agent takes over the screen only to click in Fusion, and gives it back right away.
 
 ### Human-friendly OpenSCAD
 
-- **Documentation written for you.** A tool writes the project document from the design and the
-  last runs, with pictures at both ends of each range, and says when it is out of date.
-- **Hand-over between sessions.** A new session picks the design up from its files. In our test it
-  found 17 of 18 answers with the skill and 8 without, in about half the time
-  ([measured](#what-the-skill-gains-you-in-openscad-measured)).
 - **Mesh checks.** Every part and color must be a clean solid, the colors must add up to the part,
   and walls too thin to print are flagged.
-- **Customizer.** One `.scad` file with sliders in tabs, for OpenSCAD's Customizer and the
-  Customize pages on MakerWorld and Thingiverse. One command makes the file to upload and checks it
-  gives the same model ([openscad/README.md](openscad/README.md)).
 
 ## How to start
 
-You need Autodesk Fusion or OpenSCAD, and an AI coding agent that can run commands: Claude Code,
-Codex or another.
+You need one of the [supported CAD systems](#cad-apprentice), and an AI coding agent that can run
+commands: Claude Code, Codex or another.
 
 The skill was tested on a Mac only. The logic should work anywhere, so you can ask your agent to
 tune it for Windows. If you do, please consider contributing back ([Contributing](#contributing)).
@@ -96,7 +90,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 1. **Set up the skill, once.**
 
    **Claude Code:** install the skill as a plugin, straight from this GitHub repository. Claude
-   Code then uses it for every CAD task in Fusion 360 or OpenSCAD.
+   Code then uses it for every CAD task.
 
    ```bash
    claude plugin marketplace add heavior/cad-apprentice
@@ -106,11 +100,10 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    Then:
 
    ```
-   Set up cad-apprentice for my CAD program and check that it works.
+   Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
    ```
 
-   The agent looks for Fusion and OpenSCAD, asks which one you want to use, or both, and remembers
-   your answer.
+   Name one or both. The agent checks that it's installed and remembers your choice.
 
    Or call the skill:
 
@@ -122,9 +115,9 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 
    ```
    Clone https://github.com/heavior/cad-apprentice and read all the .md files in it. Add to your
-   main guidelines that every CAD task, in Fusion 360 or OpenSCAD, uses this skill's workflow, rules
-   and tools. Then follow skills/cad-apprentice-setup/SKILL.md to set it up for my CAD program, and
-   check that it works.
+   main guidelines that every CAD task uses this skill's workflow, rules and tools. Then follow
+   skills/cad-apprentice-setup/SKILL.md to set it up for [OpenSCAD | Fusion 360], and check that it
+   works.
    ```
 
 2. **Describe the design.** Attach photos of a hand-drawn sketch, notes or reference pictures.
@@ -145,22 +138,18 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    CAD. Answer the questions and correct the picture until it matches what you want. Then:
 
    ```
-   Now create the Fusion 360 design for me.
+   Now create the design for me.
    ```
 
-   Before the first run, an agent that can control the screen asks once for that and to keep the
-   laptop awake. Click Allow. The runner add-in starts runs without the screen. The agent needs the
-   screen only when the add-in doesn't answer, to start the run from Fusion's Scripts dialog itself.
-   The laptop has to stay awake for runs to go on; if your agent can't keep it awake, do it yourself.
-   The agent writes a build script, runs it in Fusion in the background and sends you pictures of
-   the saved design.
+   The agent builds the design and opens the viewer. Before the first run it may ask once to
+   control the screen and to keep the laptop awake: click Allow
+   ([permissions](#prerequisites-permissions-and-data)).
 
 4. **Iterate.** Each run comes with pictures and the [viewer](viewer/README.md), where you turn
    the model and draw your notes on it. The viewer opens in a panel beside the chat when your agent
    app has one, else in your browser, and shows each new round by itself. You can also reply with
-   what to change, draw on a picture, or edit the design in Fusion yourself. Each iteration is
-   saved as a new version. The
-   agent makes no print files and prints nothing until you say the design is right.
+   what to change, draw on a picture, or edit the design yourself. Each iteration is saved as a
+   new version. The agent makes no print files and prints nothing until you say the design is right.
 
    If a run fails and the agent doesn't fix it on its own:
 
@@ -216,16 +205,9 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    /cad-apprentice:pictures
    ```
 
-   The agent takes them in a new tab that links to your design, so your saved design isn't
-   touched, and crops them tight.
+   The agent takes them without touching your saved design, and crops them tight.
 
-**In OpenSCAD** the steps are the same, with OpenSCAD in place of Fusion 360 in the prompts: "Set
-up cad-apprentice for OpenSCAD and check that it works", then "Now create the OpenSCAD design for
-me." Nothing is installed inside OpenSCAD; setup checks OpenSCAD and BOSL2. The design is one
-`.scad` file that you can tune in OpenSCAD's Customizer or publish on a Customize page. In Claude
-Code the skill is `/cad-apprentice:openscad`. Details: [openscad/README.md](openscad/README.md).
-
-## Demo: Golden Gate bridge
+## Demo: Golden Gate bridge in Fusion 360
 
 ![The suspension bridge: the whole bridge, one tower, the road, the hangers and cable bands, and the deck from below](demos/suspension-bridge/pictures/gallery/suspension_bridge.png)
 
@@ -236,10 +218,11 @@ the [project README](demos/suspension-bridge/README.md).
 | --- | --- |
 | Agent | Claude Code, Opus 5.5, high reasoning effort |
 | Agent's working time | about 3.4 h for the first 4 iterations |
+| Without the skill | 2 days of intensive work with an agent to reach the same level of result |
 | Iterations | 5 |
 | Design | 35 sketches, 80 features, 76 user parameters, 6 unique components, 8 in all |
 
-## Demo: the same bridge in OpenSCAD
+## Demo: Golden Gate bridge in OpenSCAD
 
 ![The OpenSCAD suspension bridge: red towers, grey deck, black cables](demos/suspension-bridge-openscad/pictures/suspension_bridge_iso.png)
 
@@ -251,76 +234,59 @@ waiting for a person's verdict. Notes are in the
 | | |
 | --- | --- |
 | Agent | Claude Code, Opus 5.5 |
-| Agent's working time | about 65 min (one fresh agent with only the skill) |
-| Design | one `.scad` file, BOSL2; 3 parts (towers, deck, cables), 5 favorites, 23 hidden shares |
-| Round | about 30 s for lint, parts, thin check, view and pictures; the `night` parameter test passes all 375 trials in about 21 min (both on a busy Mac) |
+| Agent's working time | about 65 min in all, one fresh agent with only the skill |
+| · Reading the kit and the Fusion demo, planning | about 18 min |
+| · Writing the model | about 1 min |
+| · First 3 rounds: build, pictures, small fixes | about 5 min |
+| · Parameter tests and fixing what they found | about 38 min, 28 of them waiting for test runs |
+| · Project README | about 3 min |
+| Design | one `.scad` file; 3 parts (towers, deck, cables); 5 main sliders and 23 hidden settings |
+| Each change | about 30 s to check the design, make the print files and take the pictures |
+| Full test | 375 sets of slider values, all built without errors, in about 21 min |
+
+Both times are from a Mac that was busy with other work.
 
 ## What the skill gains you in OpenSCAD (measured)
 
-We tested the OpenSCAD skill against no skill on two jobs: a desk-edge cable clip (one part, 5 sliders) and
-a suspension bridge (towers, deck and cables as separate parts, 5 sliders). Each job was built
-3 times with the skill and 3 times without, by fresh agents on the same model with the same request.
-Then a fresh session with no memory of the build picked up each design: it answered 3 questions
-from the files alone, then made a change. A hidden check, written before the builds, rendered every
-result at 43 sets of values. A blind judge scored each same-task pair without knowing which was which.
-Most runs went in same-task pairs on one shared computer, and its load changed a lot, so a
-single time is rough; look at the ranges.
+We gave fresh agents the same request, with and without the skill, for two designs:
 
-### Build time and tool calls (mean of 3 builds)
+- **Cable clip:** one small part that slides onto a desk edge and holds cables. 5 sliders.
+- **Bridge:** the suspension bridge above, with towers, deck and cables as separate parts. 5 sliders.
 
-| | Clip, skill | Clip, no skill | Bridge, skill | Bridge, no skill |
-|---|---|---|---|---|
-| Build time | 18 min (6–27) | **9 min** (7–10) | **48 min** (42–54) | 59 min (30–107) |
-| Tool calls | 62 | **25** | 117 | 112 |
-| README and decisions written | 3 of 3 | 0 of 3 | 3 of 3 | 0 of 3 |
+![Six cable clips from the test: three made with the skill, three without](pictures/openscad-ab-cable-clips.png)
 
-The skill costs time on a small part: a clip took about twice as long. The extra time goes into
-design reasoning, the kit's checks and the write-up. On the bridge the times are close: the skill
-builds were steadier (42–54 min), and the no-skill builds ranged from 30 to 107 min.
+Each design was built 3 times with the skill and 3 times without. Then:
 
-### Picking the design up later
+- **Another agent pick-up:** a new agent with no memory of the build answered 3 questions from the
+  files and made one change, the way you or a fresh session would come back to a design later.
+- **Test:** a check written before the builds rendered every design at 43 sets of slider values.
+
+The runs shared one busy computer, so the times are rough.
 
 | | With the skill | Without |
 |---|---|---|
-| Answers found in the files (of 18) | **17** | 8 |
-| Pick-up time, mean of 6 | **11 min** | 21 min |
-| Build + pick-up, clip | 31 min | **27 min** |
-| Build + pick-up, bridge | **58 min** | 82 min |
+| Cable clip: build time, average (range) | 18 min (6–27) | **9 min** (7–10) |
+| Bridge: build time, average (range) | **48 min** (42–54) | 59 min (30–107) |
+| Notes left for the next session | **6 of 6** | 0 of 6 |
+| Another agent pick-up: questions answered from the files | **17 of 18** | 8 of 18 |
+| Another agent pick-up: time, average | **11 min** | 21 min |
+| Cable clip: build + another agent pick-up | 31 min | **27 min** |
+| Bridge: build + another agent pick-up | **58 min** | 82 min |
+| Designs with a fault the other agent found at pick-up | **3 of 6**, small ones | 5 of 6 |
+| Bridge: slowest part to render | **0.3–0.6 s** | 0.5–2.7 s |
+| Designs that failed to render in the test | 0 | 0 |
 
-Without the skill, a new session had to rebuild the reasons from the code, and often couldn't.
-With it, the reasons, the limits and what is untested sat in `README.md` and `decisions.md`.
+- **Small one-off parts:** the skill takes about 10 minutes extra. The time goes into reasoning,
+  checks and documentation.
+- **Bigger design:** about the same build time, but the next session picks it up twice as fast.
+  That keeps a large design going over many rounds of changes.
 
-### Quality
-
-| | Skill | No skill |
-|---|---|---|
-| Blind judge wins | **6 of 6** | 0 of 6 |
-| Judge score, clip (of 100) | 84 | 79 |
-| Judge score, bridge (of 100) | **83** | 65 |
-| Failed renders in the hidden check | 0 | 0 |
-| Bridge renders with zero-area triangles (of 387) | 18 | 16 |
-| Slowest bridge part at the defaults | **0.3–0.6 s** | 0.5–2.7 s |
-| Parts that clash (deeper than 0.05 mm) | 0 | 0 |
-
-- **Bridges:** the skill builds won each pair by 16–22 points, mostly on docs, thin walls and
-  being ready to pick up. Two no-skill bridges looked a little closer to the reference.
-- **Clips:** the skill builds won on the docs. Without the docs score the parts were even, and in
-  one pair the judge would print the no-skill clip first, for its better-sized snap.
-- **Faults the pick-up sessions found in the originals:** without the skill, 5 of 6 designs had a
-  hidden fault inside the slider ranges (asserts failing, broken meshes at random mixes). With the
-  skill, 3 of 6 had a smaller one (a wrong number in the notes, one failing assert, a claim of no
-  shared space that was off by a 0.01 mm film).
-- **Not clean either way:** one skill bridge passed its own check but showed zero-area triangles
-  in the deck at 18 of 30 random mixes in the hidden check.
-
-**In short:** for a multi-part model, or anything you or another session will come back to, the
-skill costs about the same build time and roughly halves the time to pick the design up later.
-
-## Demo: LEGO® train bridge
+## Demo: LEGO® train bridge in Fusion 360
 
 ![The train bridge in Fusion: two levels of arch frames with side beams and a truss on top](pictures/lego-train-bridge.png)
 
-[Brick Train Bridge on MakerWorld](https://makerworld.com/en/models/3613953-brick-train-bridge-stackable-and-customizable).
+Brick Train Bridge on [MakerWorld](https://makerworld.com/en/models/3613953-brick-train-bridge-stackable-and-customizable)
+and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 
 | | |
 | --- | --- |
@@ -343,7 +309,7 @@ skill costs about the same build time and roughly halves the time to pick the de
 | Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
-| OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file for a Customize site; rules SCAD-1–33 | [openscad/](openscad/README.md) |
+| OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
 | Skill files | tell the agent to use the kit for every CAD task in Fusion 360 or OpenSCAD: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Design rules server | the Fusion and 3D printing rules for agents that don't have the kit installed, over MCP, read-only; optional. The OpenSCAD rules aren't on it yet: they come with the kit | [mcp.json](mcp.json) |
 
@@ -375,7 +341,7 @@ Bambu Studio.
 
 The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/rules.md](3dprinting/rules.md).
 
-## Supported steps
+## Supported Fusion 360 steps
 
 - **Objects:** parameter, component, timeline group, sketch.
 - **Construction:** plane, offset plane, plane at an angle, midplane, axis, point.
@@ -392,17 +358,8 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
 ## Known limits
 
-- **A key used twice** is caught by the read-ahead check when it's written in the source. A key
-  built at run time is caught by `step()` at its second use, after the first one ran. The run then
-  stops and goes back, so nothing in the design changes (scenario A5 tests this).
-- **No-change runs and groups:** opening and closing groups can leave the tab marked as changed, so
-  the next run that changes something saves one extra restore point.
-- **Split tool bodies:** when a cut splits a Combine's tool body into pieces, the Combine breaks for
-  good once a parameter changes the pieces. Putting the value back doesn't heal it.
-  [Rules FUSION-26 and FUSION-27](fusion/rules.md) say how to keep tools whole.
-- **Big updates are slow.** Editing most steps of a big design in place takes longer than a
-  rebuild. Use `clean` mode for those iterations.
-- **Tested on a Mac only.** Nothing here was run on Windows yet.
+- **Tested on a Mac only.** Nothing here was run on Windows or Linux yet. All the scripting is
+  cross-platform, though, so your agent should be able to set up the right environment easily.
 
 ## Testing your design
 
@@ -410,8 +367,7 @@ Each parameter that is a plain value, not a formula, gets a range and a step in 
 the lowest and highest values it is meant to take, and how far apart the values are. The agent
 guesses each range when it makes the parameter, on the wide side, and keeps working. When the
 iteration is ready, it shows you the new ranges to review. Set a range yourself if you need the
-design to reach certain values. The same ranges and steps are the slider limits in a customizer
-that resizes the finished model.
+design to reach certain values.
 
 The parameter test sets parameters to values from their ranges and checks that the design still
 builds with no errors or warnings. Then it puts the values back and checks the design comes back
@@ -450,12 +406,12 @@ shows you what it chose with the next iteration.
 ## Prerequisites, permissions and data
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exception is the optional
-design rules server, only if you connect it. Your agent runs everything below on your Mac, and
+design rules server, only if you connect it. Your agent runs everything below on your computer, and
 only for the design you asked for.
 
-**Prerequisites:** a Mac, Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
+**Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
 it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, only to crop pictures
-(`python3 -m pip install Pillow`). Bambu Studio, only for the 3D print project. What the agent
+(`python3 -m pip install Pillow`). Bambu Studio, only to open and print the 3D print project (the kit writes the `.3mf` itself). What the agent
 sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
@@ -480,7 +436,7 @@ your agent uses its own.
 - Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
-when the runner add-in doesn't answer, and keeping the laptop awake during runs. These are your agent's own permissions; the kit doesn't hold them.
+when the runner add-in doesn't answer, and keeping the laptop awake during runs. These are your agent's own permissions; the kit doesn't hold them. Runs stop when the laptop sleeps; if your agent can't keep it awake, do it yourself.
 
 **Where it writes**
 
@@ -501,8 +457,8 @@ and the add-in runs it in Fusion. Anything that can write to that folder, or to 
 run code in Fusion, so keep both yours.
 
 **What it doesn't do without asking:** edit or save any Fusion design other than the one it is
-building, run a `clean` rebuild (it deletes hand edits in the timeline; old versions stay in the
-history), or export STLs for printing and the 3MF project before you approve the design.
+building, run a `clean` rebuild (it deletes what the script doesn't make, so the agent first writes your hand
+edits into the script; old versions stay in the history), or export STLs for printing and the 3MF project before you approve the design.
 
 **When something fails**
 

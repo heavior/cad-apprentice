@@ -54,5 +54,6 @@ Until a tool writes the document, the agent writes it by hand and keeps it curre
 - DOC-7. **Picking up a design: read `README.md`, then `decisions.md`, then the script,** before
   asking the person anything. What those answer isn't asked again (rule BASIC-9).
 - DOC-8. **Keep the person's own edits.** The person may edit the script, the parameters or the design
-  by hand. Before the next change, find what they changed (in Fusion, the run's "changed by hand,
-  kept" lines, rule FUSION-23) and keep it. If an edit was a choice, log it in `decisions.md` and say so.
+  by hand. Before the next change, find what they changed and keep it. In Fusion, take it into the
+  build script (rule FUSION-23), so later changes rebuild it instead of breaking it. If an edit was
+  a choice, log it in `decisions.md` and say so.

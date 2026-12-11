@@ -15,6 +15,8 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
    OpenSCAD the tools would run, or says one isn't found, and shows the saved choice. It changes
    nothing.
 3. **Ask the person which to use,** unless they named one in this request: Fusion, OpenSCAD or both.
+   A request that still says `[OpenSCAD | Fusion 360]`, copied from the README as it is, names
+   none: ask.
    Say what you found. In one line each: Fusion is professional CAD software, where the kit is about
    speed and a tidy design you can keep editing by hand; OpenSCAD is free, the design is a script,
    and the kit is about a design that explains itself and a Customize page on MakerWorld or

@@ -110,16 +110,17 @@ The shared rules for working with the person are BASIC-1–7 in [rules/basics.md
   being asked (rule BASIC-3). After the first save, every run updates that same saved design (the
   script's `saved` mode) and saves a new version of it. Never make another copy per iteration. The
   full checks of rule TEST-1 run in that saved design too. If the script has moved on too far for an
-  update, empty that design and build it again in the same document, as long as the script made
-  everything in it. The old version stays in its history. The template's `clean` mode does this
+  update, empty that design and build it again in the same document, once the script makes
+  everything in it (rule FUSION-23). The old version stays in its history. The template's `clean` mode does this
   (`cad_apprentice.wipe`): it wipes the whole timeline, builds again and saves a new version, which is
   faster than updating every step.
 - FUSION-12. **Suggest a clean run after a large change.** When a change is big or slow to update in
   place (many new or renamed parameters, a step order that moved, a run that hung on an edit), weigh a
-  `clean` run. First check that the person didn't change the timeline by hand: a feature, sketch or
-  body the script didn't make, or a hand edit to one it did. A clean run deletes those. If you see no
-  such risk, suggest it to the person. Don't run it without asking, and don't suggest it for small
-  changes or on every round.
+  `clean` run. A clean run deletes everything the script didn't make, and its log can't list hand
+  edits. So first run `saved` and take the person's hand edits into the script (rule FUSION-23);
+  then the clean run builds them again. Suggest it to
+  the person. Don't run it without asking, and don't suggest it for small changes or on every
+  round.
 - FUSION-13. **Editable documents are scarce.** A personal Fusion plan has only a few slots for editable
   documents, so every new saved design uses one up. A test run saves at most one new design and reuses
   it. A `night` run saves none, and it closes its own tab, unsaved, at the end, pass or fail: its
@@ -206,13 +207,10 @@ are DESIGN-1–26 in [rules/design.md](../rules/design.md); design for 3D printi
   point makes Fusion zoom out to it and ruins navigation.
 - FUSION-20. **Sketches are redrawn whole, not updated piece by piece.** Matching a sketch's lines one by
   one is too hard, so the library doesn't try.
-- FUSION-21. **A redraw can break the person's features.** It gives every face after the sketch a new
-  identity, so a feature the person made by hand on those faces breaks. The run then stops, closes
-  without saving and reopens the last saved version. To change such a sketch, use one of these:
-  - Keep the curves and change only the dimensions and constraints, in a one-off script. Faces keep
-    their identity, so a hand-made fillet on them survives.
-  - Change it by hand.
-  - Remove their feature first, if they agree.
+- FUSION-21. **A redraw gives every face after the sketch a new identity,** so a feature the person
+  made by hand on those faces would break. Take such features into the script before the change
+  (rule FUSION-23); the script then makes them again on the new faces. If one was missed, the run
+  stops, closes without saving and reopens the last saved version: take it in, then run again.
 
 ## Build scripts
 
@@ -236,6 +234,36 @@ are DESIGN-1–26 in [rules/design.md](../rules/design.md); design for 3D printi
   Afterward it checks every feature, including the person's. If one broke or went missing, it closes
   without saving, reopens the last saved version, and reports what broke. If the person changed a
   parameter by hand, the script keeps that value and says so. No failure is silent (rule BASIC-7).
+
+  **Take the person's edits into the script before the next change.** The person may edit the design
+  in Fusion between runs, and their work must survive any change that follows. To find their edits,
+  first run the script as it is (`saved` mode, nothing changed). Its log lists them: `changed by
+  hand, kept`, `parameter kept, it was changed by hand`, `name kept, it was changed by hand` and
+  `left alone, not made by this script`. The log can't see an edit inside a sketch or in a step that
+  doesn't read its values back, or a parameter renamed or added by hand: compare the Parameters list
+  with the script's `param()` calls, and ask the person what else they changed. A step logged as
+  `suppressed`, or logged as `created` when the script didn't add it, means the person turned it off
+  or deleted it: ask whether to drop it. For each edit:
+  - a value or a name changed by hand: write the new value or name into the script;
+  - a feature made by hand: read what kind it is and its values, and add a step at its spot that
+    makes the same feature. For a sketch, write a draw function with the same curves and
+    constraints; if a curve can't be copied exactly, say so. Pick edges and faces the way the
+    script's own steps do, by where they sit, so the step still finds them after a change. When they
+    can't be picked that way, tell the person that a change before that feature may break it, and
+    ask. When the library has no step for that kind of feature, add one (rule FUSION-22). Tag the
+    feature that's there with `take_over(key, name, ent)`, so the run owns it instead of making a
+    second one. Pass the name it has now; offer a readable one only for a default name like Fillet3
+    (rule DESIGN-1). `take_over` accepts the feature without checking it, so first check the step's
+    values against the feature's.
+
+  Run the script once with only these edits taken in: its `steps:` line must show 0 created and 0
+  replaced. Then delete the `take_over` lines. The features keep their keys, and a `take_over` left
+  in would hide later changes to that step. Then make the change. The script now builds the
+  person's work along with its own, so a redraw (rule FUSION-21), a replaced step or a clean run
+  (rule FUSION-12) keeps it. If a later log says `the script changed this step, so its values
+  replaced yours` with values that differ from theirs, an edit was missed: write it into the script
+  and run again. Tell the person what you took in. Ask them only when an edit of theirs clashes with
+  the change they asked for.
 - FUSION-24. **Read the script ahead for key mistakes.** A cheap check here saves time and tokens. A step
   key mistake stops the run at that step, after Fusion has already done slow work.
   [precheck.py](lib/cad_apprentice/precheck.py) finds these by reading the script, in well under a
@@ -307,7 +335,7 @@ TEST-4–5 in [rules/testing.md](../rules/testing.md).
     for the replacement arc: a free radius lets points drift. This is a known Fusion bug.
 - FUSION-31. **When many steps are renamed, rebuild.** Editing in place with lots of renamed or swapped
   steps can fail with "multiple target" errors. Suggest a run in clean mode, which wipes the timeline
-  and builds it again; ask first, as rule FUSION-12 says.
+  and builds it again; take hand edits into the script and ask first, as rule FUSION-12 says.
 - FUSION-32. **Repeat a feature in 3D, not in the sketch.** For many copies of one shape (lattice bars,
   holes, ribs), draw one copy, cut or extrude it, and pattern that feature, with the count as a
   parameter. Don't put all the copies in one sketch, whether drawn one by one or with a sketch

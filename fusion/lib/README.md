@@ -74,7 +74,7 @@ The rules every step follows:
 "Edits in place" means a change to that value edits the existing feature. Anything else replaces
 the step, and the log says which value it was when Fusion can't edit it in place (`replaced Trim:
 operation changed, which can't be edited in place`). A replaced step is deleted and made again at its spot, and that is refused when a hand-made feature
-comes after it. Every step also takes `spec=()` (extra values that should count as a change) and
+comes after it (take that feature into the script first, [fusion/rules.md](../rules.md) rule FUSION-23). Every step also takes `spec=()` (extra values that should count as a change) and
 `uses=()`, except: `param`, `group`, `component` and `take_over` take neither, and `base_body` takes
 `spec=` but not `uses=`.
 
@@ -184,7 +184,7 @@ code.
   records them: replacing it could fail on hand-made features after it.
 - **Edit or replace:** a changed step is edited in place when the method knows how (the table
   above). Otherwise it is replaced. A replace is refused, with an error, if any feature after it
-  isn't the library's (`_refuse_if_not_last`). Editing in place and changing parameters go ahead.
+  isn't the library's (`_refuse_if_not_last`); take such features into the script first ([fusion/rules.md](../rules.md) rule FUSION-23). Editing in place and changing parameters go ahead.
 - **Sketches** are redrawn whole: a new sketch goes right after the old one, the features that use
   it are repointed, then the old one is deleted. Clearing the same sketch doesn't work: Fusion
   raises an error when an extrude is repointed after the curves of its profile were deleted. A sketch the script puts on another plane is redrawn there.
@@ -204,9 +204,11 @@ code.
   didn't make are never deleted. A step Fusion deletes along with a removed one is made again at its
   spot in the same run. So is one it deletes along with a replaced step; the log calls it replaced,
   "deleted along with" that step.
-- **Taking over an older design:** tag what's already there with `take_over(key, name, ent)`, then
-  run the script once. That run accepts the feature as it is and stores its fingerprint. Call it
-  only when the feature matches what the script says.
+- **Taking over an older design or a feature made by hand:** write the step into the script, tag
+  what's already there with `take_over(key, name, ent)`, then run the script once ([fusion/rules.md](../rules.md)
+  rule FUSION-23). That run accepts the feature as it is, unchecked, and stores its fingerprint.
+  Call it only when the feature matches what the script says, and delete the `take_over` line after
+  that run: left in, it would hide later changes to that step.
 - **Checking and going back:** `finish()` checks every feature. If one is broken, it closes the
   design without saving and reopens the last saved version. `abort(why)` does the same after an
   error. A feature that was already broken before the run is reported and left alone; it doesn't
@@ -359,7 +361,7 @@ done was saved.
 | `parameter X can't change its unit` | something uses it, and the API can't change a unit | use a new name |
 | `parameter X can't be renamed to Y: the design already has both` | both names exist | ask the person which to delete by hand |
 | `X is in component A, but the script now puts it in B` | the library doesn't move steps between parts | move it by hand first, or run `clean` |
-| `X can only be replaced by deleting it, which could take this with it: ...` | features the library didn't make sit after it | ask the person, or run `clean` |
+| `X can only be replaced by deleting it, which could take this with it: ...` | features the library didn't make sit after it | take those features into the script ([fusion/rules.md](../rules.md) rule FUSION-23), then run again |
 | `step X has no body N now, a later step took it` | the key meant something else in an older script | give the step a new key |
 | `X cuts A, not only B` | Fusion didn't keep the extrude's `participants` when it was edited | check that `participants` returns the right bodies, then run `clean` |
 | `no flat face facing ... at ... mm on ...` | `flat_face` found no face at that height | check the height: the API works in cm, and the log lists the faces it saw |
@@ -428,7 +430,8 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
    key counts too: `saved` deletes the old step only at the end, so the marker first computes it once
    more, on top of the new one. On the suspension bridge, two old one-way truss rows left in behind one new
    symmetric row held Fusion at full CPU for over half an hour. Suggest `clean` for that; a clean run
-   deletes hand edits, so ask first ([fusion/rules.md](../rules.md) rule FUSION-12).
+   deletes what the script didn't make, so take hand edits into the script first and ask
+   ([fusion/rules.md](../rules.md) rules FUSION-12 and FUSION-23).
 4. **Library methods, not custom steps.** A step written inside a design script has no test, and the
    next design copies it. Put it in the library instead ([Adding a step type](#adding-a-step-type)).
 5. **One copy of each helper.** Before copying a function from another design script, move it into
@@ -477,4 +480,4 @@ redraws more than it needs to. When a design costs time in a new way, add the fi
 5. Add it to `test_features.py` (or a test of its own) with a first value and a changed one, and
    run that through the runner. The change must edit in place, or the log must say why it replaced.
 6. Add a row to the [Supported steps](#supported-steps) table above, and to the plain list in the
-   [README](../../README.md#supported-steps).
+   [README](../../README.md#supported-fusion-360-steps).
