@@ -12,6 +12,11 @@ PROJECT_DIR/stl/), the model files, and whether a 3D mouse is plugged in (/mouse
 the marks and a JSON, and prints the JSON's path. Keeps which messages the page has opened by
 itself in notes/.told.json (/told.json, POST /told), so each opens once per project, not on every visit.
 
+The Customizer (customize.py): /customize.json lists the design's parameters and the state of the
+preview; POST /customize sends the person's values, /customize/cancel stops a render, /customize/tell
+writes the values note now. While the values differ from the built ones, /scene.json lists the
+preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
+
 --next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
 exits, so an agent that runs it in the background is woken by each new note. The first time, the
 notes already there count as had. It exits with 1 if none comes within --wait minutes.
@@ -27,8 +32,9 @@ computer's folder for it (--lib-folder). Run it only on the person's yes: it com
 3Dconnexion's license. When a 3D mouse is plugged in and the library is missing, the server says so
 when it starts, once per project, for the agent to ask.
 
-Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project and writes only
-into notes/.
+Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes only
+into notes/, and the Customizer's previews into out/preview/; the design, view.json and the saved
+parts are never written.
 Stops after an hour with no request (--idle). Python's standard library only.
 """
 import argparse
@@ -44,6 +50,7 @@ import plistlib
 import posixpath
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -61,6 +68,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import customize                      # noqa: E402  (beside this file)
 
 
 def data_folder(system=None, env=None):
@@ -86,11 +95,12 @@ LIB_URL = 'https://registry.npmjs.org/@3dconnexion/3dconnexionjs/-/3dconnexionjs
 LIB_SHA512 = 'cQ3eCbIH9u1V9sFA+y+2ZmQzYddMC5oSOUKkWqETqfFFbFXtsesazTZ92tkWxJVndhMTumkGvMW7IyWJ1op59g=='
 MAX_NOTE = 40 * 1024 * 1024          # one note, PNG included
 MAX_TOLD = 4096                      # one POST /told
+MAX_VALUES = 64 * 1024               # one POST /customize
 PNG_START = 'data:image/png;base64,'
 BIG_STL = 50 * 1024 * 1024           # in the stl/ fallback, a file this big starts hidden
 MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp': ('step', 'model/step')}
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
-    'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js',
+    'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'occt/occt-import-js.js', 'occt/occt-import-js.wasm')}}
 
@@ -297,8 +307,9 @@ def project_file(project, rel):
     return f if f.suffix.lower() in MODELS and f.is_relative_to(project) else None
 
 
-def save_note(project, body):
-    """Writes the note's PNG, SVG and JSON into notes/ and returns the JSON's path."""
+def save_note(project, body, shown=None):
+    """Writes the note's PNG, SVG and JSON into notes/ and returns the JSON's path. shown: the
+    Customizer's values of the model on screen, when it shows a preview (D18 of the plan)."""
     try:
         note = json.loads(body)
         png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
@@ -311,26 +322,21 @@ def save_note(project, body):
     if not isinstance(svg, str) or not svg.lstrip().startswith('<svg'):
         raise BadInput('the note has no SVG of the marks')
     folder = project / 'notes'
-    folder.mkdir(exist_ok=True)
-    base = datetime.now().strftime('%Y-%m-%d_%H%M%S')
-    name, n = base, 1
-    while True:              # 'x' claims the name, so two notes in the same second can't share it
-        try:
-            with open(folder / (name + '.png'), 'xb') as f:
-                f.write(png)
-            break
-        except FileExistsError:
-            n += 1
-            name = '%s_%d' % (base, n)
-    (folder / (name + '.svg')).write_text(svg, encoding='utf-8')
+    name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
+    try:
+        (folder / (name + '.png')).write_bytes(png)
+        (folder / (name + '.svg')).write_text(svg, encoding='utf-8')
+    except OSError:
+        os.remove(folder / (name + '.claim'))
+        raise
     note['picture'] = name + '.png'
     note['marks_svg'] = name + '.svg'
-    # The JSON goes last, written under another name and then renamed, so whoever sees it
-    # (--next-note) sees it whole.
-    part = folder / (name + '.json.part')
-    part.write_text(json.dumps(note, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
-    os.replace(part, folder / (name + '.json'))
-    return folder / (name + '.json')
+    if shown is not None:
+        note['customizer_values'] = shown
+        note['customizer_text'] = ('The model in this picture is a Customizer preview, built with '
+                                   'customizer_values, not the saved parts.')
+    # The JSON goes last, so whoever sees it (--next-note) sees it whole.
+    return customize.finish_note(folder, name, note)
 
 
 _told_lock = threading.Lock()
@@ -417,6 +423,7 @@ def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
 
 class Handler(SimpleHTTPRequestHandler):
     project = None      # set by make_server
+    customizer = None   # set by make_server
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.wasm': 'application/wasm'}
 
     timeout = 30        # a request that stops sending mid-body gives up its thread, not hold it forever
@@ -460,9 +467,19 @@ class Handler(SimpleHTTPRequestHandler):
         path = posixpath.normpath(unquote(urlsplit(self.path).path))   # /vendor/../x is /x
         if path == '/scene.json':
             try:
-                return self.send_json(200, scene(self.project))
+                data = scene(self.project)
             except (BadInput, OSError) as e:
                 return self.send_json(500, {'error': str(e)})
+            if self.customizer:
+                self.customizer.swap(data)
+            return self.send_json(200, data)
+        if path == '/customize.json':
+            # Reading it can start the worker (--params): only this server's own pages may.
+            if self.headers.get('Sec-Fetch-Site', 'same-origin') not in ('same-origin', 'none'):
+                return self.send_error(403, 'Only pages on this server may read the Customizer')
+            if not self.customizer:
+                return self.send_json(200, {'available': False, 'why': 'no Customizer on this server'})
+            return self.send_json(200, self.customizer.status())
         if path == '/mouse.json':
             return self.send_json(200, {'found': mouse_found(), 'lib': lib_installed()})
         if path == '/told.json':
@@ -509,7 +526,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.ours():
             return
         path = urlsplit(self.path).path
-        if path not in ('/notes', '/told'):
+        if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell'):
             return self.send_error(404)
         if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
             return self.send_error(403, 'Only pages on this server may send notes')
@@ -521,7 +538,7 @@ class Handler(SimpleHTTPRequestHandler):
             size = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             size = 0
-        if not 0 < size <= (MAX_NOTE if path == '/notes' else MAX_TOLD):
+        if not 0 < size <= {'/notes': MAX_NOTE, '/told': MAX_TOLD}.get(path, MAX_VALUES):
             return self.send_error(413)
         try:
             body = self.rfile.read(size)
@@ -530,14 +547,36 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if path == '/told':
                 return self.send_json(200, add_told(self.project, body))
-            f = save_note(self.project, body)
-        except BadInput as e:
+            if path.startswith('/customize'):
+                return self.send_json(200, self.customize_post(path, body))
+            f = save_note(self.project, body, self.customizer.shown_values() if self.customizer else None)
+        except (BadInput, customize.BadValues) as e:
             return self.send_json(400, {'error': str(e)})
         except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
             return self.send_json(500, {'error': str(e)})
         rel = f.relative_to(self.project).as_posix()
         print('note saved: %s' % f, flush=True)
         self.send_json(200, {'saved': rel})
+
+    def customize_post(self, path, body):
+        if not self.customizer:
+            raise BadInput('no Customizer on this server')
+        try:
+            data = json.loads(body)
+        except (ValueError, RecursionError):
+            raise BadInput('not JSON')
+        if not isinstance(data, dict):
+            raise BadInput('expected an object')
+        if path == '/customize/cancel':
+            return self.customizer.stop_render()
+        if path == '/customize/tell':
+            f = self.customizer.tell()
+            if f is None:
+                raise OSError("couldn't write the note to notes/")
+            return {'saved': f.relative_to(self.project).as_posix()}
+        if 'values' not in data:
+            raise BadInput('expected {"values": {"name": value}}')
+        return self.customizer.set_values(data['values'])
 
     def log_message(self, fmt, *args):
         pass             # the page asks for the scene every 2 s; logging each would bury the notes
@@ -582,7 +621,14 @@ def add_launch_entry(folder, project, attach=None):
 
 def make_server(project, port):
     """The server for project on 127.0.0.1:port, the next free port up to port + 20."""
-    handler = type('ProjectHandler', (Handler,), {'project': Path(project).resolve()})
+    project = Path(project).resolve()
+
+    def view():
+        f = project / 'view.json'
+        return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+
+    handler = type('ProjectHandler', (Handler,), {'project': project,
+                                                  'customizer': customize.Customizer(project, view)})
     for p in range(port, port + 21) if port else [0]:
         try:
             srv = ThreadingHTTPServer(('127.0.0.1', p), handler)
@@ -593,12 +639,20 @@ def make_server(project, port):
     raise SystemExit('No free port from %d to %d' % (port, port + 20))
 
 
+def close_customizer(srv):
+    """Ends the Customizer's worker, if one runs, so none outlives the server."""
+    c = getattr(getattr(srv, 'RequestHandlerClass', None), 'customizer', None)
+    if c:
+        c.close()
+
+
 def stop_when_idle(srv, minutes):
     """Stops the server once no page has asked for anything in that many minutes, so servers
     left behind don't pile up. An open viewer asks every few seconds."""
     while time.monotonic() - srv.last_request < minutes * 60:
         time.sleep(min(30, minutes * 60))
     print('no page open for %g minutes; stopped' % minutes, flush=True)
+    close_customizer(srv)
     srv.shutdown()
 
 
@@ -666,10 +720,14 @@ def main():
     if hint:
         print(hint, flush=True)
     threading.Thread(target=stop_when_idle, args=(srv, a.idle), daemon=True).start()
+    # A launcher stops the server with SIGTERM: end the Customizer's worker then too.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        close_customizer(srv)
 
 
 if __name__ == '__main__':

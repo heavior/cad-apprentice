@@ -17,7 +17,8 @@ The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
   check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
-  passed a round)  out/.last-built.scad (the last one). stl mode leaves the pictures, stl/view and
+  passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs;
+  the viewer's Customizer waits for it). stl mode leaves the pictures, stl/view and
   view.json as they were.
 -D values are the base the parameter test steps around.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
@@ -66,8 +67,10 @@ def keep(out, path):
     shutil.copy(path, os.path.join(out, '.last-built.scad'))
 
 
-def view_json(project, title, view, lay, params):
+def view_json(project, title, view, lay, params, scad_file, defines):
     # The viewer's tree: one entry per part, a group of its colors when it has more than one.
+    # "customize" tells the viewer's Customizer which design to render and the -D values these
+    # parts were built with, so its Reset goes back to what the saved parts show.
     def item(name, t):
         it = {'name': name, 'stl': os.path.relpath(t['stl'], project)}
         if t['color']:
@@ -81,7 +84,8 @@ def view_json(project, title, view, lay, params):
             parts.append({'name': name, 'children': [item(t['color'], t) for t in ts]})
         elif ts:
             parts.append(item(name, ts[0]))
-    data = {'title': title, 'parts': parts, 'params': params}
+    data = {'title': title, 'parts': parts, 'params': params,
+            'customize': {'openscad': os.path.relpath(scad_file, project), 'built_with': dict(defines)}}
     with open(os.path.join(project, 'view.json'), 'w', encoding='utf8') as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
         f.write('\n')
@@ -173,6 +177,7 @@ def main():
 
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
     OPEN_LOG.append(log)
+    mark_running(out)
     if replay is not None:
         log('night: the last random sets failed with seed %d, so this night uses that seed again; a new '
             'seed comes once it passes' % replay)
@@ -330,7 +335,7 @@ def main():
     params.update({k: v for k, v in defines})
     params = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
     if not failed and mode != 'stl':
-        view_json(project, stem.replace('_', ' '), view, lay, params)
+        view_json(project, stem.replace('_', ' '), view, lay, params, path, defines)
         # No path in the log: a full path holds the account name, and the folder gets shared.
         log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
             % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
@@ -375,6 +380,25 @@ def main():
 
 
 OPEN_LOG = []   # the run's log once it is open, so an error anywhere still ends it with its last line
+RUNNING = []    # out/running while this round runs: the viewer's Customizer waits for it to go
+
+
+def mark_running(out):
+    f = os.path.join(out, 'running')
+    with open(f, 'w') as fh:
+        fh.write('%d\n' % os.getpid())
+    RUNNING.append(f)
+
+
+def unmark_running():
+    for f in RUNNING:
+        try:
+            with open(f) as fh:
+                mine = fh.read().strip() == str(os.getpid())
+            if mine:
+                os.remove(f)
+        except OSError:
+            pass
 
 
 def end_log(e):
@@ -398,3 +422,5 @@ if __name__ == '__main__':
         if OPEN_LOG and not (isinstance(e, SystemExit) and e.code in (0, 1, None)):
             end_log(e)
         raise
+    finally:
+        unmark_running()

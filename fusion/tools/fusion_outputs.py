@@ -27,10 +27,12 @@ run      does prep, then has the CadApprenticeRunner add-in run the script: no c
          names the Fusion call the run is stuck in, from the log's .now file. Exit 0
          only when the log ends in DONE and has no TRIAL FAILED, RANGE TOO WIDE, RERUN CHANGED
          SOMETHING or LOOSE PIECES line. Run it in the background; a big design takes minutes. One
-         run per design at a time (run.lock). Stopped before Fusion starts it, it takes its request
+         run per design at a time (run.lock), held while Fusion still works on it. A preview from the
+         viewer's Customizer holds it too: run waits for that preview (run.waiting tells the viewer to
+         start no new one), up to 12 minutes. Stopped before Fusion starts it, it takes its request
          back; the runner also refuses a request older than --wait.
-collect  copies the STLs to PROJECT_DIR/stl, view_*.png to pictures/ and sketch_*.png to
-         pictures/sketches/, then lists the files there that this run didn't make. --prune
+collect  copies the STLs and params.json (the Customizer's parameters) to PROJECT_DIR/stl, view_*.png
+         to pictures/ and sketch_*.png to pictures/sketches/, then lists the files there that this run didn't make. --prune
          deletes those from disk.
 new      starts a design from fusion/template/: writes the entry file NAME.py, its NAME.manifest and a
          starter build.py to PROJECT_DIR/scripts/fusion/NAME/, and copies the entry file and manifest to
@@ -56,11 +58,14 @@ API = os.path.expanduser('~/Library/Application Support/Autodesk/Autodesk Fusion
 SCRIPTS = os.path.join(API, 'Scripts')
 ADDIN = os.path.join(API, 'AddIns', 'CadApprenticeRunner')
 # What a run leaves in its folder. Anything else there (the entry file, the manifest) stays.
-OLD = ('*.log', '*.now', '*.png', '*.stl', 'probe_*.py', 'stop')
+OLD = ('*.log', '*.now', '*.png', '*.stl', 'params.json', 'probe_*.py', 'stop')
 # Log lines that mean a check failed, though the build itself got to DONE.
 FAILED = ('TRIAL FAILED', 'RANGE TOO WIDE', 'RERUN CHANGED SOMETHING', 'LOOSE PIECES')
 # Output pattern -> folder inside the project.
-OUT = (('*.stl', 'stl'), ('view_*.png', 'pictures'), ('sketch_*.png', 'pictures/sketches'))
+OUT = (('*.stl', 'stl'), ('params.json', 'stl'), ('view_*.png', 'pictures'), ('sketch_*.png', 'pictures/sketches'))
+PREVIEW = 'preview..'  # the start of a Customizer preview's run id (fusion_preview.py); the '..' so a design
+                      # named preview doesn't pass for one (the runner allows letters, digits, . _ -)
+WAIT_FOR_PREVIEW = 12 * 60  # seconds an agent's run waits for a preview: the viewer gives up on one after 10
 
 
 def script_dir(name):
@@ -113,31 +118,95 @@ def prep(a, front=True):
     print('cleared %d old files, mode %s, empty log%s' % (len(gone), a.mode, ', Fusion in front' if front else ''))
 
 
-def lock(d, rid):
-    # One run of a design at a time: a second one's prep would delete the first one's log and pictures.
+def fusion_up():
+    # Fusion is open. Its app's process is named "Autodesk Fusion".
+    return subprocess.run(['pgrep', '-x', 'Autodesk Fusion'], capture_output=True).returncode == 0
+
+
+def in_fusion(name):
+    # The id of a run of this design that Fusion is still doing (its request in run/active/), or None.
+    # A run stopped here leaves its request there until Fusion is done with it.
+    if not fusion_up():
+        return None  # left by a Fusion that quit; the runner reports it as cut off when Fusion is back
+    for f in sorted(glob.glob(os.path.join(RUN, 'active', '*.json'))):
+        try:
+            with open(f) as h:
+                req = json.load(h)
+        except (OSError, ValueError):
+            continue
+        if isinstance(req, dict) and (req.get('args') or {}).get('name') == name:
+            return str(req.get('id'))
+    return None
+
+
+def holder(path):
+    # (pid, run id) of the live process holding this lock file, or None. A lock left by a killed
+    # process is removed.
+    try:
+        with open(path) as f:
+            text = f.read().split()
+        pid, rid = int(text[0]), (text[1] if len(text) > 1 else '')
+        os.kill(pid, 0)
+        return pid, rid
+    except FileNotFoundError:
+        return None
+    except PermissionError:
+        return pid, rid  # alive, run by another user
+    except (ProcessLookupError, ValueError, IndexError):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass  # another run cleared it first
+        return None
+
+
+def take(d, rid):
+    # run.lock in d if it is free and Fusion isn't still on a run of this design: (path, None). Else
+    # (None, the run id in the way).
     path = os.path.join(d, 'run.lock')
-    for _ in range(2):
+    for _ in range(3):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, ('%d %s' % (os.getpid(), rid)).encode())
-            os.close(fd)
-            return path
         except FileExistsError:
-            try:
-                pid = int(open(path).read().split()[0])
-                os.kill(pid, 0)
-            except FileNotFoundError:
-                continue  # the other run just finished
-            except PermissionError:
-                pass  # the process is alive, run by another user
-            except (ProcessLookupError, ValueError, IndexError):
-                try:
-                    os.remove(path)  # left by a run that was killed
-                except FileNotFoundError:
-                    pass  # another run cleared it first
-                continue
-            sys.exit('%s is already running (pid %d)' % (os.path.basename(d), pid))
-    sys.exit("couldn't take %s" % path)
+            h = holder(path)
+            if h:
+                return None, h[1]
+            continue
+        os.write(fd, ('%d %s' % (os.getpid(), rid)).encode())
+        os.close(fd)
+        other = in_fusion(os.path.basename(d))
+        if other:
+            os.remove(path)
+            return None, other
+        return path, None
+    return None, ''
+
+
+def lock(d, rid):
+    # One run of a design at a time: a second one's prep would delete the first one's log and pictures.
+    # A Customizer preview in the way is waited for; any other run stops this one.
+    waiting = os.path.join(d, 'run.waiting')
+    give_up = time.time() + WAIT_FOR_PREVIEW
+    told = False
+    try:
+        while True:
+            path, other = take(d, rid)
+            if path:
+                return path
+            if not (other or '').startswith(PREVIEW):
+                sys.exit('%s is already running (%s)' % (os.path.basename(d), other or 'another run'))
+            if time.time() > give_up:
+                sys.exit('the viewer\'s preview of %s has held Fusion for %d minutes; try again later'
+                         % (os.path.basename(d), WAIT_FOR_PREVIEW // 60))
+            if not told:
+                with open(waiting, 'w') as f:
+                    f.write('%d %s' % (os.getpid(), rid))
+                print("waiting for the viewer's preview to finish in Fusion", flush=True)
+                told = True
+            time.sleep(1)
+    finally:
+        if told and os.path.exists(waiting):
+            os.remove(waiting)
 
 
 def run(a):

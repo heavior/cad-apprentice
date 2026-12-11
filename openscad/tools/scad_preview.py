@@ -1,0 +1,151 @@
+"""The viewer's Customizer renders an OpenSCAD design with this, one run per change (viewer/customize.py).
+
+  scad_preview.py design.scad --params            prints the parameters as the panel shows them (JSON)
+  scad_preview.py design.scad OUTDIR --values '{"width": 40}'
+      renders every part where it sits in the "all" view, one STL per color, the same files and
+      names as the view STLs a round writes (scad_run.py), into OUTDIR, and writes OUTDIR/result.json:
+      {"ok": true, "files": [{"stl", "part", "color"}], "seconds"} or {"ok": false, "error"}.
+
+Stopped with SIGTERM (a newer change came in), it kills its OpenSCAD runs at once and exits.
+The values go in with -D only (rule SCAD-30). It checks nothing about them: the viewer does.
+"""
+import json, os, re, signal, sys, threading, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scad, scad_params, scad_parts
+
+TIMEOUT = 120      # seconds one part may take; a live preview that takes longer is not live
+# Half the cores, so the agent's own round, run at the same time, isn't starved.
+JOBS = max(1, (os.cpu_count() or 2) // 2)
+MORE = 'More (hidden on MakerWorld)'
+
+
+def label(name):
+    # road_width -> Road width, as MakerWorld shows a name.
+    words = name.replace('_', ' ').strip()
+    return words[:1].upper() + words[1:]
+
+
+def params(path):
+    """The Customizer's parameters (the visible tabs, as OpenSCAD reads them), then the hidden values
+    with a range, in a last tab that starts folded. Each: name, label, help, tab, kind (number,
+    choice, bool, text, vector, color, font), value, low, high, step, options [{value, label}],
+    maxlength, unit, more (true for the hidden ones), problem; switch for a [yes, no] choice."""
+    found = scad_params.customizer(path)
+    out = []
+    for p in scad_params.read(path):
+        f = found.get(p['name'])
+        q = dict(name=p['name'], label=label(p['name']), help=p['caption'] or '', tab=p['tab'] or 'Parameters',
+                 kind='number', value=p['value'], low=p['low'], high=p['high'], step=p['step'], options=None,
+                 maxlength=None, unit='', more=False, problem=p['problem'])
+        try:
+            src = scad_params.literal(p['expr'])
+        except ValueError:
+            src = None
+        if f:
+            mark = (p['comment'] or '').strip().lower()
+            if 'options' in f:
+                q['kind'] = 'choice'
+                q['options'] = [{'value': whole(o['value'], src), 'label': str(o['name'])} for o in f['options']]
+                # Rule SCAD-28's on or off, [yes, no]: the panel shows it as a switch and sends the words.
+                if sorted(str(o['value']).lower() for o in f['options']) == ['no', 'yes']:
+                    q['switch'] = True
+            elif f['type'] == 'boolean':
+                q['kind'] = 'bool'
+            elif f['type'] == 'string':
+                q['kind'] = {'color': 'color', 'font': 'font'}.get(mark, 'text')
+                q['maxlength'] = f.get('maxLength')
+            elif isinstance(f.get('initial'), list):
+                q['kind'] = 'vector'
+                q['low'], q['high'] = f.get('min'), f.get('max')
+                q['step'] = f.get('step')
+            else:
+                q['step'] = f.get('step', q['step'])
+            q['value'] = whole(f.get('initial'), src)
+        elif p['problem'] and (p['tab'] or '').lower() != 'hidden':
+            pass                      # in a visible tab, left out by OpenSCAD: the row shows why
+        elif p['low'] is not None and scad_params.numeric(p):
+            q['tab'], q['more'] = MORE, True
+            q['value'] = whole(p['value'], src)
+            # A hidden value's own words follow its range on the same line ("range 0.2:0.1:1  the wall
+            # each side"); the comment block above it is often a note about the design, not a caption.
+            m = scad_params.RANGE.search(p['comment'] or '')
+            own = (p['comment'] or '')[m.end():].strip(' -:;,') if m else ''
+            if own:
+                q['help'] = own
+        else:
+            continue                  # a hidden value with no range, or the kit's own names
+        out.append(q)
+    return out
+
+
+def whole(v, src):
+    # OpenSCAD's export gives every number as a float; keep a whole number whole when the file wrote it so.
+    if isinstance(v, list):
+        return [whole(x, s) for x, s in zip(v, src if isinstance(src, list) else [None] * len(v))]
+    if isinstance(v, float) and v == int(v) and (isinstance(src, int) or src is None) and not isinstance(src, bool):
+        return int(v)
+    return v
+
+
+def render(path, outdir, values):
+    t0 = time.time()
+    lay = scad_parts.layout(path)
+    defines = sorted(values.items())
+    try:
+        done = scad_parts.export_view(path, outdir, defines=defines, timeout=TIMEOUT, jobs=JOBS, lay=lay)
+    except RuntimeError as e:              # stopped while it ran
+        return {'ok': False, 'error': str(e)}
+    bad = [t for t in done if not t['result'].ok]
+    if bad:
+        t = bad[0]
+        why = t['result'].why()
+        if t['result'].timed_out:
+            why = 'took over %d s, so it was stopped' % TIMEOUT
+        return {'ok': False, 'error': '%s%s: %s' % (t['part'], ' (%s)' % t['color'] if t['color'] else '', why)}
+    files = [{'stl': os.path.abspath(t['stl']), 'part': t['part'], 'color': t['color']} for t in done]
+    if not files:
+        return {'ok': False, 'error': 'every part came out empty with these values'}
+    return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
+
+
+def stop(*_):
+    scad.stop_all()
+    os._exit(143)
+
+
+def main(argv):
+    if len(argv) == 3 and argv[2] == '--params':
+        print(json.dumps({'params': params(argv[1])}))
+        return 0
+    if len(argv) != 5 or argv[3] != '--values':
+        raise SystemExit(__doc__)
+    path, outdir = argv[1], argv[2]
+    values = json.loads(argv[4])
+    signal.signal(signal.SIGTERM, stop)
+    os.makedirs(outdir, exist_ok=True)
+    box = {}
+    # The render runs in a thread so the main one is free to take SIGTERM at once.
+    t = threading.Thread(target=lambda: box.update(r=render(path, outdir, values)), daemon=True)
+    t.start()
+    while t.is_alive():
+        t.join(0.2)
+    r = box.get('r') or {'ok': False, 'error': 'the render stopped without a result'}
+    part = os.path.join(outdir, 'result.json.part')
+    with open(part, 'w', encoding='utf-8') as f:
+        json.dump(r, f)
+    os.replace(part, os.path.join(outdir, 'result.json'))
+    return 0 if r['ok'] else 1
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv))
+    except SystemExit:
+        raise
+    except BaseException as e:             # a design the reader can't read: say so, in the result
+        if len(sys.argv) == 5:
+            os.makedirs(sys.argv[2], exist_ok=True)
+            with open(os.path.join(sys.argv[2], 'result.json'), 'w', encoding='utf-8') as f:
+                json.dump({'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}, f)
+        raise

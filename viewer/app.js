@@ -6,6 +6,7 @@ import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate } from './annotate.js';
 import { startSpaceMouse } from './spacemouse.js';
+import { Customize } from './customize.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL = 2000;                 // ms between looks at the project
@@ -29,7 +30,8 @@ const notes = new Annotate($('annotate'), $('layer'), {
   },
 });
 const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
-window.viewer = { view, parts, cube, notes, nav };     // for the browser tests and for looking around in the console
+const custom = new Customize($('cz'), $('cz-open'), { sceneNow: () => readScene(true), toast, commenting: () => notes.isOpen });
+window.viewer = { view, parts, cube, notes, nav, custom };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
 $('zup').onchange = (e) => {
@@ -57,7 +59,7 @@ $('fold-all').onclick = () => {
 addEventListener('keydown', (e) => {
   // Not while typing; a ticked checkbox keeps the focus, and the keys still work then. While
   // commenting too, until the first mark locks the view.
-  if (e.metaKey || e.ctrlKey || e.target.closest('textarea, [contenteditable], input:not([type=checkbox])')) return;
+  if (e.metaKey || e.ctrlKey || e.target.closest('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
   if (e.key === 'f' || e.key === 'F') view.fit();
   if (e.key === 'i' || e.key === 'I') view.setLook(ISO);
 });
@@ -78,26 +80,31 @@ const vec = (v, d = 2) => v.toArray().map((x) => round(x, d));
 let title = '', params = {}, applied = null, pending = null, fitted = false;
 
 async function poll() {
-  if (!notes.isOpen) {
-    try {
-      const r = await fetch('scene.json', { cache: 'no-store' });
-      const text = await r.text();
-      if (notes.isOpen) { /* a picture opened meanwhile: take it next time */ }
-      else if (!r.ok) {
-        let why = r.status;
-        try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
-        banner(`The project can't be shown: ${why}. Showing the last good one.`);
-      } else {
-        banner('');
-        if (text === applied) pending = null;
-        else if (applied === null || text === pending) apply(text);
-        else pending = text;
-      }
-    } catch {
-      banner('The viewer\'s server has stopped. Start it again and this page picks up where it was.');
-    }
-  }
+  await readScene(false);
   setTimeout(poll, POLL);
+}
+
+// now: take the scene at once, not on the second look that reads the same. The Customizer asks for
+// this when its preview is done: its files are whole before the scene lists them.
+async function readScene(now) {
+  if (notes.isOpen) return;
+  try {
+    const r = await fetch('scene.json', { cache: 'no-store' });
+    const text = await r.text();
+    if (notes.isOpen) { /* a picture opened meanwhile: take it next time */ }
+    else if (!r.ok) {
+      let why = r.status;
+      try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
+      banner(`The project can't be shown: ${why}. Showing the last good one.`);
+    } else {
+      banner('');
+      if (text === applied) pending = null;
+      else if (now || applied === null || text === pending) apply(text);
+      else pending = text;
+    }
+  } catch {
+    banner('The viewer\'s server has stopped. Start it again and this page picks up where it was.');
+  }
 }
 
 function apply(text) {
@@ -107,7 +114,9 @@ function apply(text) {
   title = data.title;
   params = data.params ?? {};
   document.title = `${title} · viewer`;
-  $('title').textContent = title;
+  $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
+    className: 'preview-tag', textContent: 'preview',
+    title: 'The model shows the Customizer\'s values, not the saved parts' }) : '');
   $('title').title = title;
   parts.apply(data);
 }
@@ -207,6 +216,7 @@ function setBar(px) {
   view.target.addScaledVector(view.up(), -((px - barPx) / 2) * k);   // the middle moves down by half the bar
   barPx = px;
   $('stage').style.top = `${px}px`;
+  document.documentElement.style.setProperty('--bar', `${px}px`);
   view.resize();
   view.half = (k * view.height) / 2;
 }
@@ -222,11 +232,13 @@ function openComments() {
   });
   setBar($('annotate').offsetHeight);
   paintPicture(true);
+  custom.show();
 }
 
 function closeComments() {
   document.body.classList.remove('commenting');
   setBar(0);
+  custom.resume();
 }
 
 // The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the

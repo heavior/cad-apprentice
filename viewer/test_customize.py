@@ -1,0 +1,739 @@
+"""Tests for the Customizer's engine (customize.py) with a fake worker, and for the Fusion worker's
+parts that run without Fusion (fusion/tools/fusion_preview.py, the run lock in fusion_outputs.py).
+
+    python3 -m unittest test_customize      (from viewer/)
+"""
+import json, os, subprocess, sys, tempfile, textwrap, threading, time, unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'fusion' / 'tools'))
+import customize
+import fusion_outputs as fo
+import fusion_preview as fp
+
+# A worker that does what the real ones do, fast. The values steer it: "delay" makes it slow,
+# "fail" makes it fail, "busy" says the design is busy. Its --params answer is PARAMS below.
+FAKE = textwrap.dedent('''
+    import json, os, sys, time
+    PARAMS = %s
+    if sys.argv[2] == '--close':                 # the Fusion worker closing its preview tab
+        open(os.path.join(os.getcwd(), 'closed'), 'a').write('x')
+        sys.exit(0)
+    if sys.argv[2] == '--params':
+        print(json.dumps({'params': PARAMS, 'built_with': {}}))
+        sys.exit(0)
+    out, values = sys.argv[2], json.loads(sys.argv[4])
+    open(os.path.join(out, 'started'), 'w').write(json.dumps(values))
+    time.sleep(values.get('delay', 0))
+    if values.get('fail'):
+        r = {'ok': False, 'error': 'it broke at %%s' %% values['width']}
+    elif values.get('busy'):
+        r = {'ok': False, 'error': 'busy', 'busy': True}
+    elif values.get('escape'):
+        r = {'ok': True, 'files': [{'stl': '/etc/hosts', 'part': 'x', 'color': None}]}
+    else:
+        for part in ('body', 'lid'):
+            open(os.path.join(out, part + '.stl'), 'w').write('solid x\\nendsolid x\\n')
+        r = {'ok': True, 'files': [{'stl': os.path.join(out, p + '.stl'), 'part': p, 'color': None}
+                                   for p in ('body', 'lid')], 'seconds': 0.1}
+    open(os.path.join(out, 'result.json'), 'w').write(json.dumps(r))
+''')
+
+PARAMS = [
+    {'name': 'width', 'label': 'Width', 'kind': 'number', 'value': 40, 'low': 10, 'high': 100, 'step': 1},
+    {'name': 'delay', 'label': 'Delay', 'kind': 'number', 'value': 0, 'low': 0, 'high': 30, 'step': 0.1},
+    {'name': 'fail', 'label': 'Fail', 'kind': 'bool', 'value': False},
+    {'name': 'busy', 'label': 'Busy', 'kind': 'bool', 'value': False},
+    {'name': 'escape', 'label': 'Escape', 'kind': 'bool', 'value': False},
+    {'name': 'shape', 'label': 'Shape', 'kind': 'choice', 'value': 'round',
+     'options': [{'value': 'round', 'label': 'Round'}, {'value': 'square', 'label': 'Square'}]},
+    {'name': 'text', 'label': 'Text', 'kind': 'text', 'value': 'hi', 'maxlength': 5},
+    {'name': 'size', 'label': 'Size', 'kind': 'vector', 'value': [1, 2, 3], 'low': 0, 'high': 10},
+]
+
+
+def wait_for(test, what, limit=15):
+    end = time.time() + limit
+    while time.time() < end:
+        if test():
+            return
+        time.sleep(0.05)
+    raise AssertionError('timed out waiting for ' + what)
+
+
+class Checks(unittest.TestCase):
+    def by(self, name):
+        return next(p for p in PARAMS if p['name'] == name)
+
+    def test_numbers(self):
+        p = self.by('width')
+        self.assertIsNone(customize.wrong(p, 40))
+        self.assertIsNone(customize.wrong(p, 40.5))          # between steps is fine (D4)
+        self.assertEqual(customize.wrong(p, 5), 'at least 10')
+        self.assertEqual(customize.wrong(p, 101), 'at most 100')
+        self.assertEqual(customize.wrong(p, True), 'a number')
+        self.assertEqual(customize.wrong(p, float('nan')), 'a number')
+        self.assertEqual(customize.wrong(p, '40'), 'a number')
+
+    def test_other_kinds(self):
+        self.assertIsNone(customize.wrong(self.by('fail'), True))
+        self.assertEqual(customize.wrong(self.by('fail'), 1), 'true or false')
+        self.assertIsNone(customize.wrong(self.by('shape'), 'square'))
+        self.assertEqual(customize.wrong(self.by('shape'), 'oval'), 'one of the choices')
+        self.assertEqual(customize.wrong(self.by('text'), 'toolong'), 'at most 5 characters')
+        self.assertEqual(customize.wrong(self.by('text'), 'a\nb'), 'one line of text')
+        self.assertIsNone(customize.wrong(self.by('size'), [0, 5, 10]))
+        self.assertEqual(customize.wrong(self.by('size'), [1, 2]), '3 numbers')
+        self.assertEqual(customize.wrong(self.by('size'), [1, 2, 11]), 'each at most 10')
+        self.assertEqual(customize.wrong(self.by('text'), 5), 'text')
+        self.assertEqual(customize.wrong(self.by('size'), 5), '3 numbers')
+        self.assertEqual(customize.wrong(self.by('size'), [1, '2', 3]), '3 numbers')
+        self.assertIn('not supported', customize.wrong(dict(self.by('width'), kind='slider'), 1))
+
+    def test_number_choices(self):
+        # the page sends 1.0 as 1 (JSON can't tell them apart), so 1 picks the 1.0 option;
+        # true is not 1 there
+        p = {'name': 'layer', 'label': 'Layer', 'kind': 'choice', 'value': 0.2,
+             'options': [{'value': 0.2, 'label': 'fine'}, {'value': 1.0, 'label': 'coarse'},
+                         {'value': 3, 'label': 'thick'}]}
+        self.assertIsNone(customize.wrong(p, json.loads('1')))
+        self.assertIsNone(customize.wrong(p, 3.0))
+        self.assertEqual(customize.wrong(p, True), 'one of the choices')
+        self.assertEqual(customize.wrong(p, '1'), 'one of the choices')
+        got = customize.check([p], {'layer': json.loads('1')})['layer']
+        self.assertEqual((got, type(got)), (1.0, float))
+
+    def test_check_takes_only_known_names(self):
+        with self.assertRaisesRegex(customize.BadValues, 'no such parameter'):
+            customize.check(PARAMS, {'width); import("x': 1})
+        with self.assertRaisesRegex(customize.BadValues, 'Width: at most 100'):
+            customize.check(PARAMS, {'width': 1000})
+        self.assertEqual(customize.check(PARAMS, {'width': 50}), {'width': 50})
+
+
+class Find(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def script(self, name, preview=True):
+        d = self.p / 'scripts' / 'fusion' / name
+        d.mkdir(parents=True)
+        (d / 'build.py').write_text('cad_apprentice.preview(VALUES)\n' if preview else 'pass\n')
+        return d
+
+    def test_none(self):
+        self.assertTrue(customize.find(self.p)['none'])
+
+    def test_one_scad(self):
+        (self.p / 'box.scad').write_text('w = 1;')
+        d = customize.find(self.p)
+        self.assertEqual((d['kind'], d['design']), ('openscad', 'box.scad'))
+
+    def test_fusion_needs_preview_mode(self):
+        self.script('old', preview=False)
+        self.assertTrue(customize.find(self.p)['none'])
+        self.script('block')
+        d = customize.find(self.p)
+        self.assertEqual((d['kind'], d['design']), ('fusion', 'scripts/fusion/block/build.py'))
+
+    def test_two_designs_need_view_json(self):
+        (self.p / 'a.scad').write_text('')
+        self.script('block')
+        self.assertIn('more than one design', customize.find(self.p)['why'])
+        d = customize.find(self.p, {'customize': {'fusion': 'block'}})
+        self.assertEqual(d['kind'], 'fusion')
+        d = customize.find(self.p, {'customize': {'openscad': 'a.scad', 'built_with': {'w': 2}}})
+        self.assertEqual((d['kind'], d['built_with']), ('openscad', {'w': 2}))
+
+    def test_view_json_mistakes(self):
+        self.assertIn('not a .scad file', customize.find(self.p, {'customize': {'openscad': '../x.scad'}})['why'])
+        self.assertIn('has no scripts/fusion', customize.find(self.p, {'customize': {'fusion': 'nope'}})['why'])
+        self.assertIn('must be an object', customize.find(self.p, {'customize': 'a.scad'})['why'])
+
+
+class Engine(unittest.TestCase):
+    """The render thread with the fake worker: newest wins, errors keep the last model, cancel, notes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)          # cleanups run last first: the Customizer closes before this
+        self.p = Path(self.tmp.name)
+        (self.p / 'box.scad').write_text('width = 40;')
+        worker = self.p.parent / ('fake_worker_%s.py' % self.p.name)
+        worker.write_text(FAKE % repr(PARAMS))
+        self.addCleanup(worker.unlink)
+        self.worker = worker
+        self.c = customize.Customizer(self.p, lambda: None, workers={'openscad': worker, 'fusion': worker})
+        self.addCleanup(self.c.close)
+
+    def idle(self, limit=15):
+        wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the render', limit)
+        return self.c.status()
+
+    def notes(self):
+        return sorted((self.p / 'notes').glob('*.json')) if (self.p / 'notes').is_dir() else []
+
+    def test_status_before_any_change(self):
+        s = self.c.status()
+        self.assertTrue(s['available'])
+        self.assertEqual(s['values'], s['baseline'])
+        self.assertFalse(s['previewing'])
+        self.assertFalse(s['stale'])
+
+    def test_render_and_back_to_baseline(self):
+        self.c.set_values({'width': 55})
+        s = self.idle()
+        self.assertTrue(s['last']['ok'])
+        self.assertTrue(s['previewing'])
+        self.assertEqual(s['shown']['width'], 55)
+        self.assertFalse(s['stale'])
+        scene = self.c.swap({'parts': [{'name': 'Body', 'stl': 'stl/body.stl'}, {'name': 'Gone', 'stl': 'stl/gone.stl'}]})
+        names = [p['name'] for p in scene['parts']]
+        self.assertEqual(names, ['Body', 'lid'])                 # a part with no preview file drops out
+        self.assertTrue(scene['parts'][0]['stl'].startswith('out/preview/'))
+        self.c.set_values({'width': 40})                         # the built value again
+        s = self.idle()
+        self.assertFalse(s['previewing'])
+        self.assertIsNone(s['last'])
+
+    def test_newest_values_win(self):
+        self.c.set_values({'width': 20, 'delay': 5})
+        wait_for(lambda: self.c.state == 'rendering', 'the first render to start')
+        t0 = time.time()
+        self.c.set_values({'width': 30, 'delay': 0})
+        s = self.idle()
+        self.assertLess(time.time() - t0, 4.5, 'the slow render was not stopped')
+        self.assertEqual(s['shown']['width'], 30)
+        self.assertTrue(s['last']['ok'])
+
+    def test_an_error_keeps_the_last_good_model(self):
+        self.c.set_values({'width': 60})
+        self.idle()
+        self.c.set_values({'width': 70, 'fail': True})
+        s = self.idle()
+        self.assertFalse(s['last']['ok'])
+        self.assertIn('it broke at 70', s['last']['error'])
+        self.assertEqual(s['shown']['width'], 60)                 # still the last good one
+        self.assertTrue(s['stale'])
+        errs = [json.loads(f.read_text()) for f in self.notes()]
+        self.assertTrue(any('it broke at 70' in json.dumps(n) for n in errs), 'no note told the agent of the error')
+
+    def test_busy_answer_is_not_a_note(self):
+        self.c.set_values({'busy': True})
+        s = self.idle()
+        self.assertTrue(s['last'].get('busy'))
+        self.assertEqual(self.notes(), [])
+
+    def test_worker_cannot_point_outside_its_folder(self):
+        self.c.set_values({'escape': True})
+        s = self.idle()
+        self.assertIn('outside its folder', s['last']['error'])
+        self.assertFalse(s['previewing'])
+
+    def test_cancel(self):
+        self.c.set_values({'width': 22, 'delay': 10})
+        wait_for(lambda: self.c.state == 'rendering', 'the render to start')
+        self.c.stop_render()
+        s = self.idle(6)
+        self.assertTrue(s['last']['cancelled'])
+        self.assertTrue(s['stale'])
+        self.assertEqual(s['values']['width'], 22)               # the panel keeps the values
+
+    def test_bad_values_are_refused(self):
+        with self.assertRaises(customize.BadValues):
+            self.c.set_values({'width': 5})
+        self.assertEqual(self.c.asked, 0)
+
+    def test_tell_writes_a_note_now(self):
+        self.c.set_values({'width': 45, 'shape': 'square'})
+        self.idle()
+        f = self.c.tell()
+        n = json.loads(Path(f).read_text())
+        self.assertEqual(n['kind'], 'customizer')
+        self.assertTrue(n['asked'])
+        self.assertTrue(n['rendered'])
+        self.assertEqual(n['values'], {'width': 45, 'shape': 'square'})
+
+    def test_note_after_the_values_rest(self):
+        with mock.patch.object(customize, 'NOTE_AFTER', 0.3):
+            self.c.set_values({'width': 47})
+            self.idle()
+            wait_for(lambda: self.notes(), 'the values note', 5)
+        n = json.loads(self.notes()[-1].read_text())
+        self.assertEqual(n['values'], {'width': 47})
+        self.assertFalse(n['asked'])
+
+    def test_preview_folders_are_pruned(self):
+        for w in (11, 12, 13, 14):
+            self.c.set_values({'width': w})
+            self.idle()
+        kept = sorted(int(p.name) for p in (self.p / 'out' / 'preview').iterdir())
+        self.assertLessEqual(len(kept), customize.KEEP)
+        newest = max(kept)
+        self.assertTrue((self.p / 'out' / 'preview' / str(newest) / 'body.stl').exists())   # the one on screen stays
+        self.assertIn(str(newest), self.c.files[0]['stl'])
+
+    def test_design_change_renders_again(self):
+        self.c.set_values({'width': 33})
+        self.idle()
+        before = self.c.asked
+        time.sleep(0.01)
+        (self.p / 'box.scad').write_text('width = 40; // changed')
+        self.c.status()                                          # the page's next poll
+        self.assertEqual(self.c.asked, before + 1)
+        s = self.idle()
+        self.assertTrue(s['last']['ok'])
+
+    def touch_design(self):
+        time.sleep(0.01)
+        (self.p / 'box.scad').write_text('width = 40; // changed %s' % time.time())
+
+    def test_renamed_parameter_drops_out(self):
+        # D17: the design renames width while the person has it changed; the old name is never sent again
+        self.c.set_values({'width': 33, 'shape': 'square'})
+        self.idle()
+        renamed = [dict(p, name='breadth') if p['name'] == 'width' else p for p in PARAMS]
+        self.worker.write_text(FAKE % repr(renamed))
+        self.touch_design()
+        self.c.status()
+        s = self.idle()
+        self.assertNotIn('width', s['values'])
+        self.assertEqual(s['values']['breadth'], 40)
+        self.assertEqual(s['values']['shape'], 'square')
+        self.assertTrue(s['last']['ok'])
+        self.assertFalse(s['stale'])
+        newest = max((self.p / 'out' / 'preview').iterdir(), key=lambda f: int(f.name))
+        self.assertNotIn('width', json.loads((newest / 'started').read_text()))
+
+    def test_new_range_refuses_a_value(self):
+        self.c.set_values({'width': 90})
+        self.idle()
+        narrower = [dict(p, high=50) if p['name'] == 'width' else p for p in PARAMS]
+        self.worker.write_text(FAKE % repr(narrower))
+        self.touch_design()
+        self.c.status()
+        s = self.idle()
+        self.assertIn('the design changed: Width: at most 50', s['last']['error'])
+
+    def test_cancel_does_not_stick(self):
+        self.c.stop_render()                                     # nothing to stop: no effect
+        self.c.set_values({'width': 50})
+        self.assertTrue(self.idle()['last']['ok'])
+        self.c.set_values({'width': 22, 'delay': 10})
+        wait_for(lambda: self.c.state == 'rendering', 'the render to start')
+        self.c.stop_render()
+        self.assertTrue(self.idle(6)['last']['cancelled'])
+        self.touch_design()                                      # D17 renders again: not cancelled
+        self.c.status()
+        wait_for(lambda: self.c.state == 'rendering', 'the render after the design changed')
+        self.c.set_values({'width': 23, 'delay': 0})
+        self.assertTrue(self.idle()['last']['ok'])
+
+    def test_cancel_while_waiting_for_the_agent(self):
+        (self.p / 'out').mkdir()
+        sleeper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.addCleanup(lambda: (sleeper.kill(), sleeper.wait()))
+        (self.p / 'out' / 'running').write_text('%d\n' % sleeper.pid)
+        with mock.patch.object(customize, 'BUSY_EVERY', 0.1):
+            self.c.set_values({'width': 66})
+            wait_for(lambda: self.c.state == 'busy', 'the busy state')
+            self.c.stop_render()
+            s = self.idle(5)
+        self.assertEqual(s['last']['error'], 'stopped before it started')
+
+    def test_note_waits_for_the_newest_values(self):
+        with mock.patch.object(customize, 'NOTE_AFTER', 0.5):
+            self.c.set_values({'width': 47})
+            self.idle()
+            self.c.set_values({'width': 48, 'delay': 1.5})       # the person moved on: no note for 47
+            time.sleep(1)
+            self.assertEqual(self.notes(), [])
+            self.idle()
+            wait_for(lambda: self.notes(), 'the note for 48', 5)
+        self.assertEqual(json.loads(self.notes()[-1].read_text())['values'], {'width': 48, 'delay': 1.5})
+
+    def test_error_noted_once(self):
+        for w in (70, 71, 70):
+            self.c.set_values({'width': w, 'fail': w == 70})
+            self.idle()
+        errs = [n for n in map(lambda f: json.loads(f.read_text()), self.notes()) if 'error' in n]
+        self.assertEqual(len(errs), 1)
+
+    def test_a_broken_design_is_read_once(self):
+        count = self.p / 'count'
+        self.worker.write_text('import sys\nopen(%r, "a").write("x")\nsys.exit("parse error")\n' % str(count))
+        self.touch_design()
+        for _ in range(3):
+            s = self.c.status()
+        self.assertFalse(s['available'])
+        self.assertIn('parse error', s['why'])
+        self.assertEqual(count.read_text(), 'x')
+
+    def test_close_ends_a_running_worker(self):
+        self.c.set_values({'width': 22, 'delay': 20})
+        wait_for(lambda: self.c.proc is not None and self.c.state == 'rendering', 'the render to start')
+        proc = self.c.proc
+        self.c.close()
+        self.assertIsNotNone(proc.poll())
+
+    def test_kill_escalates(self):
+        stubborn = subprocess.Popen([sys.executable, '-c', 'import signal, time, sys\n'
+                                     'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                                     'print("ready", flush=True)\ntime.sleep(30)'],
+                                    stdout=subprocess.PIPE, start_new_session=True)
+        self.addCleanup(stubborn.stdout.close)
+        stubborn.stdout.readline()
+        with mock.patch.object(customize, 'KILL_AFTER', 0.5):
+            self.c.kill(stubborn, 0.5)
+        self.assertEqual(stubborn.returncode, -9)
+
+    def test_folder_numbers_go_on(self):
+        (self.p / 'out' / 'preview' / '7').mkdir(parents=True)
+        c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker})
+        self.addCleanup(c.close)
+        self.assertEqual(c.first_folder(), 7)
+        c.set_values({'width': 12})
+        wait_for(lambda: c.state == 'idle' and c.handled == c.asked, 'the render')
+        self.assertTrue((self.p / 'out' / 'preview' / '8' / 'body.stl').exists())
+
+    def test_a_worker_with_no_result(self):
+        self.c.set_values({'width': 61})
+        self.idle()
+        self.worker.write_text(FAKE.replace("if sys.argv[2] == '--params':",
+                                            "if sys.argv[2] not in ('--params', '--close'):\n    sys.exit('out of memory')\nif sys.argv[2] == '--params':", 1) % repr(PARAMS))
+        self.c.set_values({'width': 62})
+        s = self.idle()
+        self.assertIn('without a result: out of memory', s['last']['error'])
+        self.assertEqual(s['shown']['width'], 61)
+        wait_for(lambda: any('error' in json.loads(n.read_text()) for n in self.notes()), 'the error note', 5)
+
+    def test_params_that_are_not_json(self):
+        self.worker.write_text('print("Warning: something")\nprint("[1, 2]")\n')
+        self.touch_design()
+        s = self.c.status()
+        self.assertFalse(s['available'])
+        self.assertIn('not an object', s['why'])
+        self.worker.write_text('print("{not json")\n')
+        self.touch_design()
+        self.assertIn("couldn't read the parameters", self.c.status()['why'])
+
+    def test_a_worker_that_cannot_start(self):
+        with mock.patch.object(self.c, 'python', '/no/such/python'):
+            self.touch_design()
+            s = self.c.status()
+        self.assertFalse(s['available'])
+        self.assertIn("couldn't start the worker", s['why'])
+
+    def test_busy_waits_for_the_agents_openscad_round(self):
+        (self.p / 'out').mkdir()
+        sleeper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.addCleanup(lambda: (sleeper.kill(), sleeper.wait()))
+        (self.p / 'out' / 'running').write_text('%d\n' % sleeper.pid)
+        with mock.patch.object(customize, 'BUSY_EVERY', 0.1):
+            self.c.set_values({'width': 66})
+            wait_for(lambda: self.c.state == 'busy', 'the busy state')
+            self.assertIn('OpenSCAD round', self.c.status()['busy_why'])
+            sleeper.kill()
+            sleeper.wait()
+            s = self.idle()
+        self.assertTrue(s['last']['ok'])
+
+
+class FusionTab(unittest.TestCase):
+    """The Fusion preview tab closes when the values are back at the built ones, and when the viewer
+    stops (D12); it stays while a preview shows."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name)
+        d = self.p / 'scripts' / 'fusion' / 'block'
+        d.mkdir(parents=True)
+        (d / 'build.py').write_text('cad_apprentice.preview(VALUES)\n')
+        worker = self.p.parent / ('fake_fusion_%s.py' % self.p.name)
+        worker.write_text(FAKE % repr(PARAMS))
+        self.addCleanup(worker.unlink)
+        runs = self.p / 'fusion-runs'   # not 'Scripts': this disk ignores case, and scripts/ is here
+        runs.mkdir()
+        patch = mock.patch.object(customize, 'fusion_scripts', lambda: runs)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.c = customize.Customizer(self.p, lambda: None, workers={'openscad': worker, 'fusion': worker})
+
+    def closed(self):
+        f = self.p / 'closed'
+        return len(f.read_text()) if f.exists() else 0
+
+    def idle(self):
+        wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the render')
+
+    def test_back_to_built_values_closes_the_tab(self):
+        self.c.set_values({'width': 55})
+        self.idle()
+        self.assertTrue(self.c.status()['previewing'])
+        self.assertEqual(self.closed(), 0, 'the tab stays while a preview shows')
+        self.c.set_values({'width': 40})
+        self.idle()
+        wait_for(lambda: self.closed() == 1, 'the tab to close')
+        self.c.close()
+        time.sleep(0.5)
+        self.assertEqual(self.closed(), 1, 'nothing left to close when the viewer stops')
+
+    def test_viewer_stopping_closes_the_tab(self):
+        self.c.set_values({'width': 55})
+        self.idle()
+        self.c.close()
+        wait_for(lambda: self.closed() == 1, 'the tab to close')
+
+    def test_never_previewed_closes_nothing(self):
+        self.c.status()
+        self.c.close()
+        time.sleep(0.5)
+        self.assertEqual(self.closed(), 0)
+
+
+class FusionBusy(unittest.TestCase):
+    def test_agent_run_and_preview_locks(self):
+        with tempfile.TemporaryDirectory() as t:
+            scripts = Path(t)
+            (scripts / 'block').mkdir()
+            c = customize.Customizer(t, lambda: None)
+            d = {'kind': 'fusion', 'target': Path(t) / 'scripts' / 'fusion' / 'block'}
+            with mock.patch.object(customize, 'fusion_scripts', lambda: scripts):
+                self.assertEqual(c.busy(d), '')
+                (scripts / 'block' / 'run.lock').write_text('%d preview..block-1' % os.getpid())
+                self.assertEqual(c.busy(d), '')                  # the panel's own preview
+                (scripts / 'block' / 'run.lock').write_text('%d block-20261210-1' % os.getpid())
+                self.assertIn('the agent is building the design in Fusion', c.busy(d))
+                (scripts / 'block' / 'run.lock').write_text('999999 block-1')
+                self.assertEqual(c.busy(d), '')                  # left by a dead run
+                (scripts / 'block' / 'run.waiting').write_text('%d block-2' % os.getpid())
+                self.assertIn("the agent's Fusion build is about to start", c.busy(d))
+
+
+class FusionWorker(unittest.TestCase):
+    """fusion_preview.py and the shared lock, with a fake runner in place of Fusion."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = Path(self.tmp.name)
+        self.project = t / 'proj'
+        self.target = self.project / 'scripts' / 'fusion' / 'block'
+        self.target.mkdir(parents=True)
+        (self.target / 'build.py').write_text('cad_apprentice.preview(VALUES)\n')
+        entry = '# PREVIEW_READY\n'
+        (self.target / 'block.py').write_text(entry)
+        self.scripts = t / 'Scripts'
+        (self.scripts / 'block').mkdir(parents=True)
+        (self.scripts / 'block' / 'block.py').write_text(entry)
+        self.run = t / 'run'
+        for f in ('requests', 'active', 'results'):
+            (self.run / f).mkdir(parents=True)
+        for obj, name, value in ((fo, 'SCRIPTS', str(self.scripts)), (fp.fo, 'SCRIPTS', str(self.scripts)),
+                                 (fo, 'RUN', str(self.run)), (fo, 'fusion_up', lambda: True)):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.out = t / 'out'
+        self.out.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def runner(self, log='PREVIEW applied: block_width=50\nDONE\n', status='done', stl=True, delay=0.0, seen=None):
+        # Takes the first request like the add-in: requests -> active -> results, writing the log and STL.
+        def go():
+            end = time.time() + 10
+            while time.time() < end:
+                reqs = list((self.run / 'requests').glob('*.json'))
+                if reqs:
+                    break
+                time.sleep(0.05)
+            else:
+                return
+            req = json.loads(reqs[0].read_text())
+            if seen is not None:
+                seen.append(req)
+            active = self.run / 'active' / reqs[0].name
+            os.replace(reqs[0], active)
+            time.sleep(delay)
+            out = req['args'].get('out')
+            if out and log is not None:
+                Path(out, 'block.log').write_text(log)
+                if stl:
+                    Path(out, 'block.stl').write_text('solid\nendsolid\n')
+            (self.run / 'results' / reqs[0].name).write_text(json.dumps({'status': status, 'error': 'Traceback\nValueError: nope'}))
+            active.unlink()
+        th = threading.Thread(target=go, daemon=True)
+        th.start()
+        return th
+
+    def test_params_from_the_last_round(self):
+        r = fp.params(self.target)
+        self.assertEqual(r['params'], [])
+        self.assertIn('run one normal round', r['error'])
+        (self.project / 'stl').mkdir()
+        (self.project / 'stl' / 'params.json').write_text(json.dumps({'params': [
+            {'name': 'block_height', 'unit': 'mm', 'help': 'block height', 'favorite': False, 'value': 10.0, 'low': 5.0, 'high': 30.0, 'step': 5.0},
+            {'name': 'block_width', 'unit': 'mm', 'help': 'block size along X', 'favorite': True, 'value': 40.0, 'low': 20.0, 'high': 80.0, 'step': 5.0},
+        ]}))
+        r = fp.params(self.target)
+        self.assertEqual([p['name'] for p in r['params']], ['block_width', 'block_height'])
+        w, h = r['params']
+        self.assertEqual((w['label'], w['tab'], w['more'], w['value'], w['unit']), ('Block width', 'Parameters', False, 40, 'mm'))
+        self.assertEqual((h['tab'], h['more']), ('More', True))
+        self.assertTrue(customize.wrong(w, 81))
+        self.assertIsNone(customize.wrong(w, 42.5))
+
+    def test_entry_problems(self):
+        self.assertIsNone(fp.entry_problem(self.target))
+        (self.scripts / 'block' / 'block.py').write_text('# old entry\n')
+        self.assertIn("Fusion's Scripts folder", fp.entry_problem(self.target))
+        (self.scripts / 'block' / 'block.py').write_text('# PREVIEW_READY\n')
+        (self.target / 'build.py').write_text('pass\n')
+        self.assertIn('never calls cad_apprentice.preview()', fp.entry_problem(self.target))
+
+    def test_render(self):
+        seen = []
+        self.runner(seen=seen)
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertTrue(r['ok'], r)
+        self.assertEqual([f['part'] for f in r['files']], ['block'])
+        args = seen[0]['args']
+        self.assertEqual((args['mode'], args['values'], args['out']), ('preview', {'block_width': 50}, str(self.out)))
+        self.assertTrue(seen[0]['id'].startswith(fo.PREVIEW))
+        self.assertFalse((self.scripts / 'block' / 'run.lock').exists(), 'the lock was left behind')
+
+    def test_failed_build(self):
+        self.runner(log='Traceback (most recent call last):\n  File x\nValueError: the fillet failed\nSTOPPED: see the error above\n')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertFalse(r['ok'])
+        self.assertIn('the build failed', r['error'])
+        self.assertIn('the fillet failed', r['error'])
+
+    def test_refused_and_errored(self):
+        self.runner(status='refused', log=None)
+        r = fp.render(str(self.target), str(self.out), {})
+        self.assertIn('Fusion did not run it', r['error'])
+        self.runner(status='error', log=None)
+        r = fp.render(str(self.target), str(self.out), {})
+        self.assertIn('ValueError: nope', r['error'])
+
+    def test_values_never_applied(self):
+        self.runner(log='DONE\n')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertIn('preview_check', r['error'])
+
+    def test_fusion_closed(self):
+        with mock.patch.object(fo, 'fusion_up', lambda: False):
+            r = fp.render(str(self.target), str(self.out), {})
+        self.assertIn('Fusion is not open', r['error'])
+
+    def test_preview_waits_for_an_agent_run(self):
+        lock = self.scripts / 'block' / 'run.lock'
+        lock.write_text('%d block-agent' % os.getpid())
+        seen = []
+        self.runner(seen=seen)
+        done = []
+        th = threading.Thread(target=lambda: done.append(fp.render(str(self.target), str(self.out), {'block_width': 50})))
+        th.start()
+        time.sleep(1)
+        self.assertEqual(seen, [], 'the preview went ahead of the agent run')
+        lock.unlink()
+        th.join(10)
+        self.assertTrue(done and done[0]['ok'], done)
+
+    def test_agent_run_waits_for_a_preview(self):
+        d = str(self.scripts / 'block')
+        Path(d, 'run.lock').write_text('%d preview..block-x' % os.getpid())
+        got = []
+        th = threading.Thread(target=lambda: got.append(fo.lock(d, 'block-agent')))
+        th.start()
+        wait_for(lambda: Path(d, 'run.waiting').exists(), 'run.waiting')
+        self.assertIn('block-agent', Path(d, 'run.waiting').read_text())
+        Path(d, 'run.lock').unlink()
+        th.join(10)
+        self.assertEqual(got, [os.path.join(d, 'run.lock')])
+        self.assertFalse(Path(d, 'run.waiting').exists())
+        os.remove(got[0])
+
+    def test_agent_run_stops_on_another_agent_run(self):
+        d = str(self.scripts / 'block')
+        Path(d, 'run.lock').write_text('%d block-other' % os.getpid())
+        with self.assertRaises(SystemExit) as e:
+            fo.lock(d, 'block-agent')
+        self.assertIn('already running', str(e.exception))
+
+    def test_a_run_fusion_still_does_holds_the_design(self):
+        d = str(self.scripts / 'block')
+        (self.run / 'active' / 'block-old.json').write_text(json.dumps({'id': 'block-old', 'args': {'name': 'block'}}))
+        path, other = fo.take(d, 'block-new')
+        self.assertIsNone(path)
+        self.assertEqual(other, 'block-old')
+        self.assertFalse(Path(d, 'run.lock').exists())
+        with mock.patch.object(fo, 'fusion_up', lambda: False):    # left by a Fusion that quit
+            path, other = fo.take(d, 'block-new')
+        self.assertTrue(path)
+        os.remove(path)
+
+    def test_a_stale_lock_is_cleared(self):
+        d = str(self.scripts / 'block')
+        Path(d, 'run.lock').write_text('999999 block-dead')
+        path, other = fo.take(d, 'block-new')
+        self.assertTrue(path)
+        os.remove(path)
+
+    def test_a_started_build_finishes_first(self):
+        # D11: SIGTERM after Fusion took the request: the worker waits for the result, still holding
+        # run.lock, so the next preview doesn't start in the tab while Fusion builds.
+        th = self.runner(delay=1.5)
+        p = subprocess.Popen([sys.executable, '-c', textwrap.dedent('''
+            import sys; sys.path.insert(0, %r)
+            import fusion_outputs as fo, fusion_preview as fp
+            fo.SCRIPTS = fp.fo.SCRIPTS = %r; fo.RUN = %r; fo.fusion_up = lambda: True
+            sys.exit(fp.main(['x', %r, %r, '--values', '{}']))
+        ''') % (str(HERE.parent / 'fusion' / 'tools'), str(self.scripts), str(self.run), str(self.target), str(self.out))])
+        wait_for(lambda: list((self.run / 'active').glob('*.json')), 'Fusion to take the request')
+        t0 = time.time()
+        p.terminate()
+        time.sleep(0.5)
+        self.assertIsNone(p.poll(), 'the worker left while Fusion was still building')
+        self.assertTrue((self.scripts / 'block' / 'run.lock').exists())
+        self.assertEqual(p.wait(10), 143)
+        self.assertGreater(time.time() - t0, 0.9)
+        self.assertFalse((self.scripts / 'block' / 'run.lock').exists())
+        th.join(5)
+
+    def test_hold_gives_up(self):
+        other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        (self.scripts / 'block' / 'run.lock').write_text('%d block-1' % other.pid)
+        t0 = time.time()
+        self.assertIsNone(fp.hold(str(self.scripts / 'block'), 'preview..x', time.time() + 0.3))
+        self.assertLess(time.time() - t0, 3)
+
+    def test_stopped_before_fusion_starts_it(self):
+        # No runner: SIGTERM while queued takes the request back and lets the lock go.
+        p = subprocess.Popen([sys.executable, '-c', textwrap.dedent('''
+            import sys; sys.path.insert(0, %r)
+            import fusion_outputs as fo, fusion_preview as fp
+            fo.SCRIPTS = fp.fo.SCRIPTS = %r; fo.RUN = %r; fo.fusion_up = lambda: True
+            sys.exit(fp.main(['x', %r, %r, '--values', '{}']))
+        ''') % (str(HERE.parent / 'fusion' / 'tools'), str(self.scripts), str(self.run), str(self.target), str(self.out))])
+        wait_for(lambda: list((self.run / 'requests').glob('*.json')), 'the request')
+        p.terminate()
+        self.assertEqual(p.wait(10), 143)
+        self.assertEqual(list((self.run / 'requests').glob('*.json')), [])
+        self.assertFalse((self.scripts / 'block' / 'run.lock').exists())
+        self.assertFalse((self.out / 'result.json').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

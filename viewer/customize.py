@@ -1,0 +1,814 @@
+"""The viewer's Customizer: the design's parameters in a panel, and a preview of the model built with
+the person's values (viewer/README.md, Customize).
+
+serve.py makes one Customizer per project. The page sends the values; one thread renders them with a
+worker, a program that takes the design, an out folder and the values:
+
+  OpenSCAD: openscad/tools/scad_preview.py design.scad   (renders with -D, the file is never changed)
+  Fusion:   fusion/tools/fusion_preview.py <script folder>  (a run in an unsaved tab, through the runner)
+
+  worker TARGET --params                     prints {"params": [...], "built_with": {...}}
+  worker TARGET OUTDIR --values '{json}'     writes OUTDIR/result.json:
+                                             {"ok": true, "files": [{"stl", "part", "color"}], "seconds"}
+                                             or {"ok": false, "error", "busy"?}
+
+The newest values win: a change while a render runs stops the worker (SIGTERM, then SIGKILL after
+3 s) and the next one starts. Previews go to PROJECT/out/preview/<n>/; the last two are kept. The
+saved parts, view.json and the design are never written. The values live in this process only; the
+notes it writes to notes/ (kind "customizer") keep them for the agent.
+"""
+import json, math, os, re, shutil, signal, subprocess, sys, threading, time
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent.parent
+WORKERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_preview.py',
+           'fusion': KIT / 'fusion' / 'tools' / 'fusion_preview.py'}
+NOTE_AFTER = 30          # seconds the values rest after a good render before the note is written
+KILL_AFTER = 3           # seconds from SIGTERM to SIGKILL
+PREVIEW_ID = 'preview..'  # how the viewer's own Fusion runs start their id (fusion_outputs.PREVIEW)
+FUSION_GIVE_UP = 600     # seconds the panel waits for a Fusion preview (rule D22 of the plan)
+PARAMS_TIMEOUT = 60      # seconds to read the parameter list
+BUSY_EVERY = 2           # seconds between looks at a round that holds the design
+MAX_TEXT = 1000          # characters in a text value with no max length of its own
+KEEP = 2                 # preview folders kept
+NAME = re.compile(r'^[A-Za-z_$][A-Za-z0-9_]*$')
+SCRIPT = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
+FUSION_MARK = 'cad_apprentice.preview('
+
+
+class BadValues(Exception):
+    """The values sent can't be used; the message says which and why."""
+
+
+def find(project, view=None):
+    """Which design this project's Customizer renders: {"kind", "target", "design", "built_with"},
+    or {"why"} when there is none. view is view.json's data, if the project has one."""
+    project = Path(project).resolve()
+    c = (view or {}).get('customize')
+    if c is not None:
+        if not isinstance(c, dict):
+            return {'why': 'view.json: "customize" must be an object, such as {"openscad": "design.scad"}'}
+        built = c.get('built_with', {})
+        if not isinstance(built, dict):
+            return {'why': 'view.json: "customize.built_with" must be an object of values'}
+        if isinstance(c.get('openscad'), str):
+            f = inside(project, c['openscad'])
+            if f is None or f.suffix.lower() != '.scad' or not f.is_file():
+                return {'why': 'view.json: "customize.openscad" (%s) is not a .scad file in the project' % c['openscad']}
+            return {'kind': 'openscad', 'target': f, 'design': f.relative_to(project).as_posix(), 'built_with': built}
+        if isinstance(c.get('fusion'), str):
+            name = c['fusion']
+            d = project / 'scripts' / 'fusion' / name
+            if not SCRIPT.match(name) or not (d / 'build.py').is_file():
+                return {'why': 'view.json: "customize.fusion" (%s) has no scripts/fusion/%s/build.py' % (name, name)}
+            return {'kind': 'fusion', 'target': d, 'design': 'scripts/fusion/%s/build.py' % name, 'built_with': None}
+        return {'why': 'view.json: "customize" needs "openscad" or "fusion"'}
+    scads = sorted(f for f in project.glob('*.scad') if f.is_file())
+    fusion = sorted(d.parent for d in project.glob('scripts/fusion/*/build.py')
+                    if SCRIPT.match(d.parent.name) and FUSION_MARK in read(d))
+    if len(scads) + len(fusion) == 1:
+        if scads:
+            return {'kind': 'openscad', 'target': scads[0], 'design': scads[0].name, 'built_with': {}}
+        d = fusion[0]
+        return {'kind': 'fusion', 'target': d, 'design': 'scripts/fusion/%s/build.py' % d.name, 'built_with': None}
+    if scads or fusion:
+        return {'why': 'more than one design here (%s); name one in view.json\'s "customize"'
+                % ', '.join([f.name for f in scads] + [d.name for d in fusion])}
+    return {'why': 'no design to customize: no .scad file and no Fusion script with a preview mode',
+            'none': True}
+
+
+def read(f):
+    try:
+        return f.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        return ''
+
+
+def inside(project, rel):
+    try:
+        f = (project / rel).resolve()
+    except (ValueError, OSError):
+        return None
+    return f if f.is_relative_to(project) else None
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check(params, values):
+    """The values with each one checked against its parameter; raises BadValues naming the first
+    one that's wrong. Only names from the list are taken: OpenSCAD reads a -D name as code."""
+    if not isinstance(values, dict):
+        raise BadValues('expected {"name": value}')
+    by = {p['name']: p for p in params}
+    out = {}
+    for k, v in values.items():
+        p = by.get(k)
+        if p is None:
+            raise BadValues('%s: no such parameter' % k)
+        why = wrong(p, v)
+        if why:
+            raise BadValues('%s: %s' % (p['label'], why))
+        if p['kind'] == 'choice':           # the option's own value: 1.0, not the page's 1
+            v = next(o['value'] for o in p['options'] if same(v, o['value']))
+        out[k] = v
+    return out
+
+
+def wrong(p, v):
+    """Why v can't be p's value, or None. The page shows the same words under the box."""
+    kind = p['kind']
+    if kind == 'number':
+        if not number(v):
+            return 'a number'
+        lo, hi = p.get('low'), p.get('high')
+        if number(lo) and v < lo:
+            return 'at least %s' % show(lo)
+        if number(hi) and v > hi:
+            return 'at most %s' % show(hi)
+        return None
+    if kind == 'bool':
+        return None if isinstance(v, bool) else 'true or false'
+    if kind == 'choice':
+        return None if any(same(v, o['value']) for o in p['options']) else 'one of the choices'
+    if kind in ('text', 'font', 'color'):
+        if not isinstance(v, str):
+            return 'text'
+        most = p.get('maxlength') or MAX_TEXT
+        if len(v) > most:
+            return 'at most %d characters' % most
+        if any(ord(ch) < 32 for ch in v):
+            return 'one line of text'
+        return None
+    if kind == 'vector':
+        n = len(p['value']) if isinstance(p.get('value'), list) else None
+        if not isinstance(v, list) or len(v) != n or not all(number(x) for x in v):
+            return '%s numbers' % n
+        lo, hi = p.get('low'), p.get('high')
+        for x in v:
+            if number(lo) and x < lo:
+                return 'each at least %s' % show(lo)
+            if number(hi) and x > hi:
+                return 'each at most %s' % show(hi)
+        return None
+    return 'this kind of value (%s) is not supported' % kind
+
+
+def same(a, b):
+    """a == b, where 1 and 1.0 match (the page's JSON can't tell them apart) but true and 1 don't."""
+    if number(a) and number(b):
+        return a == b
+    return type(a) is type(b) and a == b
+
+
+def show(x):
+    return ('%d' % x) if float(x).is_integer() else ('%g' % x)
+
+
+def claim(folder, base=None):
+    """A free note name in folder, <date>_<time>[_n], held by a .claim file until done() lets it go:
+    two notes in the same second, from the page and from the Customizer, never share a name."""
+    folder.mkdir(exist_ok=True)
+    base = base or time.strftime('%Y-%m-%d_%H%M%S')
+    name, n = base, 1
+    while True:
+        try:
+            with open(folder / (name + '.claim'), 'x'):
+                pass
+            if not any((folder / (name + ext)).exists() for ext in ('.json', '.png', '.svg')):
+                return name
+            os.remove(folder / (name + '.claim'))
+        except FileExistsError:
+            pass
+        n += 1
+        name = '%s_%d' % (base, n)
+
+
+def finish_note(folder, name, note):
+    """Writes the note's JSON last, under another name and then renamed, so whoever sees it
+    (--next-note) sees it whole; then lets the name's claim go. Returns the JSON's path."""
+    part = folder / (name + '.json.part')
+    try:
+        part.write_text(json.dumps(note, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        os.replace(part, folder / (name + '.json'))
+    finally:
+        try:
+            os.remove(folder / (name + '.claim'))
+        except OSError:
+            pass
+    return folder / (name + '.json')
+
+
+def write_note(project, note):
+    """A note with no picture (the Customizer's), as notes/<time>.json; returns its path."""
+    folder = project / 'notes'
+    return finish_note(folder, claim(folder), note)
+
+
+def fusion_scripts():
+    # Fusion's Scripts folder, where each script's run.lock is (fusion/tools/fusion_outputs.py).
+    return Path.home() / 'Library' / 'Application Support' / 'Autodesk' / 'Autodesk Fusion 360' / 'API' / 'Scripts'
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+class Customizer:
+    def __init__(self, project, view_reader, workers=None, python=sys.executable):
+        self.project = Path(project).resolve()
+        self.view_reader = view_reader      # () -> view.json's data or None; serve.py's reader
+        self.workers = workers or WORKERS
+        self.python = python
+        self.cv = threading.Condition()
+        self.cache = {}            # (kind, target, stamp) -> the worker's --params answer
+        self.stamp = None          # the last design stamp seen
+        self.want = None           # the person's values that differ from the built ones, None until the
+                                   # first change; the rest follow the design, so a new default shows (D17)
+        self.asked = 0             # goes up with each change the page sends
+        self.handled = 0           # the last change the thread finished with
+        self.state = 'idle'        # idle, rendering, stopping, busy
+        self.busy_why = ''
+        self.started = None
+        self.proc = None
+        self.cancel = 0            # the last change a Cancel stopped: that one and the ones before it
+        self.closer = None         # the worker closing the Fusion preview tab, while it runs
+        self.params_lock = threading.Lock()
+        self.seq = 0               # goes up whenever what the scene shows, or the status, changes
+        self.shown = None          # the values the preview files on screen were built with
+        self.files = None          # those files: [{"stl": absolute path, "part", "color"}]
+        self.last = None           # the last render's outcome: {ok, error, seconds, cancelled}
+        self.noted = None          # the values of the last values note
+        self.note_due = None       # (time, values) for the next values note
+        self.errors_noted = set()
+        self.closed = False
+        self.thread = None
+        self.n = self.first_folder()
+
+    # ---- what the page reads
+
+    def design(self):
+        """find() for this project, with its parameters: adds "params" and "baseline", or "why"."""
+        try:
+            view = self.view_reader()
+        except Exception:          # a broken view.json: the scene says why; the panel still tries
+            view = None
+        d = find(self.project, view)
+        if 'why' in d:
+            return d
+        try:
+            answer = self.params(d)
+        except RuntimeError as e:
+            return {**d, 'why': str(e)}
+        params = answer.get('params') or []
+        if not params:
+            return {**d, 'why': answer.get('error') or 'the design has no parameters for the Customizer'}
+        built = d['built_with'] if d['built_with'] is not None else answer.get('built_with') or {}
+        base = {p['name']: p['value'] for p in params}
+        base.update({k: v for k, v in built.items() if k in base})
+        return {**d, 'params': params, 'baseline': base}
+
+    def params(self, d):
+        """The worker's --params answer, read again only when the design file changes."""
+        f = d['target'] / 'build.py' if d['kind'] == 'fusion' else d['target']
+        stamps = []
+        for g in [f] + ([self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []):
+            try:
+                st = g.stat()
+                stamps.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                stamps.append(None)
+        key = (d['kind'], str(d['target']), tuple(stamps))
+        if key in self.cache:
+            return self.answer(self.cache[key])
+        with self.cv:
+            # The design changed while the panel was open (D17): render the person's values again on
+            # the new design; values back to the new built ones show the saved parts. Once per change,
+            # though the page and the render thread both ask.
+            if self.stamp is not None and self.stamp != key and self.want is not None:
+                self.asked += 1
+                self.note_due = None
+                self.start()
+                self.cv.notify_all()
+            self.stamp = key
+        # One read at a time, and a failed read is kept like a good one, so a broken design file
+        # doesn't start a worker on every look from every page.
+        with self.params_lock:
+            if key not in self.cache:
+                self.cache = {key: self.read_params(d)}
+            return self.answer(self.cache[key])
+
+    @staticmethod
+    def answer(a):
+        if isinstance(a, RuntimeError):
+            raise a
+        return a
+
+    def read_params(self, d):
+        """The worker's --params answer, or the RuntimeError that says why there is none."""
+        try:
+            p = subprocess.run([self.python, str(self.workers[d['kind']]), str(d['target']), '--params'],
+                               capture_output=True, text=True, timeout=PARAMS_TIMEOUT, cwd=str(self.project))
+        except subprocess.TimeoutExpired:
+            return RuntimeError('reading the parameters took over %d s' % PARAMS_TIMEOUT)
+        except OSError as e:
+            return RuntimeError("couldn't start the worker: %s" % e)
+        try:
+            answer = json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            err = (p.stderr.strip().splitlines() or ['no answer'])[-1]
+            return RuntimeError("couldn't read the parameters: %s" % err)
+        if not isinstance(answer, dict):
+            return RuntimeError("couldn't read the parameters: not an object")
+        return answer
+
+    def status(self):
+        """What /customize.json answers: the panel's whole state."""
+        d = self.design()
+        with self.cv:
+            base = d.get('baseline')
+            values = self.current(base)
+            out = {'available': 'why' not in d, 'why': d.get('why'), 'none': d.get('none', False),
+                   'kind': d.get('kind'),
+                   'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
+                   'values': values, 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
+                   'elapsed': round(time.time() - self.started, 1) if self.started else None,
+                   'last': self.last, 'shown': self.shown if self.files is not None else base,
+                   'previewing': self.files is not None}
+            # Values changed since the model on screen was built (D8).
+            out['stale'] = values is not None and out['shown'] is not None and values != out['shown']
+            return out
+
+    def current(self, base):
+        """The values the panel shows: the person's, kept for the names that still exist; the rest
+        from the baseline."""
+        if base is None:
+            return None
+        return self.current_from(self.want or {}, base)
+
+    @staticmethod
+    def current_from(want, base):
+        return {k: want.get(k, v) for k, v in base.items()}
+
+    def shown_values(self):
+        """The values of the model on screen, for a picture note (D18), or None when the saved parts show."""
+        with self.cv:
+            return dict(self.shown) if self.files is not None else None
+
+    # ---- what the page sends
+
+    def set_values(self, values):
+        """Takes the person's values (all of them, or only the changed ones) and starts a render."""
+        d = self.design()
+        if 'why' in d:
+            raise BadValues(d['why'])
+        new = check(d['params'], values)
+        with self.cv:
+            merged = self.current(d['baseline'])
+            merged.update(new)
+            self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
+            self.asked += 1
+            self.note_due = None       # the note waits for these values to rest
+            self.start()
+            self.cv.notify_all()
+        return self.status()
+
+    def stop_render(self):
+        """Cancel: stops the render running now; the panel keeps its values, marked not updated."""
+        with self.cv:
+            # Whatever the state: a change not started yet is stopped too.
+            if self.asked != self.handled or self.state in ('rendering', 'busy', 'stopping'):
+                self.cancel = self.asked
+                self.cv.notify_all()
+        return self.status()
+
+    def tell(self):
+        """Tell my agent: the values note, now."""
+        d = self.design()
+        if 'why' in d:
+            raise BadValues(d['why'])
+        with self.cv:
+            values = self.current(d['baseline'])
+            self.note_due = None
+        f = self.values_note(d, values, asked=True)
+        return f
+
+    # ---- the render thread
+
+    def start(self):
+        if self.thread is None or not self.thread.is_alive():
+            self.thread = threading.Thread(target=self.loop, daemon=True, name='customizer')
+            self.thread.start()
+
+    def close(self):
+        """The server is stopping: end any worker, so none is left running."""
+        with self.cv:
+            self.closed = True
+            self.cv.notify_all()
+            proc = self.proc
+            shown = self.files is not None
+            closer, self.closer = self.closer, None
+        for p in (proc, closer):
+            if p:
+                self.kill(p)
+        # A Fusion preview tab left open would sit unsaved in Fusion after the viewer is gone.
+        if shown or proc:
+            try:
+                view = self.view_reader()
+            except Exception:
+                view = None
+            d = find(self.project, view)
+            if d.get('kind') == 'fusion':
+                self.close_fusion_tab(d)
+
+    def loop(self):
+        while True:
+            with self.cv:
+                while self.asked == self.handled and not self.closed:
+                    due = self.note_due
+                    if due and time.time() >= due[0]:
+                        break
+                    self.cv.wait(max(0.05, due[0] - time.time()) if due else None)
+                if self.closed:
+                    return
+                if self.asked == self.handled:
+                    due, self.note_due = self.note_due, None
+                    values = None
+                else:
+                    due = None
+                    n, values = self.asked, dict(self.want)
+            if due:
+                d = self.design()
+                if 'why' not in d:
+                    self.values_note(d, due[1])
+                continue
+            try:
+                self.handle(n, values)
+            except Exception as e:     # never let the thread die: the panel would wait forever
+                with self.cv:
+                    self.last = {'ok': False, 'error': 'the Customizer failed: %s: %s' % (type(e).__name__, e)}
+                    self.state, self.started = 'idle', None
+                    self.handled = max(self.handled, n)
+                    self.seq += 1
+
+    def newer(self, n):
+        return self.asked != n or self.closed or self.cancel >= n
+
+    def handle(self, n, values):
+        d = self.design()
+        if 'why' in d:
+            with self.cv:
+                self.last = {'ok': False, 'error': d['why']}
+                self.handled, self.seq = n, self.seq + 1
+            return
+        # Every name the design has now, and no other: a parameter renamed or removed since the
+        # person set it is dropped, a new one gets its built value.
+        values = self.current_from(values, d['baseline'])
+        try:
+            values = {**values, **check(d['params'], values)}
+        except BadValues as e:
+            # A range or a list of choices changed under a value the person set.
+            with self.cv:
+                self.last = {'ok': False, 'error': 'the design changed: %s' % e}
+                self.state, self.started, self.handled = 'idle', None, n
+                self.seq += 1
+            return
+        with self.cv:
+            if self.asked == n:          # forget names the design no longer has
+                self.want = {k: v for k, v in values.items() if v != d['baseline'][k]}
+        if values == d['baseline']:
+            # All back to the built values: the saved parts again, no render (D7).
+            with self.cv:
+                had = self.files is not None
+                self.files = self.shown = None
+                self.last = None
+                self.handled, self.seq = n, self.seq + 1
+                self.note_due = (time.time() + NOTE_AFTER, values) if self.noted not in (None, values) else None
+            if had and d['kind'] == 'fusion':
+                self.close_fusion_tab(d)
+            return
+        # Wait for the agent's own round to end: the two would fight over the design.
+        while True:
+            why = self.busy(d)
+            with self.cv:
+                if self.newer(n):
+                    return self.give_up(n)
+                if not why:
+                    break
+                if self.state != 'busy' or self.busy_why != why:
+                    self.state, self.busy_why = 'busy', why
+                    self.started = self.started or time.time()
+                    self.seq += 1
+                self.cv.wait(BUSY_EVERY)
+        out = self.folder()
+        cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
+               '--values', json.dumps(values)]
+        with self.cv:
+            closer, self.closer = self.closer, None
+        if closer and closer.poll() is None:
+            self.kill(closer)              # a tab close still waiting would close this new preview
+        with self.cv:
+            if self.newer(n):              # closed, cancelled or changed while the folder was made
+                self.give_up(n)
+                gone = True
+            else:
+                gone = False
+        if gone:
+            shutil.rmtree(out, ignore_errors=True)
+            return
+        with self.cv:
+            self.state, self.busy_why, self.started = 'rendering', '', time.time()
+            self.seq += 1
+            try:
+                self.proc = subprocess.Popen(cmd, cwd=str(self.project), stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                             start_new_session=True)
+            except OSError as e:
+                self.proc = None
+                self.last = {'ok': False, 'error': "couldn't start the worker: %s" % e}
+                self.state, self.started, self.handled = 'idle', None, n
+                self.seq += 1
+                return
+            proc = self.proc
+        give_up = time.time() + (FUSION_GIVE_UP if d['kind'] == 'fusion' else 10 ** 9)
+        err = []
+        reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+        reader.start()
+        stopped = None
+        while proc.poll() is None:
+            with self.cv:
+                if self.newer(n):
+                    stopped = 'newer' if self.asked != n else 'cancelled'
+                    self.state = 'stopping'
+                    # Fusion can't stop a build halfway: one it started finishes first (D11).
+                    patient = d['kind'] == 'fusion' and not self.closed
+                    self.busy_why = 'finishing the last Fusion run first' if patient else ''
+                    self.seq += 1
+                elif time.time() > give_up:
+                    stopped, patient = 'slow', False
+                else:
+                    self.cv.wait(0.1)
+                    continue
+            self.kill(proc, max(0, give_up - time.time()) if patient else KILL_AFTER)
+            break
+        reader.join(1)
+        if not reader.is_alive():
+            proc.stderr.close()
+        trash = []                     # folders to delete once the lock is let go
+        try:
+            with self.cv:
+                error = self.finish(n, d, values, out, proc, stopped, err, trash)
+        finally:
+            for f in trash:
+                shutil.rmtree(f, ignore_errors=True)
+        if error and error not in self.errors_noted:
+            self.errors_noted.add(error)
+            self.error_note(d, values, error)
+
+    def finish(self, n, d, values, out, proc, stopped, err, trash):
+        # Under the lock: the worker ended; what the panel and the scene show now. Returns an error to note.
+        self.proc = None
+        self.busy_why = ''
+        if stopped == 'newer' or self.closed:
+            self.state, self.started = 'idle', None
+            self.seq += 1
+            trash.append(out)
+            return None                # the loop takes the newer values next
+        if stopped == 'cancelled':
+            self.last = {'ok': False, 'cancelled': True,
+                         'error': 'stopped; the model on screen is from the last values that rendered'}
+            self.state, self.started, self.handled = 'idle', None, n
+            self.seq += 1
+            trash.append(out)
+            return None
+        if stopped == 'slow':
+            r = {'ok': False, 'error': 'Fusion has not finished after %d minutes, so the viewer stopped '
+                 'waiting. Fusion may still be busy with it.' % (FUSION_GIVE_UP // 60)}
+        else:
+            r = self.result(out, proc.returncode, b''.join(x or b'' for x in err))
+        seconds = round(time.time() - self.started, 1)
+        self.state, self.started, self.handled = 'idle', None, n
+        if r.get('ok'):
+            files = self.check_files(r.get('files'), out)
+            if files is None:
+                r = {'ok': False, 'error': 'the worker named files outside its folder'}
+        if r.get('ok'):
+            self.files, self.shown = files, dict(values)
+            self.last = {'ok': True, 'seconds': r.get('seconds', seconds)}
+            self.note_due = (time.time() + NOTE_AFTER, dict(values)) if values != self.noted else None
+            trash.extend(self.old_folders(out))
+        else:
+            self.last = {'ok': False, 'error': str(r.get('error') or 'the render failed'), 'seconds': seconds}
+            if r.get('busy'):
+                self.last['busy'] = True
+            trash.append(out)
+        self.seq += 1
+        self.cv.notify_all()
+        return None if r.get('ok') or r.get('busy') else self.last['error']
+
+    def give_up(self, n):
+        # Called under the lock: a newer change or a cancel came while waiting for the agent's round.
+        if self.cancel >= n:
+            self.last = {'ok': False, 'cancelled': True, 'error': 'stopped before it started'}
+            self.handled = n
+        self.state, self.busy_why, self.started = 'idle', '', None
+        self.seq += 1
+
+    def busy(self, d):
+        """Why a preview must wait now, or ''. OpenSCAD: the agent's round writes out/running. Fusion:
+        the agent's run holds run.lock, or waits for it (run.waiting)."""
+        if d['kind'] == 'openscad':
+            f = d['target'].parent / 'out' / 'running'
+            try:
+                pid = int(f.read_text().split()[0])
+            except (OSError, ValueError, IndexError):
+                return ''
+            return "the agent's OpenSCAD round is running; the preview starts when it ends" if alive(pid) else ''
+        # Fusion: the worker waits for run.lock itself; this only tells the panel why it waits.
+        d_run = fusion_scripts() / d['target'].name
+        for f, what in (('run.lock', "the agent is building the design in Fusion"),
+                        ('run.waiting', "the agent's Fusion build is about to start")):
+            try:
+                text = (d_run / f).read_text().split()
+                pid, rid = int(text[0]), (text[1] if len(text) > 1 else '')
+            except (OSError, ValueError, IndexError):
+                continue
+            if alive(pid) and not rid.startswith(PREVIEW_ID):
+                return '%s; the preview starts when it ends' % what
+        return ''
+
+    def result(self, out, code, err):
+        try:
+            r = json.loads((out / 'result.json').read_text(encoding='utf-8'))
+            if isinstance(r, dict):
+                return r
+        except (OSError, ValueError):
+            pass
+        lines = err.decode('utf-8', 'replace').strip().splitlines()
+        return {'ok': False, 'error': 'the worker stopped (exit %s) without a result%s'
+                % (code, ': ' + lines[-1] if lines else '')}
+
+    def check_files(self, files, out):
+        if not isinstance(files, list) or not files:
+            return None
+        good = []
+        for f in files:
+            if not isinstance(f, dict) or not isinstance(f.get('stl'), str):
+                return None
+            p = inside(self.project, f['stl'])
+            if p is None or not p.is_relative_to(out.resolve()) or not p.is_file():
+                return None
+            good.append({'stl': str(p), 'part': str(f.get('part') or p.stem),
+                         'color': f.get('color') if isinstance(f.get('color'), str) else None})
+        return good
+
+    def kill(self, proc, patience=KILL_AFTER):
+        """SIGTERM, then SIGKILL after `patience` s, to the worker and anything it started in its group."""
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                try:
+                    proc.send_signal(sig)
+                except ProcessLookupError:
+                    return
+            try:
+                proc.wait(patience if sig == signal.SIGTERM else KILL_AFTER)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+
+    def close_fusion_tab(self, d):
+        """Values back to the built ones: the preview tab in Fusion closes (D12). Best effort."""
+        try:
+            p = subprocess.Popen([self.python, str(self.workers['fusion']), str(d['target']), '--close'],
+                                 cwd=str(self.project), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            return
+        threading.Thread(target=p.wait, daemon=True).start()     # reaped when it ends
+        with self.cv:
+            if self.closed:
+                return                 # the server is going: this one is left to finish on its own
+            old, self.closer = self.closer, p
+        if old and old.poll() is None:
+            self.kill(old)
+
+    # ---- preview folders
+
+    def first_folder(self):
+        top = self.project / 'out' / 'preview'
+        ns = [int(p.name) for p in top.glob('*') if p.name.isdigit()] if top.is_dir() else []
+        return max(ns, default=0)
+
+    def folder(self):
+        self.n += 1
+        f = self.project / 'out' / 'preview' / str(self.n)
+        shutil.rmtree(f, ignore_errors=True)
+        f.mkdir(parents=True)
+        return f
+
+    def old_folders(self, keep):
+        """The preview folders past the newest KEEP (`keep` among them), to delete."""
+        top = self.project / 'out' / 'preview'
+        old = sorted((p for p in top.glob('*') if p.name.isdigit() and p != keep), key=lambda p: int(p.name))
+        return old[:max(0, len(old) - (KEEP - 1))]
+
+    # ---- the scene
+
+    def swap(self, data):
+        """view.json's tree with the preview files in place of the saved parts (D7): each part whose
+        file has the name of a preview file gets that file; a part with none is dropped; a preview
+        file no part names is added at the end. Called by scene(); changes data in place."""
+        with self.cv:
+            files = list(self.files) if self.files is not None else None
+        if files is None:
+            return data
+        by = {Path(f['stl']).name: f for f in files}
+        used = set()
+
+        def walk(parts):
+            kept = []
+            for p in parts:
+                if 'children' in p:
+                    p['children'] = walk(p['children'])
+                    if p['children']:
+                        kept.append(p)
+                    continue
+                name = Path(p.get('stl') or p.get('step') or '').name
+                f = by.get(name) or by.get(Path(name).stem + '.stl')
+                if f is None:
+                    continue
+                used.add(Path(f['stl']).name)
+                p.pop('step', None)
+                kept.append(self.point(p, f))
+            return kept
+
+        data['parts'] = walk(data.get('parts') or [])
+        for name, f in by.items():
+            if name not in used:
+                data['parts'].append(self.point({'name': f['part'] + (' (%s)' % f['color'] if f['color'] else '')}, f))
+        data['preview'] = True
+        return data
+
+    def point(self, part, f):
+        # The part now shows the preview file: its path, and a version and size from that file, so
+        # the page loads it again (parts.js reloads a part whose "v" changes).
+        part['stl'] = Path(f['stl']).relative_to(self.project).as_posix()
+        part['preview'] = True
+        try:
+            st = os.stat(f['stl'])
+            part['v'], part['size'] = '%d-%d' % (st.st_mtime_ns, st.st_size), st.st_size
+        except OSError:
+            part.pop('v', None)
+            part.pop('size', None)
+        return part
+
+    # ---- notes
+
+    def changed(self, d, values):
+        return {k: v for k, v in values.items() if d['baseline'].get(k) != v}
+
+    def values_note(self, d, values, asked=False):
+        changed = self.changed(d, values)
+        note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'],
+                'values': changed, 'all_values': values,
+                'rendered': self.shown_values() == values,
+                'asked': asked,
+                'text': ('The person asked to tell you these values. ' if asked else
+                         'The person set these values in the viewer\'s Customizer and left them for %d s. '
+                         % NOTE_AFTER) +
+                ('All values are back to the built ones.' if not changed else
+                 'Changed from the built ones: %s.' % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())),
+                'what_to_do': 'See the skill, Show the design in the viewer: offer once to save them as the '
+                              "design's defaults; take later notes quietly until the person speaks."}
+        try:
+            f = write_note(self.project, note)
+        except OSError as e:
+            print('customizer note not written: %s' % e, flush=True)
+            return None
+        with self.cv:
+            self.noted = dict(values)
+        print('note saved: %s' % f, flush=True)
+        return f
+
+    def error_note(self, d, values, error):
+        note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'], 'error': error,
+                'values': self.changed(d, values), 'all_values': values,
+                'text': 'A preview in the viewer\'s Customizer failed with these values: %s' % error,
+                'what_to_do': 'Look at whether the design should handle these values (a range too wide, a '
+                              'missing check) and tell the person what you found; change nothing unasked.'}
+        try:
+            f = write_note(self.project, note)
+        except OSError as e:
+            print('customizer note not written: %s' % e, flush=True)
+            return
+        print('note saved: %s' % f, flush=True)

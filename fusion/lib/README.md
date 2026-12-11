@@ -404,6 +404,33 @@ done was saved.
 | `the log does not end in DONE` | the script ended without finishing | read the log's last lines |
 | `<NAME>.log` holds only a traceback | the entry file couldn't run `build.py` | a syntax error, or the entry file's `CODE` path is wrong |
 
+## The viewer's Customizer
+
+The viewer's Customizer lets the person move the favorites and see the model change
+([viewer/README.md](../../viewer/README.md), Customize). It runs the design's script in `preview`
+mode through [fusion_preview.py](../tools/fusion_preview.py). The template's `Entry.py` and
+`build.py` have this mode; an older script gets it by copying their `preview` parts in.
+
+- **`cad_apprentice.preview(VALUES)`**, before `describe()`: from then on `b.param(name, ...)` uses
+  the person's number for that parameter, in its own unit, in place of the script's value. The range
+  is still checked against the script's own value.
+- **`cad_apprentice.preview_tab(app, log, NAME, CODE)`** gives the tab to build in, and the person's
+  tab to bring back. A preview tab of this script is reused while the script's `.py` files are the
+  same, so a second preview only redoes what the values changed. Code that changed since gets a new
+  tab, and the old one closes unsaved.
+- **`cad_apprentice.preview_check(log)`**, after `describe()`: stops the run when a value was never
+  used (the model would not show it), and logs `PREVIEW applied: width=60 mm, ...`.
+- **`cad_apprentice.preview_back(back)`** brings the person's tab to the front again, pass or fail.
+- **`cad_apprentice.close_previews(app, NAME)`** closes this script's preview tabs, unsaved. The
+  entry file calls it for `preview_close`, when the viewer's values are back at the built ones or
+  the viewer stops.
+- **`b.write_params(folder)`**, in every normal build, writes `params.json`: each plain-value
+  parameter with a range, as the design has it now (a value changed by hand counts), favorites
+  first. `collect` copies it next to the STLs; the Customizer reads its controls from there.
+
+A preview never saves, takes no pictures, and writes only the STLs. A failed preview closes its
+half-built tab.
+
 ## Faster iterations
 
 Most of an iteration's time goes to waiting for a click, for a rerun after a typo, or for a step that

@@ -425,6 +425,15 @@ TEST-4–5 in [rules/testing.md](../rules/testing.md).
      `python3 <kit>/fusion/tools/fusion_outputs.py collect NAME <project>`. It lists files this run
      didn't make (a dropped part's STL and pictures); add `--prune` to delete them.
 
+- FUSION-55. **Keep the script ready for the viewer's Customizer.** The person can move the favorites
+  in the viewer and see the model change: the viewer runs the script in `preview` mode, in an unsaved
+  tab it reuses, and brings the person's tab back after each one. A new design from the template has
+  it. An older script needs the template's `preview` parts in its entry file and `build.py`, and one
+  normal round, which writes `params.json`; `collect` copies it to the project
+  ([lib/README.md § The viewer's Customizer](lib/README.md#the-viewers-customizer)). A preview waits
+  while your run holds the design, and your `run` waits up to 12 minutes for a preview. Never save,
+  edit or close the preview tab by hand.
+
 ## Gallery pictures
 
 - FUSION-36. **When the person asks for good pictures of a finished model, follow the

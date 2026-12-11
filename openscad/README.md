@@ -157,6 +157,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_parts.py design.scad OUTDIR [-D name=value]` | Parts and colors to STL, with the checks and the 3MF command |
 | `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ... --name close_x] [--part P] [--size 1600x1200] [--timeout S] [-D name=value]` | Pictures, or a close-up from a camera point. Final pictures come from the round's `out/scene.scad` (its STLs, in color); a quick try before a round can shoot the design itself. `--part` and `-D` work only on the design: `scene.scad` holds the round's meshes as they are |
 | `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes `check`, `check:...` or `night` |
+| `scad_preview.py design.scad --params` and `scad_preview.py design.scad OUTDIR --values JSON` | The viewer's Customizer runs it: the parameters as its controls, then each part built with the person's values (viewer/README.md, Customize). You rarely run it yourself |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL, and whether it stays whole as binary STL |

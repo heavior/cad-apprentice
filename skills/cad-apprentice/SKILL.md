@@ -152,6 +152,18 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   `--next-note` again. If it exits with code 1 and "no new note" (an hour went by, `--wait` changes
   it), start it again too. Don't tell the person to tell you about the note. An agent that isn't
   woken by a finished shell runs `--next-note` in the foreground when the person says they are done.
+- **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
+  viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
+  from the built ones.
+  - The first one in a stretch: say in one line what they changed, and offer once to save these as
+    the design's defaults. Save them only on their yes: change the values in the script (OpenSCAD:
+    the variables; Fusion: `PARAMS`), run a round, and put the decision in `decisions.md`. Take later
+    customizer notes quietly, without asking again, until the person speaks.
+  - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
+  - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
+    the design lacks) and tell the person what you found. Change nothing unasked.
+  - A Fusion design shows the panel only once a round wrote `stl/params.json`. An older Fusion
+    script needs the preview mode first (rule FUSION-55).
 - **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
   (rule BASIC-9), like one said in chat.
 - **When the server stops** (it prints "stopped" after an hour with no page open), stop the

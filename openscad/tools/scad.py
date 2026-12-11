@@ -57,6 +57,25 @@ def wrapper_python():
     return _WRAPPER[0]
 
 
+# The process groups call() is waiting on, so stop_all() can end them. A worker that is told to stop
+# (the viewer's Customizer cancels a render) calls it; then call() starts nothing new.
+_LIVE = set()
+_live_lock = threading.Lock()
+_STOPPED = []
+
+
+def stop_all():
+    """Kill every OpenSCAD this process is running, and refuse to start more."""
+    with _live_lock:
+        _STOPPED.append(True)
+        groups = list(_LIVE)
+    for pid in groups:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def call(args, timeout=None, cwd=None):
     """Run OpenSCAD (args[0] is binary()) and capture what it prints, like subprocess.run.
 
@@ -67,8 +86,12 @@ def call(args, timeout=None, cwd=None):
     """
     wrapped = sys.platform == 'darwin' and os.path.exists(NOCRASH) and wrapper_python()
     full = [wrapper_python(), '-I', NOCRASH] + list(args) if wrapped else list(args)
-    p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
-                         start_new_session=True)
+    with _live_lock:
+        if _STOPPED:
+            raise RuntimeError('stopped')
+        p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
+                             start_new_session=True)
+        _LIVE.add(p.pid)
     try:
         out, err = p.communicate(timeout=timeout)
     except BaseException as e:
@@ -80,6 +103,9 @@ def call(args, timeout=None, cwd=None):
         if isinstance(e, subprocess.TimeoutExpired):
             raise subprocess.TimeoutExpired(args, timeout, output=out, stderr=err) from None
         raise
+    finally:
+        with _live_lock:
+            _LIVE.discard(p.pid)
     code = p.returncode
     if wrapped and code > 128 and 'nocrash: ' in (err or ''):
         code = 128 - code

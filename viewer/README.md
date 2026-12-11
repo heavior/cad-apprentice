@@ -17,7 +17,8 @@ python3 viewer/serve.py PROJECT_DIR
 It prints the address (`http://127.0.0.1:8770/`, or the next free port). Open it in the browser,
 or in the agent app's panel (below).
 The server listens on this computer only. In the project it reads only `view.json`, `.stl`,
-`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`. It stops after an hour
+`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`
+and, for the Customizer's previews, `PROJECT_DIR/out/preview/`. It stops after an hour
 with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
 three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), so
 the page loads nothing from the internet and works offline. So does the STEP reader (below). When
@@ -97,6 +98,65 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
     says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
     saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
     something is drawn or cropped.
+
+## Customize: change the parameters and see the model
+
+When the project has a design the viewer can build, a **Customize** panel shows its parameters,
+like MakerWorld's and Thingiverse's Customizer. The person changes a value; the model on screen is
+built again with it. The design file, the saved STLs and `view.json` never change: a preview is
+built into `out/preview/` and shown in place of the saved parts until the values are back to the
+built ones.
+
+- **Which design.** One `.scad` file in the project folder, or one Fusion script in
+  `scripts/fusion/NAME/` whose `build.py` has the preview mode (below). With more than one, name it
+  in `view.json`: `"customize": {"openscad": "box.scad"}` or `"customize": {"fusion": "box"}`.
+  `"built_with"` there lists values the saved STLs were built with, when they differ from the file's.
+  No design: no panel.
+- **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; it folds to a
+  button with its state on it. Narrower, a sheet over the bottom of the view that folds to its head.
+- **The values.** OpenSCAD: the Customizer's tabs, as OpenSCAD reads them; then the Hidden values
+  that have a range, in a last tab, **More (hidden on MakerWorld)**, folded at the start. Fusion:
+  the favorites in **Parameters**, the rest in **More**. Each value gets its control: a slider with a
+  box for a number with a range, a box with − and + for one without, a list for choices, a switch
+  for a yes/no or true/false, a text box, a hex box with a color swatch that opens the system's
+  picker, a box per number for a vector. The help under each is the design's own comment, and a
+  dot beside the name marks a value that isn't the built one.
+- **When it builds.** 200 ms after a slider, list or switch stops moving; 700 ms after typing stops,
+  or at once on Enter or leaving the box. A change while a build runs stops it and starts the new
+  one: the newest values always win. Esc or **Cancel** stops a build. With **Update live** off
+  (the choice is kept in the browser), nothing builds until **Update** or Enter in a box.
+- **Wrong values.** A value out of its range, or a box that isn't a number, turns red with what it
+  must be. Nothing is changed for the person and nothing builds until it's fixed.
+- **Back.** ↺ beside a changed value puts it back; **Reset all** puts all of them back. Values back
+  at the built ones show the saved parts again, with no build.
+- **The state** is a chip in the head: **Built values**, **Not updated yet**, **Rendering… 4 s** (with
+  a bar), **Waiting** (the agent's own round holds the design; it starts when that ends),
+  **Preview** (your values, how many changed, how long it took), **Error** (the message under it,
+  and the model stays at the last values that built) or **Stopped**. Stopping a Fusion build says
+  "Finishing the last Fusion run first": Fusion can't stop mid-build, so the next one waits for it.
+- **While commenting,** the values are locked. A note saved over a preview says so and lists the
+  values (`customizer_values` in its `.json`).
+- **The agent hears of it.** 30 s after a preview builds and the values rest, the viewer writes a
+  note of kind `customizer` with the changed values to `notes/`; **Tell my agent** writes it at once.
+  A failed build writes one with the error. The agent gets them from `--next-note` like any note
+  (skill, "Show the design in the viewer").
+
+**OpenSCAD** builds with `openscad/tools/scad_preview.py`: each part and color as in a round, with the
+values given as `-D`, up to 2 minutes per part, several parts at a time.
+
+**Fusion** builds with `fusion/tools/fusion_preview.py`, through the runner add-in (Fusion must be
+open). The first preview opens a new unsaved tab; later ones build in that same tab and change only
+what the values changed. The person's own tab comes back to the front after each. The tab is never
+saved, and it closes when the values go back to the built ones or the viewer stops. The parameters
+come from `stl/params.json`, which `collect` copies after a normal round, so a design needs one round
+before the panel shows. A preview and the agent's own run never build the same design at once: the
+one that comes second waits (the agent's run up to 12 minutes, then it stops and says why). The
+viewer stops waiting on a Fusion preview after 10 minutes.
+
+A Fusion script made before this version has no preview mode: copy `fusion/template/Entry.py`'s
+new lines into its entry file (`PREVIEW_READY` marks them), copy that file to Fusion's Scripts
+folder again, and add the template `build.py`'s `MODE == 'preview'` lines. The panel says which part
+is missing.
 
 ## What the agent writes: view.json
 
@@ -258,6 +318,8 @@ last 300 moves the library asked for.
 | File | What it does |
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes |
+| `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
+| `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The 3D mouse tests skip when its library isn't there |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |

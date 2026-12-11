@@ -391,5 +391,87 @@ class Doc(Folder):
         self.assertTrue(any('stale' in x for x in project_doc.check(p)))
 
 
+
+
+class Preview(Folder):
+    # scad_preview.py, the viewer's Customizer worker: what it reads as parameters, and one render.
+    TOP = '''/* [Size] */
+// Width of the box
+width = 20; // [10:5:40]
+// Lid style
+lid = "flat"; // [flat:Flat lid, dome:Domed lid]
+// Add a hole
+hole = "yes"; // [yes, no]
+// Round the corners
+round = true;
+// Name on the lid
+label = "box"; // 12
+// Body color
+body = "#ff0000"; // color
+// Size of the foot
+foot = [4, 4]; // [1:10]
+'''
+    EXTRA = ('''wall = 1.6; // range 0.8:0.4:3  the side wall's thickness (mm)
+// A note about the design, not a caption.
+lip = 0.5; // range 0.2:0.1:1
+no_range = 3;
+''')
+
+    def params(self):
+        import scad_preview
+        p = self.write('d.scad', design(self.TOP, 'in_part("box") paint("white") cube([width, 10, 10]);',
+                                        hidden_extra=self.EXTRA))
+        return p, {q['name']: q for q in scad_preview.params(p)}
+
+    @needs_openscad
+    def test_kinds_tabs_and_more(self):
+        _, by_name = self.params()
+        self.assertEqual(by_name['width']['kind'], 'number')
+        self.assertEqual((by_name['width']['low'], by_name['width']['high'], by_name['width']['step']), (10, 40, 5))
+        self.assertEqual(by_name['width']['value'], 20)
+        self.assertIsInstance(by_name['width']['value'], int, 'a whole number stays whole')
+        self.assertEqual(by_name['width']['help'], 'Width of the box')
+        self.assertEqual(by_name['width']['tab'], 'Size')
+        self.assertEqual(by_name['lid']['kind'], 'choice')
+        self.assertEqual(by_name['lid']['options'], [{'value': 'flat', 'label': 'Flat lid'},
+                                                     {'value': 'dome', 'label': 'Domed lid'}])
+        self.assertTrue(by_name['hole'].get('switch'), 'a [yes, no] choice shows as a switch')
+        self.assertEqual(by_name['round']['kind'], 'bool')
+        self.assertEqual(by_name['label']['kind'], 'text')
+        self.assertEqual(by_name['label']['maxlength'], 12)
+        self.assertEqual(by_name['body']['kind'], 'color')
+        self.assertEqual(by_name['foot']['kind'], 'vector')
+        self.assertEqual(by_name['foot']['value'], [4, 4])
+        # Hidden values with a range go in the last tab. Their own words after the range win over the
+        # comment above; with none, the comment above is the help.
+        self.assertTrue(by_name['wall']['more'])
+        self.assertEqual(by_name['wall']['help'], "the side wall's thickness (mm)")
+        self.assertEqual(by_name['lip']['help'], 'A note about the design, not a caption.')
+        self.assertNotIn('no_range', by_name)
+        self.assertNotIn('part', by_name)
+        self.assertFalse(any(q['more'] for n, q in by_name.items() if n not in ('wall', 'lip')))
+
+    @needs_openscad
+    def test_render_and_error(self):
+        p, _ = self.params()
+        tool = os.path.join(TOOLS, 'scad_preview.py')
+        out = os.path.join(self.dir, 'v1')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', json.dumps({'width': 35})],
+                           capture_output=True, text=True, timeout=300)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(res['ok'], res)
+        self.assertEqual([f['part'] for f in res['files']], ['box'])
+        self.assertAlmostEqual(mesh.volume(res['files'][0]['stl']), 35 * 10 * 10, delta=1)
+        # A value that leaves nothing to print says so, and the exit code is 1.
+        out = os.path.join(self.dir, 'v2')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', json.dumps({'width': 0})],
+                           capture_output=True, text=True, timeout=300)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(res['ok'])
+        self.assertTrue(res['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

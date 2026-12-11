@@ -706,6 +706,101 @@ class allow_scope:
         self.b.allowed.pop()
 
 
+# ---- The viewer's Customizer (viewer/README.md, Customize)
+# A preview is a run of the build script in an unsaved tab with the person's values in place of the
+# script's: preview(values) before describe(), and Builder.param() takes them. Nothing is saved; the
+# tab stays open, so the next preview only changes what the new values change.
+PREVIEW = ('cad_apprentice', 'preview')  # on a preview tab's design: '<script name> <code hash>'
+_preview = None  # {'values': name -> number, 'applied': [names]} while a preview runs
+
+
+def preview(values):
+    # This run is a preview: param() uses these numbers, each in its parameter's unit, in place of
+    # the script's values. The library is loaded fresh for every run, so a normal run never sees them.
+    global _preview
+    if not isinstance(values, dict) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values.values()):
+        raise Exception('preview values must be numbers by parameter name, not %r' % (values,))
+    _preview = {'values': dict(values), 'applied': []}
+
+
+def preview_check(log):
+    # After describe(): every value was used, or the preview would show a model without it.
+    missed = sorted(set(_preview['values']) - set(_preview['applied'])) if _preview else []
+    if missed:
+        raise Exception('the preview has values for %s, but the script never set %s' % (', '.join(missed), 'it' if len(missed) == 1 else 'them'))
+    if _preview:
+        log.append('PREVIEW applied: %s' % (', '.join('%s=%s' % (n, ranges.text(_preview['values'][n], '')) for n in _preview['applied']) or 'the script\'s own values'))
+
+
+def _code_hash(code):
+    # The script's own .py files: a preview tab built by other code is closed, not reused.
+    h = hashlib.sha1()
+    for f in sorted(os.listdir(code)):
+        if f.endswith('.py'):
+            h.update(f.encode() + open(os.path.join(code, f), 'rb').read())
+    return h.hexdigest()[:12]
+
+
+def _preview_tag(doc):
+    try:
+        des = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
+        a = des.attributes.itemByName(*PREVIEW) if des else None
+        return a.value if a else None
+    except:
+        return None
+
+
+def preview_tab(app, log, name, code):
+    # The tab a preview builds in: the last preview's tab of this script when its code hasn't changed
+    # since, else a new one (an older one closes, unsaved). Returns (doc, back): back is the tab the
+    # person had in front, to bring back when the preview is done.
+    key = '%s %s' % (name, _code_hash(code))
+    back = app.activeDocument
+    found = None
+    for i in reversed(range(app.documents.count)):
+        d = app.documents.item(i)
+        tag = _preview_tag(d)
+        if not tag or tag.split(' ')[0] != name:
+            continue
+        if tag == key and not d.isSaved and found is None:
+            found = d
+        else:
+            d.close(False)
+            log.append('an older preview tab of %s closed, unsaved' % name)
+    if found is not None:
+        found.activate()
+        log.append('preview: the last preview tab again')
+        return found, back
+    with slow(log, 'new preview tab'):
+        doc = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
+    des = adsk.fusion.Design.cast(app.activeProduct)
+    des.designType = adsk.fusion.DesignTypes.ParametricDesignType
+    des.attributes.add(PREVIEW[0], PREVIEW[1], key)
+    log.append('preview: a new tab')
+    return doc, back
+
+
+def preview_back(back):
+    # The person's tab in front again, if it is still open.
+    try:
+        if back is not None and back.isValid:
+            back.activate()
+    except:
+        pass
+
+
+def close_previews(app, name):
+    # The preview tabs of this script, closed unsaved: the viewer's values are back to the built ones.
+    gone = 0
+    for i in reversed(range(app.documents.count)):
+        d = app.documents.item(i)
+        tag = _preview_tag(d)
+        if tag and tag.split(' ')[0] == name and not d.isSaved:
+            d.close(False)
+            gone += 1
+    return gone
+
+
 class Builder:
     # go_back_to: the version a failed run goes back to, when the tab isn't that version plus hand
     # changes. A clean run passes the version from before its wipe (wipe() returns it).
@@ -862,6 +957,11 @@ class Builder:
             self.ranges[name] = ranges.check(name, expr, unit, range[0], range[1], step)
         elif step is not None:
             raise Exception('parameter %s has step= but no range=' % name)
+        if _preview is not None and name in _preview['values']:
+            # A preview: the person's value, not the script's. It is checked against the script's
+            # range above; the viewer already kept it inside the range.
+            expr = ranges.text(_preview['values'][name], unit)
+            _preview['applied'].append(name)
         olds = [was] if isinstance(was, str) else list(was or [])
         for o in olds:
             self.renamed[o] = name
@@ -954,6 +1054,25 @@ class Builder:
             attrs.add(GROUP, 'range.' + name, want)
             lo, hi, st = self.ranges[name]
             self.params_set.append('%s range %s to %s, step %s' % (name, ranges.text(lo, unit), ranges.text(hi, unit), ranges.text(st, unit)))
+
+    def write_params(self, folder):
+        # params.json in folder, for the viewer's Customizer: every plain-value parameter with a range,
+        # as the design has it now (a value changed by hand counts), favorites first. collect copies it
+        # to the project's stl/ folder.
+        out = []
+        for name in self.params_seen:
+            p = self.des.userParameters.itemByName(name)
+            v = ranges.number(p.expression, p.unit) if p is not None else None
+            if v is None or name not in self.ranges:
+                continue
+            lo, hi, st = self.ranges[name]
+            out.append({'name': name, 'unit': p.unit or '', 'help': p.comment or '', 'favorite': p.isFavorite,
+                        'value': v, 'low': lo, 'high': hi, 'step': st})
+        path = os.path.join(folder, 'params.json')
+        with open(path + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump({'params': out}, f, indent=1)
+        os.replace(path + '.tmp', path)
+        self.log.append('params.json: %d parameters for the viewer' % len(out))
 
     def _same_but_renamed(self, key, spec, stored):
         # A spec that differs from the stored one only in the names of renamed parameters is the same

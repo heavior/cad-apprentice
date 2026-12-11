@@ -1359,6 +1359,79 @@ REFUSED_PATHS = {
 }
 
 
+class HttpCustomizeTest(HttpBase):
+    """The Customizer's routes, with a stand-in Customizer: what reaches it and what comes back."""
+
+    def setUp(self):
+        super().setUp()
+        h = self.srv.RequestHandlerClass
+        real = h.customizer
+        self.addCleanup(real.close)
+        self.c = h.customizer = mock.Mock()
+        self.c.status.return_value = {'available': True, 'state': 'idle'}
+        self.c.set_values.return_value = {'available': True, 'state': 'waiting'}
+        self.c.stop_render.return_value = {'available': True, 'state': 'idle'}
+        self.c.shown_values.return_value = None
+
+    def answer(self, r):
+        code, _, body = r
+        return code, json.loads(body)
+
+    def test_status(self):
+        self.assertEqual(self.answer(self.get('/customize.json')), (200, {'available': True, 'state': 'idle'}))
+
+    def test_values_reach_the_customizer(self):
+        self.assertEqual(self.answer(self.post('/customize', {'values': {'width': 50}})),
+                         (200, {'available': True, 'state': 'waiting'}))
+        self.c.set_values.assert_called_once_with({'width': 50})
+
+    def test_bad_bodies(self):
+        for body, words in ((b'{x', 'not JSON'), (b'[1]', 'expected an object'),
+                            (b'{}', 'expected {"values": {"name": value}}')):
+            self.assertEqual(self.answer(self.post('/customize', body)), (400, {'error': words}), body)
+        self.c.set_values.side_effect = serve.customize.BadValues('Width: at most 100')
+        self.assertEqual(self.answer(self.post('/customize', {'values': {'width': 1000}})),
+                         (400, {'error': 'Width: at most 100'}))
+
+    def test_size_cap_and_same_origin(self):
+        big = json.dumps({'values': {'label': 'x' * serve.MAX_VALUES}}).encode()
+        self.assertEqual(self.post('/customize', big)[0], 413)
+        self.assertEqual(self.post('/customize', {'values': {}}, {'Sec-Fetch-Site': 'cross-site'})[0], 403)
+        self.assertEqual(self.post('/customize', {'values': {}}, {'Content-Type': 'text/plain'})[0], 415)
+        self.assertEqual(self.post('/customize', {'values': {}}, {'Host': 'evil.example:%d' % self.port})[0], 403)
+        self.c.set_values.assert_not_called()
+
+    def test_cancel_and_tell(self):
+        self.assertEqual(self.post('/customize/cancel', {})[0], 200)
+        self.c.stop_render.assert_called_once_with()
+        self.c.tell.return_value = self.project / 'notes' / 'a.json'
+        self.assertEqual(self.answer(self.post('/customize/tell', {})), (200, {'saved': 'notes/a.json'}))
+        self.c.tell.return_value = None
+        self.assertEqual(self.post('/customize/tell', {})[0], 500)
+
+    def test_scene_swaps_in_the_preview(self):
+        self.assertEqual(self.get('/scene.json')[0], 200)
+        self.assertEqual(self.c.swap.call_count, 1)
+
+    def test_a_comment_on_a_preview_says_so(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rel = json.loads(self.post('/notes', GOOD_NOTE)[2])['saved']
+            note = json.loads((self.project / rel).read_text())
+            self.assertNotIn('customizer_values', note)
+            self.c.shown_values.return_value = {'width': 50}
+            rel = json.loads(self.post('/notes', GOOD_NOTE)[2])['saved']
+        note = json.loads((self.project / rel).read_text())
+        self.assertEqual(note['customizer_values'], {'width': 50})
+        self.assertIn('Customizer preview', note['customizer_text'])
+
+    def test_no_customizer(self):
+        self.srv.RequestHandlerClass.customizer = None
+        self.assertEqual(self.answer(self.get('/customize.json')),
+                         (200, {'available': False, 'why': 'no Customizer on this server'}))
+        self.assertEqual(self.answer(self.post('/customize', {'values': {}})),
+                         (400, {'error': 'no Customizer on this server'}))
+
+
 class HttpStalledTest(HttpBase):
     def test_a_post_that_stops_sending_lets_go_of_its_thread(self):
         # The body says 100 bytes and sends 10: the server waits only its read timeout, then closes.

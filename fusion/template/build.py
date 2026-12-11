@@ -9,6 +9,10 @@
 # parameter test; 'night' builds in a new tab and does the same checks, never saves, and closes the tab at
 # the end, pass or fail. 'check:width,height' tries only those parameters;
 # 'check:random=50' adds 50 random sets (fusion/lib/README.md, The parameter test).
+# 'preview' is the viewer's Customizer: VALUES (from the entry file) in place of the favorites' values,
+# built in an unsaved preview tab that is kept for the next preview; STLs only, no pictures, never
+# saved, and the person's tab comes back to the front. Every normal build writes params.json, the
+# parameters the Customizer shows (viewer/README.md, Customize).
 # The API works in centimetres. Sizes in expressions are in mm.
 import os, traceback
 import adsk.core, adsk.fusion
@@ -17,6 +21,8 @@ from cad_apprentice.helpers import (H, V, p3, sketch_tools, report_sketch, axis,
                                    hide_sketches, saved_design, wipe, write_stl)
 
 MODE, ONLY, TEST = cad_apprentice.split_mode(MODE)
+if MODE == 'preview':
+    cad_apprentice.preview(VALUES)
 LOG = os.path.join(OUT_DIR, NAME + '.log')
 SAVED_DOC = '__DOC__'
 # A lineage urn, to pick one file when two saved designs share the name. None takes the newest.
@@ -103,6 +109,13 @@ def run(context):
         # A night run's tab is only a test: its pictures, STLs and log are on disk, so it closes unsaved,
         # pass or fail. Open tabs pile up and slow Fusion down (user, 2026-12-04).
         doc = made.get('doc')
+        # A preview that failed leaves its tab half-built; the next preview starts a new one.
+        log = open(LOG, encoding='utf-8').read() if os.path.exists(LOG) else ''
+        if MODE == 'preview' and doc is not None and doc.isValid and not doc.isSaved and not log.rstrip().endswith('DONE'):
+            doc.close(False)
+            open(LOG, 'a').write('preview failed: its tab closed, unsaved\n')
+        if MODE == 'preview':
+            cad_apprentice.preview_back(made.get('back'))
         if MODE == 'night' and doc is not None and doc.isValid and not doc.isSaved:
             doc.close(False)
             open(LOG, 'a').write('night: tab closed, unsaved\n')
@@ -113,7 +126,11 @@ def build(context, made):
     app = adsk.core.Application.get()
     b = go_back = None
     try:
-        if MODE in ('saved', 'check', 'clean'):
+        if MODE == 'preview':
+            doc, made['back'] = cad_apprentice.preview_tab(app, out, NAME, CODE)
+            made['doc'] = doc
+            des = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
+        elif MODE in ('saved', 'check', 'clean'):
             doc = saved_design(app, out, SAVED_DOC, SAVED_ID)
             doc.activate()
             des = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
@@ -131,9 +148,17 @@ def build(context, made):
         b = cad_apprentice.Builder(des, doc, out, go_back_to=go_back)
         cad_apprentice.progress(out, 'mode %s: building' % MODE)
         describe(b)
+        if MODE == 'preview':
+            cad_apprentice.preview_check(out)
         if not b.finish():
             out.close()
             return
+        if MODE == 'preview':
+            stls(des, out)
+            out.append('DONE')
+            out.close()
+            return
+        b.write_params(OUT_DIR)
         hide_sketches(des, out)
         pictures(app, des, out)
         if MAKE_STL:

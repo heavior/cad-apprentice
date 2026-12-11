@@ -1,0 +1,705 @@
+"""Browser tests for the Customizer panel (customize.js) on a real server, with a fast fake worker in
+place of OpenSCAD or Fusion. Every test runs at four window sizes: 1400 and 800 wide (the side panel),
+and 390 × 844 and 320 × 568 (the sheet over the bottom of a phone).
+
+Run from this folder (needs uv):
+
+    uv run -q --with playwright==1.61.0 python -m unittest test_customize_page
+
+The fake worker builds two boxes, Body and Lid, Body as wide as the "width" value. "delay" makes it
+slow, "fail" makes it fail. The server's Customizer is the real one, so the chips, notes and files
+are the ones a person gets.
+"""
+import contextlib
+import json
+import os
+import shutil
+import tempfile
+import textwrap
+import threading
+import time
+import unittest
+from pathlib import Path
+
+import customize
+import serve
+import test_viewer as tv
+from test_viewer import DRIVER, LOADED, HELPERS, stl_box
+
+
+def setUpModule():
+    tv.setUpModule()
+
+
+def tearDownModule():
+    tv.tearDownModule()
+
+
+PARAMS = [
+    {'name': 'width', 'label': 'Width', 'kind': 'number', 'value': 40, 'low': 10, 'high': 100, 'step': 1,
+     'unit': 'mm', 'tab': 'Size', 'help': 'how wide the body is'},
+    {'name': 'depth', 'label': 'Depth', 'kind': 'number', 'value': 20, 'low': 10, 'high': 60, 'step': 5,
+     'unit': 'mm', 'tab': 'Size'},
+    {'name': 'shape', 'label': 'Shape', 'kind': 'choice', 'value': 'round', 'tab': 'Look',
+     'options': [{'value': 'round', 'label': 'Round'}, {'value': 'square', 'label': 'Square'}]},
+    {'name': 'holes', 'label': 'Holes', 'kind': 'choice', 'value': 'no', 'tab': 'Look', 'switch': True,
+     'options': [{'value': 'yes', 'label': 'yes'}, {'value': 'no', 'label': 'no'}]},
+    {'name': 'label', 'label': 'Label', 'kind': 'text', 'value': 'hi', 'maxlength': 5, 'tab': 'Look'},
+    {'name': 'size', 'label': 'Size', 'kind': 'vector', 'value': [1, 2, 3], 'low': 0, 'high': 10, 'tab': 'Look'},
+    {'name': 'count', 'label': 'Count', 'kind': 'number', 'value': 3, 'step': 1, 'tab': 'Look'},
+    {'name': 'tint', 'label': 'Tint', 'kind': 'color', 'value': '#ff8800', 'tab': 'Look'},
+    {'name': 'delay', 'label': 'Delay', 'kind': 'number', 'value': 0, 'low': 0, 'high': 30, 'step': 0.1, 'tab': 'Test'},
+    {'name': 'fail', 'label': 'Fail', 'kind': 'bool', 'value': False, 'tab': 'Test'},
+    {'name': 'wall', 'label': 'Wall', 'kind': 'number', 'value': 2, 'low': 1, 'high': 4, 'step': 0.5,
+     'more': True, 'help': 'the wall of the lid'},
+]
+BASE = {p['name']: p['value'] for p in PARAMS}
+
+WORKER = textwrap.dedent('''
+    import json, os, struct, sys, time
+    if sys.argv[2] == '--params':
+        print(json.dumps({'params': %s}))
+        sys.exit(0)
+    out, values = sys.argv[2], json.loads(sys.argv[4])
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'renders.log'), 'a') as f:
+        f.write(json.dumps(values) + '\\n')          # every render, for the tests to count
+    time.sleep(values.get('delay', 0))
+    def box(x0, y0, z0, x1, y1, z1):
+        p = lambda i: (x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0)
+        quads = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+        tris = [t for q in quads for t in ((p(q[0]), p(q[1]), p(q[2])), (p(q[0]), p(q[2]), p(q[3])))]
+        b = b'fake'.ljust(80, b' ') + struct.pack('<I', len(tris))
+        for a, c, d in tris:
+            b += struct.pack('<12fH', 0, 0, 0, *a, *c, *d, 0)
+        return b
+    if values.get('fail'):
+        r = {'ok': False, 'error': 'ERROR: assert failed: the body broke at width %%s' %% values['width']}
+    else:
+        w = values['width']
+        open(os.path.join(out, 'body.stl'), 'wb').write(box(0, 0, 0, w, values['depth'], 10))
+        open(os.path.join(out, 'lid.stl'), 'wb').write(box(0, 0, 10, w, values['depth'], 12))
+        r = {'ok': True, 'files': [{'stl': os.path.join(out, n + '.stl'), 'part': n, 'color': None}
+                                   for n in ('body', 'lid')], 'seconds': 0.2}
+    open(os.path.join(out, 'result.json'), 'w').write(json.dumps(r))
+''') % repr(PARAMS)
+
+WIDTHS = {'wide': {'width': 1400, 'height': 900}, 'medium': {'width': 800, 'height': 700},
+          'narrow': {'width': 390, 'height': 844}, 'small phone': {'width': 320, 'height': 568}}
+
+
+class Project:
+    """A project with one .scad design, its two saved parts, and the viewer's server on it."""
+
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name).resolve() / 'box'
+        (self.dir / 'stl').mkdir(parents=True)
+        (self.dir / 'stl' / 'body.stl').write_bytes(stl_box(0, 0, 0, 40, 20, 10))
+        (self.dir / 'stl' / 'lid.stl').write_bytes(stl_box(0, 0, 10, 40, 20, 12))
+        (self.dir / 'box.scad').write_text('width = 40;\n')
+        (self.dir / 'view.json').write_text(json.dumps({'title': 'Box', 'parts': [
+            {'name': 'Body', 'stl': 'stl/body.stl', 'color': '#6f8fb3'},
+            {'name': 'Lid', 'stl': 'stl/lid.stl', 'color': '#d9a441'}]}))
+        self.worker = Path(self.tmp.name) / 'fake_worker.py'
+        self.worker.write_text(WORKER)
+        self.srv = serve.make_server(self.dir, 0)
+        h = self.srv.RequestHandlerClass
+        h.customizer.close()
+        h.customizer = self.c = customize.Customizer(
+            self.dir, lambda: json.loads((self.dir / 'view.json').read_text()),
+            workers={'openscad': self.worker, 'fusion': self.worker})
+        self.url = 'http://127.0.0.1:%d/' % self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.c.close()
+        self.tmp.cleanup()
+
+    def renders(self):
+        """The values of every render the worker was asked for so far."""
+        f = self.worker.parent / 'renders.log'
+        return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+    def notes(self):
+        d = self.dir / 'notes'
+        return [json.loads(f.read_text()) for f in sorted(d.glob('*.json'))] if d.is_dir() else []
+
+    def idle(self, limit=15):
+        end = time.time() + limit
+        while not (self.c.state == 'idle' and self.c.handled == self.c.asked):
+            assert time.time() < end, 'the render never ended'
+            time.sleep(0.05)
+
+
+class Panel(unittest.TestCase):
+    """One project and server for the class; every test opens a fresh page at each width."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Project()
+        cls.ctx = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
+        cls.ctx.route(DRIVER, lambda r: r.abort())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.close()
+        cls.project.close()
+
+    def setUp(self):
+        self.page = None
+        self.errors = []
+
+    def tearDown(self):
+        if self.page:
+            self.page.close()
+        self.assertEqual(self.errors, [], 'errors in the page')
+
+    def open(self, size):
+        """A fresh page at this size, with the values back at the built ones and no old notes."""
+        p = self.project
+        p.c.stop_render()
+        p.idle()
+        p.c.set_values(BASE)
+        p.idle()
+        with p.c.cv:
+            p.c.note_due = None        # the last test's "all back to the built values" note
+        shutil.rmtree(p.dir / 'notes', ignore_errors=True)
+        if self.page:
+            self.page.close()
+        self.page = page = self.ctx.new_page()
+        page.set_viewport_size(WIDTHS[size])
+        page.on('pageerror', lambda e: self.errors.append(str(e)))
+        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
+                                                        body=json.dumps({'found': False, 'lib': False})))
+        page.add_init_script("if (!sessionStorage.t) { localStorage.clear(); sessionStorage.t = 1; }")   # once per page, not per reload
+        page.goto(p.url)
+        page.wait_for_function(LOADED, timeout=30000)
+        page.evaluate(HELPERS)
+        self.chip_is('Built values')
+        return page
+
+    @contextlib.contextmanager
+    def at(self, size):
+        """The test's body at one width, as a subtest on a fresh page."""
+        with self.subTest(size=size):
+            self.narrow = WIDTHS[size]['width'] < 700
+            self.open(size)
+            yield
+
+    # ----- reading the panel -----
+    def ev(self, js, arg=None):
+        return self.page.evaluate(js, arg)
+
+    def chip(self):
+        return self.page.inner_text('#cz-head .chip')
+
+    def chip_is(self, text, timeout=15000):
+        self.page.wait_for_function('(t) => document.querySelector("#cz-head .chip").textContent.startsWith(t)',
+                                    arg=text, timeout=timeout)
+
+    def says(self):
+        return self.page.inner_text('#cz-status') if self.page.is_visible('#cz-status') else ''
+
+    def row(self, name):
+        return self.page.locator('.cz-row').filter(has=self.page.locator('#cz-' + name))
+
+    def body_width(self):
+        """How wide the Body part on screen is, in mm."""
+        return self.ev('''() => { const l = T.leaf('Body'); if (!l || !l.obj) return null;
+          const b = new T.Box().setFromObject(l.obj); return +(b.max.x - b.min.x).toFixed(3); }''')
+
+    def wait_body(self, w):
+        self.page.wait_for_function('''(w) => { const l = [...viewer.parts.leaves.values()].find((l) => l.name === 'Body');
+          if (!l || !l.obj || l.loading) return false; l.obj.updateMatrixWorld(true);
+          const p = l.obj.geometry ?? l.obj.children[0]?.geometry; if (!p) return false;
+          p.computeBoundingBox(); return Math.abs(p.boundingBox.max.x - p.boundingBox.min.x - w) < 0.01; }''',
+                                    arg=w, timeout=15000)
+
+    def tab(self, name):
+        if self.page.is_visible('.cz-tab[data-tab="%s"]' % name):
+            self.page.click('.cz-tab[data-tab="%s"]' % name)
+
+    def set_number(self, name, text, enter=True):
+        box = self.page.locator('#cz-' + name)
+        box.fill(text)
+        if enter:
+            box.press('Enter')
+
+    # ----- the tests -----
+    def test_layout(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                box = pg.locator('#cz').bounding_box()
+                stage = pg.locator('#stage').bounding_box()
+                vw, vh = WIDTHS[size]['width'], WIDTHS[size]['height']
+                self.assertEqual(self.ev('() => document.documentElement.scrollWidth'), vw, 'the page scrolls sideways')
+                self.assertLessEqual(self.ev('() => document.getElementById("cz").scrollWidth - document.getElementById("cz").clientWidth'), 0,
+                                     'the panel scrolls sideways')
+                if self.narrow:
+                    self.assertFalse(self.ev('() => document.body.classList.contains("cz-wide")'))
+                    self.assertEqual((box['x'], box['width']), (0, vw), 'the sheet is as wide as the window')
+                    self.assertAlmostEqual(box['y'] + box['height'], vh, delta=1)
+                    self.assertLessEqual(box["height"], min(vh * 0.58, vh - 300) + 1)
+                    self.assertGreaterEqual(stage["height"], 299, "the model has room")
+                    self.assertAlmostEqual(stage['y'] + stage['height'], box['y'], delta=1, msg='the model is not under the sheet')
+                    # Fold it: only the head stays, and the model gets the room back.
+                    pg.click('#cz-head')
+                    pg.wait_for_function('() => document.getElementById("cz").classList.contains("folded")')
+                    folded = pg.locator('#cz').bounding_box()
+                    self.assertLess(folded['height'], 60)
+                    self.assertFalse(pg.is_visible('#cz-body'))
+                    pg.wait_for_function('() => getComputedStyle(document.getElementById("stage")).bottom === document.getElementById("cz").offsetHeight + "px"')
+                    self.assertTrue(self.chip().startswith('Built values'), 'the chip shows while folded')
+                    pg.click('#cz-head')
+                    pg.wait_for_selector('#cz-body', state='visible')
+                else:
+                    self.assertTrue(self.ev('() => document.body.classList.contains("cz-wide")'))
+                    self.assertEqual(box['width'], 340)
+                    self.assertAlmostEqual(box['x'] + box['width'], vw, delta=1)
+                    self.assertAlmostEqual(stage['width'], vw - 340, delta=1, msg='the model is not under the panel')
+                    # Hide it: a "Customize" button with the chip takes its place, and the model gets the room.
+                    pg.click('#cz-head')
+                    pg.wait_for_selector('#cz-open', state='visible')
+                    self.assertFalse(pg.is_visible('#cz'))
+                    self.assertIn('Built values', pg.inner_text('#cz-open'))
+                    pg.wait_for_function('(w) => document.getElementById("stage").getBoundingClientRect().width === w', arg=vw)
+                    # It stays hidden across a reload, since the person hid it.
+                    pg.reload()
+                    pg.wait_for_function(LOADED, timeout=30000)
+                    pg.wait_for_selector('#cz-open', state='visible')
+                    self.assertFalse(pg.is_visible('#cz'))
+                    pg.click('#cz-open')
+                    pg.wait_for_selector('#cz', state='visible')
+                # Every control is big enough to hit with a finger on the phone.
+                if self.narrow:
+                    small = self.ev('''() => [...document.querySelectorAll('#cz input:not([type=range]), #cz select, #cz button')]
+                      .filter((e) => e.offsetParent).map((e) => [e.id || e.className || e.textContent,
+                        (e.type === 'checkbox' && e.closest('label') || e).getBoundingClientRect().height])
+                      .filter(([, h]) => h < 24)''')
+                    self.assertEqual(small, [], 'controls too small to tap')
+
+    def test_tabs_more_and_controls(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.assertEqual(self.ev('() => [...document.querySelectorAll(".cz-tab")].map((b) => b.textContent)'),
+                                 ['Size', 'Look', 'Test'])
+                visible = lambda: [n for n in ('width', 'depth', 'shape', 'holes', 'label', 'size', 'delay', 'fail')
+                                   if pg.is_visible('#cz-' + n)]
+                self.assertEqual(visible(), ['width', 'depth'])
+                self.tab('Look')
+                self.assertEqual(visible(), ['shape', 'holes', 'label', 'size'])
+                self.assertEqual(pg.locator('#cz-shape option').all_inner_texts(), ['Round', 'Square'])
+                self.assertEqual(pg.get_attribute('#cz-holes', 'role'), 'switch')
+                self.assertEqual(pg.get_attribute('#cz-label', 'maxlength'), '5')
+                self.assertEqual(pg.locator('.cz-vec').count(), 3)
+                # The More tab: folded at first, holds the rest, with their own help.
+                self.assertEqual(pg.inner_text('#cz-more summary'), 'More (hidden on MakerWorld)')
+                self.assertFalse(pg.is_visible('#cz-wall'))
+                pg.click('#cz-more summary')
+                self.assertTrue(pg.is_visible('#cz-wall'))
+                self.assertIn('the wall of the lid', self.row('wall').inner_text())
+                self.assertEqual(pg.inner_text('#cz .cz-design'), 'OpenSCAD · box.scad')
+                # The label's tooltip has the name and help; the unit is shown.
+                self.tab('Size')
+                self.assertEqual(pg.get_attribute('label[for="cz-width"]', 'title'), 'width — how wide the body is')
+                self.assertIn('mm', self.row('width').inner_text())
+                self.assertIn('how wide the body is', self.row('width').inner_text())
+
+    def test_a_value_renders_and_reset_goes_back(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '60')
+                self.chip_is('Preview')
+                self.wait_body(60)
+                self.assertIn('1 changed', self.says())
+                self.assertTrue(pg.is_visible('#title .preview-tag'))
+                self.assertIn('changed', self.row('width').get_attribute('class'))
+                self.assertTrue(self.row('width').locator('.cz-reset1').is_visible())
+                self.assertFalse(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                # The slider moved with the box.
+                self.assertEqual(self.row('width').locator('input[type=range]').input_value(), '60')
+                # ↺ puts it back, and the saved parts come back with no render.
+                renders = len(self.project.renders())
+                self.row('width').locator('.cz-reset1').click()
+                self.chip_is('Built values')
+                self.wait_body(40)
+                self.assertFalse(pg.is_visible('#title .preview-tag'))
+                self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                self.project.idle()
+                self.assertEqual(self.project.c.status()['last'], None)
+                self.assertEqual(len(self.project.renders()), renders, 'going back rendered again')
+
+    def test_slider_and_arrow_keys(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                slider = self.row('width').locator('input[type=range]')
+                slider.fill('70')               # moves it and fires input, like a drag that ends at 70
+                self.assertEqual(pg.input_value('#cz-width'), '70')
+                self.chip_is('Not updated yet', 2000)
+                self.chip_is('Preview')
+                self.wait_body(70)
+                pg.focus('#cz-width')
+                pg.keyboard.press('ArrowUp')
+                pg.keyboard.press('Shift+ArrowUp')
+                self.assertEqual(pg.input_value('#cz-width'), '81')
+                self.chip_is('Preview')
+                self.wait_body(81)
+                # Arrows stop at the ends.
+                for _ in range(3):
+                    pg.keyboard.press('Shift+ArrowUp')
+                self.assertEqual(pg.input_value('#cz-width'), '100')
+
+    def test_typing_waits_then_renders(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                renders = len(self.project.renders())
+                pg.fill('#cz-width', '')
+                pg.type('#cz-width', '55', delay=50)
+                self.chip_is('Not updated yet', 2000)
+                self.chip_is('Preview', 15000)
+                self.wait_body(55)
+                self.project.idle()
+                self.assertEqual([v['width'] for v in self.project.renders()[renders:]], [55],
+                                 'typing "55" rendered more than once (or rendered 5)')
+                # Leaving the box sends at once.
+                pg.fill('#cz-width', '57')
+                pg.focus('#cz-depth')
+                self.chip_is('Preview')
+                self.wait_body(57)
+
+    def test_wrong_values_turn_red_and_nothing_renders(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                asked = self.project.c.asked
+                self.set_number('width', '5')
+                row = self.row('width')
+                self.assertIn('wrong', row.get_attribute('class'))
+                self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs at least 10. Not rendered.')
+                self.assertTrue(self.chip().startswith('Not updated yet'))
+                self.assertIn('marked in red', self.says())
+                self.assertEqual(pg.input_value('#cz-width'), '5', 'the value was changed for the person')
+                self.set_number('width', '12abc')
+                self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs a number. Not rendered.')
+                # A second wrong value: both red, and the words say values.
+                self.tab('Look')
+                pg.fill('#cz-size-1', '20')
+                pg.press('#cz-size-1', 'Enter')
+                self.assertEqual(self.row('size').locator('.cz-err').inner_text(), 'Needs each at most 10. Not rendered.')
+                self.assertIn('values marked in red', self.says())
+                pg.wait_for_timeout(1000)
+                self.assertEqual(self.project.c.asked, asked, 'a wrong value was sent')
+                # Fixed, it renders.
+                pg.fill('#cz-size-1', '4')
+                pg.press('#cz-size-1', 'Enter')
+                self.tab('Size')
+                self.set_number('width', '30')
+                self.chip_is('Preview')
+                self.wait_body(30)
+                self.assertEqual(self.project.c.status()['shown']['size'], [1, 4, 3])
+
+    def test_choice_switch_text_and_reset_all(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.tab('Look')
+                pg.select_option('#cz-shape', label='Square')
+                self.row('holes').locator('label.cz-switchbox').click()
+                self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'On')
+                pg.fill('#cz-label', 'hey')
+                pg.press('#cz-label', 'Enter')
+                self.chip_is('Preview')
+                self.project.idle()
+                shown = self.project.c.status()['shown']
+                self.assertEqual((shown['shape'], shown['holes'], shown['label']), ('square', 'yes', 'hey'))
+                self.assertIn('3 changed', self.says())
+                pg.click('#cz-foot button:text-is("Reset all")')
+                self.chip_is('Built values')
+                self.assertEqual(pg.input_value('#cz-label'), 'hi')
+                self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'Off')
+                self.assertEqual(self.ev('() => document.querySelectorAll(".cz-row.changed").length'), 0)
+
+    def test_update_live_off(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.assertTrue(pg.is_hidden('#cz-foot button:text-is("Update")'))
+                pg.click('label.cz-liverow')
+                self.assertFalse(pg.is_checked('#cz-live'))
+                self.assertTrue(pg.is_visible('#cz-foot button:text-is("Update")'))
+                before = len(self.project.renders())
+                self.set_number('width', '70', enter=False)
+                pg.locator('#cz-width').blur()
+                self.chip_is('Not updated yet')
+                self.assertIn('Press Update to render these values.', self.says())
+                self.assertIn('primary', pg.get_attribute('#cz-foot button:text-is("Update")', 'class'))
+                time.sleep(1.2)
+                self.assertEqual(len(self.project.renders()), before, 'rendered with live off')
+                pg.click('#cz-foot button:text-is("Update")')
+                self.chip_is('Preview')
+                self.wait_body(70)
+                # Enter in a box still renders at once; the choice stays after a reload.
+                self.set_number('width', '72')
+                self.chip_is('Preview')
+                self.wait_body(72)
+                pg.reload()
+                pg.wait_for_function(LOADED, timeout=30000)
+                self.chip_is('Preview')
+                self.assertFalse(pg.is_checked('#cz-live'))
+                # Turning it back on sends what's waiting.
+                self.set_number('width', '74', enter=False)
+                pg.locator('#cz-width').blur()
+                self.chip_is('Not updated yet')
+                pg.click('label.cz-liverow')
+                self.chip_is('Preview')
+                self.wait_body(74)
+                self.assertTrue(pg.is_hidden('#cz-foot button:text-is("Update")'))
+
+    def test_steppers_and_color(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.tab('Look')
+                # A number with no range: − and + beside the box, no slider.
+                self.assertEqual(self.row('count').locator('input[type=range]').count(), 0)
+                self.row('count').locator('button.cz-step:text-is("+")').click()
+                self.assertEqual(pg.input_value('#cz-count'), '4')
+                self.chip_is('Preview')
+                self.project.idle()
+                self.assertEqual(self.project.renders()[-1]['count'], 4)
+                self.row('count').locator('button.cz-step:text-is("−")').click()
+                self.row('count').locator('button.cz-step:text-is("−")').click()
+                self.assertEqual(pg.input_value('#cz-count'), '2')
+                # A color: the swatch shows the hex, picking one fills the box and renders.
+                self.assertEqual(pg.input_value('#cz-tint + input[type=color]'), '#ff8800')
+                pg.locator('#cz-tint + input[type=color]').evaluate(
+                    '(e) => { e.value = "#00aa44"; e.dispatchEvent(new Event("input", { bubbles: true })); }')
+                self.assertEqual(pg.input_value('#cz-tint'), '#00aa44')
+                self.chip_is('Preview')
+                self.project.idle()
+                last = self.project.renders()[-1]
+                self.assertEqual((last['count'], last['tint']), (2, '#00aa44'))
+                pg.fill('#cz-tint', 'red')        # a name: the swatch can't show it, the box keeps it
+                self.assertIn('none', pg.get_attribute('#cz-tint + input[type=color]', 'class'))
+
+    def test_labels_help_and_errors_are_tied(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                about = pg.get_attribute('#cz-width', 'aria-describedby').split()
+                self.assertEqual(about, ['cz-width-help', 'cz-width-err'])
+                self.assertEqual(pg.inner_text('#cz-width-help'), 'how wide the body is')
+                self.assertFalse(self.row('width').locator('.cz-dot').is_visible())
+                self.set_number('width', '5')
+                self.assertEqual(pg.get_attribute('#cz-width', 'aria-invalid'), 'true')
+                self.assertEqual(pg.inner_text('#cz-width-err'), 'Needs at least 10. Not rendered.')
+                self.set_number('width', '50')
+                self.assertEqual(pg.get_attribute('#cz-width', 'aria-invalid'), 'false')
+                dot = self.row('width').locator('.cz-dot')
+                self.assertTrue(dot.is_visible())
+                self.assertEqual(dot.get_attribute('aria-label'), 'changed')
+                self.assertIn('Changed', dot.get_attribute('title'))
+                self.chip_is('Preview')
+
+    def test_cancel_and_escape(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.tab('Test')
+                # Just after a slow-paced look, so the next one is 2 s away: the chip must not wait for it.
+                with pg.expect_response(lambda r: 'customize.json' in r.url, timeout=5000):
+                    pass
+                t0 = time.time()
+                self.set_number('delay', '20')
+                self.chip_is('Rendering')
+                self.assertLess(time.time() - t0, 1.5, 'the chip lagged behind the render')
+                self.assertTrue(pg.is_visible('#cz .cz-progress'))
+                pg.click('#cz-status button:text-is("Cancel")')
+                self.chip_is('Stopped', 5000)
+                self.assertIn('Stopped. The model on screen is from the last values that rendered.', self.says())
+                self.assertFalse(pg.is_visible('#cz .cz-progress'))
+                # Esc does the same.
+                self.set_number('delay', '19')
+                self.chip_is('Rendering')
+                pg.locator('#cz-delay').blur()
+                pg.keyboard.press('Escape')
+                self.chip_is('Stopped', 5000)
+                self.wait_body(40)
+
+    def test_newest_values_win(self):
+        for size in WIDTHS:
+            with self.at(size):
+                self.tab('Test')
+                self.set_number('delay', '25')
+                self.chip_is('Rendering')
+                t0 = time.time()
+                self.set_number('delay', '0')
+                self.tab('Size')
+                self.set_number('width', '66')
+                self.chip_is('Preview', 15000)
+                self.assertLess(time.time() - t0, 15, 'the slow render was not stopped')
+                self.wait_body(66)
+                self.project.idle()
+                last = self.project.renders()[-1]
+                self.assertEqual((last['width'], last['delay']), (66, 0), 'the newest values rendered last')
+
+    def test_error_keeps_the_last_model_and_tells_the_agent(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                w = 50 + list(WIDTHS).index(size)     # the same error is noted once
+                self.set_number('width', str(w))
+                self.chip_is('Preview')
+                self.wait_body(w)
+                self.tab('Test')
+                pg.locator('#cz-fail').check()
+                self.chip_is('Error')
+                self.assertIn('the body broke at width %d' % w, pg.inner_text('#cz-status .cz-error'))
+                self.assertIn('The model on screen is from the last values that rendered', self.says())
+                self.wait_body(w)
+                notes = [n for n in self.project.notes() if n.get('error')]
+                self.assertEqual(len(notes), 1)
+                self.assertEqual(notes[0]['kind'], 'customizer')
+                self.assertEqual(notes[0]['values'], {'width': w, 'fail': True})
+                # The error box fits inside the panel, however long the message.
+                ok = self.ev('''() => { const e = document.querySelector('#cz-status .cz-error'), p = document.getElementById('cz');
+                  return e.getBoundingClientRect().right <= p.getBoundingClientRect().right; }''')
+                self.assertTrue(ok)
+                pg.locator('#cz-fail').uncheck()
+                self.chip_is('Preview')
+
+    def test_tell_my_agent(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '45')
+                self.chip_is('Preview')
+                pg.click('#cz-foot button:text-is("Tell my agent")')
+                pg.wait_for_selector('#toast', state='visible')
+                self.assertIn('Sent to your agent: notes/', pg.inner_text('#toast'))
+                notes = self.project.notes()
+                self.assertEqual(len(notes), 1)
+                n = notes[0]
+                self.assertEqual((n['kind'], n['asked'], n['values'], n['rendered']), ('customizer', True, {'width': 45}, True))
+                self.assertIn('width = 45', n['text'])
+
+    def test_the_agent_hears_of_resting_values(self):
+        old = customize.NOTE_AFTER
+        customize.NOTE_AFTER = 1
+        self.addCleanup(setattr, customize, 'NOTE_AFTER', old)
+        for size in WIDTHS:
+            with self.at(size):
+                w = 35 + list(WIDTHS).index(size)     # the same values are noted once
+                self.set_number('width', str(w))
+                self.chip_is('Preview')
+                end = time.time() + 10
+                while not self.project.notes():
+                    self.assertLess(time.time(), end, 'no note came')
+                    time.sleep(0.1)
+                n = self.project.notes()[0]
+                self.assertEqual((n['asked'], n['values']), (False, {'width': w}))
+                time.sleep(1.5)
+                self.assertEqual(len(self.project.notes()), 1, 'the same values were noted twice')
+
+    def test_commenting_locks_the_values(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '65')
+                self.chip_is('Preview')
+                if self.narrow:
+                    pg.click('#cz-head')       # fold the sheet: the comment button sits behind it otherwise
+                pg.click('#shot')
+                pg.wait_for_selector('#annotate', state='visible')
+                self.assertTrue(self.ev('() => document.getElementById("cz-set").disabled'))
+                self.assertTrue(pg.is_disabled('#cz-width'))
+                if not self.narrow:
+                    self.assertEqual(self.says(), 'Close the comments to change values.')
+                self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                pg.click('#annotate button.plain:text-is("Discard")')
+                pg.wait_for_selector('#annotate', state='hidden')
+                if self.narrow:
+                    pg.click('#cz-head')
+                self.assertFalse(pg.is_disabled('#cz-width'))
+
+    def test_reload_keeps_the_values(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '72')
+                self.chip_is('Preview')
+                pg.reload()
+                pg.wait_for_function(LOADED, timeout=30000)
+                pg.evaluate(HELPERS)
+                self.chip_is('Preview')
+                self.assertEqual(pg.input_value('#cz-width'), '72')
+                self.wait_body(72)
+
+    def test_waits_for_the_agents_round(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                running = self.project.dir / 'out' / 'running'
+                running.parent.mkdir(exist_ok=True)
+                running.write_text('%d\n' % os.getpid())
+                self.addCleanup(running.unlink, missing_ok=True)
+                self.set_number('width', '44')
+                self.chip_is('Waiting')
+                self.assertIn("The agent's OpenSCAD round is running; the preview starts when it ends.", self.says())
+                self.assertTrue(pg.is_visible('#cz-status button:text-is("Cancel")'))
+                running.unlink()
+                self.chip_is('Preview', 10000)
+                self.wait_body(44)
+
+    def test_off_when_the_design_cannot_run(self):
+        view = self.project.dir / 'view.json'
+        good = view.read_text()
+        self.addCleanup(view.write_text, good)
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                view.write_text(json.dumps({**json.loads(good), 'customize': {'openscad': 'nope.scad'}}))
+                self.chip_is('Off', 10000)
+                self.assertIn("The Customizer can't run: view.json", self.says())
+                self.assertIn('nope.scad', self.says())
+                self.assertFalse(pg.is_visible('#cz-set'))
+                view.write_text(good)
+                self.chip_is('Built values', 10000)
+                self.assertTrue(pg.is_visible('#cz-width'))
+
+
+class NoDesign(unittest.TestCase):
+    """A project with nothing to customize shows no panel and no button."""
+
+    def test_no_panel(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name).resolve()
+        (d / 'stl').mkdir()
+        (d / 'stl' / 'a.stl').write_bytes(stl_box(0, 0, 0, 10, 10, 10))
+        srv = serve.make_server(d, 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.addCleanup(serve.close_customizer, srv)
+        ctx = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
+        self.addCleanup(ctx.close)
+        ctx.route(DRIVER, lambda r: r.abort())
+        pg = ctx.new_page()
+        pg.goto('http://127.0.0.1:%d/' % srv.server_address[1])
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.wait_for_timeout(500)
+        self.assertFalse(pg.is_visible('#cz'))
+        self.assertFalse(pg.is_visible('#cz-open'))
+        self.assertEqual(pg.locator('#stage').bounding_box()['width'], 1400)
+
+
+if __name__ == '__main__':
+    unittest.main()

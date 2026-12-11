@@ -13,7 +13,7 @@ it into pictures and a print project. `<kit>` below stands for the kit's folder.
 | `python3 <kit>/fusion/tools/fusion_outputs.py new NAME PROJECT_DIR --doc "Design name"` | starts a design from [../template/](../template/): writes the entry file, its manifest and a starter `build.py` to `PROJECT_DIR/scripts/fusion/NAME/`, and copies the entry file and manifest to Fusion's Scripts folder. `--doc` is the name the design is saved under in Fusion. It refuses a name that is already there. |
 | `python3 <kit>/fusion/tools/fusion_outputs.py prep NAME --mode MODE` | checks the code, clears last run's log, pictures, STLs and stop file, writes `mode.txt`, and brings Fusion to the front. For a run by hand with ▶. |
 | `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode MODE` | does `prep`, then has the runner add-in run the script with no click. Prints the log as it grows. Exits 0 only when the log ends in `DONE` and no check after it failed. Run it in a background shell. `--unsaved-ok TAB` (once per tab) lets it start while that tab has unsaved changes, once the person says they may be lost. |
-| `python3 <kit>/fusion/tools/fusion_outputs.py collect NAME PROJECT_DIR` | copies the STLs to `PROJECT_DIR/stl/`, `view_*.png` to `pictures/` and `sketch_*.png` to `pictures/sketches/`, then lists the files there that this run didn't make. `--prune` deletes those from disk. |
+| `python3 <kit>/fusion/tools/fusion_outputs.py collect NAME PROJECT_DIR` | copies the STLs and `params.json` (the parameters, for the viewer's Customizer) to `PROJECT_DIR/stl/`, `view_*.png` to `pictures/` and `sketch_*.png` to `pictures/sketches/`, then lists the files there that this run didn't make. `--prune` deletes those from disk. |
 
 Options:
 
@@ -43,8 +43,28 @@ How `run` behaves:
   request left behind never starts hours later.
 - **Exit 1 with `CHECK FAILED`** when the build reached `DONE` but a check after it logged `TRIAL
   FAILED`, `RANGE TOO WIDE`, `RERUN CHANGED SOMETHING` or `LOOSE PIECES`. The lines are printed.
+- **A preview from the viewer's Customizer holds the design too.** `run` waits for it, up to 12
+  minutes, and writes `run.waiting` meanwhile so the viewer starts no new one. Any other run of the
+  design still stops `run` at once.
 - **A crash during a run:** `run` requests aren't run again after a crash. Other requests are,
   at most twice. A request file that isn't JSON goes to `~/Library/Application Support/cad-apprentice/run/bad/`.
+
+## fusion_preview.py: the viewer's Customizer
+
+The viewer runs it; you rarely do. It builds the design with the person's values in an unsaved
+Fusion tab, through the runner add-in, and writes the STLs to the viewer's folder.
+
+| Command | What it does |
+| --- | --- |
+| `python3 <kit>/fusion/tools/fusion_preview.py SCRIPT_DIR --params` | prints the parameters from `PROJECT_DIR/stl/params.json`: favorites in the **Parameters** tab, the rest in **More** |
+| `python3 <kit>/fusion/tools/fusion_preview.py SCRIPT_DIR OUTDIR --values '{"width": 60}'` | builds with those values and writes `OUTDIR/result.json`: the STLs, or the error |
+| `python3 <kit>/fusion/tools/fusion_preview.py SCRIPT_DIR --close` | closes the preview tab, unsaved |
+
+`SCRIPT_DIR` is `PROJECT_DIR/scripts/fusion/NAME`. The build runs in `preview` mode: the first one
+opens a new tab and later ones reuse it while the code is the same, so they change only what the
+values changed. The person's tab comes back to the front after each. A preview waits while the
+agent's `run` holds the design. It needs a design with the preview mode (the template's `Entry.py`
+and `build.py`) and one normal round, for `params.json`; it says which is missing.
 
 ## Checks
 
@@ -65,7 +85,8 @@ the result to `~/Library/Application Support/cad-apprentice/run/results/<id>.jso
 it, so the add-in never reads half a file.
 
 - **[run_design.py](run_design.py)** runs a design's entry file, the same file ▶ runs. `args`:
-  `{"name": NAME}`. `fusion_outputs.py run` uses it; you rarely call it yourself.
+  `{"name": NAME}`; `fusion_preview.py` adds `mode`, `out` and `values`, or sends
+  `"mode": "preview_close"`. `fusion_outputs.py run` uses it; you rarely call it yourself.
 - **[gallery_shots.py](gallery_shots.py)** takes gallery pictures of a saved design without changing
   it: it inserts the design as a linked part into a new tab, takes the pictures there, and closes that
   tab unsaved. `args`: `doc` (the saved design's tab name), `out` (folder), `size` `[w, h]`, and
