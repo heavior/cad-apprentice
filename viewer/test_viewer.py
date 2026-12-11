@@ -1861,14 +1861,21 @@ class NotesTest(Base):
         asks.clear()
         self.page.keyboard.press('i')                        # nothing drawn yet: the keys still turn it
         self.page.wait_for_timeout(4500)
-        self.assertEqual(asks, [], 'no polling while the picture is open')
+        self.assertGreater(len(asks), 0, 'until the first mark the model can still change, so it is still read')
         turned = self.state()['q']
         self.assertNotEqual(turned, q)
         self.page.keyboard.press('Escape')                   # nothing drawn: closes
         self.assertFalse(self.page.is_visible('#annotate'))
         self.assertEqual(self.state()['q'], turned, 'closing leaves the view where it was turned')
+        self.page.click('#shot')                             # a mark locks the view: no more reads
+        self.page.wait_for_timeout(300)
+        self.tool('line')
+        self.box = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
+        self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
+        self.page.wait_for_timeout(300)
+        asks.clear()
         self.page.wait_for_timeout(4500)
-        self.assertGreater(len(asks), 0)
+        self.assertEqual(asks, [], 'no polling once a mark is drawn')
 
     def test_narrow_window(self):
         self.picture(viewport={'width': 800, 'height': 700})

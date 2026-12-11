@@ -19,8 +19,8 @@ rules that win and the map of rule IDs are in [rules.md](../rules.md).
   possible, not numbers typed into a feature.
 - DESIGN-3. **What people tune is a favorite, and a favorite is a plain value, never a formula.**
   The favorites are the finished model's controls: a customizer (a tool that resizes the model from
-  its saved file, without running the script) shows only favorites, and a formula there doesn't
-  work. So a size like
+  its saved file, without running the script) shows the favorites first (the viewer's Customizer
+  puts the other plain values that have a range under More), and a formula there doesn't work. So a size like
   `16 * step_h` gets its own count, `step_count = 16` (a favorite), and
   `total_height = step_count * step_h` stays a formula. Fixed standards, like a thread pitch, are not
   favorites. Use `b.param(..., favorite=True)`; a favorite with a formula stops the run before

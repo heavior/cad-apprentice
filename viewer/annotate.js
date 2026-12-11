@@ -27,6 +27,7 @@ const GLOW = 1800;                          // ms Discard and Save glow after a 
 const PUSHED = 300;                         // ms of 3D mouse push before they glow
 const UNDO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
 const LOCKED = 'Save or discard your marks to move the view';
+export const VALUES_LOCKED = 'Save or discard your marks to change values';
 const MAX_ZOOM = 10;
 const TOOLS = [
   ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to pick it, then drag it or its handles'],
@@ -339,7 +340,7 @@ export class Annotate {
   // Someone tried to move the locked view: Discard and Save glow, since one of them is the way on,
   // and the bar says what to do. A click also gets the same words in a bubble where it landed.
   // The 3D mouse sends a stream of moves while pushed, so it glows once it's been pushed a moment.
-  nudge(steady = false, at = null) {
+  nudge(steady = false, at = null, words = LOCKED) {
     if (!this.isOpen) return;
     const now = performance.now();
     if (steady) {
@@ -349,10 +350,10 @@ export class Annotate {
     }
     this.exit.classList.add('glow');
     if (!this.msg.textContent || this.msg.classList.contains('lock')) {
-      this.msg.textContent = LOCKED;
+      this.msg.textContent = words;
       this.msg.className = 'amsg lock';
     }
-    if (at) this.showBubble(at);
+    if (at) { this.bubble.textContent = words; this.showBubble(at); }
     clearTimeout(this.glowTimer);
     this.glowTimer = setTimeout(() => this.unglow(), GLOW);
   }

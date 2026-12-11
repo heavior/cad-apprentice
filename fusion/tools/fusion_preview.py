@@ -15,8 +15,10 @@ A preview holds the design's run.lock, like an agent's run (fusion_outputs.py), 
 another run holds it or waits for it (run.waiting): the agent's round goes first. Stopped with
 SIGTERM (a newer change came in), it takes its request back if Fusion hasn't started it; once
 started, Fusion finishes it and the next preview waits for that.
+While it runs, OUTDIR/stage says where it is, for the panel: "queued <time>" once the request is in
+the runner's queue, "building <time>" once Fusion took it. The build's own log is OUTDIR/NAME.log.
 """
-import json, os, random, signal, sys, time
+import json, os, random, re, signal, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fusion_outputs as fo
@@ -24,6 +26,8 @@ import fusion_outputs as fo
 MARK = 'PREVIEW_READY'
 NOTE = 'cad_apprentice.preview('
 MORE = 'More'
+# Errors in the script's own code, which no value causes or fixes.
+CODE_ERROR = re.compile(r'\b(SyntaxError|IndentationError|TabError|NameError|ImportError|ModuleNotFoundError)\b')
 WAIT = 10 * 60   # seconds; the request expires after this, so a late one never runs
 
 
@@ -46,19 +50,21 @@ def params(target):
     name = os.path.basename(os.path.abspath(target))
     f = os.path.join(project_of(target), 'stl', 'params.json')
     if not os.path.isfile(f):
-        return {'params': [], 'error': 'no stl/params.json yet: run one normal round of %s (fusion_outputs.py run, '
-                                       'then collect), and the panel fills in' % name}
+        return {'params': [], 'short': 'Build it once in Fusion',
+                'error': 'no stl/params.json yet: run one normal round of %s (fusion_outputs.py run, '
+                         'then collect), and the panel fills in' % name}
     try:
         found = json.loads(read(f))['params']
     except (OSError, ValueError, KeyError, TypeError):
-        return {'params': [], 'error': 'stl/params.json is not readable; run a normal round of %s again' % name}
+        return {'params': [], 'short': 'Build it again in Fusion',
+                'error': 'stl/params.json is not readable; run a normal round of %s again' % name}
     out = []
     for p in found:
         fav = bool(p.get('favorite'))
         out.append({'name': p['name'], 'label': label(p['name']), 'help': p.get('help') or '',
                     'tab': 'Parameters' if fav else MORE, 'kind': 'number', 'value': whole(p['value']),
                     'low': whole(p.get('low')), 'high': whole(p.get('high')), 'step': whole(p.get('step')),
-                    'options': None, 'maxlength': None, 'unit': p.get('unit') or '', 'more': not fav,
+                    'options': None, 'maxlength': None, 'unit': {'deg': '°'}.get(p.get('unit') or '', p.get('unit') or ''), 'more': not fav,
                     'problem': None})
     # The favorites first, in the script's order: they are the model's controls.
     out.sort(key=lambda q: q['more'])
@@ -70,19 +76,27 @@ def whole(v):
 
 
 def entry_problem(target):
-    # Why this script can't preview yet, or None: its entry file (both copies) and its code must know the mode.
+    # Why this script can't preview yet, as (what to do, in a few words; the detail), or None: its entry
+    # file (both copies) and its code must know the mode.
     name = os.path.basename(os.path.abspath(target))
     mine = os.path.join(target, name + '.py')
     theirs = os.path.join(fo.SCRIPTS, name, name + '.py')
-    for f, where in ((mine, 'scripts/fusion/%s/%s.py' % (name, name)), (theirs, "Fusion's Scripts folder (%s)" % theirs)):
-        if not os.path.isfile(f):
-            return 'no entry file %s in %s' % (name + '.py', where)
-        if MARK not in read(f):
-            return ('the entry file in %s has no preview mode yet: bring it up to date from fusion/template/Entry.py '
-                    'and copy it to Fusion\'s Scripts folder (viewer/README.md, Customize)' % where)
+    if not os.path.isfile(mine):
+        return ('Add the entry file', 'scripts/fusion/%s/ has no entry file %s.py: copy fusion/template/Entry.py there '
+                '(fusion_outputs.py new makes both)' % (name, name))
+    if MARK not in read(mine):
+        return ('Update the entry file', 'scripts/fusion/%s/%s.py has no preview mode yet: bring it up to date from '
+                'fusion/template/Entry.py, then copy it to %s' % (name, name, os.path.dirname(theirs)))
+    if not os.path.isfile(theirs):
+        return ('Copy the script into Fusion', "Fusion's Scripts folder has no %s yet: copy scripts/fusion/%s/%s.py and "
+                '%s.manifest into %s' % (name, name, name, name, os.path.dirname(theirs)))
+    if MARK not in read(theirs):
+        return ("Update Fusion's copy", "Fusion's copy of %s.py is older than the project's: copy scripts/fusion/%s/%s.py "
+                'to %s again' % (name, name, name, os.path.dirname(theirs)))
     code = [f for f in os.listdir(target) if f.endswith('.py') and f != name + '.py']
     if not any(NOTE in read(os.path.join(target, f)) for f in code):
-        return 'the build script has no preview mode: it never calls cad_apprentice.preview() (fusion/template/build.py shows how)'
+        return ('Add a preview mode', 'the build script never calls cad_apprentice.preview(): add the preview mode '
+                'as fusion/template/build.py has it')
     return None
 
 
@@ -114,15 +128,39 @@ def hold(d, rid, until=None):
         time.sleep(0.5)
 
 
-def wait_for(result, give_up):
+def stage(outdir, what):
+    # OUTDIR/stage: what the panel shows while the preview runs (viewer/customize.py, status).
+    if outdir:
+        path = os.path.join(outdir, 'stage')
+        with open(path + '.tmp', 'w') as f:
+            f.write('%s %.1f' % (what, time.time()))
+        os.replace(path + '.tmp', path)
+
+
+def wait_for(result, give_up, queued=None, outdir=None):
+    # None at give_up. A request the runner took and dropped with no result under its id (it refuses an
+    # id it can't use as a folder name, and answers as bad-request) is refused here at once, not after
+    # the full wait: the runner writes the result before it lets go of the request (runner/handle.py).
+    active = os.path.join(fo.RUN, 'active', os.path.basename(queued)) if queued else None
+    gone, taken = None, False
     while not os.path.exists(result):
         if time.time() > give_up:
             return None
+        if active and not taken and os.path.exists(active):
+            taken = True
+            stage(outdir, 'building')
+        if active and not os.path.exists(queued) and not os.path.exists(active):
+            gone = gone or time.time()
+            if time.time() - gone > 2:
+                return {'status': 'refused', 'error': "the runner took the request and gave no answer under its id "
+                        "(%s): see runner.log in %s" % (os.path.basename(queued)[:-5], fo.RUN)}
+        else:
+            gone = None
         time.sleep(0.3)
     return json.loads(read(result))
 
 
-def ask(d, rid, args, give_up):
+def ask(d, rid, args, give_up, outdir=None):
     # Queues the request and waits for the runner's result. Returns the result, or raises Stop.
     queued = os.path.join(fo.RUN, 'requests', rid + '.json')
     result = os.path.join(fo.RUN, 'results', rid + '.json')
@@ -131,8 +169,9 @@ def ask(d, rid, args, give_up):
     with open(queued[:-5] + '.tmp', 'w') as f:
         json.dump(req, f)
     os.replace(queued[:-5] + '.tmp', queued)
+    stage(outdir, 'queued')
     try:
-        return wait_for(result, give_up)
+        return wait_for(result, give_up, queued, outdir)
     except Stop:
         try:
             os.remove(queued)           # never started: taken back
@@ -140,7 +179,7 @@ def ask(d, rid, args, give_up):
             # Fusion took it already and can't stop a build halfway: let it finish while this
             # still holds run.lock, so nothing else starts in the preview tab meanwhile (D11).
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            wait_for(result, give_up)
+            wait_for(result, give_up, queued)
         raise
     finally:
         try:
@@ -154,39 +193,44 @@ def render(target, outdir, values):
     name = os.path.basename(os.path.abspath(target))
     why = entry_problem(target)
     if why:
-        return {'ok': False, 'error': why}
+        return {'ok': False, 'short': why[0], 'error': why[1]}
     if not fo.fusion_up():
-        return {'ok': False, 'error': 'Fusion is not open. Open it (the CadApprenticeRunner add-in starts with it), then change a value again.'}
+        return {'ok': False, 'short': 'Open Fusion', 'you': True,
+                'error': 'Fusion is not open. Open it (the CadApprenticeRunner add-in starts with it), then change a value again.'}
     d = os.path.join(fo.SCRIPTS, name)
     rid = '%s%s-%s-%04x' % (fo.PREVIEW, name, time.strftime('%Y%m%d-%H%M%S'), random.getrandbits(16))
     held = hold(d, rid)
     try:
         r = ask(d, rid, {'name': name, 'mode': 'preview', 'out': os.path.abspath(outdir), 'values': values},
-                time.time() + WAIT)
+                time.time() + WAIT, outdir)
     finally:
         os.remove(held)
     if r is None:
-        return {'ok': False, 'error': 'Fusion did not take the preview in %d minutes. Is the CadApprenticeRunner add-in '
+        return {'ok': False, 'short': 'Start the runner add-in', 'error': 'Fusion did not take the preview in %d minutes. Is the CadApprenticeRunner add-in '
                                       'running? (Utilities > Add-Ins in Fusion)' % (WAIT // 60)}
     if r.get('status') == 'refused':
-        return {'ok': False, 'error': 'Fusion did not run it: ' + str(r.get('error') or 'refused')}
+        return {'ok': False, 'short': 'Fusion refused the run', 'error': 'Fusion did not run it: ' + str(r.get('error') or 'refused')}
     if r.get('status') == 'expired':
-        return {'ok': False, 'error': 'Fusion was busy for over %d minutes, so the preview never started' % (WAIT // 60)}
+        return {'ok': False, 'short': 'Fusion is busy: try again', 'you': True,
+                'error': 'Fusion was busy for over %d minutes, so the preview never started' % (WAIT // 60)}
     if r.get('status') != 'done':
         err = (str(r.get('error') or '').strip().splitlines() or ['the runner says ' + str(r.get('status'))])[-1]
-        return {'ok': False, 'error': 'the run failed in Fusion: ' + err}
+        return {'ok': False, 'short': 'Script crashed in Fusion', 'error': 'the run failed in Fusion: ' + err}
     log = os.path.join(outdir, name + '.log')
     lines = read(log).splitlines() if os.path.exists(log) else []
     plain = [l.split(' ', 1)[1] if l[:2].isdigit() and ' ' in l else l for l in lines]
     if not any(l.strip() == 'DONE' for l in plain[-5:]):
         bad = [l.strip() for l in plain if l.strip() and not l.startswith(' ')]
         last = next((l for l in reversed(bad) if 'Error' in l or 'Exception' in l), bad[-1] if bad else 'no log')
-        return {'ok': False, 'error': 'the build failed with these values: ' + last}
+        if CODE_ERROR.search(last):
+            # The script itself is broken: no value fixes it, so it is the agent's.
+            return {'ok': False, 'short': 'Build script is broken', 'error': 'the build script has an error: ' + last}
+        return {'ok': False, 'short': 'These values break the build', 'you': True, 'error': 'the build failed with these values: ' + last}
     if not any(l.startswith('PREVIEW applied:') for l in plain):
-        return {'ok': False, 'error': 'the build script ran without the values: it never called cad_apprentice.preview_check()'}
+        return {'ok': False, 'short': 'Script ignored the values', 'error': 'the build script ran without the values: it never called cad_apprentice.preview_check()'}
     stls = sorted(f for f in os.listdir(outdir) if f.lower().endswith('.stl'))
     if not stls:
-        return {'ok': False, 'error': 'the build wrote no STL files'}
+        return {'ok': False, 'short': 'Build wrote no STLs', 'error': 'the build wrote no STL files: its preview mode must call stls()'}
     files = [{'stl': os.path.abspath(os.path.join(outdir, f)), 'part': f[:-4], 'color': None} for f in stls]
     return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
 

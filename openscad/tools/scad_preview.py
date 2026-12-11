@@ -17,7 +17,27 @@ import scad, scad_params, scad_parts
 TIMEOUT = 120      # seconds one part may take; a live preview that takes longer is not live
 # Half the cores, so the agent's own round, run at the same time, isn't starved.
 JOBS = max(1, (os.cpu_count() or 2) // 2)
-MORE = 'More (hidden on MakerWorld)'
+MORE = 'More'
+# Words a caption names a unit with, and how the panel shows it. A file has no unit field, so the
+# caption is all there is: "(mm)", "(mm; capped at …)", "in degrees", "Wall, mm".
+UNITS = {'mm': 'mm', 'millimeter': 'mm', 'millimeters': 'mm', 'millimetre': 'mm', 'millimetres': 'mm',
+         'cm': 'cm', 'deg': '°', 'degree': '°', 'degrees': '°', '°': '°', '%': '%', 'percent': '%'}
+_U = '|'.join(sorted(map(re.escape, UNITS), key=len, reverse=True))
+_SAYS = [re.compile(r'\(\s*(%s)\s*(?=[;,)])' % _U, re.I),             # (mm) or (mm; …)
+         re.compile(r'(?<![\w-])in (%s)(?![\w-])' % _U, re.I),           # in mm
+         re.compile(r'[,:]\s*(%s)\s*$' % _U, re.I)]                      # Wall, mm
+_BARE = re.compile(r'\s*\(\s*(%s)\s*\)\s*$' % _U, re.I)
+
+
+def unit_of(caption):
+    """The unit a caption names ('' when it names none, never a guess), and the caption without a
+    "(mm)" at its end, since the unit then shows beside the box."""
+    c = caption or ''
+    for pat in _SAYS:
+        m = pat.search(c)
+        if m:
+            return UNITS[m.group(1).lower()], _BARE.sub('', c)
+    return '', c
 
 
 def label(name):
@@ -75,6 +95,7 @@ def params(path):
                 q['help'] = own
         else:
             continue                  # a hidden value with no range, or the kit's own names
+        q['unit'], q['help'] = unit_of(q['help'])
         out.append(q)
     return out
 
@@ -95,17 +116,18 @@ def render(path, outdir, values):
     try:
         done = scad_parts.export_view(path, outdir, defines=defines, timeout=TIMEOUT, jobs=JOBS, lay=lay)
     except RuntimeError as e:              # stopped while it ran
-        return {'ok': False, 'error': str(e)}
+        return {'ok': False, 'short': 'Stopped', 'you': True, 'error': str(e)}
     bad = [t for t in done if not t['result'].ok]
     if bad:
         t = bad[0]
         why = t['result'].why()
         if t['result'].timed_out:
             why = 'took over %d s, so it was stopped' % TIMEOUT
-        return {'ok': False, 'error': '%s%s: %s' % (t['part'], ' (%s)' % t['color'] if t['color'] else '', why)}
+        return {'ok': False, 'you': True, 'short': ('%s took too long' if t['result'].timed_out else '%s failed with these values') % t['part'],
+                'error': '%s%s: %s' % (t['part'], ' (%s)' % t['color'] if t['color'] else '', why)}
     files = [{'stl': os.path.abspath(t['stl']), 'part': t['part'], 'color': t['color']} for t in done]
     if not files:
-        return {'ok': False, 'error': 'every part came out empty with these values'}
+        return {'ok': False, 'short': 'These values give an empty model', 'you': True, 'error': 'every part came out empty with these values'}
     return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
 
 
@@ -130,7 +152,7 @@ def main(argv):
     t.start()
     while t.is_alive():
         t.join(0.2)
-    r = box.get('r') or {'ok': False, 'error': 'the render stopped without a result'}
+    r = box.get('r') or {'ok': False, 'short': 'Render stopped', 'error': 'the render stopped without a result'}
     part = os.path.join(outdir, 'result.json.part')
     with open(part, 'w', encoding='utf-8') as f:
         json.dump(r, f)
@@ -147,5 +169,5 @@ if __name__ == '__main__':
         if len(sys.argv) == 5:
             os.makedirs(sys.argv[2], exist_ok=True)
             with open(os.path.join(sys.argv[2], 'result.json'), 'w', encoding='utf-8') as f:
-                json.dump({'ok': False, 'error': '%s: %s' % (type(e).__name__, e)}, f)
+                json.dump({'ok': False, 'short': 'Preview crashed', 'error': '%s: %s' % (type(e).__name__, e)}, f)
         raise

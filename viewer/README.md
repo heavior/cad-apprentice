@@ -108,32 +108,49 @@ built into `out/preview/` and shown in place of the saved parts until the values
 built ones.
 
 - **Which design.** One `.scad` file in the project folder, or one Fusion script in
-  `scripts/fusion/NAME/` whose `build.py` has the preview mode (below). With more than one, name it
+  `scripts/fusion/NAME/` whose build code (`build.py`, or any other `.py` beside the entry file) has
+  the preview mode (below). With more than one, name it
   in `view.json`: `"customize": {"openscad": "box.scad"}` or `"customize": {"fusion": "box"}`.
   `"built_with"` there lists values the saved STLs were built with, when they differ from the file's.
   No design: no panel.
 - **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; it folds to a
   button with its state on it. Narrower, a sheet over the bottom of the view that folds to its head.
-- **The values.** OpenSCAD: the Customizer's tabs, as OpenSCAD reads them; then the Hidden values
-  that have a range, in a last tab, **More (hidden on MakerWorld)**, folded at the start. Fusion:
-  the favorites in **Parameters**, the rest in **More**. Each value gets its control: a slider with a
+- **The values.** One long list of groups that fold. OpenSCAD: a group per Customizer tab, in file
+  order, then the Hidden values that have a range under **More**. Fusion: the favorites in
+  **Parameters**, the rest in **More**. A group starts open unless it is More or its name says
+  "optional" (`/* [Deck (optional)] */`); the person's own fold or unfold is kept for the next
+  visit to that project, and a folded group's head says how many of its values were changed. Each value gets its control: a slider with a
   box for a number with a range, a box with − and + for one without, a list for choices, a switch
   for a yes/no or true/false, a text box, a hex box with a color swatch that opens the system's
-  picker, a box per number for a vector. The help under each is the design's own comment, and a
-  dot beside the name marks a value that isn't the built one.
+  picker, a box per number for a vector. The unit sits right of the box, in a column that keeps the
+  boxes lined up: Fusion's own, or for OpenSCAD the one the comment names ("(mm)", "in degrees"),
+  never a guess. The help under each is the design's own comment, and a dot beside the name marks a
+  value that isn't the built one.
 - **When it builds.** 200 ms after a slider, list or switch stops moving; 700 ms after typing stops,
   or at once on Enter or leaving the box. A change while a build runs stops it and starts the new
-  one: the newest values always win. Esc or **Cancel** stops a build. With **Update live** off
-  (the choice is kept in the browser), nothing builds until **Update** or Enter in a box.
+  one: the newest values always win. Esc or **Cancel** stops a build. **Update live** starts on for
+  OpenSCAD and off for Fusion, where each build takes seconds and holds Fusion; with it off, nothing
+  builds until **Update** or Enter in a box. The person's choice is kept per project, like the folded
+  groups (every project is served on the same port, so the browser store is shared).
 - **Wrong values.** A value out of its range, or a box that isn't a number, turns red with what it
   must be. Nothing is changed for the person and nothing builds until it's fixed.
 - **Back.** ↺ beside a changed value puts it back; **Reset all** puts all of them back. Values back
   at the built ones show the saved parts again, with no build.
 - **The state** is a chip in the head: **Built values**, **Not updated yet**, **Rendering… 4 s** (with
   a bar), **Waiting** (the agent's own round holds the design; it starts when that ends),
-  **Preview** (your values, how many changed, how long it took), **Error** (the message under it,
-  and the model stays at the last values that built) or **Stopped**. Stopping a Fusion build says
+  **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. An error's chip
+  says what to do in a few words; hovering it shows the whole message. The model stays at the last
+  values that built. When the person can fix it (other values, open Fusion, try again), the box
+  under the head says how. When only the agent can (a missing entry file, a script that crashed or
+  doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box "Tell your agent: <what to
+  do>", with a **Tell my agent** button that writes a `customizer` note holding the fix and the full
+  error at once. Stopping a Fusion build says
   "Finishing the last Fusion run first": Fusion can't stop mid-build, so the next one waits for it.
+- **A Fusion build shows where it is.** The chip says **Waiting for Fusion… 3 s** until the runner
+  add-in takes the request, then **Building in Fusion… 12 s**, and the box under it the step Fusion
+  is on now (the last line of the build's log). Waiting over 15 s turns it yellow and asks whether
+  Fusion is open with the CadApprenticeRunner add-in running. If the runner drops the request
+  without an answer, the chip says so at once instead of waiting out the 10 minutes.
 - **While commenting,** the values are locked. A note saved over a preview says so and lists the
   values (`customizer_values` in its `.json`).
 - **The agent hears of it.** 30 s after a preview builds and the values rest, the viewer writes a

@@ -6,9 +6,12 @@
 const SLIDE_WAIT = 200;      // ms a slider, a list or a switch rests before the render starts
 const TYPE_WAIT = 700;       // ms a typed box rests before the render starts (Enter or leaving it: at once)
 const FAST = 300;            // ms between looks at the render while one runs
+const QUEUE_WARN = 15;       // seconds a Fusion preview may sit in the runner's queue before the panel asks why
 const SLOW = 2000;           // ms between looks otherwise (the design file may change)
 const WIDE = matchMedia('(min-width: 700px)');
-const MORE = 'More (hidden on MakerWorld)';
+const MORE = 'More';
+// A group whose name says "optional" ("Towers (optional)") starts folded, like More (D25).
+const OPTIONAL = /\boptional\b/i;
 
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -61,7 +64,7 @@ export class Customize {
     this.openButton = openButton;
     this.sceneNow = sceneNow;          // reads the scene now, not on its next 2 s look
     this.toast = toast;
-    this.commenting = commenting;      // () => true while the comments are open: no changes then
+    this.commenting = commenting;      // () => true once a mark locks the view: no changes then
     this.status = null;                // the server's last /customize.json
     this.at = 0;                       // when it came (ms), to count the render's seconds
     this.vals = null;                  // the values the panel shows
@@ -72,8 +75,8 @@ export class Customize {
     this.posts = 0;                    // POSTs sent so far: a look sent before the last one is old news
     this.unsent = false;               // values changed here and not sent yet (live off, or the comments open)
     this.telling = false;
-    this.live = localStorage.getItem('cz-live') !== 'off';
-    this.tab = null;
+    this.live = true;                  // set per project and engine when the first status comes (take())
+    this.liveFor = null;
     this.sig = '';                     // the parameters the controls were built for
     this.open = localStorage.getItem('cz-open') !== 'no';
     this.build();
@@ -92,12 +95,7 @@ export class Customize {
     this.bar = el('div', { className: 'cz-progress', hidden: true }, el('span'));
     this.say = el('div', { id: 'cz-status', role: 'status' });
     this.say.setAttribute('aria-live', 'polite');
-    this.tabs = el('div', { id: 'cz-tabs', role: 'tablist' });
     this.fields = el('div', { id: 'cz-fields' });
-    this.moreBox = el('div');
-    this.more = el('details', { id: 'cz-more', hidden: true }, el('summary', { textContent: MORE }), this.moreBox);
-    this.more.open = localStorage.getItem('cz-more') === 'open';
-    this.more.ontoggle = () => localStorage.setItem('cz-more', this.more.open ? 'open' : '');
     this.design = el('div', { className: 'cz-design' });
     this.liveBox = el('input', { type: 'checkbox', className: 'cz-switch', id: 'cz-live', checked: this.live });
     this.liveBox.setAttribute('role', 'switch');
@@ -105,7 +103,7 @@ export class Customize {
     this.liveRow = el('label', { className: 'cz-liverow', htmlFor: 'cz-live',
       title: 'On: the model updates a moment after each change. Off: it updates when you press Update.' },
     this.liveBox, el('span', { textContent: 'Update live' }));
-    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.tabs, this.fields, this.more, this.design);
+    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.design);
     this.update = el('button', { type: 'button', textContent: 'Update', title: 'Render the model with these values (Enter in a box does it too)' });
     this.update.onclick = () => this.send();
     this.resetAll = el('button', { className: 'plain', type: 'button', textContent: 'Reset all',
@@ -120,22 +118,25 @@ export class Customize {
     this.openButton.onclick = () => this.setOpen(true);
     addEventListener('keydown', (e) => {
       // Escape stops a render, unless it's closing something else (the comments, a list).
-      if (e.key === 'Escape' && !this.commenting() && ['rendering', 'busy'].includes(this.status?.state)
+      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && ['rendering', 'busy'].includes(this.status?.state)
           && !e.target.closest('select')) this.cancel();
     });
   }
 
-  // The comments closed: values held back while they were open go out now.
+  // The marks were saved, discarded or undone: values held back by them go out now.
   resume() {
     if (this.unsent && this.live) this.send(); else this.show();
   }
 
   setLive(on) {
     this.live = on;
-    localStorage.setItem('cz-live', on ? '' : 'off');
+    localStorage.setItem(this.mine('live'), on ? 'on' : 'off');
     if (on && this.unsent) this.send();
     this.show();
   }
+
+  // The browser-store key for one of the person's choices in this project.
+  mine(name) { return `cz:${this.status?.project ?? ''}:${name}`; }
 
   setOpen(open) {
     this.open = open;
@@ -193,6 +194,13 @@ export class Customize {
     const old = this.status;
     this.status = s;
     this.at = performance.now();
+    if (this.liveFor !== `${s.project}:${s.kind}`) {
+      // Update live starts off for Fusion (each build takes seconds and holds Fusion) and on for
+      // OpenSCAD; the person's own choice is kept per project, like the folded groups.
+      this.liveFor = `${s.project}:${s.kind}`;
+      const kept = localStorage.getItem(this.mine('live'));
+      this.live = kept ? kept === 'on' : s.kind !== 'fusion';
+    }
     if (old && s.seq !== old.seq) this.sceneNow();
     const sig = JSON.stringify([s.params, s.baseline, s.why]);
     if (sig !== this.sig) {
@@ -276,40 +284,47 @@ export class Customize {
   fill() {
     const s = this.status;
     this.rows.clear();
-    this.tabs.replaceChildren();
     this.fields.replaceChildren();
-    this.moreBox.replaceChildren();
     this.design.textContent = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}` : '';
     this.design.title = s.design ? 'The design these values go into. The file itself never changes.' : '';
     const params = s.params ?? [];
-    const tabs = [...new Set(params.filter((p) => !p.more).map((p) => p.tab || 'Parameters'))];
-    if (!tabs.includes(this.tab)) this.tab = tabs[0] ?? null;
-    this.tabs.hidden = tabs.length < 2;
-    for (const t of tabs) {
-      const b = el('button', { type: 'button', className: 'cz-tab', textContent: t });
-      b.setAttribute('role', 'tab');
-      b.onclick = () => { this.tab = t; this.showTab(); };
-      b.dataset.tab = t;
-      this.tabs.append(b);
+    // One long list: each tab of the design is a block that folds, in file order, then More. A block
+    // is open unless its name says optional; the person's own fold or unfold is kept for the next visit.
+    const groupOf = (p) => (p.more ? MORE : p.tab || 'Parameters');
+    const names = [...new Set(params.map(groupOf))];
+    const lone = names.length === 1 && names[0] !== MORE;
+    this.groups = new Map();
+    for (const n of names) {
+      const body = el('div', { className: 'cz-gbody' });
+      const count = el('span', { className: 'cz-count' });
+      const g = el('details', { className: 'cz-group' }, el('summary', {}, el('span', { textContent: n }), count), body);
+      g.dataset.group = n;
+      if (n === MORE) g.id = 'cz-more';
+      const kept = localStorage.getItem(this.mine(`fold:${n}`));
+      g.open = lone || (kept ? kept === 'open' : n !== MORE && !OPTIONAL.test(n));
+      g.classList.toggle('lone', lone);
+      g.ontoggle = () => { if (!lone) localStorage.setItem(this.mine(`fold:${n}`), g.open ? 'open' : 'shut'); };
+      this.groups.set(n, { g, body, count });
+      this.fields.append(g);
     }
+    // The unit column is as wide as the longest unit, and gone when no value has one.
+    const unitLen = Math.max(0, ...params.map((p) => (p.unit || '').length));
+    this.set.classList.toggle('units', unitLen > 0);
+    this.set.style.setProperty('--unit-w', `${unitLen + 0.6}ch`);
     for (const p of params) {
       const row = this.row(p);
-      row.row.dataset.tab = p.more ? '' : (p.tab || 'Parameters');
-      (p.more ? this.moreBox : this.fields).append(row.row);
+      this.groups.get(groupOf(p)).body.append(row.row);
     }
-    this.more.hidden = !params.some((p) => p.more);
     this.set.hidden = !params.length;
     this.foot.hidden = !params.length;
-    this.showTab();
   }
 
-  showTab() {
-    for (const b of this.tabs.children) {
-      const on = b.dataset.tab === this.tab;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', String(on));
+  // A block's head says how many of its values differ from the built ones, so a folded change shows.
+  counts() {
+    for (const { body, count } of this.groups?.values() ?? []) {
+      const n = body.querySelectorAll('.cz-row.changed').length;
+      count.textContent = n ? `${n} changed` : '';
     }
-    for (const r of this.fields.children) r.hidden = r.dataset.tab !== this.tab;
   }
 
   row(p) {
@@ -324,7 +339,7 @@ export class Customize {
     const dot = el('span', { className: 'cz-dot', title: 'Changed: not the value the model was built with' });
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', 'changed');
-    const top = el('div', { className: 'cz-top' }, label, dot, p.unit ? el('span', { className: 'cz-unit', textContent: p.unit }) : null, reset);
+    const top = el('div', { className: 'cz-top' }, label, dot, reset);
     const row = el('div', { className: 'cz-row' }, top, ctl, help, problem, err);
     const r = { p, row, err };
     r.mark = (why) => {
@@ -335,7 +350,7 @@ export class Customize {
       for (const i of ctl.querySelectorAll('input:not([type=range])')) i.setAttribute('aria-invalid', String(!!why));
     };
     const base = () => this.status.baseline[p.name];
-    r.changed = () => row.classList.toggle('changed', !!this.vals && !same(this.vals[p.name], base()));
+    r.changed = () => { row.classList.toggle('changed', !!this.vals && !same(this.vals[p.name], base())); this.counts(); };
     reset.title = `Back to ${this.text(base())}, the value the model was built with`;
     reset.onclick = () => { r.mark(''); r.set(base()); this.change({ [p.name]: base() }, 0); };
     // Each kind: its inputs, set(v) to show a value, and the events that send one.
@@ -365,9 +380,9 @@ export class Customize {
         b.onclick = (e) => nudge(sign, e.shiftKey);
         return b;
       };
-      if (!slider) ctl.append(stepper(-1));
+      // − and + sit together left of the box, so the box stays in the column the sliders' boxes use.
+      if (!slider) ctl.append(stepper(-1), stepper(1));
       ctl.append(box);
-      if (!slider) ctl.append(stepper(1));
       if (p.step) box.title = `Steps of ${say(p.step)}${ranged ? `, ${say(p.low)} to ${say(p.high)}` : ''}`;
       r.set = (v) => { if (document.activeElement !== box) box.value = say(v); if (slider) slider.value = v; r.changed(); };
       if (slider) slider.oninput = () => { const v = Number(slider.value); box.value = say(v); edit(v, SLIDE_WAIT); };
@@ -444,6 +459,8 @@ export class Customize {
       ctl.append(el('span', { className: 'cz-help', textContent: `Can't be set here (${p.kind}).` }));
       r.set = () => {};
     }
+    // The unit sits right of the box, in a column every row keeps, so the boxes line up (D23).
+    ctl.append(el('span', { className: 'cz-unit', textContent: p.unit || '' }));
     const about = [help, problem, err].filter(Boolean).map((e) => e.id).join(' ');
     for (const i of ctl.querySelectorAll('input:not([type=range]), select')) {
       i.setAttribute('aria-describedby', about);
@@ -469,7 +486,7 @@ export class Customize {
     const changed = this.vals && s.baseline ? Object.keys(s.baseline).filter((k) => !same(this.vals[k], s.baseline[k])) : [];
     for (const r of this.rows.values()) r.changed();
     this.resetAll.disabled = commenting || !changed.length;
-    this.tell.disabled = commenting || !s.available || this.telling;
+    this.tell.disabled = commenting || this.telling;
     this.liveBox.checked = this.live;
     this.update.hidden = this.live;
     this.update.disabled = commenting || !s.available || this.bad.size > 0;
@@ -477,48 +494,72 @@ export class Customize {
     const waiting = !!this.timer || this.sending > 0 || this.unsent;
     const stale = waiting || this.bad.size > 0 || (s.values && s.shown && !sameVals(this.vals, s.shown));
     const secs = s.elapsed != null ? Math.round(s.elapsed + (performance.now() - this.at) / 1000) : 0;
-    let chip, tone, words = [], err = '';
+    // A problem says what to do in a few words, and hovering it gives the detail. One the person can't
+    // fix from here (files, scripts, a crash) is the agent's: the box says so, with a button to send it.
+    let chip, tone, words = [], err = '', short = '', detail = '', agent = false;
     if (!s.available) {
-      chip = 'Off'; tone = 'warn';
-      words.push(`The Customizer can't run: ${s.why}.`);
+      chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
+      short = s.short || 'Fix the Customizer';
     } else if (s.state === 'busy') {
       chip = 'Waiting'; tone = 'busy';
       words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
     } else if (rendering) {
-      chip = s.state === 'stopping' ? 'Stopping…' : `Rendering… ${secs} s`; tone = 'busy';
+      // A Fusion render says where it really is: still in the runner's queue, or building, with the
+      // step the build log names now. A request Fusion doesn't take soon is named as the likely cause.
+      const st = s.stage;
+      const stuck = st?.step === 'queued' && st.for >= QUEUE_WARN;
+      chip = s.state === 'stopping' ? 'Stopping…' : st?.step === 'queued' ? `Waiting for Fusion… ${secs} s`
+        : st?.step === 'building' ? `Building in Fusion… ${secs} s` : `Rendering… ${secs} s`;
+      tone = stuck ? 'warn' : 'busy';
       if (s.state === 'stopping' && s.busy_why) words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
+      if (stuck) words.push(`Fusion hasn't taken this preview after ${Math.round(st.for)} s. Is Fusion open with the CadApprenticeRunner add-in running (Utilities > Add-Ins)?`);
+      else if (st?.step === 'building' && st.now) words.push(`Now: ${st.now}`);
     } else if (this.bad.size) {
       chip = 'Not updated yet'; tone = 'warn';
       words.push(`Fix the value${this.bad.size > 1 ? 's' : ''} marked in red: nothing renders until then.`);
     } else if (waiting) {
       chip = 'Not updated yet'; tone = 'warn';
-      if (this.unsent && !this.sending) words.push(this.live ? 'These values render once the comments close.' : 'Press Update to render these values.');
+      if (this.unsent && !this.sending) words.push(this.live ? 'These values render once the marks are saved or discarded.' : 'Press Update to render these values.');
     } else if (s.last && !s.last.ok && stale) {
-      chip = s.last.cancelled ? 'Stopped' : 'Error'; tone = s.last.cancelled ? 'warn' : 'bad';
+      agent = !s.last.cancelled && !s.last.you;
+      chip = s.last.cancelled ? 'Stopped' : agent ? 'Needs your agent' : s.last.short || 'Render failed';
+      tone = s.last.cancelled ? 'warn' : 'bad';
       err = s.last.cancelled ? '' : s.last.error;
+      short = s.last.cancelled ? '' : s.last.short || (agent ? 'Fix the preview' : '');
+      detail = err;
       words.push(s.last.cancelled ? 'Stopped. The model on screen is from the last values that rendered.'
-        : 'The model on screen is from the last values that rendered. Change a value to try again.');
+        : `The model on screen is from the last values that rendered.${agent ? '' : ' Change a value to try again.'}`);
     } else if (stale) {
       chip = 'Not updated yet'; tone = 'warn';
     } else if (s.previewing) {
-      chip = 'Preview'; tone = 'on';
-      words.push(`The model shows your values (${changed.length} changed${s.last?.seconds != null ? `, rendered in ${s.last.seconds} s` : ''}). The saved model files didn't change.`);
+      chip = s.last?.seconds != null ? `Preview · ${s.last.seconds} s` : 'Preview'; tone = 'on';
     } else {
       chip = 'Built values'; tone = '';
     }
-    if (commenting) words = ['Close the comments to change values.'];
+    if (commenting) words = ['Save or discard your marks to change values.'];
     const urge = this.unsent && !this.bad.size;
     this.update.classList.toggle('primary', urge);
     this.update.classList.toggle('plain', !urge);
-    if (this.error) err = this.error;
-    this.chip.textContent = chip;
-    this.chip.className = `chip ${tone}`;
-    this.openButton.querySelector('.chip').textContent = chip;
-    this.openButton.querySelector('.chip').className = `chip ${tone}`;
+    if (this.error) { err = this.error; short = ''; agent = false; }
+    for (const c of [this.chip, this.openButton.querySelector('.chip')]) {
+      c.textContent = chip;
+      c.className = `chip ${tone}`;
+      c.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
+    }
     this.bar.hidden = !(rendering || s.state === 'busy');
     this.bar.classList.toggle('waiting', s.state === 'busy');
     const kids = [];
-    if (err) kids.push(el('div', { className: 'cz-error', textContent: err }));
+    const full = err ? `${err[0].toUpperCase()}${err.slice(1)}` : '';
+    if (err && agent) {
+      const send = el('button', { type: 'button', className: 'plain', textContent: 'Tell my agent',
+        title: 'Leave this for your agent as a note in the project' });
+      send.onclick = () => this.tellAgent();
+      send.disabled = this.telling;
+      kids.push(el('div', { className: 'cz-error agent', title: full },
+        el('span', {}, el('strong', { textContent: 'Tell your agent: ' }), `${short}.`), send));
+    } else if (err) {
+      kids.push(el('div', { className: 'cz-error', title: full }, ...(short ? [el('strong', { textContent: `${short}. ` })] : []), full));
+    }
     if (words.length) kids.push(el('p', { textContent: words.join(' ') }));
     if (rendering || s.state === 'busy') {
       const stop = el('button', { type: 'button', className: 'plain', textContent: 'Cancel', title: 'Stop this render (Esc)' });
@@ -527,7 +568,7 @@ export class Customize {
       kids.push(el('div', { className: 'cz-act' }, stop));
     }
     // Only replace what changed, so a screen reader doesn't read it all again each look.
-    const key = JSON.stringify([err, words, rendering || s.state === 'busy', s.state]);
+    const key = JSON.stringify([err, short, agent, this.telling, words, rendering || s.state === 'busy', s.state]);
     if (key !== this.sayKey) { this.sayKey = key; this.say.replaceChildren(...kids); }
     this.say.hidden = !kids.length;
   }

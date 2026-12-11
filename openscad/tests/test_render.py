@@ -417,6 +417,19 @@ lip = 0.5; // range 0.2:0.1:1
 no_range = 3;
 ''')
 
+    def test_unit_from_the_caption(self):
+        # A file has no unit field: the panel shows the one the caption names, and never guesses.
+        import scad_preview
+        u = scad_preview.unit_of
+        self.assertEqual(u('Tower height (mm)'), ('mm', 'Tower height'))
+        self.assertEqual(u('Free height (mm; capped at 60)'), ('mm', 'Free height (mm; capped at 60)'))
+        self.assertEqual(u('Wall thickness in mm')[0], 'mm')
+        self.assertEqual(u('Tilt, degrees')[0], '°')
+        self.assertEqual(u('Angle (°)'), ('°', 'Angle'))
+        self.assertEqual(u('Opening in percent')[0], '%')
+        for none in ('wheel(s) to fit', 'share of the depth', 'summing', ''):
+            self.assertEqual(u(none), ('', none))
+
     def params(self):
         import scad_preview
         p = self.write('d.scad', design(self.TOP, 'in_part("box") paint("white") cube([width, 10, 10]);',
@@ -445,7 +458,7 @@ no_range = 3;
         # Hidden values with a range go in the last tab. Their own words after the range win over the
         # comment above; with none, the comment above is the help.
         self.assertTrue(by_name['wall']['more'])
-        self.assertEqual(by_name['wall']['help'], "the side wall's thickness (mm)")
+        self.assertEqual((by_name['wall']['help'], by_name['wall']['unit']), ("the side wall's thickness", 'mm'))
         self.assertEqual(by_name['lip']['help'], 'A note about the design, not a caption.')
         self.assertNotIn('no_range', by_name)
         self.assertNotIn('part', by_name)

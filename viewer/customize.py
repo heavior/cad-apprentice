@@ -17,7 +17,7 @@ The newest values win: a change while a render runs stops the worker (SIGTERM, t
 saved parts, view.json and the design are never written. The values live in this process only; the
 notes it writes to notes/ (kind "customizer") keep them for the agent.
 """
-import json, math, os, re, shutil, signal, subprocess, sys, threading, time
+import hashlib, json, math, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
@@ -25,7 +25,7 @@ WORKERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_preview.py',
            'fusion': KIT / 'fusion' / 'tools' / 'fusion_preview.py'}
 NOTE_AFTER = 30          # seconds the values rest after a good render before the note is written
 KILL_AFTER = 3           # seconds from SIGTERM to SIGKILL
-PREVIEW_ID = 'preview..'  # how the viewer's own Fusion runs start their id (fusion_outputs.PREVIEW)
+PREVIEW_ID = 'preview.'  # how the viewer's own Fusion runs start their id (fusion_outputs.PREVIEW)
 FUSION_GIVE_UP = 600     # seconds the panel waits for a Fusion preview (rule D22 of the plan)
 PARAMS_TIMEOUT = 60      # seconds to read the parameter list
 BUSY_EVERY = 2           # seconds between looks at a round that holds the design
@@ -40,6 +40,15 @@ class BadValues(Exception):
     """The values sent can't be used; the message says which and why."""
 
 
+def fusion_code(d):
+    # The build code in a Fusion script folder: the .py beside the entry file (NAME.py) that has a
+    # preview mode, such as build.py or build_bridge.py. None when there is none.
+    if not d.is_dir():
+        return None
+    code = sorted(f for f in d.glob('*.py') if f.name != d.name + '.py' and f.is_file())
+    return next((f for f in code if FUSION_MARK in read(f)), None)
+
+
 def find(project, view=None):
     """Which design this project's Customizer renders: {"kind", "target", "design", "built_with"},
     or {"why"} when there is none. view is view.json's data, if the project has one."""
@@ -47,33 +56,35 @@ def find(project, view=None):
     c = (view or {}).get('customize')
     if c is not None:
         if not isinstance(c, dict):
-            return {'why': 'view.json: "customize" must be an object, such as {"openscad": "design.scad"}'}
+            return {'short': 'Fix view.json', 'why': 'view.json: "customize" must be an object, such as {"openscad": "design.scad"}'}
         built = c.get('built_with', {})
         if not isinstance(built, dict):
-            return {'why': 'view.json: "customize.built_with" must be an object of values'}
+            return {'short': 'Fix view.json', 'why': 'view.json: "customize.built_with" must be an object of values'}
         if isinstance(c.get('openscad'), str):
             f = inside(project, c['openscad'])
             if f is None or f.suffix.lower() != '.scad' or not f.is_file():
-                return {'why': 'view.json: "customize.openscad" (%s) is not a .scad file in the project' % c['openscad']}
+                return {'short': 'Fix view.json', 'why': 'view.json: "customize.openscad" (%s) is not a .scad file in the project' % c['openscad']}
             return {'kind': 'openscad', 'target': f, 'design': f.relative_to(project).as_posix(), 'built_with': built}
         if isinstance(c.get('fusion'), str):
             name = c['fusion']
             d = project / 'scripts' / 'fusion' / name
-            if not SCRIPT.match(name) or not (d / 'build.py').is_file():
-                return {'why': 'view.json: "customize.fusion" (%s) has no scripts/fusion/%s/build.py' % (name, name)}
-            return {'kind': 'fusion', 'target': d, 'design': 'scripts/fusion/%s/build.py' % name, 'built_with': None}
-        return {'why': 'view.json: "customize" needs "openscad" or "fusion"'}
+            code = fusion_code(d) if SCRIPT.match(name) else None
+            if code is None:
+                return {'short': 'Fix view.json', 'why': 'view.json: "customize.fusion" (%s) has no build code with a preview mode '
+                        'in scripts/fusion/%s/' % (name, name)}
+            return {'kind': 'fusion', 'target': d, 'design': code.relative_to(project).as_posix(), 'code': code, 'built_with': None}
+        return {'short': 'Fix view.json', 'why': 'view.json: "customize" needs "openscad" or "fusion"'}
     scads = sorted(f for f in project.glob('*.scad') if f.is_file())
-    fusion = sorted(d.parent for d in project.glob('scripts/fusion/*/build.py')
-                    if SCRIPT.match(d.parent.name) and FUSION_MARK in read(d))
+    fusion = [(d, fusion_code(d)) for d in sorted(project.glob('scripts/fusion/*')) if SCRIPT.match(d.name)]
+    fusion = [(d, f) for d, f in fusion if f is not None]
     if len(scads) + len(fusion) == 1:
         if scads:
             return {'kind': 'openscad', 'target': scads[0], 'design': scads[0].name, 'built_with': {}}
-        d = fusion[0]
-        return {'kind': 'fusion', 'target': d, 'design': 'scripts/fusion/%s/build.py' % d.name, 'built_with': None}
+        d, code = fusion[0]
+        return {'kind': 'fusion', 'target': d, 'design': code.relative_to(project).as_posix(), 'code': code, 'built_with': None}
     if scads or fusion:
-        return {'why': 'more than one design here (%s); name one in view.json\'s "customize"'
-                % ', '.join([f.name for f in scads] + [d.name for d in fusion])}
+        return {'short': 'Name the design in view.json', 'why': 'more than one design here (%s); name one in view.json\'s "customize"'
+                % ', '.join([f.name for f in scads] + [d.name for d, _ in fusion])}
     return {'why': 'no design to customize: no .scad file and no Fusion script with a preview mode',
             'none': True}
 
@@ -225,6 +236,9 @@ def alive(pid):
 class Customizer:
     def __init__(self, project, view_reader, workers=None, python=sys.executable):
         self.project = Path(project).resolve()
+        # Names this project to the page, which keeps the person's choices (Update live, folded
+        # groups) per project: every project is served on the same port, so they share a browser store.
+        self.key = hashlib.sha1(str(self.project).encode()).hexdigest()[:12]
         self.view_reader = view_reader      # () -> view.json's data or None; serve.py's reader
         self.workers = workers or WORKERS
         self.python = python
@@ -239,6 +253,7 @@ class Customizer:
         self.busy_why = ''
         self.started = None
         self.proc = None
+        self.out = None            # the running render's folder, for its stage (Fusion)
         self.cancel = 0            # the last change a Cancel stopped: that one and the ones before it
         self.closer = None         # the worker closing the Fusion preview tab, while it runs
         self.params_lock = threading.Lock()
@@ -270,7 +285,7 @@ class Customizer:
             return {**d, 'why': str(e)}
         params = answer.get('params') or []
         if not params:
-            return {**d, 'why': answer.get('error') or 'the design has no parameters for the Customizer'}
+            return {**d, 'why': answer.get('error') or 'the design has no parameters for the Customizer', 'short': answer.get('short')}
         built = d['built_with'] if d['built_with'] is not None else answer.get('built_with') or {}
         base = {p['name']: p['value'] for p in params}
         base.update({k: v for k, v in built.items() if k in base})
@@ -278,7 +293,7 @@ class Customizer:
 
     def params(self, d):
         """The worker's --params answer, read again only when the design file changes."""
-        f = d['target'] / 'build.py' if d['kind'] == 'fusion' else d['target']
+        f = d['code'] if d['kind'] == 'fusion' else d['target']
         stamps = []
         for g in [f] + ([self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []):
             try:
@@ -336,13 +351,14 @@ class Customizer:
         with self.cv:
             base = d.get('baseline')
             values = self.current(base)
-            out = {'available': 'why' not in d, 'why': d.get('why'), 'none': d.get('none', False),
-                   'kind': d.get('kind'),
+            out = {'available': 'why' not in d, 'why': d.get('why'), 'short': d.get('short'), 'none': d.get('none', False),
+                   'kind': d.get('kind'), 'project': self.key,
                    'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
                    'values': values, 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
                    'last': self.last, 'shown': self.shown if self.files is not None else base,
-                   'previewing': self.files is not None}
+                   'previewing': self.files is not None,
+                   'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None}
             # Values changed since the model on screen was built (D8).
             out['stale'] = values is not None and out['shown'] is not None and values != out['shown']
             return out
@@ -390,11 +406,22 @@ class Customizer:
                 self.cv.notify_all()
         return self.status()
 
+    def problem(self, d):
+        # What stops the Customizer that only the agent can fix, as (what to do, the detail), or None.
+        if 'why' in d and not d.get('none'):
+            return d.get('short') or 'Fix the Customizer', d['why']
+        last = self.last
+        if last and not last.get('ok') and not last.get('you') and not last.get('cancelled') and last.get('error'):
+            return last.get('short') or 'Fix the preview', last['error']
+        return None
+
     def tell(self):
-        """Tell my agent: the values note, now."""
+        """Tell my agent: the problem to fix, when one stops the Customizer; else the values note, now."""
         d = self.design()
-        if 'why' in d:
-            raise BadValues(d['why'])
+        with self.cv:
+            problem = self.problem(d)
+        if problem:
+            return self.fix_note(d, *problem)
         with self.cv:
             values = self.current(d['baseline'])
             self.note_due = None
@@ -454,7 +481,7 @@ class Customizer:
                 self.handle(n, values)
             except Exception as e:     # never let the thread die: the panel would wait forever
                 with self.cv:
-                    self.last = {'ok': False, 'error': 'the Customizer failed: %s: %s' % (type(e).__name__, e)}
+                    self.last = {'ok': False, 'short': 'Customizer crashed', 'error': 'the Customizer failed: %s: %s' % (type(e).__name__, e)}
                     self.state, self.started = 'idle', None
                     self.handled = max(self.handled, n)
                     self.seq += 1
@@ -466,7 +493,7 @@ class Customizer:
         d = self.design()
         if 'why' in d:
             with self.cv:
-                self.last = {'ok': False, 'error': d['why']}
+                self.last = {'ok': False, 'short': d.get('short'), 'error': d['why']}
                 self.handled, self.seq = n, self.seq + 1
             return
         # Every name the design has now, and no other: a parameter renamed or removed since the
@@ -477,7 +504,7 @@ class Customizer:
         except BadValues as e:
             # A range or a list of choices changed under a value the person set.
             with self.cv:
-                self.last = {'ok': False, 'error': 'the design changed: %s' % e}
+                self.last = {'ok': False, 'short': 'Design changed: reload', 'you': True, 'error': 'the design changed: %s' % e}
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
             return
@@ -526,14 +553,15 @@ class Customizer:
             return
         with self.cv:
             self.state, self.busy_why, self.started = 'rendering', '', time.time()
+            self.out = out
             self.seq += 1
             try:
                 self.proc = subprocess.Popen(cmd, cwd=str(self.project), stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                              start_new_session=True)
             except OSError as e:
-                self.proc = None
-                self.last = {'ok': False, 'error': "couldn't start the worker: %s" % e}
+                self.proc, self.out = None, None
+                self.last = {'ok': False, 'short': "Renderer didn't start", 'error': "couldn't start the worker: %s" % e}
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
                 return
@@ -573,9 +601,32 @@ class Customizer:
             self.errors_noted.add(error)
             self.error_note(d, values, error)
 
+    def stage(self, d):
+        # Where a Fusion render is, from its worker's OUTDIR/stage and the build's log (fusion_preview.py):
+        # {"step": "queued" or "building", "for": seconds in it, "now": the log's last line}. None for
+        # OpenSCAD, or before the worker has queued the request.
+        if d.get('kind') != 'fusion' or self.out is None:
+            return None
+        try:
+            what, since = (self.out / 'stage').read_text().split()
+            since = float(since)
+        except (OSError, ValueError):
+            return None
+        now = ''
+        try:
+            with open(self.out / (d['target'].name + '.log'), 'rb') as f:
+                f.seek(max(0, f.seek(0, 2) - 4000))
+                lines = [l.strip() for l in f.read().decode('utf-8', 'replace').splitlines() if l.strip()]
+            if lines:
+                now = re.sub(r'^\d\d:\d\d:\d\d\s+', '', lines[-1])[:120]
+        except OSError:
+            pass
+        return {'step': what, 'for': round(max(0.0, time.time() - since), 1), 'now': now}
+
     def finish(self, n, d, values, out, proc, stopped, err, trash):
         # Under the lock: the worker ended; what the panel and the scene show now. Returns an error to note.
         self.proc = None
+        self.out = None
         self.busy_why = ''
         if stopped == 'newer' or self.closed:
             self.state, self.started = 'idle', None
@@ -590,7 +641,7 @@ class Customizer:
             trash.append(out)
             return None
         if stopped == 'slow':
-            r = {'ok': False, 'error': 'Fusion has not finished after %d minutes, so the viewer stopped '
+            r = {'ok': False, 'short': 'Fusion took too long', 'error': 'Fusion has not finished after %d minutes, so the viewer stopped '
                  'waiting. Fusion may still be busy with it.' % (FUSION_GIVE_UP // 60)}
         else:
             r = self.result(out, proc.returncode, b''.join(x or b'' for x in err))
@@ -599,14 +650,14 @@ class Customizer:
         if r.get('ok'):
             files = self.check_files(r.get('files'), out)
             if files is None:
-                r = {'ok': False, 'error': 'the worker named files outside its folder'}
+                r = {'ok': False, 'short': 'Renderer misbehaved', 'error': 'the worker named files outside its folder'}
         if r.get('ok'):
             self.files, self.shown = files, dict(values)
             self.last = {'ok': True, 'seconds': r.get('seconds', seconds)}
             self.note_due = (time.time() + NOTE_AFTER, dict(values)) if values != self.noted else None
             trash.extend(self.old_folders(out))
         else:
-            self.last = {'ok': False, 'error': str(r.get('error') or 'the render failed'), 'seconds': seconds}
+            self.last = {'ok': False, 'short': r.get('short'), 'you': bool(r.get('you')), 'error': str(r.get('error') or 'the render failed'), 'seconds': seconds}
             if r.get('busy'):
                 self.last['busy'] = True
             trash.append(out)
@@ -653,7 +704,7 @@ class Customizer:
         except (OSError, ValueError):
             pass
         lines = err.decode('utf-8', 'replace').strip().splitlines()
-        return {'ok': False, 'error': 'the worker stopped (exit %s) without a result%s'
+        return {'ok': False, 'short': 'Renderer crashed', 'error': 'the worker stopped (exit %s) without a result%s'
                 % (code, ': ' + lines[-1] if lines else '')}
 
     def check_files(self, files, out):
@@ -797,6 +848,20 @@ class Customizer:
             return None
         with self.cv:
             self.noted = dict(values)
+        print('note saved: %s' % f, flush=True)
+        return f
+
+    def fix_note(self, d, short, detail):
+        note = {'kind': 'customizer', 'design': d.get('design'), 'engine': d.get('kind'), 'asked': True,
+                'fix': short, 'error': detail,
+                'text': "The person asked you to fix what stops the viewer's Customizer: %s. %s%s" % (
+                    short, detail[:1].upper() + detail[1:], '' if detail.endswith('.') else '.'),
+                'what_to_do': 'Fix it (the error says how), check that a preview renders, and tell the person '
+                              'to change a value in the Customizer again.'}
+        try:
+            f = write_note(self.project, note)
+        except OSError as e:
+            raise BadValues('the note could not be written: %s' % e)
         print('note saved: %s' % f, flush=True)
         return f
 

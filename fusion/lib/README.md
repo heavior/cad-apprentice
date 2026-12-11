@@ -422,7 +422,7 @@ mode through [fusion_preview.py](../tools/fusion_preview.py). The template's `En
   used (the model would not show it), and logs `PREVIEW applied: width=60 mm, ...`.
 - **`cad_apprentice.preview_back(back)`** brings the person's tab to the front again, pass or fail.
 - **`cad_apprentice.close_previews(app, NAME)`** closes this script's preview tabs, unsaved. The
-  entry file calls it for `preview_close`, when the viewer's values are back at the built ones or
+  kit's `fusion/tools/run_design.py` calls it for `preview_close`, when the viewer's values are back at the built ones or
   the viewer stops.
 - **`b.write_params(folder)`**, in every normal build, writes `params.json`: each plain-value
   parameter with a range, as the design has it now (a value changed by hand counts), favorites

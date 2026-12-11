@@ -3,7 +3,7 @@ parts that run without Fusion (fusion/tools/fusion_preview.py, the run lock in f
 
     python3 -m unittest test_customize      (from viewer/)
 """
-import json, os, subprocess, sys, tempfile, textwrap, threading, time, unittest
+import json, os, re, subprocess, sys, tempfile, textwrap, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -143,6 +143,17 @@ class Find(unittest.TestCase):
         d = customize.find(self.p)
         self.assertEqual((d['kind'], d['design']), ('fusion', 'scripts/fusion/block/build.py'))
 
+    def test_fusion_code_under_any_name(self):
+        # The build code is any .py beside the entry file with a preview mode, like build_bridge.py.
+        d = self.p / 'scripts' / 'fusion' / 'Bridge'
+        d.mkdir(parents=True)
+        (d / 'Bridge.py').write_text('# PREVIEW_READY, cad_apprentice.preview( named in a comment\n')
+        (d / 'helpers.py').write_text('pass\n')
+        (d / 'build_bridge.py').write_text('cad_apprentice.preview(VALUES)\n')
+        self.assertEqual(customize.find(self.p)['design'], 'scripts/fusion/Bridge/build_bridge.py')
+        self.assertEqual(customize.find(self.p, {'customize': {'fusion': 'Bridge'}})['design'],
+                         'scripts/fusion/Bridge/build_bridge.py')
+
     def test_two_designs_need_view_json(self):
         (self.p / 'a.scad').write_text('')
         self.script('block')
@@ -154,7 +165,7 @@ class Find(unittest.TestCase):
 
     def test_view_json_mistakes(self):
         self.assertIn('not a .scad file', customize.find(self.p, {'customize': {'openscad': '../x.scad'}})['why'])
-        self.assertIn('has no scripts/fusion', customize.find(self.p, {'customize': {'fusion': 'nope'}})['why'])
+        self.assertIn('has no build code', customize.find(self.p, {'customize': {'fusion': 'nope'}})['why'])
         self.assertIn('must be an object', customize.find(self.p, {'customize': 'a.scad'})['why'])
 
 
@@ -274,8 +285,10 @@ class Engine(unittest.TestCase):
         for w in (11, 12, 13, 14):
             self.c.set_values({'width': w})
             self.idle()
-        kept = sorted(int(p.name) for p in (self.p / 'out' / 'preview').iterdir())
-        self.assertLessEqual(len(kept), customize.KEEP)
+        top = self.p / 'out' / 'preview'
+        # The old folders go just after the state turns idle, outside the lock: wait for them.
+        wait_for(lambda: len(list(top.iterdir())) <= customize.KEEP, 'the old folders deleted', 5)
+        kept = sorted(int(p.name) for p in top.iterdir())
         newest = max(kept)
         self.assertTrue((self.p / 'out' / 'preview' / str(newest) / 'body.stl').exists())   # the one on screen stays
         self.assertIn(str(newest), self.c.files[0]['stl'])
@@ -581,24 +594,33 @@ class FusionWorker(unittest.TestCase):
         self.assertIn('run one normal round', r['error'])
         (self.project / 'stl').mkdir()
         (self.project / 'stl' / 'params.json').write_text(json.dumps({'params': [
-            {'name': 'block_height', 'unit': 'mm', 'help': 'block height', 'favorite': False, 'value': 10.0, 'low': 5.0, 'high': 30.0, 'step': 5.0},
+            {'name': 'block_height', 'unit': 'deg', 'help': 'block height', 'favorite': False, 'value': 10.0, 'low': 5.0, 'high': 30.0, 'step': 5.0},
             {'name': 'block_width', 'unit': 'mm', 'help': 'block size along X', 'favorite': True, 'value': 40.0, 'low': 20.0, 'high': 80.0, 'step': 5.0},
         ]}))
         r = fp.params(self.target)
         self.assertEqual([p['name'] for p in r['params']], ['block_width', 'block_height'])
         w, h = r['params']
         self.assertEqual((w['label'], w['tab'], w['more'], w['value'], w['unit']), ('Block width', 'Parameters', False, 40, 'mm'))
-        self.assertEqual((h['tab'], h['more']), ('More', True))
+        self.assertEqual((h['tab'], h['more'], h['unit']), ('More', True, '°'))
         self.assertTrue(customize.wrong(w, 81))
         self.assertIsNone(customize.wrong(w, 42.5))
 
     def test_entry_problems(self):
+        # Each problem says what to do in a few words (the chip), then the detail (hover, the box).
         self.assertIsNone(fp.entry_problem(self.target))
-        (self.scripts / 'block' / 'block.py').write_text('# old entry\n')
-        self.assertIn("Fusion's Scripts folder", fp.entry_problem(self.target))
-        (self.scripts / 'block' / 'block.py').write_text('# PREVIEW_READY\n')
+        theirs = self.scripts / 'block' / 'block.py'
+        theirs.write_text('# old entry\n')
+        short, detail = fp.entry_problem(self.target)
+        self.assertEqual(short, "Update Fusion's copy")
+        self.assertIn(str(theirs.parent), detail)
+        theirs.unlink()
+        self.assertEqual(fp.entry_problem(self.target)[0], 'Copy the script into Fusion')
+        theirs.write_text('# PREVIEW_READY\n')
         (self.target / 'build.py').write_text('pass\n')
-        self.assertIn('never calls cad_apprentice.preview()', fp.entry_problem(self.target))
+        short, detail = fp.entry_problem(self.target)
+        self.assertEqual(short, 'Add a preview mode')
+        self.assertIn('never calls cad_apprentice.preview()', detail)
+        self.assertEqual(fp.render(self.target, str(self.out), {})['short'], 'Add a preview mode')
 
     def test_render(self):
         seen = []
@@ -611,12 +633,84 @@ class FusionWorker(unittest.TestCase):
         self.assertTrue(seen[0]['id'].startswith(fo.PREVIEW))
         self.assertFalse((self.scripts / 'block' / 'run.lock').exists(), 'the lock was left behind')
 
+    def test_stage_while_it_runs(self):
+        # The worker writes OUTDIR/stage: queued, then building once the runner takes the request.
+        seen = []
+        def watch():
+            end = time.time() + 8
+            while time.time() < end:
+                try:
+                    what = (self.out / 'stage').read_text().split()[0]
+                except (OSError, IndexError):
+                    what = None
+                if what and (not seen or seen[-1] != what):
+                    seen.append(what)
+                time.sleep(0.02)
+        threading.Thread(target=watch, daemon=True).start()
+        self.runner(delay=1.0)
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertTrue(r['ok'], r)
+        self.assertEqual(seen[:2], ['queued', 'building'])
+        # The server reads it with the build log's last line.
+        c = customize.Customizer.__new__(customize.Customizer)
+        c.out = self.out
+        (self.out / 'block.log').write_text('00:01:02 mode preview: building\n00:01:03     make Tower front\n')
+        st = c.stage({'kind': 'fusion', 'target': self.target})
+        self.assertEqual((st['step'], st['now']), ('building', 'make Tower front'))
+        self.assertIsNone(c.stage({'kind': 'openscad', 'target': self.target}))
+        c.out = None
+        self.assertIsNone(c.stage({'kind': 'fusion', 'target': self.target}))
+
+    def test_preview_ids_pass_the_runner(self):
+        # The runner refuses an id that isn't a plain name (runner/handle.py ID and plain); every
+        # preview was refused once, when the start was 'preview..'.
+        handle = (Path(fo.__file__).parent.parent / 'runner' / 'handle.py').read_text()
+        rule = re.compile(re.search(r"^ID = re\.compile\(r'(.+)'\)$", handle, re.M).group(1))
+        self.assertIn("'..' not in rid", handle)
+        seen = []
+        self.runner(seen=seen)
+        fp.render(str(self.target), str(self.out), {'block_width': 50})
+        rid = seen[0]['id']
+        self.assertTrue(rule.fullmatch(rid) and '..' not in rid, rid)
+
+    def test_request_dropped_with_no_answer(self):
+        # A request the runner takes and answers under another name (bad-request) fails in seconds,
+        # not after the full wait.
+        def go():
+            end = time.time() + 10
+            while time.time() < end:
+                reqs = list((self.run / 'requests').glob('*.json'))
+                if reqs:
+                    active = self.run / 'active' / reqs[0].name
+                    os.replace(reqs[0], active)
+                    (self.run / 'results' / 'bad-request.json').write_text('{"status": "refused"}')
+                    active.unlink()
+                    return
+                time.sleep(0.05)
+        threading.Thread(target=go, daemon=True).start()
+        t0 = time.time()
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertLess(time.time() - t0, 8)
+        self.assertFalse(r['ok'])
+        self.assertEqual(r['short'], 'Fusion refused the run')
+        self.assertIn('runner.log', r['error'])
+
     def test_failed_build(self):
         self.runner(log='Traceback (most recent call last):\n  File x\nValueError: the fillet failed\nSTOPPED: see the error above\n')
         r = fp.render(str(self.target), str(self.out), {'block_width': 50})
         self.assertFalse(r['ok'])
         self.assertIn('the build failed', r['error'])
         self.assertIn('the fillet failed', r['error'])
+        self.assertTrue(r['you'], 'a step that fails with these values is the person\'s to change')
+
+    def test_broken_script_is_the_agents(self):
+        # A script that doesn't even compile fails with any values: the panel sends it to the agent.
+        self.runner(log='Traceback (most recent call last):\n  File "build_bridge.py", line 1171\nIndentationError: unexpected indent\nSTOPPED: see the error above\n')
+        r = fp.render(str(self.target), str(self.out), {'block_width': 50})
+        self.assertFalse(r['ok'])
+        self.assertFalse(r.get('you'))
+        self.assertEqual(r['short'], 'Build script is broken')
+        self.assertIn('IndentationError', r['error'])
 
     def test_refused_and_errored(self):
         self.runner(status='refused', log=None)

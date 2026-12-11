@@ -70,6 +70,8 @@ the person's earlier approved spec. Its numbers and sources are in
 
 ## 6. Detail shares in the Hidden tab (2026-12-08 23:20, agent's call)
 
+*Replaced by § 26.*
+
 - **Context:** the task allows the smaller shares in a later tab or in Hidden.
 - **Options:** a visible "Details" tab after the favorites; or Hidden with `// range`.
 - **Reason:** 24 detail shares in a visible tab would crowd the five favorites in the Customizer. In
@@ -341,3 +343,17 @@ the person's earlier approved spec. Its numbers and sources are in
 - **Decision:** § 11 is replaced: no new shape, and the README says where the sidewalks go round the
   legs. Any later change keeps every Fusion slider and range here.
 
+## 26. The detail shares in optional groups by part (2026-12-10, the person's call)
+
+- **Context:** the person looked at the bridge in the viewer's Customizer and asked for its values
+  grouped: one tab and a long folded list was hard to read. On a published model nothing a person
+  may tune should be hidden; the details should only read as optional.
+- **Options:** keep § 6 (the 24 detail shares in Hidden); one "Details" tab; a tab per part of the
+  bridge.
+- **Reason:** a tab per part keeps each list short and says where a value acts. The five main sizes
+  stay alone in the first tab, so § 6's worry (details crowding the favorites) no longer holds.
+- **Decision:** tabs Bridge (the five main sizes), then Towers (optional) (leg tiers, balcony edge,
+  saddle wall), Portal struts (optional) (8), Deck (optional) (10, side span and anchor included)
+  and Cables (optional) (hanger thickness). The viewer shows them as one long list of folding
+  groups: Bridge open, the optional ones shut until opened. Same values and ranges, so the model
+  renders the same; each comment moved to the line above its value as the Customizer's help.

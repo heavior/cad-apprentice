@@ -125,7 +125,16 @@ saved as "Suspension bridge" in the open project:
 python3 <kit>/fusion/tools/fusion_outputs.py run BuildSuspensionBridge --mode new
 ```
 
-Later runs use `--mode saved`. Or ask your agent to build the demo. How the agent works in Fusion is
+Later runs use `--mode saved`. To turn its values with sliders, copy the build's STLs and
+`params.json` into this folder, then open the viewer and its **Customize** panel:
+
+```
+python3 <kit>/fusion/tools/fusion_outputs.py collect BuildSuspensionBridge <this folder>
+python3 <kit>/viewer/serve.py <this folder>
+```
+
+A first preview builds the whole bridge in a new unsaved tab, in about 40 s. Or ask your agent to
+build the demo. How the agent works in Fusion is
 in [fusion/rules.md](../../fusion/rules.md).
 
 ### Files

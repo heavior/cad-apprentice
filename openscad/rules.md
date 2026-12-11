@@ -19,8 +19,12 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   parameters only from the main file and stops at the first `{`, so a value below a module never
   shows. A tab starts with `/* [Name] */`; a parameter outside any tab lands in a tab called
   "Parameters". The comment on the line above a parameter is its help text, so every parameter gets
-  one. Favorites (rule DESIGN-3) are the visible tabs and come first; everything else goes in
-  `/* [Hidden] */`. A visible parameter is a promise that the design holds up across its whole range
+  one. Favorites (rule DESIGN-3) are the visible tabs and come first. Details a person may still
+  want to tune (a detail's share, rule DESIGN-4) stay visible too, in tabs after the favorites whose
+  names end in "(optional)", one per part of the model: `/* [Deck (optional)] */`. The viewer folds
+  those groups shut and keeps the main ones open, so the long list still reads as "these first".
+  Only the kit's switches and fixed values go in `/* [Hidden] */`: a hidden value is out of reach
+  for anyone who downloads the design. A visible parameter is a promise that the design holds up across its whole range
   (rule TEST-5). Fits a person sets from their own printer's test print (a gap, a clearance, a
   squeeze, a press fit) are favorites too, in a `/* [Fit] */` tab after the others (rules DESIGN-8,
   DESIGN-13): hidden, no one downloading the design can reach them. Lint warns on a favorite with no

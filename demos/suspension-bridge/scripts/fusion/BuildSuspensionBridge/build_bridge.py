@@ -10,7 +10,9 @@
 # The parameter test runs across RANGES, quick stages first (lib README "The parameter test").
 # 'check:width,height' tries only those parameters, 'check:extremes' only the all-low and all-high
 # sets, 'check:random=50' 50 random sets. 'clean' wipes the saved design's whole timeline,
-# builds it all again and saves a new version.
+# builds it all again and saves a new version. 'preview' is the viewer's Customizer: VALUES (from the
+# entry file) in place of the favorites' values, built in an unsaved preview tab that is kept for the
+# next preview; STLs only, no colours, pictures or trials, never saved (viewer/README.md, Customize).
 # The API works in centimetres. Sizes in expressions are in mm.
 # Model frame: X across the road, centred on the bridge. Y along the bridge. Z up, with the pier top
 # at Z = 0. The first tower stands on Y = 0, the second on Y = main_span_length. Every component is
@@ -22,9 +24,11 @@ import cad_apprentice
 from cad_apprentice import tag, tagged, thin, deferred
 from cad_apprentice.helpers import (p3, box, report_sketch, sketch_tools, to_sk, axis, projected, rectangle_n, along, keep_along,
                                    flat_face, face_edges, main_body, loose_pieces, every_profile, camera, planes_off,
-                                   hide_sketches, saved_design, wipe, sketch_pictures, report)
+                                   hide_sketches, saved_design, wipe, sketch_pictures, report, write_stl)
 
 MODE, ONLY, TEST = cad_apprentice.split_mode(MODE)
+if MODE == 'preview':
+    cad_apprentice.preview(VALUES)
 
 LOG = os.path.join(OUT_DIR, 'BuildSuspensionBridge.log')
 SAVED_DOC = 'Suspension bridge'
@@ -1432,8 +1436,8 @@ def colour(app, des, out):
             for nm in names:
                 try:
                     found = found or lib.appearances.itemByName(nm)
-                except:
-                    pass
+                except Exception as e:
+                    out.append('appearance %s not read from %s: %s' % (nm, lib.name, e))
         if not found:
             out.append('no appearance found for %s' % n)
             continue
@@ -1516,8 +1520,7 @@ def name_sections(des, out):
             continue
         pieces = sorted(c.bRepBodies, key=centre_y)
         if len(pieces) != len(DECK_SECTIONS):
-            out.append('MAIN DECK IN %d PIECES, not %d' % (len(pieces), len(DECK_SECTIONS)))
-            return
+            return  # broken() has logged it
         for x, n in zip(pieces, DECK_SECTIONS):
             x.name = n
 
@@ -1531,6 +1534,19 @@ THIN_WATCH = ['tower_portal_strut_flute_depth', 'tower_portal_strut_ledge_height
               'deck_truss_bottom_bar_height', 'deck_truss_vertical_and_diagonal_width', 'deck_truss_side_wall_thickness',
               'deck_slab_thickness', 'deck_floor_rib_height', 'deck_floor_rib_along_length',
               'deck_railing_lip_height', 'deck_sidewalk_curb_height', 'hanger_diameter']
+
+
+def broken(des):
+    # What a build with bad values can get wrong while every timeline step still looks healthy.
+    out = []
+    pieces = loose_pieces(des, (TOWER, PIER))
+    if pieces:
+        out.append('LOOSE PIECES, a join missed a piece: %s' % '; '.join(pieces))
+    out += ['CABLE BROKEN: ' + x for x in cable_problems(des)]
+    deck = [c for c in des.allComponents if c.name == DECK]
+    if deck and deck[0].bRepBodies.count != len(DECK_SECTIONS):
+        out.append('MAIN DECK IN %d PIECES, not %d' % (deck[0].bRepBodies.count, len(DECK_SECTIONS)))
+    return out
 
 
 def cable_problems(des):
@@ -1570,12 +1586,44 @@ def trial_checks(des):
     return bad
 
 
+def stls(des, out):
+    # One STL per top-level part (tower, pier, deck, anchor, cables), named after it, for the viewer.
+    # write_stl always exports at High mesh refinement.
+    names = []
+    for o in des.rootComponent.occurrences:
+        if not o.isLightBulbOn or not o.component.bRepBodies.count and not o.childOccurrences.count:
+            continue
+        name = ''.join(c if c.isalnum() else '_' for c in o.name.replace(':', ' ')).strip('_').lower()
+        write_stl(des, out, o, os.path.join(OUT_DIR, name + '.stl'))
+        names.append(name)
+    out.append('stl exported: %s' % ', '.join(names))
+
+
 def run(context):
+    made = {}
+    try:
+        build(context, made)
+    finally:
+        # A preview that failed leaves its tab half-built; the next preview starts a new one.
+        doc = made.get('doc')
+        log = open(LOG, encoding='utf-8').read() if os.path.exists(LOG) else ''
+        if MODE == 'preview' and doc is not None and doc.isValid and not doc.isSaved and not log.rstrip().endswith('DONE'):
+            doc.close(False)
+            open(LOG, 'a').write('preview failed: its tab closed, unsaved\n')
+        if MODE == 'preview':
+            cad_apprentice.preview_back(made.get('back'))
+
+
+def build(context, made):
     out = cad_apprentice.LiveLog(LOG)
     app = adsk.core.Application.get()
     b = go_back = None
     try:
-        if MODE in ('saved', 'check', 'clean'):
+        if MODE == 'preview':
+            doc, made['back'] = cad_apprentice.preview_tab(app, out, NAME, CODE)
+            made['doc'] = doc
+            des = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
+        elif MODE in ('saved', 'check', 'clean'):
             doc = saved_design(app, out, SAVED_DOC, SAVED_ID)
             doc.activate()
             des = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
@@ -1592,14 +1640,25 @@ def run(context):
         b = cad_apprentice.Builder(des, doc, out, go_back_to=go_back)
         cad_apprentice.progress(out, 'mode %s: building' % MODE)
         describe(b)
+        if MODE == 'preview':
+            cad_apprentice.preview_check(out)
         if not b.finish():
             out.close()
             return
-        pieces = loose_pieces(des, (TOWER, PIER))
-        if pieces:
-            out.append('LOOSE PIECES, a join missed a piece: %s' % '; '.join(pieces))
-        for x in cable_problems(des):
-            out.append('CABLE BROKEN: ' + x)
+        problems = broken(des)
+        if MODE == 'preview':
+            # Values that break the model fail the preview, so the viewer never shows them as good.
+            if problems:
+                out.append('STOPPED: these values break the model: ' + '; '.join(problems))
+                out.close()
+                return
+            stls(des, out)
+            out.append('DONE')
+            out.close()
+            return
+        b.write_params(OUT_DIR)
+        for x in problems:
+            out.append(x)
         watch =thin.Watch(THIN_WATCH, out)
         watch(des, 'build')
         cad_apprentice.progress(out, 'report: starting')
@@ -1614,6 +1673,7 @@ def run(context):
         hide_sketches(des, out)
         planes_off(des)
         out.append('construction planes and axes hidden')
+        stls(des, out)
         if MODE in ('saved', 'check', 'clean'):
             b.save(SAVE_NOTE)
         elif MODE == 'new':

@@ -63,8 +63,9 @@ OLD = ('*.log', '*.now', '*.png', '*.stl', 'params.json', 'probe_*.py', 'stop')
 FAILED = ('TRIAL FAILED', 'RANGE TOO WIDE', 'RERUN CHANGED SOMETHING', 'LOOSE PIECES')
 # Output pattern -> folder inside the project.
 OUT = (('*.stl', 'stl'), ('params.json', 'stl'), ('view_*.png', 'pictures'), ('sketch_*.png', 'pictures/sketches'))
-PREVIEW = 'preview..'  # the start of a Customizer preview's run id (fusion_preview.py); the '..' so a design
-                      # named preview doesn't pass for one (the runner allows letters, digits, . _ -)
+PREVIEW = 'preview.'  # the start of a Customizer preview's run id (fusion_preview.py). A design's name has no
+                     # '.' (new), so no design's own run passes for a preview; the runner takes letters,
+                     # digits, . _ - but never '..' (runner/handle.py plain), so not 'preview..'
 WAIT_FOR_PREVIEW = 12 * 60  # seconds an agent's run waits for a preview: the viewer gives up on one after 10
 
 

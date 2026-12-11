@@ -12,10 +12,66 @@ tower_height = 150; // [133:1:781]
 road_width = 19.2; // [16:0.2:100]
 // Main span: tower centre to tower centre (mm)
 main_span_length = 897; // [300:1:1800]
-// Free height over the road inside each tower, up to the first strut (mm; capped at 0.6 of the room from the road to the leg tops, about 61 at the default tower height)
+// Free height over the road inside each tower, up to the first strut; capped at 0.6 of the room from the road to the leg tops, about 61 at the default tower height (mm)
 road_clearance = 27.3; // [10:0.1:150]
 // Tower leg width across the road at its base, as a share of the tower height (capped so the legs fit the road)
 leg_thickness_share = 0.045; // [0.03:0.005:0.085]
+
+/* [Towers (optional)] */
+// Leg tiers 1-3, cross-shaped in plan with 3 bars: the middle bar's length along the bridge, share of the tier length
+tier_1_to_3_middle_bar_share = 0.6; // [0.4:0.05:0.8]
+// Leg tiers 1-3: the widest (shortest) bar's length along the bridge, share of the tier length
+tier_1_to_3_widest_bar_share = 0.27; // [0.15:0.01:0.4]
+// Leg tier 4, cross-shaped with 2 bars: the widest bar's length along the bridge, share of the tier length
+tier_4_widest_bar_share = 0.5; // [0.3:0.05:0.8]
+// Balcony on each leg's outer face at road level: height of its upright outer edge, share of how far it sticks out
+balcony_edge_share = 0.28; // [0.1:0.01:0.7]
+// Cable saddle on each leg top: the block's wall each side of the cable ball (mm)
+saddle_wall = 0.4; // [0.2:0.1:1]
+
+/* [Portal struts (optional)] */
+// Portal strut flutes: spacing, share of the strut height
+flute_spacing_share = 0.19; // [0.09:0.01:0.44]
+// Portal strut flutes: depth, share of the flute spacing
+flute_depth_share = 0.31; // [0.1:0.01:0.6]
+// Plain ledge along the top and bottom of a portal strut face, share of the strut height
+ledge_share = 0.09; // [0.03:0.005:0.15]
+// Portal strut face: height of the fluted band, share of the face between the ledges, from the top
+fluted_height_share = 0.65; // [0.3:0.05:0.75]
+// Portal strut: plain border at each end of the recessed panel under the flutes, share of the strut height
+panel_side_border_share = 0.07; // [0.03:0.005:0.2]
+// Portal strut: plain border above and below the recessed panel, share of the strut height
+panel_top_bottom_border_share = 0.045; // [0.015:0.005:0.06]
+// Stepped bracket under each portal strut end: height of each of its 3 steps, share of the strut height
+bracket_step_height_share = 0.09; // [0.03:0.005:0.15]
+// Stepped bracket: how far each step sticks out from the leg, share of the step height
+bracket_step_out_share = 0.67; // [0.2:0.01:0.8]
+
+/* [Deck (optional)] */
+// Side span, tower centre to the outer end of its anchor block, as a share of the main span
+side_span_share = 0.268; // [0.2:0.001:0.4]
+// Anchor block length along the bridge, share of the pier's length along the bridge; capped at a quarter of the side span
+anchor_length_share = 0.73; // [0.37:0.01:1.8]
+// Deck truss bottom bar height, share of the truss depth
+truss_bottom_bar_share = 0.15; // [0.08:0.01:0.2]
+// Deck truss verticals and diagonals: width, share of the truss panel spacing
+truss_member_share = 0.11; // [0.06:0.01:0.22]
+// Deck side wall thickness across the road, share of the truss depth
+truss_wall_share = 0.15; // [0.08:0.01:0.37]
+// Deck slab under the road: thickness, share of the truss depth
+slab_share = 0.19; // [0.1:0.01:0.25]
+// Floor rib under the slab: depth, share of the truss depth
+rib_height_share = 0.28; // [0.1:0.01:0.35]
+// Floor rib thickness along the bridge, share of a truss vertical's width
+rib_along_share = 1; // [0.5:0.1:2.5]
+// Railing: the deck side wall's top above the road, share of the slab thickness
+railing_height_share = 0.8; // [0.4:0.05:2]
+// Sidewalk: its top above the road, share of the slab thickness (stays under the railing)
+sidewalk_height_share = 0.3; // [0.1:0.05:0.35]
+
+/* [Cables (optional)] */
+// Hanger thickness (square), share of the main cable diameter
+hanger_thickness_share = 0.46; // [0.31:0.01:0.77]
 
 /* [Hidden] */
 part = "all";      // which part: "all" or one of parts
@@ -26,30 +82,6 @@ colors = [["towers", ["red"]], ["deck", ["gray"]], ["cables", ["black"]]];
 pieces = [["towers", 2], ["deck", 5], ["cables", 2]];
 $color_only = "";  // set by the kit when it exports one color; empty draws every color
 $part_only = "";   // set by the kit when it pictures one part inside "all"; empty draws every part
-
-side_span_share = 0.268;               // range 0.2:0.001:0.4  side span, tower centre to the outer end of its anchor block, as a share of the main span
-tier_1_to_3_middle_bar_share = 0.6;    // range 0.4:0.05:0.8  leg tiers 1-3, cross-shaped in plan with 3 bars: the middle bar's length along the bridge, share of the tier length
-tier_1_to_3_widest_bar_share = 0.27;   // range 0.15:0.01:0.4  leg tiers 1-3: the widest (shortest) bar's length along the bridge, share of the tier length
-tier_4_widest_bar_share = 0.5;         // range 0.3:0.05:0.8  leg tier 4, cross-shaped with 2 bars: the widest bar's length along the bridge, share of the tier length
-flute_spacing_share = 0.19;            // range 0.09:0.01:0.44  portal strut flutes: spacing, share of the strut height
-flute_depth_share = 0.31;              // range 0.1:0.01:0.6  portal strut flutes: depth, share of the flute spacing
-ledge_share = 0.09;                    // range 0.03:0.005:0.15  plain ledge along the top and bottom of a portal strut face, share of the strut height
-fluted_height_share = 0.65;            // range 0.3:0.05:0.75  portal strut face: height of the fluted band, share of the face between the ledges, from the top
-panel_side_border_share = 0.07;        // range 0.03:0.005:0.2  portal strut: plain border at each end of the recessed panel under the flutes, share of the strut height
-panel_top_bottom_border_share = 0.045; // range 0.015:0.005:0.06  portal strut: plain border above and below the recessed panel, share of the strut height
-bracket_step_height_share = 0.09;      // range 0.03:0.005:0.15  stepped bracket under each portal strut end: height of each of its 3 steps, share of the strut height
-bracket_step_out_share = 0.67;         // range 0.2:0.01:0.8  stepped bracket: how far each step sticks out from the leg, share of the step height
-balcony_edge_share = 0.28;             // range 0.1:0.01:0.7  balcony on each leg's outer face at road level: height of its upright outer edge, share of how far it sticks out
-truss_bottom_bar_share = 0.15;         // range 0.08:0.01:0.2  deck truss bottom bar height, share of the truss depth
-truss_member_share = 0.11;             // range 0.06:0.01:0.22  deck truss verticals and diagonals: width, share of the truss panel spacing
-truss_wall_share = 0.15;               // range 0.08:0.01:0.37  deck side wall thickness across the road, share of the truss depth
-slab_share = 0.19;                     // range 0.1:0.01:0.25  deck slab under the road: thickness, share of the truss depth
-rib_height_share = 0.28;               // range 0.1:0.01:0.35  floor rib under the slab: depth, share of the truss depth
-rib_along_share = 1;                   // range 0.5:0.1:2.5  floor rib thickness along the bridge, share of a truss vertical's width
-railing_height_share = 0.8;            // range 0.4:0.05:2  railing: the deck side wall's top above the road, share of the slab thickness
-sidewalk_height_share = 0.3;           // range 0.1:0.05:0.35  sidewalk: its top above the road, share of the slab thickness (stays under the railing)
-anchor_length_share = 0.73;            // range 0.37:0.01:1.8  anchor block length along the bridge, share of the pier's (pier_along); capped at a quarter of the side span
-hanger_thickness_share = 0.46;         // range 0.31:0.01:0.77  hanger thickness (square), share of the main cable diameter
 
 // Scale and heights. Real elevations less the pier top (el. 44 ft): sources.md "Heights and spans",
 // "Strut heights". The road at the anchor, the anchor top and the cable at the anchor are the Fusion
@@ -128,7 +160,6 @@ band_d = 1.4 * cable_d;
 // The saddle block the cable lies in: the ball plus a wall each side. The legs stop growing at
 // road_width / 1.4 while the cable grows with the tower, so a tall tower on a narrow road had a block
 // narrower than its cable, and the socket cut its top into loose slivers (decision 23).
-saddle_wall = 0.4;                     // range 0.2:0.1:1  the saddle block's wall each side of the cable ball (mm)
 saddle_top_across = max(tier_across[4] / 2, band_d + 2 * saddle_wall);  // fixed-ok: tier 5, the top
 // The railing top above the road, capped at 0.6 of the room under the bands at mid-span so the middle hangers keep a length.
 railing_h = min(railing_height_share * slab_h, 0.6 * (cable_mid - band_d / 2 - road_at_middle));

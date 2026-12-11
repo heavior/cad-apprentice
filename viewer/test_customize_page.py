@@ -73,7 +73,9 @@ WORKER = textwrap.dedent('''
             b += struct.pack('<12fH', 0, 0, 0, *a, *c, *d, 0)
         return b
     if values.get('fail'):
-        r = {'ok': False, 'error': 'ERROR: assert failed: the body broke at width %%s' %% values['width']}
+        r = {'ok': False, 'short': 'Body failed with these values', 'you': True, 'error': 'ERROR: assert failed: the body broke at width %%s' %% values['width']}
+    elif values['width'] == 77:            # a problem only the agent can fix
+        r = {'ok': False, 'short': 'Add a preview mode', 'error': 'the build script never calls cad_apprentice.preview()'}
     else:
         w = values['width']
         open(os.path.join(out, 'body.stl'), 'wb').write(box(0, 0, 0, w, values['depth'], 10))
@@ -218,8 +220,9 @@ class Panel(unittest.TestCase):
                                     arg=w, timeout=15000)
 
     def tab(self, name):
-        if self.page.is_visible('.cz-tab[data-tab="%s"]' % name):
-            self.page.click('.cz-tab[data-tab="%s"]' % name)
+        """Opens a group if it's folded."""
+        if not self.ev('(n) => document.querySelector(`.cz-group[data-group="${n}"]`).open', name):
+            self.page.click('.cz-group[data-group="%s"] > summary' % name)
 
     def set_number(self, name, text, enter=True):
         box = self.page.locator('#cz-' + name)
@@ -281,23 +284,29 @@ class Panel(unittest.TestCase):
                       .filter(([, h]) => h < 24)''')
                     self.assertEqual(small, [], 'controls too small to tap')
 
-    def test_tabs_more_and_controls(self):
+    def test_groups_more_and_controls(self):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                self.assertEqual(self.ev('() => [...document.querySelectorAll(".cz-tab")].map((b) => b.textContent)'),
-                                 ['Size', 'Look', 'Test'])
+                # One long list of groups that fold, in file order, then More; all open but More.
+                self.assertEqual(self.ev('() => [...document.querySelectorAll(".cz-group")].map((g) => [g.dataset.group, g.open])'),
+                                 [['Size', True], ['Look', True], ['Test', True], ['More', False]])
                 visible = lambda: [n for n in ('width', 'depth', 'shape', 'holes', 'label', 'size', 'delay', 'fail')
-                                   if pg.is_visible('#cz-' + n)]
-                self.assertEqual(visible(), ['width', 'depth'])
+                                   if self.ev('(n) => !!document.getElementById("cz-" + n)?.closest("details[open]")', n)]
+                self.assertEqual(visible(), ['width', 'depth', 'shape', 'holes', 'label', 'size', 'delay', 'fail'])
+                # Folding a group hides its values, keeps the rest, and is kept for the next visit.
+                pg.click('.cz-group[data-group="Look"] > summary')
+                self.assertEqual(visible(), ['width', 'depth', 'delay', 'fail'])
+                fold = '() => localStorage.getItem(`cz:${viewer.custom.status.project}:fold:Look`)'
+                self.assertEqual(self.ev(fold), 'shut')
                 self.tab('Look')
-                self.assertEqual(visible(), ['shape', 'holes', 'label', 'size'])
+                pg.wait_for_function(fold + ' === "open"')    # toggle fires a moment later
                 self.assertEqual(pg.locator('#cz-shape option').all_inner_texts(), ['Round', 'Square'])
                 self.assertEqual(pg.get_attribute('#cz-holes', 'role'), 'switch')
                 self.assertEqual(pg.get_attribute('#cz-label', 'maxlength'), '5')
                 self.assertEqual(pg.locator('.cz-vec').count(), 3)
-                # The More tab: folded at first, holds the rest, with their own help.
-                self.assertEqual(pg.inner_text('#cz-more summary'), 'More (hidden on MakerWorld)')
+                # More: folded at first, holds the rest, with their own help.
+                self.assertEqual(pg.inner_text('#cz-more summary'), 'More')
                 self.assertFalse(pg.is_visible('#cz-wall'))
                 pg.click('#cz-more summary')
                 self.assertTrue(pg.is_visible('#cz-wall'))
@@ -306,7 +315,20 @@ class Panel(unittest.TestCase):
                 # The label's tooltip has the name and help; the unit is shown.
                 self.tab('Size')
                 self.assertEqual(pg.get_attribute('label[for="cz-width"]', 'title'), 'width — how wide the body is')
-                self.assertIn('mm', self.row('width').inner_text())
+                self.assertEqual(self.row('width').locator('.cz-top').inner_text().strip(), 'Width')
+                # The unit sits right of the box, and the boxes line up whether a row has a unit or not.
+                edge = lambda sel: self.ev('(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; }', sel)
+                box, unit = edge('#cz-width'), edge('#cz-width ~ .cz-unit')
+                self.assertEqual(pg.inner_text('#cz-width ~ .cz-unit'), 'mm')
+                self.assertLess(box[1], unit[0])
+                self.assertLess(unit[0] - box[1], 8, 'the unit is close to its box')
+                self.assertEqual(edge('#cz-depth')[1], box[1])
+                self.tab('Look')
+                self.assertEqual(edge('#cz-count')[1], box[1], 'a box with − and + lines up with the others')
+                self.assertEqual(edge('#cz-size-2')[1], box[1])
+                self.tab('Test')
+                self.assertEqual(edge('#cz-delay')[1], box[1], 'a box with no unit lines up too')
+                self.tab('Size')
                 self.assertIn('how wide the body is', self.row('width').inner_text())
 
     def test_a_value_renders_and_reset_goes_back(self):
@@ -316,7 +338,8 @@ class Panel(unittest.TestCase):
                 self.set_number('width', '60')
                 self.chip_is('Preview')
                 self.wait_body(60)
-                self.assertIn('1 changed', self.says())
+                self.assertRegex(self.chip(), r'^Preview · [\d.]+ s$', 'the chip says how long it took')
+                self.assertEqual(self.says(), '', 'no sentence under it')
                 self.assertTrue(pg.is_visible('#title .preview-tag'))
                 self.assertIn('changed', self.row('width').get_attribute('class'))
                 self.assertTrue(self.row('width').locator('.cz-reset1').is_visible())
@@ -419,7 +442,7 @@ class Panel(unittest.TestCase):
                 self.project.idle()
                 shown = self.project.c.status()['shown']
                 self.assertEqual((shown['shape'], shown['holes'], shown['label']), ('square', 'yes', 'hey'))
-                self.assertIn('3 changed', self.says())
+                self.assertEqual(pg.locator('.cz-row.changed').count(), 3, 'a dot on each changed value')
                 pg.click('#cz-foot button:text-is("Reset all")')
                 self.chip_is('Built values')
                 self.assertEqual(pg.input_value('#cz-label'), 'hi')
@@ -461,6 +484,59 @@ class Panel(unittest.TestCase):
                 self.chip_is('Preview')
                 self.wait_body(74)
                 self.assertTrue(pg.is_hidden('#cz-foot button:text-is("Update")'))
+
+    def test_update_live_starts_by_engine_and_is_kept_per_project(self):
+        # On for OpenSCAD, off for Fusion (each build holds Fusion for seconds); the person's choice is
+        # kept per project, since every project is served on the same port and shares the store.
+        pg = self.open('wide')
+        self.assertTrue(pg.is_checked('#cz-live'))
+        def as_fusion(route):
+            s = route.fetch().json()
+            s.update(kind='fusion', project='another')
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(s))
+        def load():
+            pg.reload()
+            pg.wait_for_function(LOADED, timeout=30000)
+            pg.wait_for_function('() => viewer.custom.status')
+        pg.route('**/customize.json*', as_fusion)
+        load()
+        self.assertFalse(pg.is_checked('#cz-live'))
+        self.assertTrue(pg.is_visible('#cz-foot button:text-is("Update")'))
+        pg.click('label.cz-liverow')
+        self.assertEqual(self.ev('() => localStorage.getItem("cz:another:live")'), 'on')
+        pg.unroute('**/customize.json*')
+        load()
+        self.assertTrue(pg.is_checked('#cz-live'))
+        pg.click('label.cz-liverow')                       # off here; the other project keeps its on
+        self.assertFalse(pg.is_checked('#cz-live'))
+        pg.route('**/customize.json*', as_fusion)
+        load()
+        self.assertTrue(pg.is_checked('#cz-live'))
+        pg.unroute('**/customize.json*')
+        load()
+        self.assertFalse(pg.is_checked('#cz-live'))
+        pg.click('label.cz-liverow')
+
+    def test_fusion_render_says_where_it_is(self):
+        # A Fusion render shows the stage the server reads: in the runner's queue (and, after a while,
+        # the likely cause), or building with the build log's step.
+        pg = self.open('wide')
+        stage = {'step': 'queued', 'for': 3.0, 'now': ''}
+        def rendering(route):
+            s = route.fetch().json()
+            s.update(kind='fusion', state='rendering', elapsed=3.0, stage=dict(stage))
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(s))
+        pg.route('**/customize.json*', rendering)
+        self.chip_is('Waiting for Fusion', 5000)
+        self.assertNotIn('CadApprenticeRunner', pg.inner_text('#cz-status'))
+        stage['for'] = 20.0
+        pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("CadApprenticeRunner")', timeout=5000)
+        stage.update(step='building', now='make Tower front')
+        self.chip_is('Building in Fusion', 5000)
+        pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("Now: make Tower front")', timeout=5000)
+        self.assertNotIn('CadApprenticeRunner', pg.inner_text('#cz-status'))
+        pg.unroute('**/customize.json*')
+        self.chip_is('Built values', 5000)
 
     def test_steppers_and_color(self):
         for size in WIDTHS:
@@ -560,7 +636,10 @@ class Panel(unittest.TestCase):
                 self.wait_body(w)
                 self.tab('Test')
                 pg.locator('#cz-fail').check()
-                self.chip_is('Error')
+                # The chip says what went wrong in a few words, and hovering it gives the detail.
+                self.chip_is('Body failed with these values')
+                self.assertIn('the body broke at width %d' % w, pg.get_attribute('#cz-head .chip', 'title'))
+                self.assertEqual(pg.inner_text('#cz-status .cz-error strong').strip(), 'Body failed with these values.')
                 self.assertIn('the body broke at width %d' % w, pg.inner_text('#cz-status .cz-error'))
                 self.assertIn('The model on screen is from the last values that rendered', self.says())
                 self.wait_body(w)
@@ -590,6 +669,27 @@ class Panel(unittest.TestCase):
                 self.assertEqual((n['kind'], n['asked'], n['values'], n['rendered']), ('customizer', True, {'width': 45}, True))
                 self.assertIn('width = 45', n['text'])
 
+    def test_a_problem_only_the_agent_can_fix(self):
+        # The person isn't sent to fix files by hand: the box says what to tell the agent, and its
+        # button leaves the agent a note with the whole error.
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                self.set_number('width', '77')
+                self.chip_is('Needs your agent')
+                box = '#cz-status .cz-error.agent'
+                self.assertEqual(pg.inner_text(box + ' span').strip(), 'Tell your agent: Add a preview mode.')
+                self.assertIn('never calls cad_apprentice.preview()', pg.get_attribute(box, 'title'))
+                self.assertIn('never calls cad_apprentice.preview()', pg.get_attribute('#cz-head .chip', 'title'))
+                self.assertNotIn('Change a value', self.says())
+                pg.click(box + ' button')
+                pg.wait_for_selector('#toast', state='visible')
+                self.assertIn('Sent to your agent: notes/', pg.inner_text('#toast'))
+                fixes = [n for n in self.project.notes() if n.get('fix')]
+                self.assertEqual(len(fixes), 1)
+                self.assertEqual((fixes[0]['fix'], fixes[0]['asked']), ('Add a preview mode', True))
+                self.assertIn('never calls cad_apprentice.preview()', fixes[0]['text'])
+
     def test_the_agent_hears_of_resting_values(self):
         old = customize.NOTE_AFTER
         customize.NOTE_AFTER = 1
@@ -608,21 +708,46 @@ class Panel(unittest.TestCase):
                 time.sleep(1.5)
                 self.assertEqual(len(self.project.notes()), 1, 'the same values were noted twice')
 
-    def test_commenting_locks_the_values(self):
+    def test_commenting_locks_the_values_at_the_first_mark(self):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                self.set_number('width', '65')
-                self.chip_is('Preview')
                 if self.narrow:
                     pg.click('#cz-head')       # fold the sheet: the comment button sits behind it otherwise
                 pg.click('#shot')
                 pg.wait_for_selector('#annotate', state='visible')
+                if self.narrow:
+                    pg.click('#cz-head')
+                # Until the first mark the values still change and render, like the view still moves.
+                self.assertFalse(self.ev('() => document.getElementById("cz-set").disabled'))
+                self.set_number('width', '65')
+                self.chip_is('Preview')
+                self.wait_body(65)
+                if self.narrow:
+                    pg.click('#cz-head')
+                # A mark locks them: grey, and a press says why, by the pointer and under the bar.
+                pg.click('#annotate button.tool[data-tool=arrow]')
+                box = pg.locator('.astage').bounding_box()
+                x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2      # the corners hold the tool rows
+                pg.mouse.move(x, y)
+                pg.mouse.down()
+                pg.mouse.move(x + 50, y + 30, steps=4)
+                pg.mouse.up()
+                if self.narrow:
+                    pg.click('#cz-head')
                 self.assertTrue(self.ev('() => document.getElementById("cz-set").disabled'))
                 self.assertTrue(pg.is_disabled('#cz-width'))
-                if not self.narrow:
-                    self.assertEqual(self.says(), 'Close the comments to change values.')
                 self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                if not self.narrow:
+                    self.assertEqual(self.says(), 'Save or discard your marks to change values.')
+                r = pg.locator('#cz-width').bounding_box()
+                pg.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
+                self.assertTrue(pg.is_visible('.abubble'))
+                self.assertEqual(pg.inner_text('.abubble'), 'Save or discard your marks to change values')
+                self.assertEqual(pg.inner_text('#annotate .amsg'), 'Save or discard your marks to change values')
+                self.assertIn('glow', pg.get_attribute('#annotate .exit', 'class'))
+                if self.narrow:
+                    pg.click('#cz-head')
                 pg.click('#annotate button.plain:text-is("Discard")')
                 pg.wait_for_selector('#annotate', state='hidden')
                 if self.narrow:
@@ -666,9 +791,9 @@ class Panel(unittest.TestCase):
             with self.at(size):
                 pg = self.page
                 view.write_text(json.dumps({**json.loads(good), 'customize': {'openscad': 'nope.scad'}}))
-                self.chip_is('Off', 10000)
-                self.assertIn("The Customizer can't run: view.json", self.says())
-                self.assertIn('nope.scad', self.says())
+                self.chip_is('Needs your agent', 10000)
+                self.assertIn('Tell your agent: Fix view.json.', self.says())
+                self.assertIn('nope.scad', pg.get_attribute('#cz-status .cz-error', 'title'))
                 self.assertFalse(pg.is_visible('#cz-set'))
                 view.write_text(good)
                 self.chip_is('Built values', 10000)

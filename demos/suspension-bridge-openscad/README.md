@@ -19,7 +19,7 @@ file or the part names. It is a model for looks, not a print.
 <!-- hand: spec -->
 The Fusion demo's spec (rule BASIC-8), taken as the person's earlier approved spec
 ([decisions.md](decisions.md) § 1): a display model of a suspension bridge whose towers read as the
-Golden Gate's; every size scales from the five favorites; the room under the first strut fits a toy
+Golden Gate's; every size scales from the five values in the Bridge tab; the room under the first strut fits a toy
 train (`road_clearance`). At towers 150 mm the scale is about 1 : 1430 (the real tower is 702 ft, or
 214.0 m, from the pier top: 214 000 / 150 = 1427). One foot of the real bridge is `tower_height` / 702 mm.
 
@@ -145,8 +145,8 @@ The three parts sit where they belong on the bridge, so together they make the w
 ## Why it's like this
 
 <!-- hand: why -->
-Each choice is in [decisions.md](decisions.md), numbered, with its reason. All 23 are the agent's
-calls, made while the person was asleep; none is the person's own yet.
+Each choice is in [decisions.md](decisions.md), numbered, with its reason. § 25 and § 26 are the
+person's calls; the rest are the agent's, made while the person was asleep.
 
 - **The spec, favorites, ranges and real-bridge sizes are the Fusion demo's** (§ 1), so the two demos
   can be compared. The sizes come from [../suspension-bridge/sources.md](../suspension-bridge/sources.md).
@@ -156,7 +156,9 @@ calls, made while the person was asleep; none is the person's own yet.
   150 mm tower. The rise follows the tower height, not the span, so a tall tower over a short span
   arches steeply. The Fusion demo has the same arc.
 - **A cap on the leg** (§ 5) so every mix of the ranges keeps a side deck.
-- **Detail shares in the Hidden tab** (§ 6), so the five favorites stand alone in the Customizer.
+- **The detail shares in optional groups by part** (§ 26, which replaces § 6): Bridge first with the
+  five main sizes, then Towers, Portal struts, Deck and Cables, each marked "(optional)", so each
+  group is short, says where its values act, and none is hidden.
 - **No build plate** (§ 7): the parts stay in place on the bridge.
 - **Fixes for a clean solid at every size** (§ 10, 12, 13, 14, 15, 19, 20, 21): each came from a failed
   parameter trial or review and is described there. § 19 caps the flute depth so thin legs with deep
@@ -166,7 +168,7 @@ calls, made while the person was asleep; none is the person's own yet.
 - **The cable sits in sockets** (§ 22): the towers and the deck cut out the cable's ends, so the three
   parts touch without sharing space (rule SCAD-7). The saddle's top block is always wider than the
   cable, with a groove open on top, so a tall tower on a narrow road keeps its saddle in one piece (§ 23).
-- **Names an outsider could read** (rule DESIGN-10, § 17 and § 18): the Hidden names it misread are
+- **Names an outsider could read** (rule DESIGN-10, § 17 and § 18): the detail names it misread are
   renamed, and so are the short inner names; the model renders the same.
 - **Sharp edges everywhere but the saddle** (rule DESIGN-16): it is a model to look at, and at this
   scale a rounded edge on a 2 mm step would not show; the saddle cover is the one place a round reads

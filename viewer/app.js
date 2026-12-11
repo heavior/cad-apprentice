@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
-import { Annotate } from './annotate.js';
+import { Annotate, VALUES_LOCKED } from './annotate.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
 
@@ -30,7 +30,9 @@ const notes = new Annotate($('annotate'), $('layer'), {
   },
 });
 const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
-const custom = new Customize($('cz'), $('cz-open'), { sceneNow: () => readScene(true), toast, commenting: () => notes.isOpen });
+// The values change while commenting too, until the first mark locks the view: then the parts
+// under the marks must stay as they are.
+const custom = new Customize($('cz'), $('cz-open'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
 window.viewer = { view, parts, cube, notes, nav, custom };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
@@ -74,8 +76,9 @@ const vec = (v, d = 2) => v.toArray().map((x) => round(x, d));
 
 // ----- the project on disk -----
 // The page asks for the parts every 2 s and takes a change once it reads the same twice, so a file
-// still being written doesn't get loaded half done. No reloads while commenting: the marks go on
-// these parts (hiding and showing them still works).
+// still being written doesn't get loaded half done. No reloads once a mark locks the view: the marks
+// go on these parts (hiding and showing them still works). Before the first mark the picture is the
+// live view, so new parts are fine.
 // params aren't shown: they go into each note, so the agent knows which values the picture shows.
 let title = '', params = {}, applied = null, pending = null, fitted = false;
 
@@ -87,11 +90,11 @@ async function poll() {
 // now: take the scene at once, not on the second look that reads the same. The Customizer asks for
 // this when its preview is done: its files are whole before the scene lists them.
 async function readScene(now) {
-  if (notes.isOpen) return;
+  if (view.locked) return;
   try {
     const r = await fetch('scene.json', { cache: 'no-store' });
     const text = await r.text();
-    if (notes.isOpen) { /* a picture opened meanwhile: take it next time */ }
+    if (view.locked) { /* a mark came meanwhile: take it next time */ }
     else if (!r.ok) {
       let why = r.status;
       try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
@@ -256,12 +259,20 @@ function lockView(locked) {
   view.letGo();
   $('cubebox').classList.toggle('locked', locked);
   if (!locked) { view.resize(); setBar($('annotate').offsetHeight); }    // the window may have changed meanwhile
+  $('cz').classList.toggle('locked', locked);
+  if (locked) custom.show(); else custom.resume();     // values held back by the marks go out now
 }
 view.onBlocked = (steady) => notes.nudge(steady);
 // A press anywhere in the greyed view box says why it's grey, right where it landed. (The 3D mouse
 // dot still works.) The cube, Fit, ISO and Keep Z up glow through onBlocked too; once is enough.
 $('cubebox').addEventListener('pointerdown', (e) => {
   if (view.locked && !e.target.closest('#mouse')) notes.nudge(false, { x: e.clientX, y: e.clientY });
+}, true);
+// The same for the Customizer's values: they're grey once a mark is down, and a press on them says
+// why. Its head still folds and opens the panel.
+$('cz').addEventListener('pointerdown', (e) => {
+  if (view.locked && !e.target.closest('#cz-head') && e.target.closest('#cz-set, #cz-foot'))
+    notes.nudge(false, { x: e.clientX, y: e.clientY }, VALUES_LOCKED);
 }, true);
 
 // The picture's pixels per screen px: sharp, but at most MAX_PICTURE on its long side.

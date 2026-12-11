@@ -154,6 +154,9 @@ def build(context, made):
             out.close()
             return
         if MODE == 'preview':
+            # Run here any check that catches values breaking the model (a part in pieces, a join
+            # that missed) and stop with 'STOPPED: ...' when it fails: the viewer shows a preview
+            # without DONE as an error, never as good.
             stls(des, out)
             out.append('DONE')
             out.close()

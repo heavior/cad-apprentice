@@ -785,8 +785,9 @@ def preview_back(back):
     try:
         if back is not None and back.isValid:
             back.activate()
-    except:
-        pass
+    except Exception as e:
+        # The preview is done either way; the person clicks their tab themselves.
+        print('cad_apprentice: the person\'s tab did not come back to the front: %s' % e)
 
 
 def close_previews(app, name):
