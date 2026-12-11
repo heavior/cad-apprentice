@@ -998,6 +998,15 @@ class AuditFixes(Folder):
         self.assertIn('wall: marked fixed-ok', text)
         self.assertNotIn('no such plain-value parameter', text)
 
+    def test_fixed_ok_with_a_range_is_still_tried(self):
+        # fixed-ok silences a lint warning; a range on the same value keeps it in the test.
+        p = self.write('d.scad', design(TOP, BODY, hidden_extra='fit = 0.2; // fixed-ok: not a fit. range 0.1:0.05:0.3\n'))
+        tried = []
+        t = scad_trials.Test(p, lambda *a: None, jobs=1)
+        t.one = lambda changes, label=None: tried.extend(changes) or True
+        t.run(tests=['steps'], only=['fit'])
+        self.assertEqual(sorted(v for n, v in tried if n == 'fit'), [0.15, 0.25])
+
 
 
 def box(dx, dy, dz):
@@ -1023,8 +1032,18 @@ class ThinSpots(Folder):
         self.assertIn('0.36 mm at (', thin.text(r, near=True))
         self.assertEqual(project_doc.thinnest(r), 'none under 0.32 mm; near the nozzle: wall 0.36 mm, detail 0.36 mm')
 
-    def test_the_face_budget_covers_the_bridge_parts(self):
-        self.assertGreaterEqual(thin.RAYS, 100000)  # the A/B bridge's parts had 25k-35k faces
+    def test_a_sampled_mesh_says_so(self):
+        # A part with more faces than RAYS gets only a sample; the round logs it, so a miss isn't silent.
+        path = write_stl(os.path.join(self.dir, 's.stl'), box(5, 5, 5))
+        r = thin.measure(path, rays=5)
+        self.assertEqual((r['tried'], r['faces']), (5, 12))
+        self.assertIn('tried 5 of 12 faces', thin.sampled(r))
+        self.assertEqual('', thin.sampled(thin.measure(path)))
+
+    def test_a_wall_at_the_nozzle_width_is_not_near(self):
+        self.assertEqual([], thin.measure(write_stl(os.path.join(self.dir, 'n.stl'), box(5, 5, 0.4)))['near_walls'])
+        r = thin.measure(write_stl(os.path.join(self.dir, 'm.stl'), box(5, 5, 0.36)))
+        self.assertAlmostEqual(r['near_walls'][0][0], 0.36, places=3)
 
     def test_a_thin_plate_is_a_wall_and_its_edges_are_details(self):
         r = thin.measure(write_stl(os.path.join(self.dir, 'b.stl'), box(5, 5, 0.3)))

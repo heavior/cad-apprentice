@@ -22,7 +22,7 @@ Stages, quick ones first; the test stops after the first stage with a failure:
             with a 15-minute limit on this stage: a fault that breaks 3 slider mixes in 100 (flat
             triangles from a shrunk round, say) slips past 20 sets about half the time, past 200
             almost never. Sets not started when the limit passes are skipped and counted in the log.
-A value whose line says `// fixed-ok: <why>` is a constant on purpose and isn't tried.
+A value whose line says `// fixed-ok: <why>` is a constant on purpose and isn't tried, unless it has a range.
 A number with no range is tried a step either side (a whole number ±1, never below 1; else 0.8 and
 1.25 times) and left out of extremes and random. A dropdown is tried at each of its other choices, a
 true/false at the other one; both join random. Formulas are not tried.
@@ -37,10 +37,10 @@ import argparse, os, random, shlex, shutil, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scad, scad_params, scad_parts, mesh
+import scad, scad_params, scad_parts, mesh, thin
 
 TESTS = ('ends', 'steps', 'extremes')
-NOZZLE_MM = 0.4
+NOZZLE_MM = thin.NOZZLE_MM  # one number for the echoed walls and the measured ones
 CHECK_RUNS = 12          # random sets in a check run: a fault in 1 mix of 4 slips past 12 about 3 times in 100
 CHECK_SEED = 1           # fixed, so a check that passed passes again; night takes a new seed
 NIGHT_RUNS = 200         # random sets in a night run
@@ -212,7 +212,8 @@ class Test:
             if p['problem']:
                 self.say('not tried, %s: %s' % (p['name'], p['problem']))
                 continue
-            if 'fixed-ok' in (p.get('comment') or ''):
+            if 'fixed-ok' in (p.get('comment') or '') and p['low'] is None and p['options'] is None:
+                # A range wins over fixed-ok: a note that silences a lint warning never takes a size out of the test.
                 fixed.append(p['name'])
                 continue
             v = p['value']

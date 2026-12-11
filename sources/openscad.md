@@ -142,4 +142,4 @@ beyond those listed for them: SCAD-4 and SCAD-5 (the hidden switches and `in_par
 SCAD-8 (the `paint()` module and the color volume check), SCAD-12 (sizes from parameters, the
 `fixed-ok` note), SCAD-14 (asserts), SCAD-16 (`WALL` echo lines), SCAD-17 (the parameter test, the
 same as the Fusion one), SCAD-21 (pictures from the exported meshes: preview speckled where two faces
-met in the kit's tests) and the 60 s slow-part line in SCAD-13, which is a guess to revisit.
+met in the kit's tests) and the 10 s slow-part line in SCAD-13, which is a guess to revisit.

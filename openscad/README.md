@@ -31,7 +31,7 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   README.md        the project document, written by project_doc.py (rules/project-doc.md)
   decisions.md     the person's decisions
   pictures/        written by each round
-  stl/             one binary STL per part, one per color, and stl/view/ for the viewer
+  stl/             one binary STL per part, one per color of a part with more than one, and stl/view/ for the viewer
   view.json        the viewer's parts list
   out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad, the passed versions
   publish/         the one-file copy for a Customize site (scad_bundle.py)
@@ -61,7 +61,7 @@ name, that part sits on the plate as it prints. That one file gives the print ST
 python3 <kit>/openscad/tools/scad_run.py <project>/design.scad
 ```
 
-One round, in this order. The first failure stops the round, and the log says why.
+One round, in this order. A step that fails stops the round, after it lists all its problems, and the log says why.
 
 1. **The fail-fast check,** `scad_lint.py`, in about a second: the parameters, the tabs, the
    ranges, the switches, numbers that should be parameters, debug marks, slow settings, the files it
@@ -89,7 +89,7 @@ has its own `.gitignore`; never share it (rule SCAD-26).
 | Mode | What it does |
 |---|---|
 | `round` (the default) | The round above, no parameter test |
-| `check` | A round, then the parameter test: ends, steps, extremes, and 12 random sets with seed 1 (half between the slider steps), so a check that passed passes again |
+| `check` | A round, then the parameter test: ends, steps, extremes, and 12 random sets with seed 1 (half between the slider steps, except whole-number parameters), so a check that passed passes again |
 | `check:width,height` | The test for these parameters only |
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
 | `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
@@ -105,14 +105,15 @@ pictures are still removed, so none passes for the new design.
 
 ### The parameter test
 
-The same stages and the same log words as the Fusion test (`fusion/lib/README.md`, The parameter
-test), so one way of reading covers both. Every trial is a fresh OpenSCAD run with `-D` values.
+The same stages and log words as the Fusion test (`fusion/lib/README.md`, The parameter test), so
+one way of reading covers both. One change: extremes adds each-against-the-rest sets and skips "all
+low, then all high", since every trial starts fresh. Every trial is a fresh OpenSCAD run with `-D` values.
 
 - **ends:** each parameter alone at the low and the high end of its range. When an end fails, the
   test halves the gap to find the edge: `RANGE TOO WIDE: name works from A to B`.
 - **steps:** each parameter alone one step either side of its value.
 - **extremes:** every parameter at its low end at once, then all at the high end, then each one at one end with the rest at the other. A tall tower over a narrow road breaks where neither all low nor all high looks.
-- **random=N:** N sets of random values, the seed logged. Every second set takes values between the slider steps too, since a typed value can land there. Only when the person asks.
+- **random=N:** N sets of random values, the seed logged. Every second set takes values between the slider steps too, since a typed value can land there; a whole-number parameter stays on its steps. Only when the person asks.
 
 Each trial renders every part and fails on any warning, a failed `assert()`, an empty part, a time
 limit, or a mesh that isn't watertight, has the wrong number of pieces, or breaks once read as binary
@@ -134,7 +135,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `part X: ... FAILED` and a `WARNING:` from OpenSCAD | OpenSCAD warned. Every warning fails a run (rule SCAD-10). Fix it, don't hide it |
 | `assert failed` | One of the design's own checks. The values broke a limit the design knows about |
 | `the model is empty` | A part drew nothing: an `in_part` name not in `parts`, or a switch that removes it all |
-| `open edges` or `faces turned the wrong way` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-18) |
+| `open edges`, `edges used the same way twice` or `the faces point inward` | Not a clean solid. Usually a cutter that ends on a face: make it poke through (rule SCAD-18) |
 | `2 separate pieces, expected 1` | Bodies that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
 | `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
@@ -142,6 +143,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `took over its time limit` | Too slow. Rule SCAD-13: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
 | `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-13) |
 | `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-13). Make it quicker before publishing |
+| `thin check on X: tried N of M faces` | The part has more faces than the thin check tries, so it measured a sample and a thin spot can slip past. Not a failure. Lower `$fn` or raise `thin.RAYS` |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
 
 To try one failed trial by hand, the log prints the command: `try it: openscad --hardwarnings -D ...`.
@@ -153,8 +155,8 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_lint.py design.scad [--publish]` | The fail-fast check alone. `--publish` adds the rules for a Customize site |
 | `scad_params.py design.scad` | Every parameter: value, tab, range, favorite or not |
 | `scad_parts.py design.scad OUTDIR [-D name=value]` | Parts and colors to STL, with the checks and the 3MF command |
-| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ... --name close_x] [--part P] [--size 1600x1200] [--timeout S] [-D name=value]` | Pictures, or a close-up from a camera point. Shoot the round's `out/scene.scad` (its STLs, in color) rather than the design |
-| `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes the same words as `scad_run.py` |
+| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ... --name close_x] [--part P] [--size 1600x1200] [--timeout S] [-D name=value]` | Pictures, or a close-up from a camera point. Final pictures come from the round's `out/scene.scad` (its STLs, in color); a quick try before a round can shoot the design itself. `--part` and `-D` work only on the design: `scene.scad` holds the round's meshes as they are |
+| `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes `check`, `check:...` or `night` |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL, and whether it stays whole as binary STL |

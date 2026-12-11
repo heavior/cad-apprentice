@@ -241,11 +241,11 @@ def main():
     walls, whole = {}, [r for r in done if r['color'] is None and not r.get('empty')]
     for r in whole:
         for e in scad.echoes(r['result'], 'WALL'):
-            if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < scad_trials.NOZZLE_MM - 1e-9:
+            if len(e) >= 2 and isinstance(e[1], (int, float)) and e[1] < thin.NOZZLE_MM - 1e-9:
                 walls.setdefault((str(e[0]), e[1]), []).append(r['part'])
     for (name, mm), where in walls.items():
         log('THIN (under %.1f mm) %s%s %.2f mm (at the defaults: fix it if the design is meant to print, rules SCAD-16 and PRINT-4)'
-            % (scad_trials.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
+            % (thin.NOZZLE_MM, '' if len(where) == len(whole) > 1 else ', '.join(where) + ': ', name, mm))
     # Thin spots measured on the mesh itself, so what no WALL echo names is found too, and the project
     # document can give measured sizes rather than the script's own claims.
     # Plain Python and slow on a dense mesh, so the parts are measured side by side, one process each.
@@ -256,6 +256,8 @@ def main():
                                                                            len(todo)))) as ex:
             for r, res in zip(todo, ex.map(thin.measure, [r['stl'] for r in todo])):
                 r['thin'] = res
+                if thin.sampled(res):
+                    log('thin check on %s: %s' % (r['part'], thin.sampled(res)))
                 said = thin.text(res)
                 if said:
                     log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-16)' % (thin.LIMIT_MM, r['part'], said))

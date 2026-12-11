@@ -37,7 +37,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   reaches the Customizer, and without a range it guesses the step. A hidden value carries
   `// range low:step:high`; the Customizer ignores it and the parameter test reads it. A hidden value
   that is a constant on purpose (a tolerance like `eps`, a standard size) carries
-  `// fixed-ok: <why>` instead of a range, and the test leaves it alone. Check what the
+  `// fixed-ok: <why>` instead of a range, and the test leaves it alone; a value with a range is
+  tried even when it carries fixed-ok too. Check what the
   Customizer sees after every change to the parameter block: `scad_params.py` lists it from
   OpenSCAD's own parameter export, and a favorite missing there is a sum or sits below a brace.
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
@@ -53,7 +54,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 
 - SCAD-5. **One module per printed part, picked by `part`.** List the parts in `parts`, and show each
   one inside `in_part("name")`. With `part = "all"` every part shows, laid out side by side
-  (`right(part == "all" ? offset : 0)`); with `part = "lid"` only the lid shows, where it prints. The
+  (`translate([part == "all" ? offset : 0, 0, 0])`); with `part = "lid"` only the lid shows, where it prints. The
   kit exports and measures each part on its own, so its size and body count mean something (rule
   TEST-6). `$part_only` lets the kit show one part where it sits in "all", for the pictures and the
   viewer. Never call a part "all".
@@ -70,7 +71,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   intersects each pair of colors and fails over 0.01 mm³. Parts follow the same rule where they sit
   in "all": a part sunk into another won't fit when they print apart, and when they print together
   the slicer gives the shared space to one of them. Cut a socket in one for the other, or move it
-  clear. Parts may touch: the kit intersects each pair of parts once per round, at the defaults, and
+  clear. Parts may touch: the kit intersects each pair of parts once per round, at the round's values, and
   fails shared space deeper than 0.05 mm on average, so an `eps` of contact passes.
 - SCAD-8. **A part's colors add up to the part.** The kit checks that the volumes of a part's color
   meshes add up to the whole part's volume. A body left unpainted shows in every color's export; a
@@ -88,8 +89,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   does an empty model. The kit's `scad.py` does this for every tool; never call OpenSCAD around it.
 - SCAD-11. **A crash never interrupts the person; judge it by the retry.** OpenSCAD itself crashes now
   and then (killed by a signal, no message), and on a Mac each crash puts up a "quit unexpectedly" box
-  in the middle of the person's work. So every call runs inside `tools/nocrash.py`, which holds the box
-  back: one more reason never to call OpenSCAD around `scad.py`. The kit runs a crashed call once
+  in the middle of the person's work. So on a Mac every call runs inside `tools/nocrash.py`, which holds
+  the box back (it needs a python3 that isn't Apple's; without one the call runs plain): one more reason never to call OpenSCAD around `scad.py`. The kit runs a crashed call once
   more, and two crashes in a row fail the run. A crash that passed on the retry is OpenSCAD's fault,
   not the design's: change nothing, and mention it in the report. A call that crashed twice gets one
   more run; if it crashes again, the design sets off an OpenSCAD bug: find the part it crashes on,
@@ -119,8 +120,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     alone, unless a part takes over 10 s (the round says SLOW). In the parameter test stage, time the
     slowest part's pieces one by one, and change a piece only where that saves a lot. The aim is each
     part under about 2 s at the default: the test renders each part once in each of its sets, dozens
-    of sets in `check` (more with more parameters) and 200 more in `night`; the round says SLOW FOR
-    TESTS over 2 s.
+    to a couple hundred sets in `check` (175 plus 12 random for the 3-part bridge demo) and 200 more
+    in `night`; the round says SLOW FOR TESTS over 2 s.
   - Wrap a heavy piece that repeats in `render()`; it is worked out once.
   - The kit logs each part's time on every run and flags a part over 10 s; the parameter test times
     the heaviest slider values too. MakerWorld publishes no time limit. One user's design worked at about
@@ -147,17 +148,21 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   logged with that part's name.
   Every round also measures each part's mesh (`thin.py`) and logs spots under 0.32 mm as
   `THIN (measured)`, echo or not: a band standing 0.13 mm proud of a cable has no WALL line. Spots
-  from 0.32 mm up to the 0.4 mm nozzle get their own line, `near the nozzle`: a slicer may print them
-  thinner or leave them out, and a 0.4 mm round rod lands there too, so read them, don't fail on them. The
+  from 0.32 mm up to a hair under the 0.4 mm nozzle get their own line, `near the nozzle` (a wall drawn
+  at 0.4 mm isn't one): a slicer may print them
+  thinner or leave them out, and a 0.4 mm round rod lands there too, so read them, don't fail on them.
+  A part with more faces than the check's 200,000 rays gets an even sample, and the round says so
+  (`thin check on <part>: tried N of M faces`). The
   project document's Printing table gives these measured sizes. Never write a size claim such as
   "nothing under 0.4 mm" by hand in the README or `decisions.md`: point to the table instead. A
   measured spot is a report, like a WALL line: fix the ones the print needs (a band, a ledge that
   should show), and say in `decisions.md` why one stays (a chamfer drawn as 0.2 mm layer steps).
   Echo shows 6 significant digits, so don't read finer values from it.
 - SCAD-17. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
-  TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
-  across it, all low, all high, each one against the rest, and 12 random mixes with a fixed seed, half
-  of them between the slider steps. Each trial renders every part in a fresh process,
+  TEST-4). It uses the Fusion test's stages and log words, with one change in extremes: the ends of
+  each range, one step either side of each value, all low, all high, each one against the rest (no
+  "all low, then all high", since every trial starts fresh), and 12 random mixes with a fixed seed,
+  half of them between the slider steps (whole-number parameters stay on the steps). Each trial renders every part in a fresh process,
   several at a time; all low and all high render the whole model (`all`) too. `RANGE TOO WIDE` names
   where a range stops working; narrow the range or fix the design.
 

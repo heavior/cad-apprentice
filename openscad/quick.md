@@ -39,7 +39,7 @@ rule ID that a tool names, not for reading first. Where each number below comes 
 ## Traps the kit measured
 
 - **Speed decides how long every check takes.** The parameter test renders each part once per set
-  (dozens of sets in `check` (more with more parameters) and 200 more in `night`), so keep each part under about 2 s. OpenSCAD's own `offset()`, `hull()` and
+  (dozens to a couple hundred sets in `check`, 175 plus 12 random for the 3-part bridge demo, and 200 more in `night`), so keep each part under about 2 s. OpenSCAD's own `offset()`, `hull()` and
   extrudes: 0.1 s for a cable clip. BOSL2's point-list functions (`offset()`, `union()` on regions,
   `offset_sweep()`) for the same clip: 10.4 s. No `minkowski()` (0.07 s to 3.5 s in a test). Round a
   flat outline with `offset(r = R) offset(delta = -R)`, then extrude. Use BOSL2 only for what
@@ -68,11 +68,11 @@ it tell you when it ends. Don't wait in `sleep` loops: write the README meanwhil
 
 | Command | What it does, what it writes |
 |---|---|
-| `scad_run.py <f>.scad` | A round, a few seconds: the check, every part and color to `stl/<part>.stl` and `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, pictures in `pictures/` (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
+| `scad_run.py <f>.scad` | A round, about 30 s for the 3-part bridge demo: the check, every part to `stl/<part>.stl` and, for a part with more than one color, `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, pictures in `pictures/` (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
 | `scad_run.py <f>.scad -D name=value` | The same at other values, without changing the file. Strings: `-D 'part="lid"'` |
-| `scad_pictures.py <f>.scad <dir> --views iso -D name=value` | One picture in a second or two, to try a change before a round |
-| `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps, all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps). Run it before you call a design done |
-| `scad_run.py <f>.scad night` | `check` plus 200 random sets (15-minute limit), half of them between the slider steps |
+| `scad_pictures.py <f>.scad <dir> --views iso -D name=value` | One picture in a second or two, to try a change before a round. Final pictures come from the round (rule SCAD-21) |
+| `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps, all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps, except whole-number parameters). Run it before you call a design done |
+| `scad_run.py <f>.scad night` | `check` plus 200 random sets (15-minute limit), half of them between the slider steps (not for whole numbers) |
 | `scad_run.py <f>.scad changed` | Lines changed since the last round that passed: the person's own edits, which you keep |
 | `project_doc.py <f>.scad` | Writes `README.md` from the file and the last runs; prints the blocks left "to write by hand" |
 

@@ -51,7 +51,7 @@ When the person is there, these come first:
 1. Show your understanding before any code: a picture of the idea (a hand sketch, or a rough first
    round of plain shapes, shown as a draft) and your questions.
 2. Iterate with pictures and the viewer, both every round: the pictures in `pictures/`, and the
-   viewer, opened without being asked with the first round that passes (a failed round writes no `view.json`). It works as in the cad-apprentice skill's
+   viewer, opened without being asked with the first round that passes (a failed round writes no `view.json`; the last good one stays, so reopen the viewer only after a round passes). It works as in the cad-apprentice skill's
    [Show the design in the viewer](../cad-apprentice/SKILL.md#show-the-design-in-the-viewer);
    `view.json` is written by each round, so don't edit it by hand.
 3. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.

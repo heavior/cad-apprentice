@@ -26,6 +26,7 @@ LIMIT_MM = 0.32
 NOZZLE_MM = 0.4                         # spots from LIMIT_MM up to this are "near": reported apart
 SHARP_COS = math.cos(math.radians(80))  # faces meeting at 80° or more make a sharp edge
 RAYS = 200000                           # faces tried for thin walls; a bigger mesh gets an even sample.
+NEAR_EPS_MM = 0.001                     # a wall drawn at the nozzle width measures 0.39999: not "near"
 # Every face of a 35k-face bridge part takes 3.8 s against 2.6 s for 20k of them (2026-12-10).
 CELL_MM = 2.0
 
@@ -107,7 +108,7 @@ def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1, near=NOZZLE_MM):
     'faces': n, 'tried': n, 'seconds': s}: every thin spot under limit mm, and apart from them every spot
     from limit up to near mm, thinnest first, at most one per millimetre cube in each list."""
     s0 = time.time()
-    far = max(limit, near or 0)
+    far = max(limit, near - NEAR_EPS_MM if near else 0)
     pts, tris = _load(path)
     n = len(tris)
     nrm, area, cen = [], [], []
@@ -210,6 +211,14 @@ def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1, near=NOZZLE_MM):
             'near_walls': spots([w for w in walls if w[0] >= limit]),
             'near_details': spots([w for w in details if w[0] >= limit]),
             'faces': n, 'tried': len(order), 'seconds': round(time.time() - s0, 2)}
+
+
+def sampled(r):
+    """Plain words when the mesh had more faces than RAYS and only a sample was tried, else ''."""
+    if r.get('tried', 0) < r.get('faces', 0):
+        return ('tried %d of %d faces, an even sample: a thin spot can slip past. Raise thin.RAYS if a '
+                'part this dense is the usual' % (r['tried'], r['faces']))
+    return ''
 
 
 def text(r, limit=LIMIT_MM, most=3, near=False):
