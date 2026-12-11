@@ -3,14 +3,16 @@ too thin to print. Plain Python, no numpy.
 
 Two kinds, both found from the mesh alone:
 - thin wall: a ray from a face straight into the solid leaves it again within the limit (plates, fins,
-  rods). Every face is tried when the mesh is small; on a big mesh, an even sample of them.
+  rods). Every face is tried, up to RAYS of them; a bigger mesh gets an even sample.
 - small detail: a flat face narrower than the limit with sharp edges along it, at least one of them an
   outside corner (a ledge, a band or a groove wall that stands out less than a nozzle width). Faces
   between two inside corners are narrow gaps, not material, and are left out. So are the faces of a
   round surface, which meet their neighbours at shallow angles.
 
 The limit is 0.32 mm, under the 0.4 mm nozzle on purpose: $fs = 0.4 draws a 0.4 mm round rod with five
-sides, which measures 0.32 mm across its flats, and that is the rod the design asked for.
+sides, which measures 0.32 mm across its flats, and that is the rod the design asked for. Spots from
+0.32 mm up to the nozzle width (0.4 mm) come back apart, as "near": a slicer may print them thinner than
+drawn or leave them out, so they are reported, but a 0.4 mm rod lands there too, so they never fail.
 
 Usage: thin.py part.stl [...]      prints one JSON line per file
 """
@@ -21,8 +23,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import stl_check
 
 LIMIT_MM = 0.32
+NOZZLE_MM = 0.4                         # spots from LIMIT_MM up to this are "near": reported apart
 SHARP_COS = math.cos(math.radians(80))  # faces meeting at 80° or more make a sharp edge
-RAYS = 20000                            # faces tried for thin walls; a bigger mesh gets an even sample
+RAYS = 200000                           # faces tried for thin walls; a bigger mesh gets an even sample.
+# Every face of a 35k-face bridge part takes 3.8 s against 2.6 s for 20k of them (2026-12-10).
 CELL_MM = 2.0
 
 
@@ -98,10 +102,12 @@ def _depth(o, d, grid, tris, pts, me, limit):
     return best
 
 
-def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1):
-    """{'walls': [(mm, (x, y, z))], 'details': [...], 'faces': n, 'tried': n, 'seconds': s}: every thin spot
-    under limit mm, thinnest first, at most one per millimetre cube."""
+def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1, near=NOZZLE_MM):
+    """{'walls': [(mm, (x, y, z))], 'details': [...], 'near_walls': [...], 'near_details': [...],
+    'faces': n, 'tried': n, 'seconds': s}: every thin spot under limit mm, and apart from them every spot
+    from limit up to near mm, thinnest first, at most one per millimetre cube in each list."""
     s0 = time.time()
+    far = max(limit, near or 0)
     pts, tris = _load(path)
     n = len(tris)
     nrm, area, cen = [], [], []
@@ -156,7 +162,7 @@ def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1):
         # 4A/P, a disc's diameter.
         q = P * P / 4 - 4 * A
         width = (P / 2 - math.sqrt(q)) / 2 if P * P / (4 * math.pi * A) > 2 and q > 0 else 4 * A / P
-        if width < limit and f['sharp'] >= 0.7 * P and f['out'] >= 0.3 * P:
+        if width < far and f['sharp'] >= 0.7 * P and f['out'] >= 0.3 * P:
             details.append((width, tuple(m / A for m in f['mid'])))
 
     # Thin walls: short rays straight in.
@@ -183,13 +189,13 @@ def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1):
         thick, at = 0.0, None
         for o in [cen[i]] + [tuple((pts[tris[i][j]][k] + pts[tris[i][(j + 1) % 3]][k]) / 2 for k in range(3))
                              for j in range(3) if root(i) == root(_other(edges, tris[i], j, i))]:
-            t = _depth(o, d, grid, tris, pts, i, limit)
+            t = _depth(o, d, grid, tris, pts, i, far)
             if t is None:
                 thick = None
                 break
             if t > thick:
                 thick, at = t, tuple(o[k] + d[k] * t / 2 for k in range(3))
-        if thick is not None and thick < limit:
+        if thick is not None and thick < far:
             walls.append((thick, at))
 
     def spots(found):
@@ -200,15 +206,19 @@ def measure(path, limit=LIMIT_MM, rays=RAYS, seed=1):
                 cubes.add(c)
                 out.append((round(mm, 3), tuple(round(x, 2) for x in at)))
         return out
-    return {'walls': spots(walls), 'details': spots(details), 'faces': n, 'tried': len(order),
-            'seconds': round(time.time() - s0, 2)}
+    return {'walls': spots([w for w in walls if w[0] < limit]), 'details': spots([w for w in details if w[0] < limit]),
+            'near_walls': spots([w for w in walls if w[0] >= limit]),
+            'near_details': spots([w for w in details if w[0] >= limit]),
+            'faces': n, 'tried': len(order), 'seconds': round(time.time() - s0, 2)}
 
 
-def text(r, limit=LIMIT_MM, most=3):
-    """Plain words for a log line, or '' when nothing is under the limit."""
+def text(r, limit=LIMIT_MM, most=3, near=False):
+    """Plain words for a log line, or '' when nothing is under the limit. near: the spots from the limit
+    up to the nozzle width instead."""
     bits = []
     for key, what in (('walls', 'wall'), ('details', 'detail')):
-        if r[key]:
+        key = 'near_' + key if near else key
+        if r.get(key):
             bits.append('%d %s spot%s, thinnest %s' % (
                 len(r[key]), what, '' if len(r[key]) == 1 else 's',
                 ', '.join('%.2f mm at (%s)' % (mm, ', '.join('%g' % x for x in at)) for mm, at in r[key][:most])))

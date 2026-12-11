@@ -81,14 +81,15 @@ One round, in this order. The first failure stops the round, and the log says wh
 The log is `out/run.log`. Its last line is `DONE`, `CHECK FAILED` with each reason above it, or
 `STOPPED` when `out/stop` was made during the parameter test (that run is not saved as passed).
 A round that passes keeps a copy of the design in `out/.versions/`, so the next round says how many
-lines changed and `changed` mode shows them.
+lines changed and `changed` mode shows them. The copies keep every old name and comment, so the folder
+has its own `.gitignore`; never share it (rule SCAD-26).
 
 ### Modes
 
 | Mode | What it does |
 |---|---|
 | `round` (the default) | The round above, no parameter test |
-| `check` | A round, then the parameter test: ends, steps, extremes |
+| `check` | A round, then the parameter test: ends, steps, extremes, and 12 random sets with seed 1 (half between the slider steps), so a check that passed passes again |
 | `check:width,height` | The test for these parameters only |
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
 | `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
@@ -157,7 +158,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
 | `project_doc.py design.scad [--check] [--no-pictures] [--view iso] [--jobs N] [--timeout S]` | Writes the project document, or says whether it is stale |
 | `mesh.py part.stl` | Watertight, faces, pieces, size and volume of an STL, and whether it stays whole as binary STL |
-| `thin.py part.stl` | Thin walls and small details under 0.32 mm, measured on the mesh, with where each one is. Every round runs it; the README's Printing table shows the thinnest |
+| `thin.py part.stl` | Thin walls and small details under 0.32 mm, measured on the mesh, with where each one is, and apart from them the spots from 0.32 mm up to the 0.4 mm nozzle ("near"). Every round runs it; the README's Printing table shows the thinnest |
 
 ## The project document
 

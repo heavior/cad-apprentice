@@ -19,6 +19,11 @@ PLAIN = {0, 1, 2, -1, 0.5, 90, 180, 270, 360, -90, -180, 45, 0.01, 0.001, 100}
 NUM = re.compile(r'(?<![\w.$])(-?\d+\.?\d*(?:e-?\d+)?)(?![\w.])')
 LIBS_BOTH = ('BOSL2/',)  # libraries both Customize sites bundle (rule SCAD-23); anything else must be copied in
 MAX_FN = 64
+# A Hidden value named or described like these is a fit (rule SCAD-1). Not "gap" alone: ring_gap, the space
+# that lets two rings flex apart, is a design size.
+# Not "press" or "play" alone either: press_height is a size. A press fit is caught by its help text.
+FIT_NAMES = {'fit', 'clearance', 'tolerance', 'tol', 'slop', 'squeeze', 'interference', 'slack'}
+FIT_TEXT = re.compile(r'\b(clearance|tolerance|squeez\w*|press[- ]fit|test print)\b', re.I)
 
 
 def fixed(p):
@@ -257,6 +262,18 @@ def lint(path, publish=False):
         body = '\n'.join(code for no, code, raw, d in lines if no != p['line'])
         if not re.search(r'(?<![\w$])%s(?!\w)' % re.escape(p['name']), body):
             add('WARNING', p['line'], '%s is set but never used' % p['name'])
+    # A fit set from a test print belongs where a person can reach it (rule SCAD-1). By its name, or by its
+    # help text. Only a plain number:
+    # a value worked out from others (squeeze = min(grip_squeeze, ...)) is not one a person sets.
+    for a in assigns:
+        if (a['tab'] or '').lower() != 'hidden' or fixed(a) or a['name'] in scad.SELECTORS or \
+                not re.fullmatch(r'-?\d+(\.\d*)?|-?\.\d+', a['expr'].strip()):
+            continue
+        words = set(re.split(r'[_$]+', a['name'].lower()))
+        if words & FIT_NAMES or FIT_TEXT.search((a['comment'] or '') + ' ' + (a.get('caption') or '')):
+            add('WARNING', a['line'], '%s looks like a fit a person sets from a test print, but it is in the Hidden '
+                'tab, so no one downloading the design can change it. Make it a favorite in a /* [Fit] */ tab after '
+                'the others, or mark it // fixed-ok: <why> when it is not a fit (rule SCAD-1)' % a['name'])
     visible = [a for a in assigns if a['tab'] is not None and a['tab'].lower() != 'hidden']
     hidden_at = next((a['line'] for a in assigns if (a['tab'] or '').lower() == 'hidden'), None)
     for a in visible:
@@ -354,6 +371,13 @@ def lint(path, publish=False):
         add('ERROR' if publish else 'NOTE', odd[0], 'letters outside plain ASCII on line%s %s: a published file '
             'keeps names and comments in ASCII (rule SCAD-24)' % ('' if len(odd) == 1 else 's',
                                                                 ', '.join(map(str, odd[:8]))))
+    if publish:
+        kept = os.path.join(os.path.dirname(os.path.abspath(path)), 'out', '.versions')
+        n = len([f for f in os.listdir(kept) if f.endswith('.scad')]) if os.path.isdir(kept) else 0
+        if n:
+            add('NOTE', 0, 'out/.versions holds %d old cop%s of this design, with every name and comment it ever had. '
+                'Git leaves it out; keep it out of a zip or a shared folder too, and delete it after taking a name '
+                'out (rule SCAD-26)' % (n, 'y' if n == 1 else 'ies'))
     if publish and lay and len(lay['parts']) > 1:
         add('NOTE', 0, 'more than one part: MakerWorld exports what part="all" shows, so lay the parts out '
             'flat on the plate there (rule SCAD-25)')

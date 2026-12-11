@@ -21,8 +21,11 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   "Parameters". The comment on the line above a parameter is its help text, so every parameter gets
   one. Favorites (rule DESIGN-3) are the visible tabs and come first; everything else goes in
   `/* [Hidden] */`. A visible parameter is a promise that the design holds up across its whole range
-  (rule TEST-5). Lint warns on a favorite with no comment above it, after the Hidden tab, or outside
-  any tab.
+  (rule TEST-5). Fits a person sets from their own printer's test print (a gap, a clearance, a
+  squeeze, a press fit) are favorites too, in a `/* [Fit] */` tab after the others (rules DESIGN-8,
+  DESIGN-13): hidden, no one downloading the design can reach them. Lint warns on a favorite with no
+  comment above it, after the Hidden tab, or outside any tab, and on a fit in the Hidden tab
+  (BOSL2's `$slop` included).
 - SCAD-2. **Assign each name once per scope.** A name assigned twice keeps its last value for the
   whole scope, even on the lines above the second assignment: `a = 1; echo(a); a = 2;` prints 2. A
   value set inside `if (...) { }` never reaches the code outside the braces, so write
@@ -130,6 +133,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 - SCAD-15. **Each part is one clean solid, or the number of bodies `pieces` says.** The kit checks
   each exported mesh: no open edges, no faces turned over, the right number of separate bodies, a
   volume above zero. Two bodies means a floating piece; one where two were meant means they fused.
+  It also reads each part as binary STL. Edges that break there fail the part. Triangles that only
+  collapse to a line (slivers, where two faces cross at a shallow angle) don't: the kit's `stl/` and
+  slicers leave them out. OpenSCAD's own export and a Customize site's STL keep them, so the round and
+  the parameter test log them as `slivers`; give the faces a clear angle or overlap where they show.
 - SCAD-16. **Report walls with `echo("WALL", name, value)`.** The kit reads these lines and logs a
   wall under the nozzle width (0.4 mm) as THIN. A thin wall is reported, not failed (rule DESIGN-5).
   At the default sizes of a design meant to print, a THIN line is a problem to fix (rule PRINT-4):
@@ -139,7 +146,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   An echo at the top of the file is logged once for the whole design; one inside a part's module is
   logged with that part's name.
   Every round also measures each part's mesh (`thin.py`) and logs spots under 0.32 mm as
-  `THIN (measured)`, echo or not: a band standing 0.13 mm proud of a cable has no WALL line. The
+  `THIN (measured)`, echo or not: a band standing 0.13 mm proud of a cable has no WALL line. Spots
+  from 0.32 mm up to the 0.4 mm nozzle get their own line, `near the nozzle`: a slicer may print them
+  thinner or leave them out, and a 0.4 mm round rod lands there too, so read them, don't fail on them. The
   project document's Printing table gives these measured sizes. Never write a size claim such as
   "nothing under 0.4 mm" by hand in the README or `decisions.md`: point to the table instead. A
   measured spot is a report, like a WALL line: fix the ones the print needs (a band, a ledge that
@@ -147,7 +156,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   Echo shows 6 significant digits, so don't read finer values from it.
 - SCAD-17. **Test the ranges with `scad_run.py design.scad check` before calling a design done** (rule
   TEST-4). It runs the same stages and log words as the Fusion test: the ends of each range, steps
-  across it, all low, all high, each one against the rest, and random mixes. Each trial renders every part in a fresh process,
+  across it, all low, all high, each one against the rest, and 12 random mixes with a fixed seed, half
+  of them between the slider steps. Each trial renders every part in a fresh process,
   several at a time; all low and all high render the whole model (`all`) too. `RANGE TOO WIDE` names
   where a range stops working; narrow the range or fix the design.
 
@@ -203,7 +213,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   the sizes the round prints, and a model meant only for looks says so in its decisions.
 - SCAD-26. **Before uploading, run `scad_lint.py --publish` and the full range test, and time the
   default.** When the site times out, try a one-line `cube(10);` there first: if that fails too, the
-  site is down; wait and retry.
+  site is down; wait and retry. `out/.versions/` keeps a copy of each design that passed, with every
+  name and comment it ever had: a trademark taken out of the title stays there. Its own `.gitignore`
+  keeps it out of git; keep it out of a zip or a shared folder too, and delete the folder after taking
+  a name out.
 
 ## Customizer controls
 

@@ -26,7 +26,8 @@ measured, the tools and what they write, and what to leave for a later session. 
 you need to start. Build the design your own way: the template (`openscad/template/design.scad`) is
 an example, not a must.
 
-Look things up only when you need them: a rule ID a tool names in `openscad/rules.md`, a log line
+Look things up only when you need them: a rule ID a tool names (SCAD-n in `openscad/rules.md`, the rest
+in `rules/*.md`), a log line
 in `openscad/README.md` § When a run fails, picking up an existing design (its `README.md`,
 `decisions.md` and `.scad` first). The Fusion rules and library don't apply.
 

@@ -17,6 +17,10 @@ corners = "round"; // [round, sharp]
 // A red stripe around the box
 stripe = "yes"; // [yes, no]
 
+/* [Fit] */
+// Space on each side between the lid's lip and the box, mm. Starts at 0, the true size: set it from a test print on your printer
+fit_gap = 0; // [0:0.05:0.4]
+
 /* [Hidden] */
 part = "all";      // which printable part: "all" or one of parts
 parts = ["box", "lid"];
@@ -27,7 +31,6 @@ $part_only = "";   // "" = every part; set by the kit to show one part where it 
 wall = 2;              // range 1.2:0.4:4  side and floor thickness, mm
 lid_thickness = 2;     // range 1.2:0.4:4  thickness of the lid's top plate, mm
 lid_lip = 4;           // range 2:1:8  how far the lid's lip reaches into the box, mm
-fit_gap = 0;           // range 0:0.05:0.4  space on each side between the lip and the box, mm. Starts at 0 (rule DESIGN-13): set it from a test print
 corner_share = 0.15;   // range 0:0.05:0.3  corner rounding as a share of the shorter side
 stripe_share = 0.15;   // range 0.05:0.05:0.3  stripe height as a share of the box height
 part_gap = 10;         // range 5:5:30  space between the box and the lid in the "all" view, mm

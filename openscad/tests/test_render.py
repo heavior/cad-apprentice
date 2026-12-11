@@ -382,6 +382,8 @@ class Doc(Folder):
         text = read_text(readme)
         self.assertIn('To keep pens.', text)
         self.assertIn(scad.sha12(p), text)
+        # A reader without the kit can look up the rule names the document cites (A/B round 4).
+        self.assertIn('https://github.com/heavior/cad-apprentice', text.split('Script hash')[-1])
         self.assertEqual([x for x in project_doc.check(p) if 'stale' in x], [])
         # Change the design: the doc goes stale.
         with open(p, 'a', encoding='utf8') as f:

@@ -3,7 +3,9 @@
 
 Each trial renders every printable part with the trial's values (-D) and fails on any WARNING or ERROR,
 a failed assert(), an empty part, a time limit passed, or a mesh that isn't watertight or has the wrong
-number of pieces. Every trial is a fresh OpenSCAD run, so unlike Fusion there is nothing to put back and
+number of pieces. Triangles that collapse once saved as binary STL (slivers) don't fail a trial: the
+kit's stl/ leaves them out, as slicers do. But OpenSCAD's own export keeps them, and so does the STL a
+Customize site makes, so each trial logs them and the test ends with a count. Every trial is a fresh OpenSCAD run, so unlike Fusion there is nothing to put back and
 no "did not come back" check.
 
 Stages, quick ones first; the test stops after the first stage with a failure:
@@ -13,7 +15,8 @@ Stages, quick ones first; the test stops after the first stage with a failure:
   extremes  every parameter with a range at its low end at once, then all at the high end, then each
             one at its high end with the rest low, and at its low end with the rest high: a tall
             tower over a narrow road breaks where neither all low nor all high looks.
-  random    N sets of random values from every range, seed logged. Only when asked for. Every second
+  random    N sets of random values from every range, seed logged. check runs 12 with seed 1, so a
+            check that passed passes again. Every second
             set takes values anywhere in the ranges, not only on the slider steps: a typed value
             or a -D can land between steps, and rounding bugs hide there. night asks for 200 sets
             with a 15-minute limit on this stage: a fault that breaks 3 slider mixes in 100 (flat
@@ -38,6 +41,8 @@ import scad, scad_params, scad_parts, mesh
 
 TESTS = ('ends', 'steps', 'extremes')
 NOZZLE_MM = 0.4
+CHECK_RUNS = 12          # random sets in a check run: a fault in 1 mix of 4 slips past 12 about 3 times in 100
+CHECK_SEED = 1           # fixed, so a check that passed passes again; night takes a new seed
 NIGHT_RUNS = 200         # random sets in a night run
 NIGHT_BUDGET_S = 15 * 60  # the random stage of a night stops starting new sets after this long
 
@@ -86,6 +91,8 @@ class Test:
         self.stopped = False
         self.thin_hits = 0
         self.thinnest = None
+        self.sliver_hits = 0
+        self.slivers = None  # (count, part, trial) of the trial with the most
         self.slowest = (0.0, '')
         self.work = None     # made when the trials start, removed when they end
         self.deadline = None # random sets not started by this time are skipped
@@ -113,7 +120,7 @@ class Test:
             n = self.count
         label = label or '%s = %s' % (changes[0][0], fmt(changes[0][1]))
         d = tempfile.mkdtemp(dir=self.work)
-        bad, walls, took = [], {}, 0.0
+        bad, walls, took, slivers = [], {}, 0.0, {}
         for p in self.lay['parts']:
             names = {k for k, _ in changes}
             defs = [(k, v) for k, v in self.base if k not in names] + list(changes) + ([('part', p)] if p != 'all' else [])
@@ -126,6 +133,8 @@ class Test:
                 continue
             m = mesh.check(stl, self.lay['pieces'][p])
             bad += [where + x for x in m['problems']]
+            if m.get('binary_flat') and not m['problems']:
+                slivers[p] = m['binary_flat']
             for e in scad.echoes(r, 'WALL'):
                 if len(e) >= 2 and isinstance(e[1], (int, float)):
                     walls[str(e[0])] = min(walls.get(str(e[0]), 1e9), e[1])
@@ -153,6 +162,14 @@ class Test:
                     shlex.quote(os.path.basename(self.path))))
                 what = label if len(changes) == 1 else '%s (%s)' % (label, ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes))
                 self.failed.append('%s: %s' % (what, '; '.join(bad)))
+            if slivers and not bad:
+                self.sliver_hits += 1
+                self.log('  slivers: %s' % ', '.join('%s %d triangle%s' % (p, n, '' if n == 1 else 's')
+                                                      for p, n in sorted(slivers.items())))
+                top = max(slivers.items(), key=lambda x: x[1])
+                if self.slivers is None or top[1] > self.slivers[0]:
+                    self.slivers = (top[1], top[0], label if len(changes) == 1 else '%s (%s)' % (
+                        label, ', '.join('%s = %s' % (k, fmt(v)) for k, v in changes)))
             if thin:
                 self.thin_hits += 1
                 self.log('THIN (under %.1f mm) %s: %s' % (NOZZLE_MM, label, ', '.join('%s %.2f mm' % (k, v) for v, k in thin)))
@@ -297,6 +314,13 @@ class Test:
         self.say('parameter test: %d of %d trials failed, %.0f s' % (len(self.failed), self.count, time.time() - t0))
         if self.slowest[1]:
             self.say('slowest trial: %s, %.1f s' % (self.slowest[1], self.slowest[0]))
+        if self.sliver_hits:
+            self.say('SLIVERS in %d of %d trials, most %d triangles in %s at %s: triangles that collapse to a '
+                     'line once saved as binary STL, most often where two faces cross at a shallow angle. The kit\'s '
+                     'stl/ and slicers leave them out, so they don\'t fail the test, but OpenSCAD\'s own export and a '
+                     'Customize site\'s STL keep them. Reported only; to get rid of them, give the faces a clear '
+                     'angle or overlap at that set (rule SCAD-15)'
+                     % (self.sliver_hits, self.count, self.slivers[0], self.slivers[1], self.slivers[2]))
         if self.thin_hits:
             self.say('thin parts in %d of %d trials, thinnest %s %.2f mm at %s (reported only, rule SCAD-16)'
                      % (self.thin_hits, self.count, self.thinnest[1], self.thinnest[0], self.thinnest[2]))
@@ -325,11 +349,13 @@ def random_value(p, rng, between):
 
 def parse_mode(mode):
     """'check', 'check:width,height', 'check:extremes', 'check:random=50,seed=7', 'night' ->
-    dict(only, tests, runs, seed, budget). night = the three stages plus NIGHT_RUNS random sets, the
-    random stage held to NIGHT_BUDGET_S."""
+    dict(only, tests, runs, seed, budget). check = the three stages plus CHECK_RUNS random sets with
+    CHECK_SEED; night = the three stages plus NIGHT_RUNS random sets, the random stage held to
+    NIGHT_BUDGET_S. Naming stages runs only those."""
     kind, _, rest = mode.partition(':')
-    out = dict(only=None, tests=list(TESTS), runs=20, seed=None, budget=None)
+    out = dict(only=None, tests=list(TESTS) + ['random'], runs=CHECK_RUNS, seed=CHECK_SEED, budget=None)
     if kind == 'night':
+        out['seed'] = None
         out['tests'] = list(TESTS) + ['random']
         out['runs'], out['budget'] = NIGHT_RUNS, NIGHT_BUDGET_S
     elif kind != 'check':
@@ -342,6 +368,8 @@ def parse_mode(mode):
             out['only'] = names
         if stages:
             out['tests'] = []
+            if kind == 'check':  # named stages: random only when named, 20 sets and a new seed unless given
+                out['runs'], out['seed'] = 20, None
             def number(w, low):
                 try:
                     n = int(w.split('=')[1])

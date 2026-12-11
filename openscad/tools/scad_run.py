@@ -5,7 +5,7 @@ The OpenSCAD side of the Fusion runner (fusion/tools/fusion_outputs.py); see ope
 Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--timeout S] [--no-pictures] [--quiet]
 MODE:
   round                (the default) lint, parts, checks, pictures, view.json
-  check                a round, then the parameter test: ends, steps, extremes
+  check                a round, then the parameter test: ends, steps, extremes, 12 random sets (seed 1)
   check:a,b            ... only for these parameters
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
   night                a round, then all three stages and 200 random sets, the random stage held to
@@ -56,6 +56,11 @@ def keep(out, path):
     # By number, not by name: 1000.scad comes after 999.scad. Other files there are left alone.
     old = sorted((int(f[:-5]), f) for f in os.listdir(d) if re.fullmatch(r'\d+\.scad', f))
     text = Path(path).read_text(encoding='utf8')
+    # Every copy keeps every old name and comment, so git leaves the folder out (rule SCAD-26).
+    ignore = os.path.join(d, '.gitignore')
+    if not os.path.exists(ignore):
+        Path(ignore).write_text('# Old copies of the design, with every name and comment it ever had: never share them.\n*\n',
+                                encoding='utf8')
     if not old or Path(os.path.join(d, old[-1][1])).read_text(encoding='utf8') != text:
         shutil.copy(path, os.path.join(d, '%03d.scad' % (old[-1][0] + 1 if old else 1)))
     shutil.copy(path, os.path.join(out, '.last-built.scad'))
@@ -224,8 +229,13 @@ def main():
         if r.get('empty'):
             log('part %s: empty, this color is switched off, %.1f s' % (what, r['result'].seconds))
             continue
-        log('part %s: %s, %.1f s%s' % (what, mesh.text(r['mesh']) if r['mesh'] else 'no mesh',
-                                     r['result'].seconds, '' if r['result'].ok else ' FAILED'))
+        m = r['mesh']
+        flat = m.get('binary_flat') if m and not m.get('problems') else 0
+        log('part %s: %s, %.1f s%s%s' % (what, mesh.text(m) if m else 'no mesh', r['result'].seconds,
+                                       '' if r['result'].ok else ' FAILED',
+                                       '; slivers: %d triangle%s collapse as binary STL, left out of stl/ but kept '
+                                       'by OpenSCAD\'s own export (rule SCAD-15)' % (flat, '' if flat == 1 else 's')
+                                       if flat else ''))
     # Thin walls, once each. A WALL echo at the top of the file prints in every part's run, so it names
     # no part; one inside a part's module names the parts it came from.
     walls, whole = {}, [r for r in done if r['color'] is None and not r.get('empty')]
@@ -249,6 +259,11 @@ def main():
                 said = thin.text(res)
                 if said:
                     log('THIN (measured, under %.2f mm) %s: %s (rule SCAD-16)' % (thin.LIMIT_MM, r['part'], said))
+                said = thin.text(res, near=True)
+                if said:
+                    log('near the nozzle (measured, %.2f to %.2f mm) %s: %s; a slicer may print these thinner or '
+                        'leave them out, a %.1f mm round rod lands here too (reported only, rule SCAD-16)'
+                        % (thin.LIMIT_MM, thin.NOZZLE_MM, r['part'], said, thin.NOZZLE_MM))
     thin_s = time.time() - s_thin
     s += thin_s  # the time line shows the thin check on its own
     probs = scad_parts.problems(done)

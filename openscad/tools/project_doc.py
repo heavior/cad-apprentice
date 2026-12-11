@@ -26,6 +26,11 @@ NOT_YET = 'Not written yet.'
 SAME_SHARE, SAME_MM = 1e-4, 0.01
 
 
+# Every document says where its rule names come from: a reader without the kit can still look them up.
+RULE_NAMES = ('Rule names such as SCAD-16, DESIGN-8 or DOC-1 are the cad-apprentice kit\'s rules: `openscad/rules.md` '
+              'for SCAD, `rules/*.md` for the rest, and tools such as `scad_run.py` are in `openscad/tools/`, '
+              'all in https://github.com/heavior/cad-apprentice')
+
 def kept_blocks(readme):
     if not os.path.exists(readme):
         return {}, None
@@ -168,9 +173,17 @@ def thinnest(t):
         return 'not measured'
     found = [('wall', t['walls'][0][0]) if t['walls'] else None, ('detail', t['details'][0][0]) if t['details'] else None]
     found = [f for f in found if f]
-    if not found:
-        return 'none under %.2f mm' % thin.LIMIT_MM
-    return ', '.join('%s %.2f mm' % f for f in sorted(found, key=lambda f: f[1]))
+    if found:
+        return ', '.join('%s %.2f mm' % f for f in sorted(found, key=lambda f: f[1]))
+    near = [('wall', t['near_walls'][0][0]) if t.get('near_walls') else None,
+            ('detail', t['near_details'][0][0]) if t.get('near_details') else None]
+    near = [f for f in near if f]
+    if near:
+        return 'none under %.2f mm; near the nozzle: %s' % (
+            thin.LIMIT_MM, ', '.join('%s %.2f mm' % f for f in sorted(near, key=lambda f: f[1])))
+    if 'near_walls' in t:
+        return 'none under %.2f mm' % thin.NOZZLE_MM
+    return 'none under %.2f mm' % thin.LIMIT_MM
 
 
 def rel(project, path):
@@ -292,9 +305,11 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
                 open_items.append('Part %s has spots thinner than %.2f mm, measured on its mesh: %s. A nozzle '
                                   'of 0.4 mm may skip them (rule SCAD-16).' % (r['part'], thin.LIMIT_MM, thin.text(r['thin'])))
         L += ['', '*From the last run, %s. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray '
-              'straight in, details by the width of each flat face), not taken from the script\'s numbers; "none '
-              'under %.2f mm" is all it can say above that. Grams and time come from a slicer, not from here.*'
-              % (run['date'], thin.LIMIT_MM), '']
+              'straight in, details by the width of each flat face), not taken from the script\'s numbers. Spots '
+              'from %.2f mm up to the %.1f mm nozzle are listed as "near the nozzle": a slicer may print them '
+              'thinner or leave them out, and a round rod drawn %.1f mm wide lands there too. Above %.1f mm it '
+              'says nothing. Grams and time come from a slicer, not from here.*'
+              % (run['date'], thin.LIMIT_MM, thin.NOZZLE_MM, thin.NOZZLE_MM, thin.NOZZLE_MM), '']
     L += [d.hand('printing', 'Not printed yet.'), '']
 
     # Tests
@@ -348,7 +363,8 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
             L += ['<!-- hand: %s -->\n%s\n<!-- /hand -->' % (name, body.strip('\n')), '']
 
     L += ['---', '', 'Script hash: `%s` (first 12 characters of `shasum -a 256 %s.scad`). Update this document '
-          'after editing the script: `project_doc.py %s.scad`.' % (sha, stem, stem), '']
+          'after editing the script: `project_doc.py %s.scad`.' % (sha, stem, stem), '',
+          RULE_NAMES, '']
     with open(readme, 'w', encoding='utf8') as f:
         f.write('\n'.join(L))
     return readme, open_items

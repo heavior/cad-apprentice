@@ -364,14 +364,23 @@ class TrialHelpers(unittest.TestCase):
 
     def test_modes(self):
         m = scad_trials.parse_mode('check')
-        self.assertEqual((m['only'], m['tests']), (None, list(scad_trials.TESTS)))
-        self.assertEqual(scad_trials.parse_mode('check:width,height')['only'], ['width', 'height'])
+        # check ends with a few random sets on a fixed seed: the A/B round 4 bridge passed the three
+        # stages and failed 18 of 30 random mixes.
+        self.assertEqual((m['only'], m['tests']), (None, list(scad_trials.TESTS) + ['random']))
+        self.assertEqual((m['runs'], m['seed'], m['budget']), (scad_trials.CHECK_RUNS, scad_trials.CHECK_SEED, None))
+        self.assertGreaterEqual(m['runs'], 10)
+        m = scad_trials.parse_mode('check:width,height')
+        self.assertEqual((m['only'], m['tests'], m['seed']), (['width', 'height'], list(scad_trials.TESTS) + ['random'],
+                                                             scad_trials.CHECK_SEED))
         self.assertEqual(scad_trials.parse_mode('check:extremes')['tests'], ['extremes'])
+        self.assertIsNone(scad_trials.parse_mode('check:random')['seed'])  # asked for: a new seed each time
+        self.assertEqual(scad_trials.parse_mode('night:extremes')['runs'], scad_trials.NIGHT_RUNS)
         m = scad_trials.parse_mode('check:random=5,seed=7')
         self.assertEqual((m['runs'], m['seed']), (5, 7))
         self.assertIn('random', m['tests'])
         m = scad_trials.parse_mode('night')
         self.assertEqual(m['tests'], list(scad_trials.TESTS) + ['random'])
+        self.assertIsNone(m['seed'])
         self.assertEqual((m['runs'], m['budget']), (scad_trials.NIGHT_RUNS, scad_trials.NIGHT_BUDGET_S))
         self.assertGreaterEqual(m['runs'], 200)  # 20 missed faults in 3 of 100 mixes about half the time
         self.assertIsNone(scad_trials.parse_mode('check:random=5')['budget'])
@@ -707,6 +716,30 @@ class Failures(Folder):
         found = self.lint_found(p)
         self.assertIn('ERROR', levels(found, 'must be a number'))
 
+    def test_a_fit_in_the_hidden_tab_warns(self):
+        # A/B round 4: every skill-built clip hid its squeeze and gaps, so no one downloading it could set them.
+        for line, warns in (('cable_gap = 0.2; // range 0:0.05:0.6  clearance around the cable, mm\n', True),
+                            ('ring_gap = 1.2; // range 0.8:0.2:3  space between rings so each flexes, mm\n', False),
+                            ('lip = 0.3; // range 0:0.1:1  clearance on each side, mm\n', True),
+                            ('grip_squeeze = 0.4; // fixed-ok: tuned on three printers\n', False),
+                            ('squeeze = min(1, 2); // worked out from the others\n', False),
+                            ('part_gap = 10; // range 5:5:30  space between parts in the all view\n', False),
+                            ('// Clearance around the cable, mm\ncable_room = 0.2; // range 0:0.05:0.6\n', True),
+                            ('tol = 0.2; // range 0:0.05:0.4\n', True),
+                            ('press_height = 3; // range 1:1:6  how far the lever goes down, mm\n', False),
+                            ('$slop = 0.15;\n', True),
+                            ('fit = 0.15;\n$slop = fit;\n', True)):
+            p = self.write('d.scad', design(TOP, BODY, hidden_extra=line))
+            found = [l for l in levels(self.lint_found(p), 'fit a person sets')]
+            self.assertEqual(len(found), int(warns), line)
+            self.assertTrue(all(l == 'WARNING' for l in found), found)
+
+    def test_the_template_shows_its_fit(self):
+        params = scad_params.top_level(read_text(TEMPLATE))
+        fit = next(a for a in params if a['name'] == 'fit_gap')
+        self.assertEqual(fit['tab'], 'Fit')
+        self.assertEqual([], levels(self.lint_found(TEMPLATE), 'fit a person sets'))
+
     def lint_found(self, p):
         from unittest import mock
         # The parameter read needs OpenSCAD for the favorites; the range is read from the text, so give it none.
@@ -876,6 +909,22 @@ class AuditFixes(Folder):
                 scad_trials.parse_mode(mode)
             self.assertIn('whole number', str(e.exception), mode)
 
+    def test_slivers_are_logged_and_counted_but_never_fail(self):
+        from unittest import mock
+        p = self.write('d.scad', design('/* [Size] */\n// Width\nwidth = 20; // [10:5:30]\n', BODY))
+        lines = []
+        t = scad_trials.Test(p, lines.append, jobs=1)
+        ok = scad.Result()
+        ok.ok = True
+        m = {'problems': [], 'binary_flat': 24}
+        params = scad_params.read(p)  # before scad.run is faked: it reads the Customizer section with OpenSCAD
+        with mock.patch.object(scad_params, 'read', lambda path: params), \
+                mock.patch.object(scad, 'run', lambda *a, **k: ok), mock.patch.object(mesh, 'check', lambda *a, **k: m):
+            t.run(tests=['steps'])
+        self.assertEqual(t.failed, [])
+        self.assertTrue(any(l.strip().startswith('slivers: ') and '24 triangles' in l for l in lines), lines)
+        self.assertTrue(any(l.startswith('SLIVERS in 2 of 2 trials, most 24 triangles') for l in lines), lines)
+
     def test_random_runs_with_only_dropdowns(self):
         from unittest import mock
         top = '/* [Look] */\n// Style\nstyle = "a"; // [a, b, c]\n// Rounded\nround_it = true;\n'
@@ -909,6 +958,21 @@ class AuditFixes(Folder):
         self.assertEqual(read_text(os.path.join(d, '1001.scad')), 'v1001')
         scad_run.keep(out, p)
         self.assertFalse(os.path.exists(os.path.join(d, '1002.scad')))
+
+    def test_old_copies_stay_out_of_git_and_publish_notes_them(self):
+        # A/B round 4: a design renamed to drop a trademark still had it in four old copies.
+        out = os.path.join(self.dir, 'out')
+        p = self.write('d.scad', design(TOP, BODY))
+        scad_run.keep(out, p)
+        ignore = read_text(os.path.join(out, '.versions', '.gitignore'))
+        self.assertIn('*', ignore.splitlines())
+        Path(os.path.join(out, '.versions', '.gitignore')).write_text('mine\n')
+        scad_run.keep(out, p)  # a .gitignore already there is left alone
+        self.assertEqual(read_text(os.path.join(out, '.versions', '.gitignore')), 'mine\n')
+        from unittest import mock
+        with mock.patch.object(scad_params, 'customizer', lambda path: {}):
+            self.assertEqual(['NOTE'], levels(scad_lint.lint(p, publish=True), 'out/.versions holds 1 old copy'))
+            self.assertEqual([], levels(scad_lint.lint(p), 'out/.versions'))
 
     def test_colors_row_must_be_names(self):
         p = self.write('d.scad', design(TOP, BODY, colors='["box", ["white", 3]]'))
@@ -946,8 +1010,21 @@ class ThinSpots(Folder):
 
     def test_a_thick_box_has_none(self):
         r = thin.measure(write_stl(os.path.join(self.dir, 'a.stl'), box(5, 5, 5)))
+        self.assertEqual((r['walls'], r['details'], r['near_walls'], r['near_details']), ([], [], [], []))
+        self.assertEqual(project_doc.thinnest(r), 'none under 0.40 mm')
+        # A record from before the near band says only what it measured.
+        self.assertEqual(project_doc.thinnest({'walls': [], 'details': []}), 'none under 0.32 mm')
+
+    def test_a_plate_under_the_nozzle_but_over_the_limit_is_near(self):
+        r = thin.measure(write_stl(os.path.join(self.dir, 'n.stl'), box(5, 5, 0.36)))
         self.assertEqual((r['walls'], r['details']), ([], []))
-        self.assertEqual(project_doc.thinnest(r), 'none under 0.32 mm')
+        self.assertAlmostEqual(r['near_walls'][0][0], 0.36, places=3)
+        self.assertEqual(thin.text(r), '')
+        self.assertIn('0.36 mm at (', thin.text(r, near=True))
+        self.assertEqual(project_doc.thinnest(r), 'none under 0.32 mm; near the nozzle: wall 0.36 mm, detail 0.36 mm')
+
+    def test_the_face_budget_covers_the_bridge_parts(self):
+        self.assertGreaterEqual(thin.RAYS, 100000)  # the A/B bridge's parts had 25k-35k faces
 
     def test_a_thin_plate_is_a_wall_and_its_edges_are_details(self):
         r = thin.measure(write_stl(os.path.join(self.dir, 'b.stl'), box(5, 5, 0.3)))
@@ -979,6 +1056,7 @@ class ThinSpots(Folder):
     def test_a_round_rod_at_the_nozzle_width_passes_and_a_thinner_one_does_not(self):
         ok = self.scad_stl('$fs = 0.4; $fa = 6; cylinder(d = 0.4, h = 5);\n')
         self.assertEqual((ok['walls'], ok['details']), ([], []))
+        self.assertTrue(ok['near_walls'])  # reported, never failed
         bad = self.scad_stl('$fs = 0.4; $fa = 6; cylinder(d = 0.3, h = 5);\n')
         self.assertTrue(bad['walls'])
 
