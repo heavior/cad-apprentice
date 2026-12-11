@@ -1,0 +1,32 @@
+# Only for the installer command, `cad-apprentice` (tools/cad_apprentice_install.py), so it runs
+# straight from GitHub:  uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice install
+# The package holds that one file; the kit itself is cloned by the command. Its version is the
+# plugin's, read from .claude-plugin/plugin.json, so there is one number to bump.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cad-apprentice"
+dynamic = ["version"]
+description = "Installs cad-apprentice, the CAD kit for AI agents (Autodesk Fusion and OpenSCAD), and links its skills for Codex and Claude Code"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/heavior/cad-apprentice"
+
+[project.scripts]
+cad-apprentice = "cad_apprentice_install:main"
+
+[tool.hatch.version]
+path = ".claude-plugin/plugin.json"
+pattern = '"version": "(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+only-include = ["tools/cad_apprentice_install.py"]
+sources = ["tools"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["tools/cad_apprentice_install.py", ".claude-plugin/plugin.json", "pyproject.toml", "LICENSE"]

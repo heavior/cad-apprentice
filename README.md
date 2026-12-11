@@ -106,7 +106,35 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    /cad-apprentice:setup
    ```
 
-   **Codex and other agents:**
+   **Codex and other agents:** run the installer in a terminal. It needs
+   [uv](https://docs.astral.sh/uv/) and `git`.
+
+   ```bash
+   uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice install
+   ```
+
+   It clones the kit into `~/cad-apprentice` (`--dir` picks another folder) and links its skills
+   into `~/.agents/skills`, where Codex reads them, and into `~/.claude/skills` when Claude Code is
+   there without the plugin. Then, in your agent:
+
+   ```
+   Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
+   ```
+
+   The same command with `update` gets the latest version, `status` says what is installed where,
+   and `uninstall` removes the links.
+
+   **Or with [`npx skills add`](https://github.com/vercel-labs/skills)**, the skills installer for
+   Codex, Claude Code, Cursor and dozens more agents:
+
+   ```bash
+   npx skills add heavior/cad-apprentice
+   ```
+
+   It installs the skills only. The first time you ask for a design, the agent offers to download
+   the kit, the rules and tools the skills need.
+
+   **Or in plain words,** with any agent:
 
    ```
    Clone https://github.com/heavior/cad-apprentice and read all the .md files in it. Add to your
@@ -301,6 +329,7 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
 | `cad.py` | sees whether Fusion and OpenSCAD are installed and keeps the program you chose | [tools/cad.py](tools/cad.py) |
+| Installer | `cad-apprentice install`, `update`, `status` and `uninstall`, run with `uvx` straight from GitHub: clones the kit and links its skills for Codex and Claude Code | [tools/cad_apprentice_install.py](tools/cad_apprentice_install.py) |
 | Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
@@ -438,7 +467,8 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | Place | What |
 | --- | --- |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
-| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion, written at setup; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
+| `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
+| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
 | your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, and `.had` and `.told.json`, what the agent and you were already shown) |
 | `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
@@ -474,7 +504,10 @@ edits into the script; old versions stay in the history), or export STLs for pri
 
 1. **The plugin,** if you installed it in Claude Code:
    `claude plugin uninstall cad-apprentice@cad-apprentice`, then
-   `claude plugin marketplace remove cad-apprentice`. In another agent, remove it the way you added it.
+   `claude plugin marketplace remove cad-apprentice`. With the installer:
+   `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`, which removes
+   the skill links and `kit.txt`; then delete the kit folder (`~/cad-apprentice` unless you picked
+   another). With `npx skills add`: `npx skills remove`. In another agent, remove it the way you added it.
 2. **The runner add-in:** in Fusion, open Utilities > Add-Ins, stop CadApprenticeRunner, then delete
    the folder `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner`.
 3. **The kit's data folder,** `~/Library/Application Support/cad-apprentice/`.

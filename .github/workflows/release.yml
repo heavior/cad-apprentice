@@ -1,0 +1,31 @@
+# Every version that reaches main is a GitHub Release. When .claude-plugin/plugin.json names a
+# version that has no tag yet, this tags the commit v<version> and publishes the release, with that
+# version's section of CHANGELOG.md as its notes. A push that doesn't change the version does nothing.
+name: release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release the version if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('.claude-plugin/plugin.json'))['version'])")
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released"; exit 0
+          fi
+          python3 - "$version" > notes.md <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          m = re.search(r'^## %s\n(.+?)(?=^## |\Z)' % re.escape(v), open('CHANGELOG.md').read(), re.M | re.S)
+          if not m or not m.group(1).strip():
+              sys.exit('CHANGELOG.md has no notes under "## %s"' % v)
+          print(m.group(1).strip())
+          PY
+          gh release create "v$version" --target "$GITHUB_SHA" --title "cad-apprentice $version" --notes-file notes.md
