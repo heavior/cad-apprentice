@@ -170,7 +170,9 @@ def ask(d, rid, args, give_up, outdir=None):
     # Queues the request and waits for the runner's result. Returns the result, or raises Stop.
     queued = os.path.join(fo.RUN, 'requests', rid + '.json')
     result = os.path.join(fo.RUN, 'results', rid + '.json')
-    req = {'id': rid, 'file': 'tools/run_design.py', 'args': args, 'no_resume': True, 'expires': time.time() + WAIT}
+    req = {'id': rid, 'file': 'tools/run_design.py', 'args': args, 'no_resume': True, 'expires': time.time() + WAIT,
+           # The preview tab stays open between changes (closed by --close), so the runner must not close it.
+           'keep_tabs': True}
     os.makedirs(os.path.dirname(queued), exist_ok=True)
     with open(queued[:-5] + '.tmp', 'w') as f:
         json.dump(req, f)

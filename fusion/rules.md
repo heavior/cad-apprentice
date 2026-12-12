@@ -130,8 +130,13 @@ The shared rules for working with the person are BASIC-1–7 in [rules/basics.md
   it. A `night` run saves none, and it closes its own tab, unsaved, at the end, pass or fail: its
   pictures, STLs and log are on disk, and test tabs left open pile up and slow Fusion down. To keep a
   design, run `saved` or `new`. A `check` run's parameter test closes its tab too, unsaved, once the
-  test is done (`back_to_saved()`): the saved design is as it was. A design written before this
-  change leaves its tab open: close it unsaved after the run. Any other unsaved tab stops the next
+  test is done (`back_to_saved()`): the saved design is as it was. **Clean up as you go, after every
+  run, pass or fail.** The runner closes, unsaved, every tab a run opened and never saved: a failed
+  `new` or `night` build, a crashed script, a probe. `run` lists them ("closed N unsaved tab(s)"). A
+  tab it could not close is named in the output: close it unsaved before the next run. Only a run that
+  is built again in the same tab keeps its tabs (`--keep-tabs`). Before a long series of runs, list the
+  open tabs once, so you can tell yours from the person's. Never close a tab the person opened, and
+  never one they saved. Any other unsaved tab stops the next
   run: ask the person to save or close it. Once they say it may be lost, name it in the request's
   `"unsaved_ok"` list (`fusion_outputs.py run --unsaved-ok TAB`).
 - FUSION-14. **Keep the screen free.** The person works on the same computer. Use background clicks

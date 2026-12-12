@@ -3053,7 +3053,8 @@ class Builder:
     # Closing without saving drops the mark with everything else.
     def _go_back(self):
         if not (self.doc and self.doc.dataFile):
-            self.log.append('NOT GOING BACK: the design was never saved, so there is no version to go back to. The tab is as the run left it.')
+            self.log.append('NOT GOING BACK: the design was never saved, so there is no version to go back to. Run through '
+                            'the runner, the tab is closed unsaved when the run ends; run by hand, it is as the run left it.')
             return
         try:
             df = self._last_saved(self.doc.dataFile)
