@@ -7,7 +7,7 @@ the git history.
 ## Unreleased
 
 - **Any compatible slicer:** the print project opens in the slicer you have, not only Bambu
-  Studio. OrcaSlicer opens all of it too; PrusaSlicer and UltiMaker Cura open the shapes only, and
+  Studio. OrcaSlicer opens all of it too (by its own docs; not yet tried with the kit); PrusaSlicer and UltiMaker Cura open the shapes only, and
   the agent tells you so. The agent finds the slicers on your Mac and, if more than one opens all
   of it, asks you which to use.
 - **One place for your choices:** the program you design in and your slicer are kept in one file

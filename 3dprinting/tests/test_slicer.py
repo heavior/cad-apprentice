@@ -310,6 +310,19 @@ class S(SlicerCase):
         self.assertEqual(self.lines(self.cli(), 'saved'), ['%s, moved or removed; pick again from the list'
                                                            % os.path.join(self.apps, 'OrcaSlicer.app')])
 
+    def test_S11b_a_saved_path_written_with_a_tilde(self):
+        # A path the person wrote by hand as ~/Applications/... is the same app, not a gone one.
+        orca = fake_app(self.home_apps, 'OrcaSlicer', '2.5.3')
+        self.save({'slicer': '~/Applications/OrcaSlicer.app'})
+        r = self.cli()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('moved or removed', r.stdout)
+        proj, _ = self.project()
+        bins = self.fake_bins(open=FAKE_OPEN)
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.opened(), ['-a', orca, proj])
+
     def test_S12_a_broken_slicer_in_preferences_counts_as_not_set(self):
         for body, why in (('{"slicer": 5}', 'not an app path'), ('{"slicer": ""}', 'not an app path'),
                           ('{"slicer": ', 'not valid JSON'), ('[]', 'no JSON object')):

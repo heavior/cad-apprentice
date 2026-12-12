@@ -11,7 +11,7 @@ it doesn't know, goes to a .tmp file first and then replaces the file, so a cras
 a file. A file that isn't a JSON object counts as empty when read, and is never written over: the
 person fixes or deletes it. Plain Python, standard library only.
 """
-import json, os, shlex, sys
+import json, os, shlex, sys, tempfile
 
 DATA = os.path.expanduser('~/Library/Application Support/cad-apprentice')
 FILE = os.path.join(DATA, 'preferences.json')
@@ -64,9 +64,10 @@ def put(key, value):
     values = read()
     values[key] = value
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    tmp = FILE + '.tmp'
+    # A temp file of its own beside the real one, so two saves at once can't write into each other.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(FILE), prefix='.preferences-', suffix='.tmp')
     try:
-        with open(tmp, 'w', encoding='utf-8') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(values, f, indent=2, ensure_ascii=False)
             f.write('\n')
         os.replace(tmp, FILE)

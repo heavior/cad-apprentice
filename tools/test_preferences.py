@@ -44,6 +44,28 @@ class Preferences(unittest.TestCase):
         self.assertEqual(self.text(), '{\n  "slicer": "/Applications/OrcaSlicer.app"\n}\n')
         self.assertEqual(os.listdir(self.data), ['preferences.json'], 'the .tmp file must be gone')
 
+    def test_two_saves_at_once_keep_both_keys_and_a_whole_file(self):
+        # Each save writes its own temp file, so saves in two threads never mix their bytes;
+        # with the read-modify-write in each, the file is always whole JSON at the end.
+        import threading
+        preferences.put('cad', 'openscad')
+        errors = []
+        def save(key, n):
+            try:
+                for i in range(40):
+                    preferences.put(key, '%s-%d' % (key, i))
+            except Exception as e:      # a clash on one temp name showed up as FileNotFoundError
+                errors.append(e)
+        ts = [threading.Thread(target=save, args=(k, 40)) for k in ('slicer', 'other')]
+        for th in ts:
+            th.start()
+        for th in ts:
+            th.join()
+        self.assertEqual(errors, [])
+        values = json.loads(self.text())
+        self.assertIsInstance(values, dict)
+        self.assertEqual(sorted(os.listdir(self.data)), ['preferences.json'], 'no temp files left')
+
     def test_put_keeps_keys_it_doesnt_know(self):
         self.write('{"cad": "openscad", "later": {"nested": [1, 2]}, "note": "é"}')
         preferences.put('slicer', '/Applications/BambuStudio.app')

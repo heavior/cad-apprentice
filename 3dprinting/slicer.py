@@ -149,7 +149,7 @@ def saved():
         return None, None
     if not isinstance(p, str) or not p.strip():
         return None, '"slicer" in %s is not an app path' % preferences.FILE
-    return p, None
+    return os.path.expanduser(p), None     # a path written by hand may start with ~
 
 
 def ps_lines():

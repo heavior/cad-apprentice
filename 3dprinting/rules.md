@@ -17,7 +17,8 @@ win and the map of rule IDs are in [rules.md](../rules.md).
 
 ## Which slicer
 
-The `.3mf` opens fully in **Bambu Studio** and **OrcaSlicer**, and likely in Orca's forks (ElegooSlicer,
+The `.3mf` opens fully in **Bambu Studio** (tested) and **OrcaSlicer** (by its own docs; not yet tried
+with the kit), and likely in Orca's forks (ElegooSlicer,
 Snapmaker Orca, Creality Print, Anycubic Slicer Next; not tried). **PrusaSlicer 2.7.3** and later
 and **Cura 5.11** and later open the shapes only: no plates, no filament per part, no settings.
 Older ones don't open it.
