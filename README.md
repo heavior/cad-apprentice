@@ -38,10 +38,11 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
   Show, fade or hide each part or group in the parts list.
-- **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. Your
-  agent reads the note and makes the change.
+- **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
+  arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
+  Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
-  values you like into the design.
+  values you like into the design, and the viewer builds the parts from them.
 - **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
   two of them, as in Fusion.
 
@@ -263,7 +264,7 @@ the [project README](demos/suspension-bridge/README.md).
 
 ## Demo: Golden Gate bridge in OpenSCAD
 
-![The OpenSCAD suspension bridge: red towers, grey deck, black cables](demos/suspension-bridge-openscad/pictures/suspension_bridge_iso.png)
+![The OpenSCAD suspension bridge: red towers, grey deck, dark cables](demos/suspension-bridge-openscad/pictures/suspension_bridge_iso.png)
 
 The bridge above, rebuilt as one `.scad` file by a fresh agent that had only the kit and the
 OpenSCAD skill. Its own calls are in its [decisions](demos/suspension-bridge-openscad/decisions.md),

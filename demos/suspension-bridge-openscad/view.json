@@ -14,7 +14,7 @@
   {
    "name": "cables",
    "stl": "stl/view/cables.stl",
-   "color": "black"
+   "color": "#4c4c4c"
   }
  ],
  "params": {

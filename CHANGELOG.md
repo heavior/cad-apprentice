@@ -6,36 +6,37 @@ the git history.
 
 ## Unreleased
 
-- **Live notes to the agent:** in Claude Code, your agent gets each note as one line the moment
-  you save it, and hears when the viewer stops.
-- **Save rebuilds the parts:** after Save in the parameters customizer, the viewer builds the parts
-  from the saved values itself. The status line counts the seconds while it builds. Your agent gets
-  a note when the build ends, with the error if it failed.
+## 0.7.0 2026-12-12
+
 - **Measure:** click faces, edges or corners of the model in the viewer to see their sizes, and the
-  distance or angle between two of them, as in Fusion. A note you draw keeps the picks, so your
-  agent gets the numbers. Keep clicking to measure something else: the third
-  click replaces the first pick. Length, radius, distance and angle show at once; Advanced holds the
-  rest. The distance line is white with a black outline and arrows, so it shows on any color. The
-  panel sits on top of Customize, in the same place, so it never covers the model's tools.
-- **Dark parts show their shape:** in OpenSCAD pictures and the viewer, a part printed in black or
-  another dark color shows lifted to dark grey. Before, it came out as a flat black shape with no
-  edges, slots or holes. `"lighten": false` in `view-style.json` keeps a part's dark colors.
-- **Clicks reach the model under the tool column:** the empty part of the column at the bottom left
-  no longer catches clicks and drags meant for the model.
-- **Sharper OpenSCAD pictures:** each picture is a full render at 4 times the size, shrunk, on
-  white. Before, it was OpenSCAD's quick preview: thin cables had gaps, dark specks showed where
-  faces met, and edges were jagged. They need Pillow and OpenSCAD's Manifold backend; without
-  Manifold they're the quick preview, as before.
+  distance or angle between two of them, as in Fusion. Length, radius, distance and angle show at
+  once; Advanced holds the rest. A third click replaces the first pick, so you can keep measuring.
+  A note you draw keeps the picks, so your agent gets the numbers. The panel sits on top of
+  Customize, so it never covers the model's tools.
+- **Live notes to the agent:** in Claude Code, your agent gets each note the moment you save it,
+  and hears when the viewer stops.
 - **Notes for any agent:** agents that can't wait in the background for a note, such as Codex, take
-  your notes with `serve.py --unread` at the start of each turn. Each OpenSCAD build, and
-  `fusion_outputs.py collect`, ends with a list of the notes your agent hasn't read and the command
-  that takes them. When your agent hasn't taken a note after 8 seconds, a badge shows in the viewer.
-  Click it for a sentence to send your agent: it names the cad-apprentice skill, which tells the
-  agent how to read your notes and keep listening. Your agent also writes the `--unread` command
-  into the project's `AGENTS.md` or `GEMINI.md`, so it keeps taking your notes in a long chat.
+  your notes at the start of each turn. Each OpenSCAD and Fusion build ends with the notes your
+  agent hasn't read yet. When your agent hasn't taken a note after 8 seconds, a badge shows in the
+  viewer: click it for a sentence to send your agent, which tells it how to read your notes. Your
+  agent also writes this into the project's instructions for agents, so it keeps taking your notes
+  in a long chat.
+- **Parts rebuilt on Save:** after Save in the viewer's Customize panel, the viewer builds the parts
+  from the new values, so they're ready without asking the agent. The status line counts the
+  seconds while it builds, and your agent gets a note when the build ends, with the error if it
+  failed.
 - **Marks that go together:** draw an arrow from your words to a part, or a box around both, and
   the agent knows which words go with which part. A pen line drawn round something and back to its
   start counts as round it, like a box.
+- **Sharper OpenSCAD pictures:** each picture is a full render drawn 4 times bigger, then shrunk.
+  Before, it was OpenSCAD's quick preview: thin cables had gaps, dark specks showed where faces met,
+  and edges were jagged. They need Pillow and OpenSCAD's Manifold backend; without Manifold they're
+  the quick preview, as before.
+- **Dark parts show their shape:** in OpenSCAD pictures and the viewer, a part printed in black or
+  another dark color shows as dark grey, so its edges, slots and holes show. Before, it was a flat
+  black shape. Your agent can keep a part's true color if you ask.
+- **Fixes:** the empty part of the viewer's tool column, bottom left, no longer catches clicks and
+  drags meant for the model.
 
 ## 0.6.1 2026-12-12
 
