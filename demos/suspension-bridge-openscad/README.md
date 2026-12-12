@@ -10,9 +10,9 @@ demo's sources allow; the Golden Gate is the inspiration only, and its name is n
 file or the part names. It is a model for looks, not a print.
 <!-- /hand -->
 
-![suspension_bridge, iso view, Z up](pictures/suspension_bridge_iso.png)
+![suspension_bridge](pictures/gallery/suspension_bridge.png)
 
-*Iso view, Z up. Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
+*Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
 
 **Spec and setup:**
 
