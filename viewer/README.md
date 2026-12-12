@@ -377,7 +377,9 @@ Inside, the parts follow the file:
   half of the named parts) is grouped the same way, even when a module on it has parts of its own.
 
 The page reads the file itself, in the background, with
-[occt-import-js](https://github.com/kovacsv/occt-import-js) (`occt/`, below). The file stays one
+[occt-import-js](https://github.com/kovacsv/occt-import-js) (`occt/`, below). Its 7.6 MB library
+comes from this computer's offline copy or from jsDelivr, hash-checked; when neither works, the
+file's row shows "!" and says what to do. The file stays one
 row with "reading STEP…" until it's read. That takes a while: a 200-part board took about 8 s, a
 950-part board about 15 s (on an M1 Max, in Node). A file that changes is read again; until
 then the old parts stay. Moving a part with `at` or `turn` reads nothing again.
@@ -503,47 +505,24 @@ comes to the agent once, whichever it runs.
 ## The 3D mouse
 
 The page talks to the 3Dconnexion driver (3DxWare) through 3Dconnexion's own browser library,
-3DconnexionJS. Its license keeps its source confidential, so it isn't in this repo. It comes
-under 3Dconnexion's SDK license (`LicenseAgreementSDK.txt` in the package), which the person
-accepts by using it, so install it only on their yes. One command does it, on macOS, Linux or
-Windows:
+3DconnexionJS 0.8.1. It isn't in the kit: when the driver answers, the page gets it from this
+computer's offline copy, or else from jsDelivr, and checks its hash first. Why that's safe, and how
+to keep an offline copy: the kit's README,
+[What the viewer downloads](../README.md#what-the-viewer-downloads-and-why-its-safe).
 
-```bash
-python3 viewer/serve.py --add-3d-mouse
-```
+The page asks the driver every 5 seconds for a minute, then every 30 seconds. Until it answers there
+is no dot and no download; someone with no 3D mouse never sees either. Once it answers, the page
+gets the library once per page load. If it can't, the dot shows "!", and its tip and note name the
+file and say what to do; a reload tries again. The rest of the page works. Tested with 3DxWare
+10.8.14 for macOS (its NLServer is 1.5.1). On Linux, 3Dconnexion's newest driver is 3DxWare 1.8.0
+from 2014, and nothing says it can talk to a web page, so the 3D mouse likely doesn't work there
+(not tested).
 
-It downloads version 0.8.1 from npm, the public store of JavaScript libraries, checks it against
-the checksum npm published for that version (written into `serve.py`), and unpacks it into a
-folder outside the kit, since an update replaces the kit's folder. A download that doesn't match
-installs nothing. An open viewer picks the library up within a few seconds, with no reload.
-
-**Who asks.** When the server starts in a project with a 3D mouse plugged in and no library, it
-prints a line saying so, once per project, and the agent asks the person whether to install it.
-The page says the same thing in the dot's note, which opens by itself once per project. Someone
-with no 3D mouse never hears about it.
-
-`--lib-folder` prints the folder for this computer: `~/Library/Application Support/cad-apprentice/viewer/vendor`
-on macOS, `~/.local/share/cad-apprentice/viewer/vendor` on Linux (or under `$XDG_DATA_HOME`),
-`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows. The server looks there first, then in
-`viewer/vendor/` (git-ignored), for someone working on the viewer itself. The library can't ship
-with the kit: its license lets you hand it on only in object code form and keeps its source
-confidential, and a JavaScript file is its source.
-
-Without it, the page works and the dot asks the person to have their agent add it. The driver
-must be running. Tested with 3DxWare 10.8.14 for macOS (its NLServer is 1.5.1). On Linux,
-3Dconnexion's newest driver is 3DxWare 1.8.0 from 2014, and nothing says it can talk to a web
-page, so the 3D mouse likely doesn't work there (not tested).
-
-The "3D mouse" dot shows only when one is plugged in. 3Dconnexion's library can't tell, so the
-server looks at the USB and Bluetooth devices every few seconds (on macOS and Linux). Someone with no 3D mouse never sees it, and pulling the receiver out hides it. On
-Windows the server can't tell, so the dot shows only once the driver connects. With a wireless
-receiver plugged in, a 3D mouse that's switched off still counts as there.
-
-Each state leads with what to do: install or update the driver, restart the computer, or ask the
-agent for the library. No library, no driver and an out-of-date driver open their note on their own, once per
-project (an old driver once per version); after that the dot waits for a click. The server keeps
-what was shown in the project's `notes/.told.json`.
-Driver versions and reasons go to the browser's console, not the note.
+The dot shows once the driver answers, even with no 3D mouse plugged in: the library can't tell.
+Each state leads with what to do: update the driver, restart the computer, or set up the library.
+An out-of-date driver opens its note on its own, once per version; the others wait for a click on
+the dot. The server keeps what was shown in the project's `notes/.told.json`. Driver versions and
+reasons go to the browser's console, not the note.
 
 The library reads the view once, when a move starts, and then sends where it has taken that view,
 frame after frame, until the move ends. A 3D mouse that drifts a little, untouched, never ends its
@@ -567,8 +546,8 @@ last 300 moves the library asked for.
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
-| `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |
-| `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The 3D mouse tests skip when its library isn't there |
+| `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the offline copies and the command line |
+| `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `~/.cache/cad-apprentice-tests/`, filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
 | `index.html` | The page and its styles |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
@@ -579,7 +558,8 @@ last 300 moves the library asked for.
 | `annotate.js` | The drawing tools |
 | `spacemouse.js` | The 3D mouse |
 | `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |
-| `occt/` | occt-import-js 0.0.23, LGPL-2.1, shipped unchanged; its README says where its source is and how to swap in your own build |
+| `pins.js` | The two files the page gets from jsDelivr, each with its version and hash, and how it gets them: the offline copy first, then jsDelivr |
+| `occt/` | occt-import-js 0.0.23's loader, LGPL-2.1, shipped unchanged; the library itself comes from jsDelivr. Its README says where its source is and how to swap in your own build |
 | `make_sample.py` | Builds `sample/`; also writes a small STEP board for the tests |
 
 **The page asks its own questions.** Never the browser's `confirm()`, `alert()` or `prompt()`: a browser

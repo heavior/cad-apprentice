@@ -5,7 +5,9 @@ anyone else. It has no account, no analytics and no tracking.
 
 There is one exception, the optional [design rules server](#the-design-rules-server): an agent
 talks to it only if you connect it, for example through the ChatGPT plugin, and everything else in
-the kit works without it.
+the kit works without it. The viewer also downloads two optional files from jsDelivr, a public
+store of files. Those requests carry your IP address, as any download does, and nothing of your
+design (below).
 
 ## In short
 
@@ -14,7 +16,8 @@ the kit works without it.
   agent's user agent.
 - **What it's used for:** to answer your agent's request. The server's request logs are used only to
   keep it running and stop abuse.
-- **Who receives it:** the design rules server and Google, which hosts it. Your agent and Autodesk
+- **Who receives it:** the design rules server and Google, which hosts it. jsDelivr gets the
+  viewer's requests for its two optional files. Your agent and Autodesk
   Fusion send their own data, under their own policies (see below).
 - **How long it's kept:** the server saves nothing itself. Google keeps its request logs for 30 days,
   and Firebase Hosting keeps IP addresses for a few months to detect abuse. The kit keeps no data of
@@ -26,17 +29,23 @@ the kit works without it.
 
 ## What leaves your computer
 
-Apart from the design rules server below, none of it is sent by the kit's own code. It comes from the tools the kit works with:
+Apart from the design rules server below and the viewer's requests to jsDelivr, none of it is sent by the kit's own code. It comes from the tools the kit works with:
 
 - **Your AI agent** (Claude Code, Codex or another) sends what you type, the files it reads and the
   pictures of your design to its own model provider. That provider's privacy policy applies.
 - **Autodesk Fusion** saves each version of your design to your Autodesk cloud, as it does for any
   design you save. Autodesk's privacy policy applies.
 - **The viewer** stays on your computer. Its server listens on your computer only, and the page
-  and the three.js library it uses come from that server. The page also asks the 3Dconnexion
+  and the three.js library it uses come from that server, apart from the two files from jsDelivr below. The page also asks the 3Dconnexion
   driver on your own computer for the 3D mouse, every few seconds.
-- **npm** serves 3Dconnexion's 3D mouse library, once, if you say yes to installing it. Nothing of
-  yours is sent.
+- **jsDelivr** serves the viewer's two optional files: the STEP reader, when the viewer opens a
+  STEP file, and 3Dconnexion's 3D mouse library, when the 3Dconnexion driver answers. Your browser
+  asks for each once, then keeps it in its cache. It sends no cookies and doesn't say which page
+  asked; jsDelivr sees your IP address and browser, as any website does
+  ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
+  design is sent. With [offline copies](README.md#offline-or-behind-a-firewall) in place, nothing
+  goes to jsDelivr. Why each file is safe:
+  [What the viewer downloads](README.md#what-the-viewer-downloads-and-why-its-safe).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
   yours is sent.
@@ -58,7 +67,7 @@ in [mcp.json](mcp.json). It has no account and no sign-in, sets no cookies and s
 ## What stays on your computer
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
-folder, and the viewer's notes there; `kit.txt`, `cad.txt` (the program you chose), run requests, logs and the 3D mouse library in
+folder, and the viewer's notes there; `kit.txt`, `cad.txt` (the program you chose), run requests, logs and, if you set them up, the viewer's offline copies in
 `~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and

@@ -223,12 +223,9 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 - **When the server stops** (it prints "stopped" after an hour with no page open), `--watch` prints
   `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
   with the next round.
-- **3D mouse:** the viewer needs 3Dconnexion's library for one, and it can't ship with the kit.
-  When the server prints "3D mouse: one is plugged in…" as it starts (or `--launch-json` does), or the person asks for 3D
-  mouse support, ask them in the chat whether to install it, in one line: it's a one-time
-  download from npm under 3Dconnexion's SDK license, which they accept by using it. On their yes,
-  run `python3 <kit>/viewer/serve.py --add-3d-mouse`; the open page picks it up by itself. On a
-  no, leave it: the server says it only once per project. More in `viewer/README.md`, "The 3D mouse".
+- **Offline use:** when the person or the viewer asks for offline use (the viewer can't get the
+  STEP reader or the 3D mouse library from jsDelivr), follow the kit's README.md, "Offline or
+  behind a firewall".
 
 ## How a design goes
 

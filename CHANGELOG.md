@@ -6,6 +6,21 @@ the git history.
 
 ## Unreleased
 
+- **Offline use of the viewer:** keep copies of the STEP reader and the 3D mouse library on your
+  computer, and the viewer works with no network or behind a firewall. Ask your agent to set it
+  up, or follow "Offline or behind a firewall" in the README.
+- **What the viewer downloads:** a new README section says what each file is, when it loads, why
+  it isn't in the kit, and what leaves your computer.
+- **STEP reader from jsDelivr:** the viewer gets its STEP reader from jsDelivr the first time it
+  opens a STEP file, and checks it against the hash in the kit before using it. The kit is smaller
+  by 7.6 MB. When the reader can't be had, the file's row in the parts list shows "!" and says
+  what to do.
+- **3D mouse with no install:** the viewer gets 3Dconnexion's library from jsDelivr when the
+  3Dconnexion driver answers, and checks it the same way. Nothing to install and no question from
+  your agent. The 3D mouse dot shows once the driver answers, rather than when the server sees a 3D
+  mouse plugged in. The old install's copy of the library, the `3dconnexionjs` folder in
+  the kit's data folder under `viewer/vendor/`, isn't used any more; you can delete it.
+
 ## 0.7.0 2026-12-12
 
 - **Measure:** click faces, edges or corners of the model in the viewer to see their sizes, and the

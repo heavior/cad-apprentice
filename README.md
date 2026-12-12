@@ -447,9 +447,10 @@ shows you what it chose with the next iteration.
 
 ## Prerequisites, permissions and data
 
-The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exception is the optional
-design rules server, only if you connect it. Your agent runs everything below on your computer, and
-only for the design you asked for.
+The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exceptions are the optional
+design rules server, only if you connect it, and the viewer's two optional downloads from jsDelivr
+([What the viewer downloads](#what-the-viewer-downloads-and-why-its-safe)). Your agent runs
+everything below on your computer, and only for the design you asked for.
 
 **Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
 it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, for the pictures: it shrinks and crops OpenSCAD's, and crops Fusion's
@@ -474,8 +475,6 @@ your agent uses its own.
 - `osascript`, to bring Fusion to the front when a run needs it there.
 - `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
   `open` to open its page.
-- On your yes only: `viewer/serve.py --add-3d-mouse`, to install 3Dconnexion's 3D mouse library
-  from npm for the viewer. The agent asks when a 3D mouse is plugged in and the library is missing.
 - Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
@@ -491,7 +490,8 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
 | your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
-| `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
+| `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](#offline-or-behind-a-firewall) |
+| `~/Library/Application Support/cad-apprentice/viewer/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/` (on Linux under `~/.local/share/`) | the offline copy of the 3D mouse library, only if you set it up |
 | `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
 | the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
 | your Autodesk cloud | the saved versions of the design the agent works on, saved by Fusion |
@@ -519,6 +519,89 @@ edits into the script; old versions stay in the history), or export STLs for pri
 - When the runner add-in doesn't answer, the agent starts the run from Fusion's Scripts dialog
   itself, with the screen permission above.
 - When Fusion hangs inside a run, the agent tells you and asks before it quits Fusion.
+
+## What the viewer downloads, and why it's safe
+
+Two files the viewer uses aren't in the kit. Each is optional, loads only when it's needed, and
+makes the viewer much better to use: the STEP reader shows a STEP file's parts with their names
+and colors, and the 3D mouse library lets you turn the model with a SpaceMouse. Without them the
+rest of the viewer works.
+
+Both come from [jsDelivr](https://www.jsdelivr.com/), a public CDN that serves the files of npm
+packages, unless you keep [offline copies](#offline-or-behind-a-firewall). Your agent doesn't
+download them; the viewer's page does, in your browser.
+
+**The STEP reader,** `occt-import-js.wasm`, 7.6 MB.
+- **What it is:** [Open CASCADE Technology](https://dev.opencascade.org/), the open-source CAD
+  kernel, built for the browser by [occt-import-js](https://github.com/kovacsv/occt-import-js)
+  0.0.23. Both are under the GNU Lesser General Public License 2.1. Their licenses and source
+  links: [viewer/occt/](viewer/occt/README.md).
+- **When it loads:** when the viewer opens a STEP file. A design with only STL parts never loads it.
+- **Why it isn't in the kit:** it's over 5 MiB, the largest file Claude's plugin directory takes.
+- **What it can reach:** it runs in a web worker. A STEP file's bytes go in and shapes come out.
+  It can't open files and makes no network requests.
+- **The file:** https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm,
+  SHA-256 `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`.
+
+**The 3D mouse library,** `3dconnexion.module.min.js`, 44 KB.
+- **What it is:** 3DconnexionJS 0.8.1, 3Dconnexion's own library for web pages. It talks to their
+  driver, which reads the 3D mouse.
+- **When it loads:** when 3Dconnexion's driver answers on your computer. The page asks the driver
+  at its loopback address (127.51.68.120, which never leaves the computer) every 5 seconds for a
+  minute, then every 30 seconds. No driver, no download.
+- **Why it isn't in the kit:** [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt)
+  lets you "distribute in object code form", but the license is "personal" and
+  "non-transferable", and you agree "to maintain the confidentiality" of its source code. A
+  JavaScript file is its source. So each person gets it from 3Dconnexion's own npm package, under
+  that license.
+- **What it can reach:** it runs in the page, like the viewer's own code. The version pinned here
+  talks only to the driver on your computer.
+- **The file:** https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js,
+  SHA-384 `7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc`.
+
+**Why it's that file and no other.** Each address names the version, and npm never lets a name and
+version be published twice: once used, it "can never be reused"
+([npm's docs](https://docs.npmjs.com/cli/v11/commands/npm-unpublish)). The kit holds each file's
+hash, in [viewer/pins.js](viewer/pins.js). Before anything runs, the page checks the bytes against
+that hash, from jsDelivr and from an offline copy alike, and refuses a file that doesn't match.
+
+**What leaves your computer.** One request to cdn.jsdelivr.net for each file, the first time it's
+needed. After that the browser's cache answers, for up to a year. The request carries no cookies
+and doesn't say which page asked. jsDelivr sees your IP address and your browser's name, as any
+website does ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing
+about your design goes with it. With an offline copy in place, nothing goes to jsDelivr.
+
+When a file can't be had, the viewer names it and says what to do: ask your agent to set up
+offline use, or follow the next section.
+
+## Offline or behind a firewall
+
+With no network, or when a firewall blocks jsDelivr, keep a copy of each file in the viewer's
+offline folder. The page looks there first. `python3 viewer/serve.py --lib-folder` prints the
+folder: `~/Library/Application Support/cad-apprentice/viewer/vendor` on macOS,
+`~/.local/share/cad-apprentice/viewer/vendor` on Linux, `%LOCALAPPDATA%\cad-apprentice\viewer\vendor`
+on Windows.
+
+Run these in the kit's folder, on macOS or Linux. Skip the 3D mouse lines if you have none.
+
+```bash
+D="$(python3 viewer/serve.py --lib-folder)"
+curl -fL --create-dirs -o "$D/occt-import-js@0.0.23/dist/occt-import-js.wasm" \
+  https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm
+shasum -a 256 "$D/occt-import-js@0.0.23/dist/occt-import-js.wasm"
+# must print 33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952
+curl -fL --create-dirs -o "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js" \
+  https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js
+shasum -a 384 "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js"
+# must print 7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc
+```
+
+Behind a firewall, download the two files on a computer that can reach jsDelivr and copy them into
+the same paths. On Windows, `certutil -hashfile <file> SHA256` (or `SHA384`) prints the hash.
+
+You run these, or ask your agent to. Under Claude Code's sandbox, writing into that folder needs
+your OK to run outside the sandbox. A copy whose hash doesn't match is refused: the viewer names
+the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the copies.
 
 ## Uninstall
 
@@ -572,12 +655,14 @@ The viewer ships with [three.js](https://threejs.org/) 0.170.0 (MIT License), in
 with its license. It reads STEP files with
 [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, built on
 [Open CASCADE Technology](https://dev.opencascade.org/) (OCCT), both under the GNU Lesser General
-Public License 2.1. They ship unchanged in `viewer/occt/`, as separate
-files you can replace with your own build, with their licenses and a link to their source
-([viewer/occt/README.md](viewer/occt/README.md)). The rest of the kit stays under the MIT License. Its 3D
-mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in the kit: your agent fetches it only
-on your yes, under 3Dconnexion's SDK license (see the
-[viewer's README](viewer/README.md#the-3d-mouse)): 3D input device development tools and related
+Public License 2.1. Its loader is in `viewer/occt/`, unchanged, with their licenses and a link to
+their source ([viewer/occt/README.md](viewer/occt/README.md)); the library itself comes from
+jsDelivr as a separate file you can replace with your own build
+([What the viewer downloads](#what-the-viewer-downloads-and-why-its-safe)). The rest of the kit
+stays under the MIT License. Its 3D mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in
+the kit: the viewer gets it from jsDelivr when the driver answers, under
+[3Dconnexion's SDK license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt):
+3D input device development tools and related
 technology are provided under license from 3Dconnexion. © 3Dconnexion 1992 - 2025. All rights
 reserved.
 
