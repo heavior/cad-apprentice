@@ -12,8 +12,8 @@ install    clones the kit into a folder (~/cad-apprentice unless --dir), links e
 update     pulls the kit's latest version (git pull --ff-only), links any new skill and removes links
            to skills the kit no longer has.
 uninstall  removes the skill links into the kit, even if the kit folder is gone, and kit.txt if it
-           names the kit. It leaves the kit folder, which may hold your own changes: delete it
-           yourself.
+           names the kit, with preferences.json (the program and slicer you chose) beside it. It
+           leaves the kit folder, which may hold your own changes: delete it yourself.
 status     says where the kit is, its version, and which skills are linked where.
 
 --agent claude, codex or all picks the agents; without it, each agent whose folder is there
@@ -45,6 +45,11 @@ def home():
 def kit_file():
     # The same file Fusion's setup writes and the skills read: the kit's folder, one line.
     return home() / 'Library' / 'Application Support' / 'cad-apprentice' / 'kit.txt'
+
+
+def preferences_file():
+    # The picks the kit's tools save (tools/preferences.py): the program and the slicer.
+    return kit_file().with_name('preferences.json')
 
 
 def is_kit(folder):
@@ -268,6 +273,10 @@ def uninstall(a):
     if old and same(old, kit):
         kit_file().unlink()
         print('removed kit.txt')
+        # The picks go with the kit that kit.txt named; another kit in use keeps them.
+        if preferences_file().exists():
+            preferences_file().unlink()
+            print('removed preferences.json')
     if kit.exists():
         print('Left: the kit folder %s, which may hold your own changes. Delete it yourself; the rest '
               'is in the kit README, § Uninstall' % kit)

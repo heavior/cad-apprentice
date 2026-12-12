@@ -135,6 +135,16 @@ class Installer(unittest.TestCase):
         self.assertTrue(self.kit.is_dir())  # the kit folder may hold the person's own changes
         self.assertIn('Delete it yourself', out)
 
+    def test_uninstall_removes_the_saved_picks_with_kit_txt(self):
+        self.install('--agent', 'codex')
+        ci.preferences_file().write_text('{"cad": "fusion", "slicer": "/Applications/OrcaSlicer.app"}\n')
+        cad_txt = ci.kit_file().with_name('cad.txt')
+        cad_txt.write_text('fusion\n')  # from an older kit: never deleted
+        out = self.run_it('uninstall')
+        self.assertFalse(ci.preferences_file().exists())
+        self.assertIn('removed preferences.json', out)
+        self.assertTrue(cad_txt.exists())
+
     def test_a_broken_link_from_an_old_install_is_replaced(self):
         self.install('--agent', 'codex')
         shutil.rmtree(self.kit)  # the person deleted the kit, then installs it somewhere else
@@ -192,8 +202,10 @@ class Installer(unittest.TestCase):
     def test_uninstall_keeps_a_kit_txt_that_names_another_kit(self):
         self.install()
         ci.kit_file().write_text('/somewhere/else\n')
+        ci.preferences_file().write_text('{"cad": "fusion"}\n')
         self.run_it('uninstall', '--dir', str(self.kit))
         self.assertEqual(ci.kit_file().read_text(), '/somewhere/else\n')
+        self.assertTrue(ci.preferences_file().exists())  # the other kit's picks
 
 
 class Release(unittest.TestCase):

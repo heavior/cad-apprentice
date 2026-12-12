@@ -3,15 +3,21 @@
   python3 <kit>/tools/cad.py                 what is installed, and the saved choice
   python3 <kit>/tools/cad.py --use openscad  save the choice: fusion, openscad or both
 
-The choice is one word in ~/Library/Application Support/cad-apprentice/cad.txt. The skills read it
-when a request doesn't name a program. With "both", or no choice saved, the agent asks once per design.
-Plain Python, changes nothing but cad.txt, and only with --use.
+The choice is "cad" in ~/Library/Application Support/cad-apprentice/preferences.json (tools/preferences.py).
+The skills read it when a request doesn't name a program. With "both", or no choice saved, the agent
+asks once per design. Older kits kept it as one word in cad.txt there: that word still counts until
+preferences.json has "cad", and cad.txt is never deleted (an older kit copy may still read it).
+Plain Python, changes nothing but preferences.json, and only with --use.
 """
 import argparse, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import preferences  # noqa: E402
+sys.path.pop(0)
+
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.expanduser('~/Library/Application Support/cad-apprentice')
-CHOICE_FILE = os.path.join(DATA, 'cad.txt')
+DATA = preferences.DATA
+CHOICE_FILE = os.path.join(DATA, 'cad.txt')  # the older place, read only
 CHOICES = ('fusion', 'openscad', 'both')
 # Fusion installs itself in the person's own Applications folder; older installs used the 360 name.
 FUSION_APPS = [os.path.join(d, n) for d in (os.path.expanduser('~/Applications'), '/Applications')
@@ -37,19 +43,16 @@ def openscad():
 
 
 def choice():
-    """The saved choice, or None."""
-    try:
-        word = open(CHOICE_FILE, encoding='utf-8').read().strip()
-    except OSError:
-        return None
+    """The saved choice, or None: preferences.json's "cad", else the older cad.txt."""
+    values, _ = preferences.load()
+    if 'cad' in values:
+        word = values['cad']
+    else:
+        try:
+            word = open(CHOICE_FILE, encoding='utf-8').read().strip()
+        except OSError:
+            return None
     return word if word in CHOICES else None
-
-
-def save(word):
-    os.makedirs(DATA, exist_ok=True)
-    with open(CHOICE_FILE + '.tmp', 'w', encoding='utf-8') as f:
-        f.write(word + '\n')
-    os.replace(CHOICE_FILE + '.tmp', CHOICE_FILE)
 
 
 def main():
@@ -58,9 +61,12 @@ def main():
     a = ap.parse_args()
     if a.use:
         was = choice()
-        save(a.use)
-        print('choice: %s (was %s), in %s' % (a.use, was or 'not set', CHOICE_FILE))
+        preferences.save_or_explain('cad', a.use, ['python3', os.path.abspath(__file__), '--use', a.use])
+        print('choice: %s (was %s), in %s' % (a.use, was or 'not set', preferences.FILE))
         return
+    problem = preferences.load()[1]
+    if problem:
+        print('note: %s; it counts as empty' % problem)
     f = fusion()
     if f:
         print('Fusion: %s' % f)
