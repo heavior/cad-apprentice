@@ -122,17 +122,22 @@ with its colors as children when it has more than one (`openscad/README.md`).
   the same names, nesting and order as Fusion's browser, and no groups made up. Only when the
   design has no tree (loose STL files, a board) group the parts the way a person reads them best.
 - Each part has a `name` and one of `stl`, `step` or `children`; a group needs at least one part.
-- **A board is always its ECAD's own STEP export** (`kicad-cli pcb export step --subst-models
-  --include-silkscreen --include-soldermask`), as a `step` part with no `color`, so it keeps its own
-  mask, print and part colours. Never an STL of it, a stand-in, or a colour picked by hand. Move it
-  into place with `at` and `turn`. (User feedback, 2026-12-11: "don't fake or recolor board, use STEP
-  always".)
+- **A part made in another program is shown from that program's own STEP file,** as a `step` part
+  with no `color`, so it keeps the file's colours. Never an STL of it, a stand-in, or a colour picked
+  by hand. Move it into place with `at` and `turn`. (User feedback, 2026-12-11: "don't fake or
+  recolor board, use STEP always".)
 - **Copies of one component** (Button 2, 3, 4 placed from Button 1) each need their STL in their
   own place. Export each copy through its occurrence (`helpers.write_stl` takes one). If two
   copies' STL files come out the same, the export took the component and every copy sits at the
   first one's spot: export them again, each through its occurrence.
 - `color` is optional; parts without one get colors in turn. A STEP part keeps the colors in its
-  file unless it has one.
+  file unless it has one. **Give every part of a design a fixed `color`, written down with the
+  design:** colors in turn move when a part is added, and a person sees the parts change color from
+  one round to the next (user feedback, 2026-12-11: "I see colors changing on components every time.
+  write down fixes colors"). Pick them for seeing the shapes, from the palette in `parts.js`, not the
+  print's filament colors: black and white filaments hide the shapes (user feedback, 2026-12-11).
+  Not done yet by the OpenSCAD runner: `scad_run.py` still writes each part's print color into
+  `view.json`, so set the view colors after it runs.
 - `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
   `"turn": [x, y, z]` in degrees. It turns about the origin, about x, then y, then z, and then
   moves by `at`. A group's move carries its parts, and a part's own comes on top. Use them when a
