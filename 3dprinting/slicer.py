@@ -55,7 +55,10 @@ Running = collections.namedtuple('Running', 'pid name app')
 
 
 class CannotCheck(Exception):
-    """The process list can't be read, as under a sandbox."""
+    """The process list can't be read, as under a sandbox, or the saved pick can't. FIX says what to do."""
+    def __init__(self, why, fix='run it outside the sandbox, or ask the person to approve that'):
+        Exception.__init__(self, why)
+        self.fix = fix
 
 
 def key(name):
@@ -153,24 +156,24 @@ def ps_lines():
     try:
         r = subprocess.run(['ps', '-axwwo', 'pid=,comm='], capture_output=True, text=True, timeout=30)
         lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
-        # A list that can see every process has launchd, pid 1. One that only sees some (a
-        # sandbox may hide the others) could miss a slicer, so it doesn't count.
-        if r.returncode == 0 and any(pid == '1' for pid, _ in lines):
+        # A list that can see every process has launchd, pid 1, by its full path. One that only
+        # sees some (a sandbox may hide the others), or shows bare names, could miss a slicer.
+        if r.returncode == 0 and ('1', '/sbin/launchd') in lines:
             return lines
         why.append('ps: %s' % ((r.stderr.strip().splitlines() if r.returncode else [])
-                               or ['printed no launchd (pid 1), so the list may be partial'])[-1])
+                               or ['printed no /sbin/launchd (pid 1), so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('ps: %s' % e)
     # pgrep reads the list another way; it prints whole command lines, so it is only the fallback.
     # Under Claude Code's sandbox both are refused (checked 2026-12-12). A logged-in Mac always
-    # runs some app (Finder, the Dock), so finding none means it can't see them.
+    # runs loginwindow and the Dock, so a list without them may be partial.
     try:
         r = subprocess.run(['pgrep', '-lif', r'\.app/Contents/MacOS/'], capture_output=True, text=True, timeout=30)
         lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
-        if r.returncode == 0 and lines:
+        if r.returncode == 0 and any(re.search(r'/(loginwindow|Dock)\.app/Contents/MacOS/', c) for _, c in lines):
             return lines
         why.append('pgrep: %s' % ((r.stderr.strip().splitlines() if r.returncode > 1 else [])
-                                  or ['found no app at all, so it may not see them'])[-1])
+                                  or ['found no loginwindow or Dock, so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('pgrep: %s' % e)
     raise CannotCheck('; '.join(why))
@@ -180,7 +183,12 @@ def running(extra=()):
     """The known slicers that run now, and any app in EXTRA or the saved pick: a list of Running.
     Matches <Name>.app/Contents/MacOS/ in each program's path, so no program name is needed.
     Raises CannotCheck when the process list can't be read: callers must refuse then."""
-    apps = {os.path.realpath(p).rstrip('/') for p in list(extra) + [saved()[0]] if p}
+    mine, problem = saved()
+    if problem:
+        # The saved slicer may be one the kit doesn't know; without it the check could miss it.
+        raise CannotCheck('the saved slicer is unreadable: %s' % problem,
+                          'ask the person to fix or delete %s' % preferences.FILE)
+    apps = {os.path.realpath(p).rstrip('/') for p in list(extra) + [mine] if p}
     out = []
     for pid, prog in ps_lines():
         for m in re.finditer(r'([^/]+\.app)/Contents/MacOS/', prog, flags=re.I):
@@ -231,7 +239,7 @@ def check_running(extra=()):
         return running(extra)
     except CannotCheck as e:
         print("can't tell whether a slicer is running (%s)" % e)
-        print('run it outside the sandbox, or ask the person to approve that')
+        print(e.fix)
         sys.exit(1)
 
 
@@ -269,6 +277,9 @@ def cmd_use(word):
     was = saved()[0]
     preferences.save_or_explain('slicer', p, command('--use', p))
     print('saved: %s (was %s), in %s' % (line(s), was or 'not set', preferences.FILE))
+    if s.verdict == UNKNOWN:
+        print('note: %s is not a slicer the kit knows; --quit quits it too, and the 3MF tools wait '
+              'while it runs' % s.name)
 
 
 def pick_for_open(app):
@@ -370,6 +381,9 @@ def main():
     a = ap.parse_args()
     if a.app and not a.open:
         ap.error('--app goes with --open')
+    for v in (a.use, a.open, a.app):
+        if v is not None and not v.strip():
+            ap.error('an empty name or path')
     if a.use:
         cmd_use(a.use)
     elif a.open:

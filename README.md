@@ -375,9 +375,8 @@ several, it asks you once and remembers.
 
 Under Claude Code's sandbox, the agent can't save your choice or read the list of running apps. It
 uses your slicer for that session and, if you chose among several, gives you a command to keep
-the choice. Before it changes a
-print project, it asks your OK to run outside the sandbox, since it can't see whether your slicer
-has the project open. If your sandbox settings also block reading the Applications folders or the
+the choice. Before it opens or changes a print project, it asks your OK to run outside the
+sandbox, since it can't see whether your slicer is already open. If your sandbox settings also block reading the Applications folders or the
 kit's data folder, the agent can't find your slicers and asks you which one, each session.
 
 - **Creates the project.** Every part goes in with its count, filament and orientation.

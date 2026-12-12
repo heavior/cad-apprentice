@@ -20,7 +20,7 @@ Usage:
 --clear PART       takes all of PART's ranges away.
 
 - PART is the object's name as the slicer shows it.
-- Refuses while any slicer is running, and backs the file up first (as update_3mf.py).
+- Refuses while a slicer is running (any the kit knows, and the saved one), and backs the file up first (as update_3mf.py).
 - Refuses ranges that overlap, a slot the project doesn't have, and a part it can't find.
 - Warns when a range reaches past the part's top or below 0.
 - Reads back every file it changed and refuses to save if a range or a count isn't the one asked for.

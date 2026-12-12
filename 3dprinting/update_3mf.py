@@ -21,7 +21,8 @@ Usage:
 - When a new plate gives the plate grid a new column, every part moves with its plate.
 - A part with no STL given is left alone and listed. So is an STL whose mesh hasn't changed.
 - When no STL changed, the file is not written at all.
-- Refuses while any slicer is running (it may have the file open), or when it can't tell (slicer.py),
+- Refuses while a slicer is running (any the kit knows, and the saved one; it may have the file
+  open), or when it can't tell (slicer.py),
   and backs the file up first.
 - Refuses two STLs with the same file name: parts are matched by file name.
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
@@ -157,8 +158,8 @@ def refuse_if_slicer_open(path):
     try:
         busy = slicer.running()
     except slicer.CannotCheck as e:
-        sys.exit("Can't tell whether a slicer is running (%s), so %s is left as is. Run it outside the "
-                 'sandbox, or ask the person to approve that.' % (e, path))
+        sys.exit("Can't tell whether a slicer is running (%s), so %s is left as is. %s."
+                 % (e, path, e.fix[0].upper() + e.fix[1:]))
     if busy:
         sys.exit('%s is running and may have %s open. Ask the person to save and quit it first.'
                  % (slicer.show_running(busy), path))

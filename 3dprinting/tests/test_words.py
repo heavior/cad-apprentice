@@ -9,7 +9,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 # What an agent reads and follows.
 DOCS = ['README.md', 'rules.md', 'rules/*.md', '3dprinting/rules.md', 'fusion/rules.md', 'fusion/tools/README.md',
         'openscad/README.md', 'openscad/rules.md', 'skills/*/SKILL.md', 'agents/*.md', 'SETUP.md',
-        'CONTRIBUTING.md', 'plugin.json']
+        'CONTRIBUTING.md', 'plugin.json', '.claude-plugin/plugin.json', 'openscad/quick.md']
 BANNED = [
     (re.compile(r'open\s+-a\s+["\']?[^\s"\']*bambu', re.I), 'opens Bambu Studio by name: use slicer.py --open'),
     (re.compile(r'killall\s+(-\S+\s+)*["\']?bambu', re.I), 'quits Bambu Studio by name: use slicer.py --quit'),

@@ -38,8 +38,9 @@ Older ones don't open it.
   outside the sandbox. With one compatible slicer, say nothing: next time it's picked again. A
   pick that is neither saved nor a slicer the script knows is invisible to its running check: ask
   the person to quit it before a `.3mf` edit.
-- **It can't tell what's running** (the process list can't be read, as under a sandbox): the
-  scripts that change a `.3mf` refuse. Ask the person to approve the command outside the sandbox.
+- **It can't tell what's running** (the process list can't be read, as under a sandbox): `--open`
+  and the scripts that change a `.3mf` refuse. Ask the person to approve the command outside the
+  sandbox. When `preferences.json` is broken they refuse too: ask the person to fix or delete it.
 - **Without the kit's scripts,** ask the person which slicer they use.
 
 ## The job
@@ -137,8 +138,8 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   project keeps its turn. PART is an STL's name without `.stl`; a name that matches none of the STLs given
   stops it, with the list of names.
 
-- It refuses while any slicer runs (a slicer doesn't show its open file in its command line, so any
-  one could hold it) or when it can't tell, and backs the old file up to `.backups/` next to it first (step 2).
+- It refuses while a slicer runs (any the kit knows, and the saved one: a slicer doesn't show its
+  open file in its command line, so any one could hold it) or when it can't tell, and backs the old file up to `.backups/` next to it first (step 2).
 - It refuses two STLs with the same file name: parts are matched by file name.
 - Before it saves, it reads back every file it changed and checks the part count. On a mismatch it
   stops and leaves the project as it was.
@@ -152,7 +153,7 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
 - `build_3mf.py` refuses to overwrite an existing `.3mf`, so a rebuild can't happen by accident.
 - BAMBU-11. **Open the file with `python3 <kit>/3dprinting/slicer.py --open <file>`.** A plain
   `open -a` starts a new window every time: once, three Bambu Studio windows were left open on the
-  same file. The script opens it in the saved slicer, and refuses while any slicer runs; then ask
+  same file. The script opens it in the saved slicer, and refuses while a slicer runs; then ask
   to quit it (rule BAMBU-16). Without the kit's scripts, look at the running apps first, and if
   none is the slicer, run `open -a "<slicer app>" <file>`.
 

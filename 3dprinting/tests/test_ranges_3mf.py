@@ -1,7 +1,7 @@
 """Group R (R1-R7) of 3dprinting/3mf-test-scenarios.md: ranges_3mf.py adds colour bands by height.
 
 R1-R5 call the script's functions in this process and save copies under run/, so they run with
-Bambu Studio open. R6 starts the command line, which refuses while any Bambu Studio runs: then it
+a slicer open. R6 starts the command line, which refuses while a slicer runs (slicer.py): then it
 checks that refusal instead. R7 slices.
 
 The base project: build_3mf.py from two test STLs, `tall` (a 20 x 20 x 40 box) and `small` (a 10 mm
@@ -138,7 +138,7 @@ class Ranges(Case):
         self.assertNotIn(R.RANGES, files)
 
     def test_R6_command_line(self):
-        """The command line: no --approved stops it; with Bambu Studio open it refuses; else it saves
+        """The command line: no --approved stops it; with a slicer open it refuses; else it saves
         with a backup. The file is byte for byte the same after every refusal."""
         path = self.copy('r6')
         sha = sha1(path)

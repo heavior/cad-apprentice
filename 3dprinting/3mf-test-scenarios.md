@@ -130,7 +130,7 @@ The scripts:
   half-written project and a file that appeared meanwhile is never overwritten: no `.tmp` is left.
 
 ### U. `update_3mf.py`: new meshes into a tuned project
-Runs alone, with Bambu Studio quit (§ 1).
+Runs alone, with every slicer quit (§ 1).
 
 Each scenario starts from a project made by `build_3mf.py`, then "tuned" by the test the way a person
 would in Bambu Studio: a changed global setting, a per-object setting (infill), a part turned and
@@ -182,7 +182,7 @@ a filament change, and a modifier inside one object. Then the STLs change and th
   alpha keeps its modifier, and the project slices.
 
 ### R. `ranges_3mf.py`: colour bands by height
-Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and save copies in
+Runs with a slicer open too: R1–R5 and R7 call the script's functions and save copies in
 `run/`; R6 starts the command line, which then only gets as far as its refusal. The base project:
 `tall` (20 × 20 × 40 mm) and `small` (a 10 mm cube), built by `build_3mf.py`.
 
@@ -196,7 +196,7 @@ Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and 
   `--filament` slot past the last: each stops it.
 - **R5** `--clear tall` with no other bands: the ranges file goes.
 - **R6** The command line: no `--approved` stops it, the file byte for byte the same. With
-  Bambu Studio open it refuses the same way; quit, it saves with a backup.
+  a slicer open it refuses the same way; quit, it saves with a backup.
 - **R7** The striped project slices, and plate 1's G-code changes to filament 2.
   *Found in the first run:* copying slot 1 into slot 2 copied `printable_area` too (4 points, 2
   filaments), and the bed lost its shape: "One of the plate is empty". `make_template.py` now
@@ -215,27 +215,34 @@ Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and 
 No slicer is installed or opened for these: the apps are empty `.app` folders with an
 `Info.plist`, in a temporary folder; the data folder is a temporary home; `open`, `osascript`,
 `ps` and `pgrep` are fake scripts first on the path where a test needs them; a running slicer is
-`/bin/sleep` started under the app's program path, as in U11. Every S test sees the process list
-without the person's own apps in `/Applications` and `~/Applications`, so a slicer they have open
-doesn't change the results; `--quit` is still never run while a real slicer is open.
+`/bin/sleep` started under the app's program path, as in U11, with a made-up app id. Every S test
+sees the process list without any app outside its own temporary folder, except macOS's own in
+`/System` (the Dock, loginwindow). So a slicer the person has open, wherever it lives, doesn't
+change the results, and `--quit` only ever reaches the fake `osascript`.
 - **S1–S7** Finding: nothing found; Bambu Studio and OrcaSlicer compatible; PrusaSlicer and Cura
   by version (2.7.3, 5.11.0, and 5.11 is 5.11.0), SuperSlicer too old, Orca's forks likely; versions compared as
   numbers; no `Info.plist` or a broken one; one folder deep in `/Applications` only; names match
   ignoring case and spaces.
 - **S8–S14** The saved pick: `--use` by name and by path (an app folder only), keeping other keys; an app off the list
   by path; a name not found, a path not there, two copies of one name; a saved path gone; a broken
-  `slicer` or a broken file counts as not set, and a set leaves it alone; a data folder that can't
-  be written prints the command to run in Terminal; off a Mac.
+  `slicer` or a broken file counts as not set, and a set leaves it alone, but the running check
+  can't tell then and the update refuses, asking to fix or delete the file; a data folder that
+  can't be written prints the command to run in Terminal; off a Mac.
 - **S15–S19** The running check: names each app, counts an app off the list only when saved or
   asked about; a command line that only mentions a slicer doesn't count; fails closed when `ps`
-  and `pgrep` both fail, when `ps` has no launchd (pid 1, so the list may be partial) and when
-  `pgrep` finds no app at all; `pgrep` when `ps` is refused; `update_3mf.py` and `ranges_3mf.py` refuse
+  and `pgrep` both fail, when `ps` has no `/sbin/launchd` as pid 1 (the list may be partial, or
+  show bare names) and when `pgrep` finds no loginwindow or Dock; `pgrep` when `ps` is refused; `update_3mf.py` and `ranges_3mf.py` refuse
   and leave the file as it was, with OrcaSlicer running, the saved app running, and no process list.
 - **S20–S24** `--open`: the saved slicer, `--app` by path or name, never changing the pick; nothing
-  saved: none found, one compatible used, several asked; refuses while a slicer runs or when it
-  can't tell; a failed open prints the plain command; a slicer that isn't compatible gets a note.
-- **S25–S30** `--quit`: nothing running; quit by app id, then checked again; one that won't quit
-  is reported; an app with no app id; can't tell; two slicers running, both quit.
+  saved: none found, one compatible used (also when the saved one is gone), several asked; refuses
+  while a slicer runs or when it can't tell; a failed open prints the plain command; a slicer that
+  isn't compatible gets a note.
+- **S25–S31** `--quit`: nothing running; quit by app id, then checked again; one that won't quit
+  is reported; an app with no app id; can't tell; two slicers running, both quit; a quit that
+  errors (a timeout) is reported with the slicer still running.
+- **S32** `--open --app` with an app off the list that already runs refuses.
+- **S33** `--use` on an app off the list warns that `--quit` quits it too; an empty name or path
+  is refused.
 
 ### W. The words of the rules and skills
 - **W1** No rule, skill or README runs Bambu Studio by name: `open -a BambuStudio`, `killall`, `pgrep` on
