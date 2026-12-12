@@ -476,5 +476,35 @@ class PartTest(Tool):
         self.assertNear(self.value(2, 'max'), 37, 1e-6)
 
 
+class DrawingTest(Tool):
+    """The marks: the 2D layer and the face overlay."""
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+
+    def test_19_the_distance_line(self):
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.frames()
+        r = self.mstate()['result']
+        mid = self.screen([(a + b) / 2 for a, b in zip(r['from'], r['to'])])
+        self.assertGreater(self.ev(LAYER, mid), 0, 'the distance line is drawn')
+        self.page.click('#m-clear')
+        self.frames()
+        self.assertTrue(self.ev(LAYER_EMPTY), 'Clear Selection takes every mark away')
+
+    def test_20_a_picked_face_is_blue(self):
+        blue = lambda c: c[2] - (c[0] + c[1]) / 2
+        before = self.ev('() => T.pixel([20, -15, 6])')
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.page.mouse.move(640, 790)
+        self.frames()
+        after = self.ev('() => T.pixel([20, -15, 6])')
+        self.assertGreater(blue(after), blue(before) + 20, '%s → %s' % (before, after))
+
+
 if __name__ == '__main__':
     unittest.main()
