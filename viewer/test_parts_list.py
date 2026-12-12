@@ -1002,6 +1002,16 @@ class LiveReloadTest(ListBase):
         self.assertEqual(self.rows()[-1]['eye'], 'hidden')
         self.assertIsNone(self.look('Spare'))
 
+    def test_new_part_see_through_in_view_json_starts_see_through(self):
+        self.open()
+        self.edit_view(lambda d: d['parts'].extend([
+            {'name': 'Window', 'stl': 'stl/plate.stl', 'see_through': True},
+            {'name': 'Covers', 'see_through': True, 'children': [{'name': 'Lid', 'stl': 'stl/post.stl'}]},
+            {'name': 'Both', 'stl': 'stl/plate.stl', 'see_through': True, 'hidden': True}]))
+        self.until('() => viewer.parts.leaves.has("Both")')
+        self.assertEqual([self.ev('(p) => viewer.parts.leaves.get(p).state', p) for p in ('Window', 'Covers / Lid', 'Both')],
+                         ['ghost', 'ghost', 'hidden'], 'a group passes it to its parts; hidden wins')
+
     def test_color_change_repaints_without_loading_again(self):
         self.open()
         old = self.uuid(POST)

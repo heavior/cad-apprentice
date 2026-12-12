@@ -139,6 +139,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   Fusion, with no groups made up. Loose STL files need one only when the list in `stl/` isn't
   clear on its own; group them the way a person reads them best (`viewer/README.md`, "What the
   agent writes").
+- **Give every part a view color in `PROJECT_DIR/view-style.json`,** picked for seeing the
+  shapes, and keep it: no runner overwrites that file. Windows, glass and clear parts get
+  `"see_through": true`. Don't ask the person about colors and don't mention them; change one only
+  when asked (`viewer/README.md`, "View colors").
 - **Check placement before saying it's right:** take a screenshot of a top view after Fit, with
   the groups in the parts list folded; then zoom on the part in question. Copies of one component
   that sit on top of each other were exported from the component: export each through its

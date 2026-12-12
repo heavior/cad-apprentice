@@ -217,7 +217,51 @@ def scene(project):
         if not data['parts']:
             raise BadInput('%s has no STL or STEP files' % folder)
     data.setdefault('title', project.name)
+    style_parts(data['parts'], read_style(project))
     return data
+
+
+STYLE_KEYS = {'color': str, 'see_through': bool, 'hidden': bool}
+
+
+def read_style(project):
+    """view-style.json: the agent's own view colors and starting states, by part path ("Case / Lid").
+    No runner writes it, so it stays when view.json is made again."""
+    f = project / 'view-style.json'
+    if not f.exists():
+        return {}
+    try:
+        style = json.loads(f.read_text(encoding='utf-8'))
+    except ValueError as e:
+        raise BadInput('view-style.json is not valid JSON: %s' % e)
+    if not isinstance(style, dict):
+        raise BadInput('view-style.json must be an object of part paths, such as {"Case / Lid": {"color": "#b9bec4"}}')
+    for path, s in style.items():
+        if not isinstance(s, dict):
+            raise BadInput('view-style.json: "%s" must be an object, such as {"color": "#b9bec4"}' % path)
+        for k, v in s.items():
+            if k not in STYLE_KEYS:
+                raise BadInput('view-style.json: "%s" has "%s"; it can have %s' % (path, k, ', '.join(STYLE_KEYS)))
+            if not isinstance(v, STYLE_KEYS[k]):
+                raise BadInput('view-style.json: "%s": "%s" must be %s' % (
+                    path, k, 'a color, such as "#b9bec4"' if k == 'color' else 'true or false'))
+    return style
+
+
+def style_parts(parts, style, prefix='', color=None):
+    """Lays view-style.json over the tree. A group's color goes to each part under it that has none
+    in view-style.json; see_through and hidden pass down in the viewer."""
+    for p in parts:
+        path = '%s / %s' % (prefix, p['name']) if prefix else p['name']
+        s = style.get(path, {})
+        own = s.get('color', color)
+        if 'children' in p:
+            p.update({k: v for k, v in s.items() if k != 'color'})
+            style_parts(p['children'], style, path, own)
+        else:
+            p.update(s)
+            if own is not None:
+                p['color'] = own
 
 
 def stamp(part, f):

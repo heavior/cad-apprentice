@@ -140,8 +140,8 @@ export class Parts {
     this.leaves = new Map();
     const reread = [];
     let n = 0;
-    // hidden: the group starts hidden; start: the state of a STEP part's row before it was read.
-    const walk = (parts, prefix, hidden, outer, file, start) => {
+    // hidden / ghost: the group starts hidden / see-through; start: the state of a STEP part's row before it was read.
+    const walk = (parts, prefix, hidden, outer, file, start, ghost) => {
       // Twins get "(2)", "(3)"…, skipping a label a sibling already has as its own name.
       const own = new Set(parts.map((p) => p.name)), taken = new Set();
       return parts.map((p) => {
@@ -153,6 +153,8 @@ export class Parts {
         taken.add(name);
         const path = prefix ? `${prefix} / ${name}` : name;
         const hide = hidden || !!p.hidden;
+        const see = ghost || !!p.see_through;    // hidden wins over see-through
+        const first = hide ? 'hidden' : see ? 'ghost' : 'shown';
         const at = place(p, outer);
         if (p.fold && !this.seen.has(path)) this.folded.add(path);
         this.seen.add(path);
@@ -161,24 +163,24 @@ export class Parts {
           if (f?.tree) {           // read: a group of its parts, folded the first time
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
-            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null),
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
           }
-          const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: hide ? 'hidden' : 'shown', obj: null };
+          const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: first, obj: null };
           Object.assign(leaf, { step: p.step, v: p.v, size: p.size, color: PALETTE[n++ % PALETTE.length], loading: f?.busy && 'reading STEP…', error: f?.error });
           this.leaves.set(path, leaf);
           return leaf;
         }
-        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start) };
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see) };
         let color, vcol = false;
         if (typeof p.color === 'string') color = new THREE.Color(p.color).getHex();
         else if (p.shape) { color = new THREE.Color().setRGB(...p.shape.main, THREE.LinearSRGBColorSpace).getHex(); vcol = true; }
         else color = PALETTE[n++ % PALETTE.length];
         // loadedV: the last version tried; meshV: the one the mesh came from.
         const prev = old.get(path);
-        const leaf = prev && !prev.step ? prev : { path, name, state: start ?? (hide ? 'hidden' : 'shown'), obj: null, loadedV: null, meshV: null };
+        const leaf = prev && !prev.step ? prev : { path, name, state: start ?? first, obj: null, loadedV: null, meshV: null };
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
         Object.assign(leaf, { color, vcol, place: at ?? null });
         if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
@@ -186,7 +188,7 @@ export class Parts {
         return leaf;
       });
     };
-    this.tree = walk(data.parts, '', false, null, null, null);
+    this.tree = walk(data.parts, '', false, null, null, null, false);
     for (const [path, leaf] of old) if (!this.leaves.has(path)) this.drop(leaf);
     for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
