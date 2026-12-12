@@ -159,6 +159,17 @@ def part_pictures(path, project, lay, view_name, jobs, timeout, todo):
     return out
 
 
+RANGE_LONG = 880  # px: the table shows a range picture 220 px wide; 4 times that stays sharp when clicked
+
+
+def shot(name, view_name, group):
+    # A range picture is a small one in the parameters table, so it's taken smaller than the rest.
+    s = {'name': name, 'view': view_name, 'show': [group]}
+    if group.startswith('range '):
+        s['long'] = RANGE_LONG
+    return s
+
+
 BATCH_BYTES = 200 * 2 ** 20  # STL bytes per page load: a whole range of a big design is gigabytes
 
 
@@ -184,8 +195,8 @@ def draw(project, todo, view_name, timeout):
                                                                t, work) for t in v]} for g, v, png in batch]
         with open(os.path.join(work, 'view.json'), 'w', encoding='utf8') as f:
             json.dump({'title': 'project_doc pictures', 'parts': parts}, f, indent=1, ensure_ascii=False)
-        made, why = pictures.take(work, shots, [{'name': 'shot%d' % i, 'view': view_name, 'show': [g]}
-                                                for i, (g, v, png) in enumerate(batch)], timeout=max(600, timeout or 0))
+        made, why = pictures.take(work, shots, [shot('shot%d' % i, view_name, g) for i, (g, v, png) in enumerate(batch)],
+                                  timeout=max(600, timeout or 0))
         if why:
             shutil.rmtree(shots, ignore_errors=True)
             return done, why

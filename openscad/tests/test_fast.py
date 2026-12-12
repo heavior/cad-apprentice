@@ -787,6 +787,11 @@ class DocHelpers(Folder):
         self.assertFalse(project_doc.same(a, (1200.0, [0, 0, 0], [10, 10, 12])))
         self.assertFalse(project_doc.same(a, None))
 
+    def test_range_pictures_are_taken_small(self):
+        # They show 220 px wide in the parameters table; parts get the full size.
+        self.assertEqual(project_doc.shot('shot0', 'iso', 'range width_low')['long'], project_doc.RANGE_LONG)
+        self.assertNotIn('long', project_doc.shot('shot1', 'iso', 'part lid'))
+
     def test_hand_blocks_are_kept(self):
         readme = self.write('README.md', '# My box\n\n<!-- hand: about -->\nA box for pens.\n<!-- /hand -->\n')
         kept, title = project_doc.kept_blocks(readme)
