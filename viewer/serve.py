@@ -7,11 +7,11 @@
     python3 serve.py PROJECT_DIR --next-note [--wait 60]
     python3 serve.py [FOLDER] --unread
     python3 serve.py [FOLDER] --remember-in FILE
-    python3 serve.py --add-3d-mouse
+    python3 serve.py --lib-folder
 
 Serves the viewer page, the parts list (PROJECT_DIR/view.json, or the STL and STEP files in
-PROJECT_DIR/stl/), the model files, and whether a 3D mouse is plugged in (/mouse.json), so the page says nothing about
-3D mice to someone who has none. Saves each picture the person takes into PROJECT_DIR/notes/ as a PNG, an SVG of
+PROJECT_DIR/stl/), the model files, and the offline copies of the two files the page otherwise gets
+from jsDelivr (/vendor/<jsDelivr's path>, from this computer's folder that --lib-folder prints). Saves each picture the person takes into PROJECT_DIR/notes/ as a PNG, an SVG of
 the marks and a JSON, and prints the JSON's path. Keeps which messages the page has opened by
 itself in notes/.told.json (/told.json, POST /told), so each opens once per project, not on every visit.
 
@@ -50,11 +50,8 @@ FOLDER/.claude/launch.json (the Claude desktop app's preview pane): it adds or r
 named "cad-apprentice viewer" that runs this server for PROJECT_DIR, and keeps the other entries.
 With --attach URL the entry only points at a server already running at URL.
 
---add-3d-mouse installs 3Dconnexion's library for the 3D mouse, which can't ship with the kit: it
-downloads the pinned version from npm, checks it against npm's checksum and unpacks it into this
-computer's folder for it (--lib-folder). Run it only on the person's yes: it comes under
-3Dconnexion's license. When a 3D mouse is plugged in and the library is missing, the server says so
-when it starts, once per project, for the agent to ask.
+--lib-folder prints this computer's folder for the offline copies (README.md, "Offline or behind a
+firewall"). The server only reads it; the page checks each file's hash (pins.js).
 
 Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes into
 notes/, and the Customizer's previews into out/preview/; the saved parts are never written. The
@@ -67,21 +64,17 @@ import base64
 import contextlib
 import binascii
 import hashlib
-import io
 import json
 import math
 import shlex
 import os
 import platform
-import plistlib
 import posixpath
 import re
 import shutil
 import signal
 import stat
-import subprocess
 import sys
-import tarfile
 import urllib.error
 import urllib.request
 import threading
@@ -119,13 +112,9 @@ def data_folder(system=None, env=None):
     return base / 'cad-apprentice' / 'viewer'
 
 
-# 3Dconnexion's library: there first, then viewer/vendor/ for someone working on the viewer.
-LIBS = (data_folder() / 'vendor', HERE / 'vendor')
-LIB_FILE = '3dconnexionjs/build/3dconnexion.module.min.js'
-# The version --add-3d-mouse installs, and the checksum npm published for it ("integrity").
-LIB_VERSION = '0.8.1'
-LIB_URL = 'https://registry.npmjs.org/@3dconnexion/3dconnexionjs/-/3dconnexionjs-%s.tgz' % LIB_VERSION
-LIB_SHA512 = 'cQ3eCbIH9u1V9sFA+y+2ZmQzYddMC5oSOUKkWqETqfFFbFXtsesazTZ92tkWxJVndhMTumkGvMW7IyWJ1op59g=='
+# The offline copies of the STEP reader and the 3D mouse library, under jsDelivr's own paths.
+# One folder, outside the kit; a tuple so tests can point it elsewhere.
+LIBS = (data_folder() / 'vendor',)
 MAX_NOTE = 40 * 1024 * 1024          # one note, PNG included
 MAX_TOLD = 4096                      # one POST /told
 MAX_VALUES = 64 * 1024               # one POST /customize
@@ -135,103 +124,8 @@ MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp':
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'keys.js', 'words.js', 'measure.js', 'measure-core.js',
-    'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
-    'occt/occt-import-js.js', 'occt/occt-import-js.wasm')}}
-
-
-# A 3D mouse: 3Dconnexion's own vendor ID, or a name from the years they sold under Logitech's (046d).
-MOUSE_VENDOR = 0x256f
-MOUSE_NAME = re.compile(r'3dconnexion|space ?(mouse|navigator|pilot|explorer|ball|traveller|traveler)', re.I)
-_mouse = {'at': -10.0, 'found': None}
-
-
-def is_mouse(vendor, name):
-    """The driver adds devices of its own ("3Dconnexion Virtual Mouse") even with no 3D mouse in,
-    and 3Dconnexion's CadMouse is a plain 2D mouse under the same vendor ID."""
-    low = name.lower()
-    return 'virtual' not in low and 'cadmouse' not in low and (vendor == MOUSE_VENDOR or bool(MOUSE_NAME.search(name)))
-
-
-def find_mouse():
-    """True when a 3D mouse (or its wireless receiver) is plugged in, False when none is, None when
-    this computer can't tell (Windows, or the look failed)."""
-    try:
-        if platform.system() == 'Darwin':
-            out = subprocess.run(['ioreg', '-r', '-c', 'IOHIDDevice', '-a'], capture_output=True, timeout=5).stdout
-            # Only real ones have a Transport (USB, Bluetooth); the driver's own devices have none.
-            return any(d.get('Transport') and is_mouse(d.get('VendorID'), str(d.get('Product', '')))
-                       for d in (plistlib.loads(out) if out.strip() else []))
-        if platform.system() == 'Linux':
-            text = Path('/proc/bus/input/devices').read_text()
-            return any(is_mouse(int(m.group(1), 16), m.group(2))
-                       for m in re.finditer(r'Vendor=([0-9a-f]{4}).*\nN: Name="([^"]*)"', text))
-    except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException):
-        pass
-    return None
-
-
-def lib_installed():
-    return any((lib / LIB_FILE).is_file() for lib in LIBS)
-
-
-def download(url):
-    try:
-        with urllib.request.urlopen(url, timeout=60) as r:
-            return r.read()
-    except OSError as e:
-        # python.org's Python on macOS may have no certificates until its "Install Certificates"
-        # runs; curl uses the system's. The checksum checks the file either way.
-        if shutil.which('curl') is None:
-            raise
-        out = subprocess.run(['curl', '-fsSL', '--max-time', '120', url], capture_output=True)
-        if out.returncode:
-            raise OSError('could not download %s: %s' % (url, e)) from None
-        return out.stdout
-
-
-def add_mouse_lib(folder=None, fetch=download):
-    """Installs 3Dconnexion's library into folder (this computer's, LIBS[0], by default) and
-    returns where it went. Nothing is installed unless the download matches LIB_SHA512."""
-    dest = Path(folder or LIBS[0]) / '3dconnexionjs'
-    data = fetch(LIB_URL)
-    if base64.b64encode(hashlib.sha512(data).digest()).decode() != LIB_SHA512:
-        raise BadInput("the download doesn't match npm's checksum for 3DconnexionJS %s; nothing installed" % LIB_VERSION)
-    part = dest.with_name('3dconnexionjs.part')
-    shutil.rmtree(part, ignore_errors=True)
-    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
-        for m in tar.getmembers():            # only plain files under package/, never ../ or links
-            parts = m.name.split('/')
-            if not m.isfile() or parts[0] != 'package' or len(parts) < 2 or any(p in ('', '.', '..') for p in parts[1:]):
-                continue
-            out = part.joinpath(*parts[1:])
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_bytes(tar.extractfile(m).read())
-    if not (part / LIB_FILE.split('/', 1)[1]).is_file():
-        shutil.rmtree(part, ignore_errors=True)
-        raise BadInput('the package has no %s; nothing installed' % LIB_FILE)
-    shutil.rmtree(dest, ignore_errors=True)
-    part.rename(dest)
-    return dest
-
-
-def mouse_hint(project):
-    """The line the server prints when it starts if a 3D mouse is plugged in but the library is
-    missing: once per project (notes/.told.json), so the agent asks the person once."""
-    if lib_installed() or mouse_found() is not True or read_told(project).get('agent-3dmouse-library'):
-        return None
-    try:
-        add_told(project, b'{"agent-3dmouse-library": "yes"}')
-    except (BadInput, OSError):
-        pass             # a full or unwritable .told.json: the hint shows again next time, the server still starts
-    return ("3D mouse: one is plugged in, but the viewer can't use it without 3Dconnexion's library. "
-            "Ask the person whether to install it; on their yes, run: python3 %s --add-3d-mouse" % Path(__file__).resolve())
-
-
-def mouse_found():
-    """find_mouse(), asked at most once every 2 s: the page asks every 5 s, and from each tab."""
-    if time.monotonic() - _mouse['at'] > 2:
-        _mouse.update(at=time.monotonic(), found=find_mouse())
-    return _mouse['found']
+    'pins.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'occt/occt-import-js.js')}}
 
 
 class BadInput(Exception):
@@ -918,8 +812,6 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.customizer:
                 return self.send_json(200, {'available': False, 'why': 'no Customizer on this server'})
             return self.send_json(200, self.customizer.status())
-        if path == '/mouse.json':
-            return self.send_json(200, {'found': mouse_found(), 'lib': lib_installed()})
         if path == '/told.json':
             return self.send_json(200, read_told(self.project))
         if path == '/notes-status':
@@ -946,7 +838,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        # The page's own files and the 3D mouse library; nothing else in this folder.
+        # The page's own files and the offline copies; nothing else in this folder.
         if path.startswith('/vendor/'):
             return self.send_lib(path[len('/vendor/'):])
         if path not in PAGE:
@@ -1146,25 +1038,13 @@ def main():
     ap.add_argument('--wait', type=float, default=None,
                     help='minutes to wait: with --next-note for a note (default 60), with --watch for a server (default 10)')
     ap.add_argument('--lib-folder', action='store_true',
-                    help="print the folder 3Dconnexion's library goes in, on this computer, and exit")
+                    help="print this computer's folder for the offline copies of the STEP reader and the 3D mouse library, and exit")
     ap.add_argument('--launch-json', metavar='FOLDER',
                     help="declare the viewer in FOLDER/.claude/launch.json for an app's preview pane, and exit")
     ap.add_argument('--attach', metavar='URL', help='with --launch-json: point at a server already running at URL')
-    ap.add_argument('--add-3d-mouse', action='store_true',
-                    help="install 3Dconnexion's library for the 3D mouse (only on the person's yes) and exit")
     a = ap.parse_args()
     if a.lib_folder:
         print(LIBS[0])
-        return 0
-    if a.add_3d_mouse:
-        try:
-            dest = add_mouse_lib()
-        except (OSError, EOFError, BadInput, tarfile.TarError) as e:   # EOFError: a cut-off download
-            print('3D mouse library not installed: %s' % e, file=sys.stderr)
-            return 1
-        print('3DconnexionJS %s installed in %s' % (LIB_VERSION, dest))
-        print("It comes under 3Dconnexion's SDK license: %s" % (dest / 'LicenseAgreementSDK.txt'))
-        print('An open viewer picks it up within a few seconds; no reload needed.')
         return 0
     if a.unread or a.remember_in:
         root = Path(a.project or os.getcwd()).resolve()
@@ -1210,9 +1090,6 @@ def main():
             print('launch.json not changed: %s' % e, file=sys.stderr)
             return 1
         print('declared "%s" in %s' % (LAUNCH_NAME, f))
-        hint = mouse_hint(project)
-        if hint:
-            print(hint)
         return 0
     if a.watch:
         try:
@@ -1239,9 +1116,6 @@ def main():
     marker = mark_server(project, srv.server_address[1])
     print('viewer: http://127.0.0.1:%d/' % srv.server_address[1], flush=True)
     print('notes go to: %s' % (project / 'notes'), flush=True)
-    hint = mouse_hint(project)
-    if hint:
-        print(hint, flush=True)
     threading.Thread(target=stop_when_idle, args=(srv, a.idle, marker, srv.server_address[1]), daemon=True).start()
     # A launcher stops the server with SIGTERM: end the Customizer's worker then too.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

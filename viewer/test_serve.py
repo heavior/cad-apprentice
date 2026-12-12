@@ -1,15 +1,12 @@
 """Tests for serve.py. Run: python3 -m unittest <kit>/viewer/test_serve.py"""
 import base64
-import hashlib
 import http.client
-import io
 import json
 import shutil
 import os
 import shlex
 import signal
 import subprocess
-import tarfile
 import sys
 import tempfile
 import threading
@@ -154,7 +151,7 @@ class ServerTest(unittest.TestCase):
         h = {'Host': '127.0.0.1:%d' % self.port}
         c = http.client.HTTPConnection('127.0.0.1', self.port)
         for path, kind in (('/project/stl/board.step', 'model/step'), ('/project/stl/deck.stl', 'model/stl'),
-                           ('/occt/occt-import-js.wasm', 'application/wasm'), ('/step-worker.js', 'text/javascript')):
+                           ('/pins.js', 'text/javascript'), ('/step-worker.js', 'text/javascript')):
             c.request('GET', path, headers=h)
             r = c.getresponse()
             r.read()
@@ -169,19 +166,21 @@ class ServerTest(unittest.TestCase):
                      '/vendor/../serve.py', '/vendor/%2e%2e/serve.py']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
 
-    def test_mouse_library_from_outside_the_kit_first(self):
-        lib, own = Path(self.tmp.name) / 'lib', Path(self.tmp.name) / 'own'
-        (lib / 'x').mkdir(parents=True)
-        (own / 'x').mkdir(parents=True)
-        (lib / 'x' / 'a.js').write_text('outside')
-        (own / 'x' / 'a.js').write_text('kit')
-        (own / 'x' / 'b.js').write_text('kit b')
-        (lib / 'x' / 'up.js').symlink_to(self.project / 'secret.txt')
-        with mock.patch.object(serve, 'LIBS', (lib, own)):
-            self.assertEqual(self.req('GET', '/vendor/x/a.js'), (200, b'outside'))
-            self.assertEqual(self.req('GET', '/vendor/x/b.js'), (200, b'kit b'))
-            for path in ['/vendor/x/up.js', '/vendor/x/', '/vendor/../lib/x/a.js', '/vendor/x/none.js']:
+    def test_offline_copies_from_this_computers_folder(self):
+        lib = Path(self.tmp.name) / 'lib'
+        wasm = lib / 'occt-import-js@0.0.23' / 'dist' / 'occt-import-js.wasm'
+        wasm.parent.mkdir(parents=True)
+        wasm.write_bytes(b'\0asm wasm')
+        (lib / 'up.js').symlink_to(self.project / 'secret.txt')
+        (lib / 'out').symlink_to(self.project, target_is_directory=True)
+        with mock.patch.object(serve, 'LIBS', (lib,)):
+            self.assertEqual(self.req('GET', '/vendor/occt-import-js@0.0.23/dist/occt-import-js.wasm'), (200, b'\0asm wasm'))
+            for path in ['/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js',  # not there
+                         '/vendor/up.js', '/vendor/out/secret.txt', '/vendor/occt-import-js@0.0.23/dist/',
+                         '/vendor/../lib/up.js', '/vendor/%2e%2e/proj/secret.txt', '/vendor/']:
                 self.assertEqual(self.req('GET', path)[0], 404, path)
+        # The kit has no copy of its own: viewer/vendor/ is never looked at.
+        self.assertEqual(serve.LIBS, (serve.data_folder() / 'vendor',))
 
     def test_library_folder_on_each_system(self):
         home = Path.home()
@@ -198,78 +197,11 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b'<html', data)
         for path in ['/index.html', '/app.js', '/view3d.js', '/parts.js', '/cube.js', '/annotate.js', '/spacemouse.js',
                      '/three/three.module.min.js', '/three/addons/loaders/STLLoader.js', '/step-worker.js',
-                     '/occt/occt-import-js.js', '/occt/occt-import-js.wasm']:
+                     '/occt/occt-import-js.js', '/pins.js']:
             self.assertEqual(self.req('GET', path)[0], 200, path)
-        for path in ['/three/LICENSE', '/three/README.md', '/three/', '/occt/README.md', '/occt/license.occt.txt', '/occt/']:
+        # The STEP reader's wasm comes from jsDelivr or this computer's offline copy, not the kit.
+        for path in ['/occt/occt-import-js.wasm', '/mouse.json', '/three/LICENSE', '/three/README.md', '/three/', '/occt/README.md', '/occt/license.occt.txt', '/occt/']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
-
-    # ----- the 3D mouse -----
-    def test_mouse_json_says_if_one_is_plugged_in(self):
-        for found in (True, False, None):
-            with mock.patch.object(serve, 'find_mouse', return_value=found), \
-                    mock.patch.object(serve, 'LIBS', (Path(self.tmp.name) / 'none',)):
-                serve._mouse['at'] = -10.0
-                code, data = self.req('GET', '/mouse.json')
-            self.assertEqual((code, json.loads(data)), (200, {'found': found, 'lib': False}))
-
-    def fake_package(self, extra=()):
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode='w:gz') as tar:
-            for name, body in [('package/build/3dconnexion.module.min.js', b'export const _3Dconnexion = 1;'),
-                               ('package/LicenseAgreementSDK.txt', b'license'), *extra]:
-                info = tarfile.TarInfo(name)
-                info.size = len(body)
-                tar.addfile(info, io.BytesIO(body))
-            link = tarfile.TarInfo('package/build/up.js')
-            link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
-            tar.addfile(link)
-        data = buf.getvalue()
-        return data, base64.b64encode(hashlib.sha512(data).digest()).decode()
-
-    def test_add_3d_mouse_checks_and_unpacks(self):
-        folder = Path(self.tmp.name) / 'data'
-        data, sha = self.fake_package([('package/../evil.txt', b'x'), ('/abs.txt', b'x'), ('other/x.js', b'x')])
-        with mock.patch.object(serve, 'LIB_SHA512', sha):
-            dest = serve.add_mouse_lib(folder, fetch=lambda url: data)
-        self.assertEqual(dest, folder / '3dconnexionjs')
-        self.assertEqual(sorted(p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file()),
-                         ['LicenseAgreementSDK.txt', 'build/3dconnexion.module.min.js'], 'no links, nothing outside package/')
-        self.assertFalse((folder / 'evil.txt').exists())
-        with mock.patch.object(serve, 'LIBS', (folder,)):
-            self.assertTrue(serve.lib_installed())
-        # A download that doesn't match the checksum installs nothing and leaves the last install alone.
-        with self.assertRaises(serve.BadInput):
-            serve.add_mouse_lib(folder, fetch=lambda url: data + b'!')
-        self.assertTrue((dest / 'build/3dconnexion.module.min.js').is_file())
-        self.assertFalse((folder / '3dconnexionjs.part').exists())
-        self.assertTrue(serve.LIB_URL.startswith('https://registry.npmjs.org/@3dconnexion/'))
-
-    def test_add_3d_mouse_needs_the_module(self):
-        data2 = io.BytesIO()
-        with tarfile.open(fileobj=data2, mode='w:gz') as tar:
-            info = tarfile.TarInfo('package/README.md')
-            tar.addfile(info, io.BytesIO(b''))
-        data2 = data2.getvalue()
-        with mock.patch.object(serve, 'LIB_SHA512', base64.b64encode(hashlib.sha512(data2).digest()).decode()):
-            with self.assertRaises(serve.BadInput):
-                serve.add_mouse_lib(Path(self.tmp.name) / 'data', fetch=lambda url: data2)
-        self.assertFalse((Path(self.tmp.name) / 'data' / '3dconnexionjs').exists())
-
-    def test_agent_hears_about_the_library_once_per_project(self):
-        none, have = Path(self.tmp.name) / 'none', Path(self.tmp.name) / 'have'
-        (have / '3dconnexionjs' / 'build').mkdir(parents=True)
-        (have / serve.LIB_FILE).write_text('x')
-        def hint(found, libs):
-            with mock.patch.object(serve, 'find_mouse', return_value=found), mock.patch.object(serve, 'LIBS', libs):
-                serve._mouse['at'] = -10.0
-                return serve.mouse_hint(self.project)
-        self.assertIsNone(hint(False, (none,)), 'no 3D mouse: not a word')
-        self.assertIsNone(hint(None, (none,)), "this computer can't tell: not a word")
-        self.assertIsNone(hint(True, (have,)), 'the library is there')
-        line = hint(True, (none,))
-        self.assertIn('--add-3d-mouse', line)
-        self.assertIn('Ask the person', line)
-        self.assertIsNone(hint(True, (none,)), 'once per project')
 
     def test_launch_json_keeps_other_entries(self):
         folder = Path(self.tmp.name) / 'session'
@@ -314,24 +246,6 @@ class ServerTest(unittest.TestCase):
                              env={**os.environ, 'PORT': '8793'}, capture_output=True, text=True, timeout=30)
         self.assertIn('viewer: http://127.0.0.1:879', out.stdout)
         self.assertNotIn(':8770/', out.stdout)
-
-    def test_the_drivers_own_devices_are_no_mouse(self):
-        self.assertTrue(serve.is_mouse(0x256f, '3Dconnexion Universal Receiver'))
-        self.assertTrue(serve.is_mouse(0x046d, 'SpaceNavigator'))
-        self.assertTrue(serve.is_mouse(0x046d, '3Dconnexion SpaceMouse Pro'))
-        self.assertFalse(serve.is_mouse(0x256f, '3Dconnexion Virtual Mouse'))
-        self.assertFalse(serve.is_mouse(0x046d, 'USB Receiver'))
-
-    def test_linux_and_windows_mouse_check(self):
-        devices = ('I: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name="Logitech USB Receiver"\n\n'
-                   'I: Bus=0003 Vendor=256f Product=c635 Version=0111\nN: Name="3Dconnexion SpaceMouse Compact"\n')
-        with mock.patch('platform.system', return_value='Linux'):
-            with mock.patch.object(Path, 'read_text', return_value=devices):
-                self.assertIs(serve.find_mouse(), True)
-            with mock.patch.object(Path, 'read_text', return_value=devices.split('\n\n')[0]):
-                self.assertIs(serve.find_mouse(), False)
-        with mock.patch('platform.system', return_value='Windows'):
-            self.assertIsNone(serve.find_mouse())
 
     def test_bad_length_refused(self):
         h = {'Content-Type': 'application/json', 'Content-Length': 'many'}
@@ -390,9 +304,9 @@ class ServerTest(unittest.TestCase):
     def test_told_kept_in_the_project(self):
         serve.start_had(self.project)                    # the server started before anything was told
         self.assertEqual(json.loads(self.req('GET', '/told.json')[1]), {})
-        self.assertEqual(self.post_told(b'{"3dmouse-driver": "yes"}')[0], 200)
+        self.assertEqual(self.post_told(b'{"some-tip": "yes"}')[0], 200)
         status, data = self.post_told(b'{"3dmouse-old": "1.4.4"}')
-        self.assertEqual(json.loads(data), {'3dmouse-driver': 'yes', '3dmouse-old': '1.4.4'})
+        self.assertEqual(json.loads(data), {'some-tip': 'yes', '3dmouse-old': '1.4.4'})
         self.assertEqual(json.loads(self.req('GET', '/told.json')[1]), json.loads(data))
         self.assertEqual(json.loads((self.project / 'notes' / '.told.json').read_text()), json.loads(data))
         self.assertEqual(serve.next_notes(self.project, 0), [], 'not a note')

@@ -1,0 +1,54 @@
+// The two files the viewer gets from jsDelivr, each pinned to one version and its hash, and the one
+// way to get them: this computer's offline copy if there is one, else jsDelivr; either way the bytes
+// must match the hash below before anything uses them. README.md, "What the viewer downloads, and
+// why it's safe", says why each is safe; "Offline or behind a firewall" sets up the offline copies.
+//
+// A plain script, not a module: the STEP worker loads it with importScripts (occt-import-js.js is
+// a plain script, so the worker can't be a module) and the page with import. It sets self.cadPins.
+// To use your own build of a file, change its hash here (and put the file in the offline folder).
+(() => {
+  const CDN = 'https://cdn.jsdelivr.net/npm/';
+  const ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Offline or behind a firewall' in README.md.";
+  const files = {
+    step: {
+      name: 'the STEP reader (occt-import-js.wasm)',
+      path: 'occt-import-js@0.0.23/dist/occt-import-js.wasm',
+      integrity: 'sha256-MzkfydlOpchppnGEiL8KmkZCIrrJvcdk3+FpDO8oGVI=',
+    },
+    mouse: {
+      name: 'the 3D mouse library (3dconnexion.module.min.js)',
+      path: '@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js',
+      integrity: 'sha384-fucYUeT/sXWMzTgvIhE6NLyMIXB3o/bVydgwey99iuwQmSsO5PQHBHXbm/7QaPy8',
+    },
+  };
+
+  const ALGO = { sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' };
+  const base64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  async function matches(bytes, pin) {
+    const [algo, want] = pin.integrity.split(/-(.*)/s);
+    return base64(await crypto.subtle.digest(ALGO[algo], bytes)) === want;
+  }
+
+  // The file's bytes, as an ArrayBuffer. Throws an Error whose message names the file and says what
+  // to do; it starts in lower case, to follow "Can't open x.step: ". An offline copy with other
+  // bytes is an error: whoever put it there wants that copy, so it doesn't quietly fall back to jsDelivr.
+  async function get(pin) {
+    const local = await fetch(`vendor/${pin.path}`, { cache: 'no-store' }).catch(() => null);
+    if (local?.ok) {
+      const bytes = await local.arrayBuffer();
+      // crypto.subtle is there on 127.0.0.1 and localhost; elsewhere the browser checks a second read.
+      const ok = self.crypto?.subtle ? await matches(bytes, pin)
+        : await fetch(local.url, { cache: 'no-store', integrity: pin.integrity }).then((r) => r.ok, () => false);
+      if (ok) return bytes;
+      throw new Error(`the offline copy of ${pin.name} doesn't match the kit's hash. ${ASK}`);
+    }
+    // integrity: the browser refuses bytes that don't match. Nothing of the person's goes with it.
+    const r = await fetch(CDN + pin.path, { integrity: pin.integrity, credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .catch(() => null);
+    const bytes = r?.ok ? await r.arrayBuffer().catch(() => null) : null;
+    if (bytes) return bytes;
+    throw new Error(`couldn't get ${pin.name} from jsDelivr. ${ASK}`);
+  }
+
+  self.cadPins = Object.freeze({ CDN, files: Object.freeze(files), get });
+})();

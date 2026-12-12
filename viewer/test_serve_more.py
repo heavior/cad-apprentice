@@ -2,22 +2,18 @@
 
 Run in viewer/: python3 -m unittest test_serve_more
 
-Nothing here touches the network or this computer's data folder: LIBS, find_mouse and the
-download are swapped for fakes, and every file goes into a temp folder.
+Nothing here touches the network or this computer's data folder: LIBS points at a temp folder,
+and every file goes into a temp folder.
 """
 import base64
 import contextlib
-import hashlib
 import http.client
 import io
 import json
 import os
-import plistlib
 import re
 import socket
-import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import types
@@ -34,12 +30,7 @@ SERVE_PY = str(Path(serve.__file__).resolve())
 PNG_BYTES = base64.b64decode(PNG[len(serve.PNG_START):])
 GOOD_NOTE = {'png': PNG, 'svg': '<svg/>'}
 REAL_MAKE_SERVER = serve.make_server
-REAL_FIND_MOUSE = serve.find_mouse      # Base swaps it for a fake; the Darwin tests call the real one
 NOTE_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{6}(_\d+)?\.json$')
-
-
-def no_network(url):
-    raise AssertionError('a test tried to download %s' % url)
 
 
 class FakeClock:
@@ -74,16 +65,10 @@ class Base(unittest.TestCase):
         (self.project / 'stl' / 'board.step').write_bytes(STEP)
         (self.project / 'secret.txt').write_text('no')
         (self.root / 'outside.stl').write_bytes(b'solid outside\nendsolid outside\n')
-        # Never the real data folder, never a real look for a 3D mouse, never the network.
-        # add_mouse_lib keeps the real download as its default, so that default is swapped too.
-        for p in (mock.patch.object(serve, 'LIBS', (self.root / 'no-lib',)),
-                  mock.patch.object(serve, 'find_mouse', return_value=None),
-                  mock.patch.object(serve, 'download', no_network),
-                  mock.patch.object(serve.add_mouse_lib, '__defaults__', (None, no_network))):
-            p.start()
-            self.addCleanup(p.stop)
-        serve._mouse.update(at=-10.0, found=None)
-        self.addCleanup(serve._mouse.update, at=-10.0, found=None)
+        # Never this computer's own offline copies.
+        p = mock.patch.object(serve, 'LIBS', (self.root / 'no-lib',))
+        p.start()
+        self.addCleanup(p.stop)
 
     def view(self, data):
         (self.project / 'view.json').write_text(data if isinstance(data, str) else json.dumps(data), encoding='utf-8')
@@ -759,261 +744,6 @@ for _name, _case in DATA_FOLDERS.items():
     setattr(DataFolderTest, 'test_' + _name, _data_folder_test(*_case))
 
 
-# ============================================================================ the 3D mouse: is_mouse
-
-MICE = {
-    'spacemouse_compact': (0x256f, 'SpaceMouse Compact', True),
-    'spacemouse_enterprise': (0x256f, 'SpaceMouse Enterprise', True),
-    'vendor_alone_no_name': (0x256f, '', True),
-    'logitech_era_space_explorer': (0x046d, 'SpaceExplorer', True),
-    'logitech_era_space_pilot_pro': (0x046d, 'SpacePilot Pro', True),
-    'logitech_era_spaceball': (0x046d, 'SpaceBall 5000', True),
-    'logitech_era_space_traveler': (0x046d, 'SpaceTraveler', True),
-    'logitech_era_space_traveller': (0x046d, 'SpaceTraveller', True),
-    'logitech_era_space_navigator_with_a_space': (0x046d, 'Space Navigator', True),
-    'name_in_capitals': (0x046d, 'SPACEMOUSE PRO', True),
-    'name_match_any_vendor': (0x1234, 'Generic SpaceMouse clone', True),
-    'virtual_in_capitals': (0x256f, 'VIRTUAL DEVICE', False),
-    'virtual_keyboard_by_name': (0x046d, '3Dconnexion Virtual Keyboard', False),
-    'logitech_plain_mouse': (0x046d, 'MX Master 3', False),
-    'apple_keyboard': (0x05ac, 'Apple Internal Keyboard / Trackpad', False),
-    'spaceship_gamepad': (0x1234, 'Spaceship Gamepad', False),
-    'space_bar_keyboard': (0x1234, 'Space Bar Keyboard', False),
-    'next_vendor_id': (0x2570, 'Wireless Mouse', False),
-    'no_vendor_no_name': (None, '', False),
-}
-
-
-class MouseTest(Base):
-    def test_is_mouse_cadmouse_is_not_a_3d_mouse(self):
-        self.assertFalse(serve.is_mouse(0x256f, 'CadMouse Pro'))
-
-    def ioreg(self, devices):
-        out = plistlib.dumps(devices) if devices is not None else b''
-        return mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=out))
-
-    def darwin(self, devices):
-        with mock.patch('platform.system', return_value='Darwin'), self.ioreg(devices):
-            return REAL_FIND_MOUSE()
-
-    def test_darwin_real_device_found(self):
-        self.assertIs(self.darwin([{'Transport': 'USB', 'VendorID': 0x256f, 'Product': 'SpaceMouse Compact'},
-                                   {'Transport': 'USB', 'VendorID': 0x05ac, 'Product': 'Keyboard'}]), True)
-
-    def test_darwin_device_with_no_transport_is_the_drivers(self):
-        self.assertIs(self.darwin([{'VendorID': 0x256f, 'Product': 'SpaceMouse Compact'}]), False)
-
-    def test_darwin_virtual_device_with_transport_is_no_mouse(self):
-        self.assertIs(self.darwin([{'Transport': 'Virtual', 'VendorID': 0x256f, 'Product': '3Dconnexion Virtual Mouse'}]), False)
-
-    def test_darwin_no_product_name_uses_the_vendor(self):
-        self.assertIs(self.darwin([{'Transport': 'Bluetooth', 'VendorID': 0x256f}]), True)
-
-    def test_darwin_empty_output_is_none_plugged_in(self):
-        self.assertIs(self.darwin(None), False)
-
-    def test_darwin_garbage_output_cannot_tell(self):
-        with mock.patch('platform.system', return_value='Darwin'), \
-                mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=b'not a plist')):
-            self.assertIsNone(REAL_FIND_MOUSE())
-
-    def test_darwin_ioreg_timeout_cannot_tell(self):
-        with mock.patch('platform.system', return_value='Darwin'), \
-                mock.patch('subprocess.run', side_effect=subprocess.TimeoutExpired('ioreg', 5)):
-            self.assertIsNone(REAL_FIND_MOUSE())
-
-    def test_linux_unreadable_device_list_cannot_tell(self):
-        with mock.patch('platform.system', return_value='Linux'), \
-                mock.patch.object(Path, 'read_text', side_effect=PermissionError('no')):
-            self.assertIsNone(REAL_FIND_MOUSE())
-
-    def test_mouse_found_asks_once_every_two_seconds(self):
-        clock = FakeClock()
-        look = mock.Mock(side_effect=[True, False])
-        with clock.patch(), mock.patch.object(serve, 'find_mouse', look):
-            clock.now = 100.0
-            first = [serve.mouse_found() for _ in range(3)]
-            clock.now = 101.9
-            still = serve.mouse_found()
-            clock.now = 102.1
-            later = serve.mouse_found()
-        self.assertEqual((first, still, later, look.call_count), ([True] * 3, True, False, 2))
-
-    def test_lib_installed(self):
-        a, b = self.root / 'a', self.root / 'b'
-        with mock.patch.object(serve, 'LIBS', (a, b)):
-            self.assertFalse(serve.lib_installed())
-            (b / serve.LIB_FILE).mkdir(parents=True)
-            self.assertFalse(serve.lib_installed(), 'a folder with the name is not the file')
-            (b / serve.LIB_FILE).rmdir()
-            (b / serve.LIB_FILE).write_text('x')
-            self.assertTrue(serve.lib_installed(), 'the second place counts too')
-
-    def test_mouse_hint_names_this_script_and_notes_it(self):
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            line = serve.mouse_hint(self.project)
-        self.assertTrue(line.endswith('run: python3 %s --add-3d-mouse' % SERVE_PY), line)
-        self.assertEqual(serve.read_told(self.project), {'agent-3dmouse-library': 'yes'})
-
-    def test_mouse_hint_silent_when_the_page_already_told(self):
-        serve.add_told(self.project, b'{"agent-3dmouse-library": "yes", "other": "1"}')
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            self.assertIsNone(serve.mouse_hint(self.project))
-        self.assertEqual(serve.read_told(self.project), {'agent-3dmouse-library': 'yes', 'other': '1'})
-
-    def test_mouse_hint_with_a_full_told_file_still_returns_the_line(self):
-        serve.add_told(self.project, json.dumps({'k%d' % i: 'v' for i in range(100)}).encode())
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            self.assertIn('--add-3d-mouse', serve.mouse_hint(self.project))
-
-    def test_mouse_hint_with_notes_unwritable_still_returns_the_line(self):
-        (self.project / 'notes').write_text('a file where the folder should be')
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            self.assertIn('--add-3d-mouse', serve.mouse_hint(self.project))
-
-
-
-def _mouse_test(vendor, name, want):
-    def test(self):
-        self.assertIs(serve.is_mouse(vendor, name), want)
-    return test
-
-
-for _name, _case in MICE.items():
-    setattr(MouseTest, 'test_is_mouse_' + _name, _mouse_test(*_case))
-
-
-# ============================================================================ add_mouse_lib()
-
-MODULE = b'export const _3Dconnexion = 1;'
-
-
-def tarball(members):
-    """members: (name, bytes) for files, or ready TarInfo objects."""
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode='w:gz') as tar:
-        for m in members:
-            if isinstance(m, tarfile.TarInfo):
-                tar.addfile(m)
-            else:
-                info = tarfile.TarInfo(m[0])
-                info.size = len(m[1])
-                tar.addfile(info, io.BytesIO(m[1]))
-    return buf.getvalue()
-
-
-def sha(data):
-    return base64.b64encode(hashlib.sha512(data).digest()).decode()
-
-
-GOOD_MEMBERS = [('package/build/3dconnexion.module.min.js', MODULE), ('package/LicenseAgreementSDK.txt', b'license')]
-
-
-def _info(name, kind, linkname=''):
-    i = tarfile.TarInfo(name)
-    i.type, i.linkname = kind, linkname
-    return i
-
-
-# Members a package must never get to write.
-EVIL_MEMBERS = {
-    'dot_dot_deep': ('package/build/../../evil.js', b'x'),
-    'dot_part': ('package/./evil.js', b'x'),
-    'empty_part': ('package//evil.js', b'x'),
-    'absolute': ('/package/evil.js', b'x'),
-    'outside_package': ('other/evil.js', b'x'),
-    'bare_package_file': ('package', b'x'),
-    'hard_link': _info('package/evil.js', tarfile.LNKTYPE, 'package/build/3dconnexion.module.min.js'),
-    'fifo': _info('package/evil.js', tarfile.FIFOTYPE),
-    'folder': _info('package/evil.js', tarfile.DIRTYPE),
-}
-
-
-class AddMouseLibTest(Base):
-    def install(self, data, folder=None, digest=None):
-        with mock.patch.object(serve, 'LIB_SHA512', digest or sha(data)):
-            return serve.add_mouse_lib(folder or self.root / 'data', fetch=lambda url: data)
-
-    def files(self, dest):
-        return sorted(p.relative_to(dest).as_posix() for p in dest.rglob('*'))
-
-    def test_default_folder_is_libs_first_and_url_is_pinned(self):
-        data, asked = tarball(GOOD_MEMBERS), []
-        with mock.patch.object(serve, 'LIBS', (self.root / 'first', self.root / 'second')), \
-                mock.patch.object(serve, 'LIB_SHA512', sha(data)):
-            dest = serve.add_mouse_lib(fetch=lambda url: asked.append(url) or data)
-        self.assertEqual((dest, asked), (self.root / 'first' / '3dconnexionjs', [serve.LIB_URL]))
-        self.assertTrue(serve.LIB_URL.endswith('/3dconnexionjs-%s.tgz' % serve.LIB_VERSION))
-        self.assertFalse((self.root / 'second').exists())
-
-    def test_download_failure_installs_nothing_and_keeps_the_old(self):
-        dest = self.install(tarball(GOOD_MEMBERS))
-
-        def fail(url):
-            raise OSError('could not download')
-        with self.assertRaises(OSError):
-            serve.add_mouse_lib(self.root / 'data', fetch=fail)
-        self.assertEqual(self.files(dest), ['LicenseAgreementSDK.txt', 'build', 'build/3dconnexion.module.min.js'])
-
-    def test_not_a_tarball_even_with_the_right_checksum(self):
-        with self.assertRaises(tarfile.ReadError):
-            self.install(b'this is not gzip')
-        self.assertEqual(list((self.root).glob('data*')), [])
-
-    def test_new_install_replaces_the_old_one_whole(self):
-        dest = self.install(tarball(GOOD_MEMBERS + [('package/old.js', b'old')]))
-        self.install(tarball(GOOD_MEMBERS))
-        self.assertEqual(self.files(dest), ['LicenseAgreementSDK.txt', 'build', 'build/3dconnexion.module.min.js'])
-        self.assertEqual((dest / 'build' / '3dconnexion.module.min.js').read_bytes(), MODULE)
-
-    def test_leftover_part_folder_is_cleared(self):
-        part = self.root / 'data' / '3dconnexionjs.part'
-        (part / 'junk').mkdir(parents=True)
-        dest = self.install(tarball(GOOD_MEMBERS))
-        self.assertEqual((part.exists(), 'junk' in self.files(dest)), (False, False))
-
-    def test_cut_off_download_is_reported_by_main(self):
-        data = tarball(GOOD_MEMBERS)[:-30]
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(serve, 'LIB_SHA512', sha(data)), mock.patch.object(serve.add_mouse_lib, '__defaults__', (None, lambda url: data)), \
-                mock.patch.object(serve, 'LIBS', (self.root / 'data',)), \
-                mock.patch.object(sys, 'argv', ['serve.py', '--add-3d-mouse']), \
-                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = serve.main()
-        self.assertEqual(code, 1)
-        self.assertTrue(err.getvalue().startswith('3D mouse library not installed: '))
-
-    def test_cut_off_download_leaves_nothing(self):
-        data = tarball(GOOD_MEMBERS)[:-30]
-        with self.assertRaises(EOFError):
-            self.install(data)
-        self.assertEqual(list(self.root.rglob('*.js')), [])
-
-    def test_wrong_checksum_message(self):
-        with self.assertRaises(serve.BadInput) as cm:
-            self.install(tarball(GOOD_MEMBERS), digest='AAAA')
-        self.assertEqual(str(cm.exception), "the download doesn't match npm's checksum for 3DconnexionJS %s; nothing installed"
-                         % serve.LIB_VERSION)
-
-    def test_missing_module_message(self):
-        with self.assertRaises(serve.BadInput) as cm:
-            self.install(tarball([('package/LicenseAgreementSDK.txt', b'license')]))
-        self.assertEqual(str(cm.exception), 'the package has no %s; nothing installed' % serve.LIB_FILE)
-        self.assertFalse((self.root / 'data' / '3dconnexionjs.part').exists())
-
-
-def _evil_member_test(member):
-    def test(self):
-        dest = self.install(tarball(GOOD_MEMBERS + [member]))
-        self.assertEqual(self.files(dest), ['LicenseAgreementSDK.txt', 'build', 'build/3dconnexion.module.min.js'])
-        self.assertEqual(list(self.root.rglob('evil.js')), [])
-    return test
-
-
-for _name, _member in EVIL_MEMBERS.items():
-    setattr(AddMouseLibTest, 'test_tar_member_skipped_' + _name, _evil_member_test(_member))
-
-
 # ========================================================================== add_launch_entry()
 
 class LaunchJsonTest(Base):
@@ -1161,19 +891,6 @@ class MainTest(Base):
     def test_lib_folder(self):
         self.assertEqual(self.run_main('--lib-folder'), (0, '%s\n' % serve.LIBS[0], ''))
 
-    def test_add_3d_mouse_success(self):
-        dest = self.root / 'lib' / '3dconnexionjs'
-        with mock.patch.object(serve, 'add_mouse_lib', return_value=dest):
-            code, out, err = self.run_main('--add-3d-mouse')
-        self.assertEqual((code, err), (0, ''))
-        self.assertEqual(out.splitlines()[:2], ['3DconnexionJS %s installed in %s' % (serve.LIB_VERSION, dest),
-                                                "It comes under 3Dconnexion's SDK license: %s" % (dest / 'LicenseAgreementSDK.txt')])
-
-    def test_add_3d_mouse_failures_say_why(self):
-        for e in (OSError('offline'), serve.BadInput('bad sum'), tarfile.ReadError('bad tar')):
-            with self.subTest(e=e), mock.patch.object(serve, 'add_mouse_lib', side_effect=e):
-                self.assertEqual(self.run_main('--add-3d-mouse'), (1, '', '3D mouse library not installed: %s\n' % e))
-
     def test_no_project(self):
         with self.assertRaises(SystemExit) as cm:
             self.run_main()
@@ -1202,11 +919,6 @@ class MainTest(Base):
         self.assertEqual((code, out), (1, ''))
         self.assertTrue(err.startswith('launch.json not changed: --attach needs'), err)
 
-    def test_launch_json_tells_about_the_mouse_library(self):
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            code, out, _ = self.run_main(str(self.project), '--launch-json', str(self.root / 's'))
-        self.assertEqual((code, out.splitlines()[1].startswith('3D mouse: one is plugged in')), (0, True))
-
     def test_next_note_none_comes(self):
         self.assertEqual(self.run_main(str(self.project), '--next-note', '--wait', '0'), (1, 'no new note in 0 minutes\n', ''))
 
@@ -1223,12 +935,17 @@ class MainTest(Base):
         self.assertEqual(lines[1:], ['notes go to: %s' % self.notes(), 'no page open for 0.0005 minutes; stopped'])
         self.assertEqual((self.notes() / '.had').read_text(), '')
 
-    def test_port_from_env_and_mouse_hint_on_start(self):
-        with mock.patch.object(serve, 'find_mouse', return_value=True):
-            code, out, _ = self.run_main(str(self.project), '--idle', '0.0005', env={'PORT': '0'})
+    def test_port_from_env_and_no_word_of_a_3d_mouse_on_start(self):
+        code, out, _ = self.run_main(str(self.project), '--idle', '0.0005', env={'PORT': '0'})
         lines = out.splitlines()
         self.assertNotIn(':8770/', lines[0])
-        self.assertTrue(lines[2].startswith('3D mouse: one is plugged in'), lines)
+        self.assertNotIn('3D mouse', out)
+        self.assertEqual(len(lines), 3, lines)
+
+    def test_no_3d_mouse_install_any_more(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main('--add-3d-mouse')
+        self.assertEqual(cm.exception.code, 2)
 
 
 # ===================================================================================== HTTP
@@ -1251,14 +968,6 @@ class HttpRoutesTest(HttpBase):
         self.assertEqual((self.get('/scene.json')[0], json.loads(self.get('/scene.json')[2])),
                          (500, {'error': 'parts[0] ("a") needs one of "stl", "step" or "children"'}))
 
-    def test_mouse_json_with_the_library(self):
-        lib = self.root / 'lib'
-        (lib / serve.LIB_FILE).parent.mkdir(parents=True)
-        (lib / serve.LIB_FILE).write_text('x')
-        with mock.patch.object(serve, 'LIBS', (lib,)), mock.patch.object(serve, 'find_mouse', return_value=True):
-            code, h, body = self.get('/mouse.json')
-        self.assertEqual((code, h['content-type'], json.loads(body)), (200, 'application/json', {'found': True, 'lib': True}))
-
     def test_told_json_reads_the_file_and_shrugs_off_a_broken_one(self):
         self.notes().mkdir()
         (self.notes() / '.told.json').write_text('{"a": "b"}')
@@ -1267,7 +976,7 @@ class HttpRoutesTest(HttpBase):
         self.assertEqual((self.get('/told.json')[0], json.loads(self.get('/told.json')[2])), (200, {}))
 
     def test_reading_writes_nothing(self):
-        for path in ('/scene.json', '/mouse.json', '/told.json', '/', '/project/stl/deck.stl'):
+        for path in ('/scene.json', '/told.json', '/', '/project/stl/deck.stl'):
             self.assertEqual(self.get(path)[0], 200, path)
         self.assertFalse(self.notes().exists())
 
