@@ -55,6 +55,8 @@ PINS_JS = (HERE / 'pins.js').read_text()
 PINS = {m[0]: (m[1], m[2]) for m in re.findall(r"(\w+): \{\s*name: '[^']*',\s*path: '([^']+)',\s*integrity: '([^']+)'", PINS_JS)}
 assert set(PINS) == {'step', 'mouse'}, PINS
 ACAO = {'Access-Control-Allow-Origin': '*'}       # as jsDelivr sends; without it the browser refuses the file
+# What the page says after naming a file it can't get.
+ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Offline or behind a firewall' in README.md."
 NO_STEP_READER = ("the STEP reader isn't in the test cache (%s) and jsDelivr can't be reached to fill it"
                   % (CACHE / PINS['step'][0]))
 
@@ -769,52 +771,48 @@ class ViewTest(Base):
 class SpaceMouseTest(Base):
     """The 3D mouse: the dot and its note, and the view moved the way 3Dconnexion's library moves it."""
 
-    LIB = next((d / '3dconnexionjs' / 'build' / '3dconnexion.module.min.js' for d in serve.LIBS
-                if (d / '3dconnexionjs' / 'build' / '3dconnexion.module.min.js').is_file()),
-               HERE / 'vendor' / 'none')
     DOT = '() => document.getElementById("mouse-dot").className'
+    NO_LIB = "Couldn't get the 3D mouse library (3dconnexion.module.min.js) from jsDelivr. " + ASK
 
     def setUp(self):
         super().setUp()
         self.told().unlink(missing_ok=True)                  # each test starts with nothing told
+        self.cdn = []
 
     def told(self):
         return self.project.dir / 'notes' / '.told.json'
 
-    def driver(self, version):
-        """The driver answers with this version; its WebSocket never does."""
-        answer = lambda r: r.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'},
+    def driver(self, version, cdn=None):
+        """The driver answers with this version; its WebSocket never does. cdn: how jsDelivr answers
+        (the test cache, by default); each request is noted in self.cdn."""
+        answer = lambda r: r.fulfill(status=200, content_type='application/json', headers=ACAO,
                                      body=json.dumps({'port': 8182, 'version': version}))
-        return dict(routes=[(DRIVER, answer)], sockets=lambda ws: None)
+        return dict(routes=[(DRIVER, answer), self.jsdelivr(cdn)], sockets=lambda ws: None)
 
-    def test_no_3d_mouse_no_word_about_one(self):
-        for mouse in (False, None):                         # none plugged in, or this computer can't tell
-            self.open(mouse=mouse)
-            self.page.wait_for_timeout(1500)
-            self.assertFalse(self.page.is_visible('#mouse'), mouse)
-            self.page.close()
-        self.open(mouse=False, **self.driver('1.4.4'))      # not even with an old driver on
+    def jsdelivr(self, answer=None):
+        return (JSDELIVR, lambda r: (self.cdn.append(r.request.url), (answer or from_cache)(r)))
+
+    def real_library(self):
+        if pinned('mouse') is None:
+            self.skipTest("3Dconnexion's library isn't in the test cache and jsDelivr can't be reached")
+
+    def test_no_driver_no_word_about_a_3d_mouse(self):
+        self.open(routes=[self.jsdelivr()])
         self.page.wait_for_timeout(1500)
         self.assertFalse(self.page.is_visible('#mouse'))
+        self.assertEqual(self.cdn, [], 'no library without a driver')
 
-    def test_no_driver(self):
-        if not self.LIB.exists():
-            self.skipTest("3Dconnexion's library isn't in vendor/")
-        self.open(mouse=True)
-        self.until('() => !document.getElementById("mouse-pop").hidden')   # the first time, unasked
-        self.assertEqual(self.ev(self.DOT), 'dot warn')
-        self.assertEqual(self.page.get_attribute('#mouse', 'title'), '3D mouse: driver not running')
-        self.until('(f) => fetch("told.json").then((r) => r.json()).then((t) => t["3dmouse-driver"] === "yes")')
-        self.page.mouse.click(640, 60)
-        self.page.close()
-        self.open(mouse=True)                               # the next time, only when asked
-        self.until(f'() => ({self.DOT})() === "dot warn"')
+    def test_library_out_of_reach_says_what_to_do(self):
+        self.open(**self.driver('1.5.1', cdn=lambda r: r.abort()))
+        self.until(f'() => ({self.DOT})() === "dot bad"')
+        self.assertEqual(self.page.get_attribute('#mouse', 'title'), self.NO_LIB)
+        self.assertEqual(self.cdn, ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]])
         self.page.wait_for_timeout(500)
         self.assertFalse(self.page.is_visible('#mouse-pop'), 'opens only when asked')
-        self.page.click('#mouse', position={'x': 40, 'y': 8})   # the label opens it too
+        self.page.click('#mouse', position={'x': 40, 'y': 8})   # the label opens it
         self.assertTrue(self.page.is_visible('#mouse-pop'))
         pop = self.page.inner_text('#mouse-pop')
-        self.assertTrue(pop.startswith("Your 3D mouse is plugged in, but its driver isn't running. Install the latest 3Dconnexion driver"), pop)
+        self.assertEqual(pop, self.NO_LIB)
         self.assertNotIn('1992', pop, "3Dconnexion's credit is in the kit's README, not the page")
         self.page.click('#mouse-pop')                       # a click inside keeps it open
         self.assertTrue(self.page.is_visible('#mouse-pop'))
@@ -823,65 +821,37 @@ class SpaceMouseTest(Base):
         self.page.click('#mouse-dot')
         self.page.click('#mouse-dot')                       # the dot itself opens and closes it
         self.assertFalse(self.page.is_visible('#mouse-pop'))
-
-    def test_no_library(self):
-        missing = ('**/vendor/**', lambda r: r.fulfill(status=404, body='no'))
-        self.open(mouse=True, routes=[missing])
-        self.until('() => !document.getElementById("mouse-pop").hidden')   # the first time, unasked
-        self.assertEqual(self.ev(self.DOT), 'dot warn')
-        self.assertEqual(self.page.get_attribute('#mouse', 'title'), '3D mouse: needs setup')
-        self.assertIn('Ask your agent to install the 3D mouse library.', self.page.inner_text('#mouse-pop'))
-        self.until('() => fetch("told.json").then((r) => r.json()).then((t) => t["3dmouse-library"] === "yes")')
         self.assertEqual(len(self.rows()), 5, 'the rest of the page works')
-        self.page.close()
-        self.open(mouse=True, routes=[missing])             # the next time, only when asked
-        self.until(f'() => ({self.DOT})() === "dot warn"')
-        self.page.wait_for_timeout(500)
-        self.assertFalse(self.page.is_visible('#mouse-pop'))
-
-    def test_library_installed_while_the_page_is_open(self):
-        if not self.LIB.exists():
-            self.skipTest("3Dconnexion's library isn't in vendor/")
-        self.open(mouse=True, routes=[('**/vendor/**', lambda r: r.fulfill(status=404, body='no'))])
-        self.until(f'() => document.getElementById("mouse").title === "3D mouse: needs setup"')
-        # The agent runs --add-3d-mouse: the server now has the library and says so.
-        self.page.unroute('**/vendor/**')
-        self.page.unroute('**/mouse.json')
-        self.page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                             body=json.dumps({'found': True, 'lib': True})))
-        # No reload: the next look loads it, and the dot moves on to the next step, the driver
-        # (these tests never let the page reach a real one).
-        self.until('() => document.getElementById("mouse").title === "3D mouse: driver not running"', timeout=15000)
+        self.assertFalse(self.told().exists(), 'nothing to keep told')
 
     def test_no_connection_stays_on_show(self):
         # The driver answers, but its WebSocket never does. The 10 s give-up and the 5 s re-check used to
         # land together, so the warning lasted a few ms and the dot said "connecting" forever.
-        if not self.LIB.exists():
-            self.skipTest("3Dconnexion's library isn't in vendor/")
-        self.open(mouse=True, **self.driver('1.5.1.BUILD_DATECODE'))
+        self.real_library()
+        self.open(**self.driver('1.5.1.BUILD_DATECODE'))
         self.until(f'() => ({self.DOT})() === "dot wait" && document.getElementById("mouse-pop").textContent.includes("Connecting")')
         self.until(f'() => ({self.DOT})() === "dot warn"', timeout=20000)
         self.assertFalse(self.page.is_visible('#mouse-pop'), 'opens only when asked')
         self.page.wait_for_timeout(6000)                    # past the next re-check, which tries again
         self.assertEqual(self.ev(self.DOT), 'dot warn')
         self.assertTrue(self.page.text_content('#mouse-pop').startswith('Restart your computer.'))
+        self.assertEqual(self.cdn, ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]], 'the library once')
 
     def test_old_driver_says_so_unasked_once(self):
-        if not self.LIB.exists():
-            self.skipTest("3Dconnexion's library isn't in vendor/")
-        self.open(mouse=True, **self.driver('1.4.4.19984'))
+        self.real_library()
+        self.open(**self.driver('1.4.4.19984'))
         self.until('() => !document.getElementById("mouse-pop").hidden', timeout=20000)
         self.assertEqual(self.ev(self.DOT), 'dot warn')
         self.assertTrue(self.page.inner_text('#mouse-pop').startswith('Your 3Dconnexion driver is out of date.'))
         self.page.mouse.click(640, 60)
         self.page.close()
-        self.open(mouse=True, **self.driver('1.4.4.19984'))   # the next time it waits to be asked
+        self.open(**self.driver('1.4.4.19984'))   # the next time it waits to be asked
         self.until(f'() => ({self.DOT})() === "dot warn"', timeout=20000)
         self.page.wait_for_timeout(500)
         self.assertFalse(self.page.is_visible('#mouse-pop'))
         self.assertEqual(json.loads(self.told().read_text())['3dmouse-old'], '1.4.4.19984', 'kept in the project')
         self.page.close()
-        self.open(mouse=True, **self.driver('1.4.5.20000'))   # another old version says so again
+        self.open(**self.driver('1.4.5.20000'))   # another old version says so again
         self.until('() => !document.getElementById("mouse-pop").hidden', timeout=20000)
 
     def test_view_matrix_round_trip(self):
@@ -1270,7 +1240,6 @@ class StepTest(Base):
         self.assertTrue(all(r['eye'] == 'shown' for r in self.rows() if r['name'] in ('PCB', 'D1 · LED_5050')))
 
 
-ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Offline or behind a firewall' in README.md."
 NO_READER = "Can't open board.step: couldn't get the STEP reader (occt-import-js.wasm) from jsDelivr. " + ASK
 BAD_COPY = ("Can't open board.step: the offline copy of the STEP reader (occt-import-js.wasm) doesn't match "
             "the kit's hash. " + ASK)

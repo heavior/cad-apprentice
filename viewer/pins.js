@@ -50,5 +50,5 @@
     throw new Error(`couldn't get ${pin.name} from jsDelivr. ${ASK}`);
   }
 
-  self.cadPins = Object.freeze({ CDN, files: Object.freeze(files), get });
+  self.cadPins = Object.freeze({ CDN, ASK, files: Object.freeze(files), get });
 })();

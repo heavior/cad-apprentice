@@ -6,7 +6,9 @@ Run from this folder (needs uv):
     uv run -q --with playwright==1.61.0 python -m unittest test_spacemouse
 
 The library itself never runs here. Moves are made through viewer.nav, the same calls it makes, and
-the dot's tests load a small stand-in library of our own, so they never need a real 3D mouse.
+the dot's tests load a small stand-in library of our own, so they never need a real 3D mouse. Its
+hash goes in a stand-in pins.js, so the page takes it the way it takes the real one: from the
+offline copy or from jsDelivr (answered by the test, never the network).
 
 Most tests share one page per class and put the view back where it starts before each test. The big
 table at the top: the library reads the view once when a move starts, then sends where it has taken
@@ -16,10 +18,12 @@ adding on from there.
 """
 import json
 import math
+import shutil
 import unittest
 
+import serve
 import test_viewer as tv
-from test_viewer import Base, LOADED, HELPERS, DRIVER, PLATE, POST, BAR, HOOK, ISO
+from test_viewer import Base, LOADED, HELPERS, DRIVER, JSDELIVR, ACAO, ASK, PINS, PLATE, POST, BAR, HOOK, ISO
 
 
 def setUpModule():
@@ -147,8 +151,6 @@ class Shared(Base):
         cls.perrs = []
         page = cls.spage = cls.ctx.new_page()
         page.on('pageerror', lambda e: cls.perrs.append(str(e)))
-        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                        body=json.dumps({'found': False, 'lib': False})))
         page.goto(cls.shared.url)
         page.wait_for_function(LOADED, timeout=30000)
         page.evaluate(HELPERS)
@@ -834,6 +836,14 @@ NO_DRIVER = object()
 TITLE = '() => document.getElementById("mouse").title'
 DOT = '() => document.getElementById("mouse-dot").className'
 POP = '() => document.getElementById("mouse-pop")'
+FAKE = FAKE_LIB.encode()
+OTHER = FAKE + b'\n// not the pinned bytes\n'
+NO_LIB = "Couldn't get the 3D mouse library (3dconnexion.module.min.js) from jsDelivr. " + ASK
+BAD_COPY = "The offline copy of the 3D mouse library (3dconnexion.module.min.js) doesn't match the kit's hash. " + ASK
+# Notes each Blob URL the page makes and drops.
+BLOBS = '''(() => { const make = URL.createObjectURL, drop = URL.revokeObjectURL; window.BLOBS = [];
+  URL.createObjectURL = (b) => { const u = make(b); BLOBS.push(['made', b.type, u]); return u; };
+  URL.revokeObjectURL = (u) => { BLOBS.push(['dropped', u]); drop(u); }; })();'''
 
 
 class StatusTest(Base):
@@ -846,37 +856,56 @@ class StatusTest(Base):
     def told(self):
         return self.project.dir / 'notes' / '.told.json'
 
-    def open_status(self, found=True, lib='fake', driver=NO_DRIVER, connect=True, answer=True, speed=True,
-                    told=None, told_status=None):
-        """found: what the server says about a 3D mouse; lib: 'fake' or 'missing'; driver: the version
-        the driver answers with ('unreadable': not JSON), or NO_DRIVER."""
+    def offline(self, data):
+        """Puts an offline copy of the library in the server's folder."""
+        f = serve.LIBS[0] / PINS['mouse'][0]
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+        self.addCleanup(shutil.rmtree, serve.LIBS[0], True)
+
+    def open_status(self, lib='offline', driver=NO_DRIVER, connect=True, answer=True, speed=True,
+                    told=None, told_status=None, init=None):
+        """lib: where the stand-in library is: 'offline' (the offline copy; jsDelivr is out of reach),
+        'jsdelivr' (no offline copy), 'abort' or '404' (neither), 'other' (other bytes from jsDelivr),
+        'bad-copy' (an offline copy with other bytes); driver: the version the driver answers with
+        ('unreadable': not JSON), or NO_DRIVER; init: a script to run first in the page."""
         if told is not None:
             self.told().parent.mkdir(exist_ok=True)
             self.told().write_text(json.dumps(told))
+        if lib in ('offline', 'bad-copy'):
+            self.offline(FAKE if lib == 'offline' else OTHER)
         self.page = page = self.ctx.new_page()
         page.on('pageerror', lambda e: self.errors.append(str(e)))
         self.console = []
         page.on('console', lambda m: self.console.append(m.text))
-        self.said = {'found': found, 'lib': lib == 'fake'}
-        self.asked = {'mouse': 0, 'vendor': [], 'told': []}
-
-        def mouse(r):
-            self.asked['mouse'] += 1
-            r.fulfill(status=200, content_type='application/json', body=json.dumps(self.said))
-        page.route('**/mouse.json', mouse)
+        self.asked = {'driver': 0, 'vendor': [], 'cdn': [], 'told': []}
+        page.route('**/pins.js', tv.pins_with(mouse=FAKE))
         self.lib = lib
 
-        def vendor(r):
+        def vendor(r):                                  # the server answers, from its folder
             self.asked['vendor'].append(r.request.url)
-            if self.lib == 'fake':
-                r.fulfill(status=200, content_type='text/javascript', body=FAKE_LIB)
-            else:
-                r.fulfill(status=404, body='no')
+            r.fallback()
         page.route('**/vendor/**', vendor)
-        if driver is not NO_DRIVER:
-            body = 'not json' if driver == 'unreadable' else json.dumps({'port': 8182, 'version': driver})
-            page.route(DRIVER, lambda r: r.fulfill(status=200, content_type='application/json',
-                                                   headers={'Access-Control-Allow-Origin': '*'}, body=body))
+
+        def cdn(r):
+            self.asked['cdn'].append(r.request.url)
+            if self.lib in ('offline', 'abort', 'bad-copy'):
+                r.abort()
+            elif self.lib == '404':
+                r.fulfill(status=404, headers=ACAO, body='')
+            else:
+                r.fulfill(status=200, headers=ACAO, content_type='application/javascript',
+                          body=FAKE if self.lib == 'jsdelivr' else OTHER)
+        page.route(JSDELIVR, cdn)
+        self.driver = driver
+
+        def answer_driver(r):
+            self.asked['driver'] += 1
+            if self.driver is NO_DRIVER:
+                return r.abort()
+            body = 'not json' if self.driver == 'unreadable' else json.dumps({'port': 8182, 'version': self.driver})
+            r.fulfill(status=200, content_type='application/json', headers=ACAO, body=body)
+        page.route(DRIVER, answer_driver)
         if told_status:
             page.route('**/told.json', lambda r: r.fulfill(status=told_status, body='no'))
 
@@ -889,6 +918,8 @@ class StatusTest(Base):
             {'connect': connect, 'answer': answer, 'made': [], 'connects': 0, 'created': []}))
         if speed:
             page.add_init_script(SPEED)
+        if init:
+            page.add_init_script(init)
         page.goto(self.project.url)
         page.wait_for_function(LOADED, timeout=30000)
         page.evaluate(HELPERS)
@@ -909,20 +940,26 @@ class StatusTest(Base):
     def told_now(self):
         return json.loads(self.told().read_text()) if self.told().exists() else None
 
-    # ----- no dot -----
-    def test_no_dot_without_a_3d_mouse_even_when_connected(self):
-        self.open_status(found=False, driver='1.5.1')
-        self.until('() => FAKE.created.length === 1')
-        self.page.wait_for_timeout(300)
-        self.assertFalse(self.shown())
-        self.assertFalse(self.pop_open())
+    def library_asks(self):
+        return len(self.asked['vendor']) + len(self.asked['cdn'])
 
-    def test_no_dot_when_the_server_cant_tell(self):
-        self.open_status(found=None)
-        self.wait_for(lambda: self.asked['mouse'] >= 3)
+    # ----- no driver: no dot, no library -----
+    def test_no_driver_no_dot_and_no_library_asked_for(self):
+        self.open_status(lib='jsdelivr')
+        self.wait_for(lambda: self.asked['driver'] >= 3)
         self.assertFalse(self.shown())
         self.assertFalse(self.pop_open())
+        self.assertEqual((self.asked['vendor'], self.asked['cdn']), ([], []), 'the library only once the driver answers')
         self.assertIsNone(self.told_now())
+        self.assertEqual(self.ev('() => FAKE.connects'), 0)
+
+    def test_the_driver_coming_later_brings_the_library(self):
+        self.open_status(lib='jsdelivr')
+        self.wait_for(lambda: self.asked['driver'] >= 2)
+        self.assertEqual(self.library_asks(), 0)
+        self.driver = '1.5.1'
+        self.until_title('3D mouse: ready')
+        self.assertEqual(self.library_asks(), 2, 'the offline copy, then jsDelivr, once')
 
     # ----- connecting and ready -----
     def test_connecting_while_the_driver_has_not_answered(self):
@@ -941,12 +978,31 @@ class StatusTest(Base):
         self.assertFalse(self.pop_open(), 'no note opens unasked')
         self.assertEqual(self.asked['told'], [])
 
+    def test_the_library_from_the_offline_copy_and_nothing_from_jsdelivr(self):
+        self.open_status(driver='1.5.1')
+        self.until_title('3D mouse: ready')
+        self.assertEqual([u.split('/vendor/')[1] for u in self.asked['vendor']], [PINS['mouse'][0]])
+        self.assertEqual(self.asked['cdn'], [])
+
+    def test_the_library_from_jsdelivr_with_no_offline_copy(self):
+        self.open_status(lib='jsdelivr', driver='1.5.1')
+        self.until_title('3D mouse: ready')
+        self.assertEqual(len(self.asked['vendor']), 1, 'the offline copy first')
+        self.assertEqual(self.asked['cdn'], ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]])
+
+    def test_the_library_runs_from_a_blob_dropped_after(self):
+        self.open_status(driver='1.5.1', init=BLOBS)
+        self.until_title('3D mouse: ready')
+        blobs = self.ev('() => BLOBS')
+        self.assertEqual([b[:2] for b in blobs], [['made', 'text/javascript'], ['dropped', blobs[0][2]]])
+
     def test_the_whole_page_connects_once(self):
         self.open_status(driver='1.5.1')
         self.until_title('3D mouse: ready')
-        n = self.asked['mouse']
-        self.wait_for(lambda: self.asked['mouse'] >= n + 3)        # it keeps looking for the 3D mouse
+        self.ev('() => { DELAYS.length = 0; }')
+        self.wait_for(lambda: self.ev('() => DELAYS.length') >= 3)        # it keeps looking
         self.assertEqual(self.ev('() => [FAKE.connects, FAKE.created]'), [1, [[True, 'cad-apprentice viewer']]], self.console)
+        self.assertEqual(self.library_asks(), 1)
 
     def test_the_library_gets_the_nav_model(self):
         self.open_status(driver='1.5.1')
@@ -965,12 +1021,23 @@ class StatusTest(Base):
         self.assertIn('3D mouse: the driver closed the connection: driver restarted', self.console)
         self.until_title('3D mouse: ready')
         self.assertEqual(self.ev('() => [FAKE.connects, FAKE.made.length, FAKE.created.length]'), [2, 2, 2])
+        self.assertEqual(self.library_asks(), 1, 'the library it has')
 
     def test_the_driver_closing_with_no_reason(self):
         self.open_status(driver='1.5.1')
         self.until_title('3D mouse: ready')
         self.ev('() => FAKE.made[0].client.onDisconnect()')
         self.assertIn('3D mouse: the driver closed the connection: no reason given', self.console)
+
+    def test_the_driver_gone_hides_the_dot(self):
+        self.open_status(driver='1.5.1')
+        self.until_title('3D mouse: ready')
+        self.driver = NO_DRIVER                         # the driver quits
+        self.ev('() => FAKE.made[0].client.onDisconnect("quit")')
+        self.until('() => document.getElementById("mouse").hidden')
+        self.driver = '1.5.1'                           # and starts again
+        self.until_title('3D mouse: ready')
+        self.assertEqual(self.library_asks(), 1)
 
     def test_a_connection_given_up_on_is_ignored(self):
         self.open_status(driver='1.5.1', answer=False)
@@ -984,17 +1051,6 @@ class StatusTest(Base):
         self.ev('() => { FAKE.answer = true; }')           # the next try gets through
         self.until_title('3D mouse: ready')
         self.assertEqual(self.ev('() => FAKE.created.length'), 1)
-
-    def test_unplugged_while_ready_hides_the_dot_and_back_again(self):
-        self.open_status(driver='1.5.1')
-        self.until_title('3D mouse: ready')
-        self.assertTrue(self.shown())
-        self.said['found'] = False
-        self.until('() => document.getElementById("mouse").hidden')
-        self.said['found'] = True
-        self.until('() => !document.getElementById("mouse").hidden')
-        self.assertEqual(self.ev(DOT), 'dot ok')
-        self.assertEqual(self.ev('() => FAKE.connects'), 1, 'the connection stayed')
 
     # ----- what to fix -----
     def test_library_that_cant_connect_means_restart(self):
@@ -1014,34 +1070,46 @@ class StatusTest(Base):
         self.until_title('3D mouse: driver not responding')
         self.assertGreaterEqual(self.ev('() => FAKE.connects'), 1)
 
-    def test_no_library(self):
-        self.open_status(lib='missing', driver='1.5.1')
-        self.until_title('3D mouse: needs setup')
-        self.assertEqual(self.ev(DOT), 'dot warn')
-        self.until('() => !document.getElementById("mouse-pop").hidden')
-        self.assertEqual(self.pop_html(), '<p class="fix"><b>Ask your agent to install the 3D mouse library.</b> This note then goes away.</p>')
-        self.wait_for(lambda: self.told_now() == {'3dmouse-library': 'yes'})
+    def no_library(self, lib, says):
+        """The library can't be had: "!", the message as the tip and the note, and the page works."""
+        self.open_status(lib=lib, driver='1.5.1')
+        self.until_title(says)
+        self.assertEqual(self.ev(DOT), 'dot bad')
+        self.assertEqual(self.ev('() => getComputedStyle(document.getElementById("mouse-dot"), "::after").content'), '"!"')
+        self.assertEqual(self.pop_html(), '<p class="fix">%s</p>' % says)
+        self.page.wait_for_timeout(300)
+        self.assertFalse(self.pop_open(), 'no note opens unasked')
+        self.assertEqual(self.asked['told'], [])
+        self.assertEqual(self.ev('() => FAKE.connects'), 0)
+        before = self.state()['q']
+        self.drag((1000, 500), (1100, 540))
+        self.assertGreater(max(abs(a - b) for a, b in zip(self.state()['q'], before)), 0.01,
+                           'the model still turns with the mouse pointer')
+        self.assertEqual(len(self.rows()), 5, 'the rest of the page works')
 
-    def test_library_installed_while_open_connects(self):
-        self.open_status(lib='missing', driver='1.5.1')
-        self.until_title('3D mouse: needs setup')
-        self.lib = 'fake'
-        self.said['lib'] = True
+    def test_jsdelivr_out_of_reach_says_what_to_do(self):
+        self.no_library('abort', NO_LIB)
+        self.page.close()
+        self.no_library('404', NO_LIB)
+
+    def test_other_bytes_from_jsdelivr_are_refused(self):
+        self.no_library('other', NO_LIB)
+        self.assertEqual(len(self.asked['cdn']), 1)
+
+    def test_an_offline_copy_with_other_bytes_is_refused_not_passed_over(self):
+        self.no_library('bad-copy', BAD_COPY)
+        self.assertEqual(self.asked['cdn'], [], 'no quiet download')
+
+    def test_once_per_page_load_and_a_reload_tries_again(self):
+        self.open_status(lib='abort', driver='1.5.1')
+        self.until_title(NO_LIB)
+        n = self.asked['driver']
+        self.wait_for(lambda: self.asked['driver'] >= n + 3)      # it keeps looking for the driver
+        self.assertEqual(self.library_asks(), 2, 'but asks for the library only once')
+        self.lib = 'jsdelivr'                                     # jsDelivr is back
+        self.page.reload()
+        self.page.wait_for_function(LOADED, timeout=30000)
         self.until_title('3D mouse: ready')
-        self.assertTrue(self.asked['vendor'][0].endswith('/3dconnexion.module.min.js'))
-        self.assertTrue(self.asked['vendor'][-1].endswith('/3dconnexion.module.min.js?try=1'), 'a new address for the second try')
-
-    def test_no_driver(self):
-        self.open_status()
-        self.until_title('3D mouse: driver not running')
-        self.until('() => !document.getElementById("mouse-pop").hidden')
-        self.assertEqual(self.ev('() => document.getElementById("mouse-pop").textContent'),
-                         "Your 3D mouse is plugged in, but its driver isn't running. Install the latest 3Dconnexion "
-                         "driver: Download the latest.")
-        a = self.ev('() => { const a = document.querySelector("#mouse-pop a"); return [a.href, a.target, a.rel]; }')
-        self.assertEqual(a, ['https://3dconnexion.com/us/drivers/', '_blank', 'noopener'])
-        self.wait_for(lambda: self.told_now() == {'3dmouse-driver': 'yes'})
-        self.assertEqual(self.ev('() => FAKE.connects'), 0, 'no driver, no connection')
 
     def test_old_driver_note(self):
         self.open_status(driver='1.4.4.19984', connect=False)
@@ -1049,7 +1117,8 @@ class StatusTest(Base):
         self.until('() => !document.getElementById("mouse-pop").hidden')
         self.assertEqual(self.ev('() => document.getElementById("mouse-pop").textContent'),
                          'Your 3Dconnexion driver is out of date. Download the latest.')
-        self.assertEqual(self.ev('() => document.querySelector("#mouse-pop a").href'), 'https://3dconnexion.com/us/drivers/')
+        a = self.ev('() => { const a = document.querySelector("#mouse-pop a"); return [a.href, a.target, a.rel]; }')
+        self.assertEqual(a, ['https://3dconnexion.com/us/drivers/', '_blank', 'noopener'])
         self.wait_for(lambda: self.told_now() == {'3dmouse-old': '1.4.4.19984'})
 
     def test_old_driver_told_once_per_version_as_written(self):
@@ -1063,25 +1132,12 @@ class StatusTest(Base):
         self.wait_for(lambda: self.told_now() == {'3dmouse-old': '1.4.4.20000'})
 
     def test_nothing_opens_unasked_when_told_json_fails(self):
-        self.open_status(told_status=500)
-        self.until_title('3D mouse: driver not running')
+        self.open_status(driver='1.4.4', connect=False, told_status=500)
+        self.until_title('3D mouse: update its driver')
         self.page.wait_for_timeout(400)
         self.assertFalse(self.pop_open())
         self.assertEqual(self.asked['told'], [])
         self.assertIsNone(self.told_now())
-
-    def test_told_about_the_driver_still_tells_about_the_library(self):
-        self.open_status(lib='missing', told={'3dmouse-driver': 'yes'})
-        self.until_title('3D mouse: needs setup')
-        self.until('() => !document.getElementById("mouse-pop").hidden')
-        self.wait_for(lambda: self.told_now() == {'3dmouse-driver': 'yes', '3dmouse-library': 'yes'})
-
-    def test_told_already_opens_nothing(self):
-        self.open_status(told={'3dmouse-driver': 'yes'})
-        self.until_title('3D mouse: driver not running')
-        self.page.wait_for_timeout(400)
-        self.assertFalse(self.pop_open())
-        self.assertEqual(self.asked['told'], [])
 
     # ----- the note opens and closes -----
     def test_the_note_opens_and_closes(self):
@@ -1101,7 +1157,6 @@ class StatusTest(Base):
     # ----- how often it looks -----
     def test_looks_every_5_s_in_the_first_minute_then_every_30_s(self):
         self.open_status()
-        self.until_title('3D mouse: driver not running')
         self.wait_for(lambda: self.ev('() => DELAYS.filter((d) => d === 5000).length') >= 3)
         self.assertNotIn(30000, self.ev('() => DELAYS'))
         self.ev('() => { window.SKEW = 61000; DELAYS.length = 0; }')

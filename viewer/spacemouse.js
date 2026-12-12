@@ -1,21 +1,20 @@
 // The 3D mouse (SpaceMouse), with nothing to click: 3Dconnexion's own library, 3DconnexionJS, talks to
 // the driver's local server, and the driver then moves the view with the speeds and buttons set in
 // 3Dconnexion's settings. The page checks for the driver by itself and connects when it answers.
-// A dot in the toolbar shows how it stands; clicking it says what to do. The dot shows only once a
-// 3D mouse is plugged in (the server looks, /mouse.json) or the driver connects: someone with no 3D
-// mouse never hears about one.
+// A dot in the toolbar shows how it stands; clicking it says what to do. The dot shows only once the
+// driver answers: someone with no 3D mouse driver never hears about one.
 //
-// The library file isn't in the kit: 3Dconnexion's license doesn't let us pass it on. With a 3D mouse
-// plugged in and no library, the note asks the person to have their agent install it (serve.py
-// --add-3d-mouse); the page loads it as soon as the server says it's there, with no reload.
-// Without it the page works without a 3D mouse.
+// The library file isn't in the kit: 3Dconnexion's license doesn't let us pass it on. Once the driver
+// answers, and only then, the page gets it through pins.js: this computer's offline copy if there is
+// one, else jsDelivr, its hash checked either way. It tries once per page load; if it can't, the dot
+// shows "!" and says what to do, and the page works without a 3D mouse.
 import * as THREE from 'three';
+import './pins.js';
 
 const DRIVER_URL = 'https://127.51.68.120:8181/3dconnexion/nlproxy';
 // The driver's server version this was tested with: NLServer 1.5.1, from 3DxWare 10 for macOS 10.8.14.
 // An older driver can't answer at all once its own certificate expires (10.8.3's ran out 2026-01-20).
 const DRIVER_TESTED = '1.5.1';
-const LIB = './vendor/3dconnexionjs/build/3dconnexion.module.min.js';
 const DRIVERS_PAGE = 'https://3dconnexion.com/us/drivers/';
 const FAST = 5000, SLOW = 30000;          // how often to look for the driver: first minute, then after
 
@@ -114,8 +113,10 @@ export function makeNavModel(view) {
 }
 
 export function startSpaceMouse(view, dot, pop) {
-  const s = { lib: null, driver: null, found: null, api: null, ready: false, connecting: false, error: '', since: performance.now(),
-    timer: 0, html: '', told: null };
+  // lib: undefined until the driver answers, then 'loading', then the library's class or null;
+  // libError: why it couldn't be had.
+  const s = { lib: undefined, libError: '', driver: null, api: null, ready: false, connecting: false, error: '',
+    since: performance.now(), timer: 0, html: '', told: null };
   const box = dot.parentElement;     // the dot and its "3D mouse" label
   const navModel = makeNavModel(view);
   // The last 300 things the library set, for a look in the console (viewer.nav.log) when the view
@@ -152,11 +153,9 @@ export function startSpaceMouse(view, dot, pop) {
 
   // What to tell the person: one thing to do, first. Version numbers and reasons go to the console.
   function state() {
-    if (s.ready) return s.found === false ? 'none' : 'ok';
-    if (s.found !== true) return 'none';           // no 3D mouse, or this computer can't tell: say nothing
-    if (s.lib === false) return 'library';
-    if (s.lib === null || s.driver === null) return 'wait';
-    if (!s.driver.ok) return 'driver';
+    if (s.ready) return 'ok';
+    if (!s.driver?.ok) return 'none';              // no driver (yet): say nothing
+    if (s.libError) return 'bad';
     if (s.error) return s.driver.version && olderThan(s.driver.version, DRIVER_TESTED) ? 'old' : 'stuck';
     return 'wait';
   }
@@ -164,8 +163,6 @@ export function startSpaceMouse(view, dot, pop) {
   const get = link(DRIVERS_PAGE, 'Download the latest');
   const SAY = {   // state: dot colour, its tip, the popup's line
     ok: ['ok', '3D mouse: ready', ['ok', '<b>Ready.</b> Push or twist the 3D mouse to move the view.']],
-    library: ['warn', '3D mouse: needs setup', ['fix', '<b>Ask your agent to install the 3D mouse library.</b> This note then goes away.']],
-    driver: ['warn', '3D mouse: driver not running', ['fix', `<b>Your 3D mouse is plugged in, but its driver isn't running.</b> Install the latest 3Dconnexion driver: ${get}.`]],
     old: ['warn', '3D mouse: update its driver', ['fix', `<b>Your 3Dconnexion driver is out of date.</b> ${get}.`]],
     stuck: ['warn', '3D mouse: driver not responding', ['fix', '<b>Restart your computer.</b> The 3Dconnexion driver is on but not responding.']],
     wait: ['wait', '3D mouse: connecting…', ['', 'Connecting to your 3D mouse…']],
@@ -175,14 +172,16 @@ export function startSpaceMouse(view, dot, pop) {
     const st = state();
     box.hidden = st === 'none';
     if (st === 'none') { pop.hidden = true; return; }
-    const [cls, title, [c, h]] = SAY[st];
+    // The library that couldn't be had: "!", and the message, which names the file and says what to do.
+    const said = s.libError.charAt(0).toUpperCase() + s.libError.slice(1);
+    const [cls, title, [c, h]] = st === 'bad' ? ['bad', said, ['fix', esc(said)]] : SAY[st];
     dot.className = `dot ${cls}`;
     box.title = title;
     const html = `<p class="${c}">${h}</p>`;
     if (html !== s.html) pop.innerHTML = s.html = html;
-    // No library, no driver and an old driver have a sure fix: their note opens unasked, once per
-    // project (an old driver once per version). The server keeps what was told, notes/.told.json.
-    const once = st === 'driver' || st === 'library' ? 'yes' : st === 'old' ? s.driver.version : null;
+    // An old driver has a sure fix: its note opens unasked, once per project and driver version.
+    // The server keeps what was told, notes/.told.json.
+    const once = st === 'old' ? s.driver.version : null;
     const key = `3dmouse-${st}`;
     if (once && s.told && s.told[key] !== once) {
       s.told[key] = once;
@@ -192,12 +191,9 @@ export function startSpaceMouse(view, dot, pop) {
     }
   }
 
-  // The library can't say if a 3D mouse is there (the driver connects without one), so the server
-  // looks, every few seconds, connected or not: pulling the receiver out hides the dot.
+  // Looks for the driver every few seconds. The library can't say if a 3D mouse is plugged in (the
+  // driver connects without one), so a running driver counts as one.
   async function probe() {
-    const said = await fetch('mouse.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
-    s.found = said.found ?? null;
-    if (s.lib === false && said.lib) { s.lib = null; loadLib(); return; }   // just installed: load it, then look again
     if (s.ready) { show(); return later(); }
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 2500);
@@ -211,7 +207,8 @@ export function startSpaceMouse(view, dot, pop) {
       } catch { s.driver = { ok: false }; }
     } finally { clearTimeout(timer); }
     if (s.driver.version) console.info('3D mouse: driver version', numbers(s.driver.version), '(tested with', DRIVER_TESTED + ')');
-    if (s.driver.ok && s.lib && !s.api) connect();
+    if (s.driver.ok && s.lib === undefined) loadLib();
+    if (s.driver.ok && typeof s.lib === 'function' && !s.api) connect();
     show();
     later();
   }
@@ -239,14 +236,31 @@ export function startSpaceMouse(view, dot, pop) {
   show();
   fetch('told.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null))
     .then((told) => { s.told = told; show(); }, () => {});   // no answer: nothing opens unasked
-  loadLib();
+  probe();
   return navModel;
 
-  // A failed import stays failed for its address, so a second try asks with a new one.
-  function loadLib() {
-    import(s.tries ? `${LIB}?try=${s.tries}` : LIB)
-      .then((mod) => { s.lib = mod._3Dconnexion; probe(); })
-      .catch(() => { s.lib = false; probe(); });   // still looks for a 3D mouse, to say the library is missing
-    s.tries = (s.tries || 0) + 1;
+  // Once per page load. The bytes are checked against pins.js before they run; the module has no
+  // imports of its own, so it runs from a Blob URL, dropped as soon as it's read.
+  async function loadLib() {
+    s.lib = 'loading';
+    const pin = self.cadPins.files.mouse;
+    try {
+      const bytes = await self.cadPins.get(pin);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
+      let lib;
+      try {
+        lib = (await import(url))._3Dconnexion;
+      } catch (e) {
+        throw new Error(`${pin.name} didn't start (${e.message}). ${self.cadPins.ASK}`);
+      } finally { URL.revokeObjectURL(url); }
+      if (typeof lib !== 'function') throw new Error(`${pin.name} didn't start. ${self.cadPins.ASK}`);
+      s.lib = lib;
+    } catch (e) {
+      s.lib = null;
+      s.libError = e.message;
+      console.info('3D mouse:', e.message);
+    }
+    if (s.lib && s.driver?.ok && !s.api) connect();
+    show();
   }
 }

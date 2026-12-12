@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>viewer</title>
+<!-- No Content-Security-Policy here. One added later must allow scripts and fetches from
+     https://cdn.jsdelivr.net (the STEP reader and the 3D mouse library, pins.js), 'wasm-unsafe-eval'
+     (the STEP reader is WebAssembly) and blob: scripts (the 3D mouse library runs from a Blob URL). -->
 <script type="importmap">
 { "imports": {
   "three": "./three/three.module.min.js",
@@ -55,6 +58,7 @@
   .dot.ok::after { background: #2f9e44; }
   .dot.warn::after { background: #f08c00; }
   .dot.wait::after { background: #adb5bd; animation: blink 1.2s infinite; }
+  .dot.bad::after { content: '!'; width: 14px; height: 14px; background: #e03131; color: #fff; font: 700 10px/14px system-ui, sans-serif; text-align: center; }
   @keyframes blink { 50% { opacity: .3; } }
   #mouse { display: flex; align-items: center; gap: 2px; color: var(--soft); margin-left: -4px; cursor: pointer; }
   #mouse[hidden] { display: none; }
