@@ -11,6 +11,9 @@ the git history.
 - **Save rebuilds the parts:** after Save in the parameters customizer, the viewer builds the parts
   from the saved values itself. The status line shows how long it has run, and your agent gets a
   note when it's done or failed.
+- **Measure:** click faces, edges or corners of the model in the viewer to see their sizes, and the
+  distance or angle between two of them, as in Fusion. A note you draw keeps the picks, so your
+  agent gets the numbers.
 
 ## 0.6.1 2026-12-12
 

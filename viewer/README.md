@@ -132,11 +132,11 @@ top right; click the tool again, D, or × to close it. Closing drops the picks.
   corner; near one of its border edges (6 px), the edge. What a click would pick lights up under
   the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't fit.
 - **One pick** shows its sizes: a corner its X, Y and Z; an edge its length, and for an arc or
-  circle its radius, diameter and centre; a face its area and loop length (the length of its
+  circle its radius, diameter and center; a face its area and loop length (the length of its
   border), and for a round wall or ball its radius and diameter. The tag 1 marks it on the model.
 - **Two picks** show the distance between them, shortest, and the line it's measured along; the
   angle between two flat faces or straight edges; the distance between two parallel planes; between
-  two round things the centre distance with the least and the most; between two corners the X, Y
+  two round things the center distance with the least and the most; between two corners the X, Y
   and Z deltas. A third click replaces the second pick.
 - **≈** in front of a value: the part's triangles only come near the true shape there (a ball's
   area, the distance to a round wall made of flat strips).
