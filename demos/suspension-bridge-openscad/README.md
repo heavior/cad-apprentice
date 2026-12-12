@@ -98,7 +98,7 @@ bottom and stepped corbels where they meet the legs; the top one is plain. Below
 stacked X's with struts between them. A balcony runs round the legs at road level. A rounded saddle
 cover sits on each leg top ([decisions.md](decisions.md) § 13 and § 14).
 
-![One tower, close-up, iso view, Z up](pictures/close_tower.png) ![The tower alone, same camera](pictures/part_towers_close.png)
+![One tower, close-up](pictures/close_tower.png) ![The tower alone, same camera](pictures/part_towers_close.png)
 
 *Close-ups for scale: at the defaults the tower is 150 mm tall and its legs are 19.2 mm apart, centre
 to centre.*
