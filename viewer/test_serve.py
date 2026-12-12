@@ -513,6 +513,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(serve.unread(self.project)), 1)
         self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
 
+    def test_notes_folder_made_again_by_told_keeps_the_next_note(self):
+        # notes/ went, then the page's /told (a one-time tip) made it again before the next note:
+        # that note is still unread.
+        serve.start_had(self.project)
+        shutil.rmtree(self.project / 'notes')
+        serve.add_told(self.project, '{"spacemouse": "driver"}')
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(len(serve.unread(self.project)), 1)
+        self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
+
     def test_hand_out_makes_the_had_list_again_if_it_went(self):
         had = serve.start_had(self.project)
         had.unlink()

@@ -244,19 +244,24 @@ def show(x):
     return ('%d' % x) if float(x).is_integer() else ('%g' % x)
 
 
+def make_notes(folder):
+    """Makes notes/ when it isn't there. Made now, it was deleted while the viewer ran, and its list of
+    read notes with it: start the list empty, so the next note counts as unread for whatever agent
+    asks first. Everything that writes into notes/ makes it through here."""
+    if folder.is_dir():
+        return
+    folder.mkdir(exist_ok=True)
+    try:
+        with open(folder / '.had', 'x', encoding='utf-8'):
+            pass
+    except FileExistsError:
+        pass
+
+
 def claim(folder, base=None):
     """A free note name in folder, <date>_<time>[_n], held by a .claim file until done() lets it go:
     two notes in the same second, from the page and from the Customizer, never share a name."""
-    made = not folder.is_dir()
-    folder.mkdir(exist_ok=True)
-    if made:
-        # notes/ was deleted while the viewer ran, and its list of read notes with it: start the list
-        # empty now, so this note counts as unread for whatever agent asks first.
-        try:
-            with open(folder / '.had', 'x', encoding='utf-8'):
-                pass
-        except FileExistsError:
-            pass
+    make_notes(folder)
     base = base or time.strftime('%Y-%m-%d_%H%M%S')
     name, n = base, 1
     while True:

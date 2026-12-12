@@ -437,7 +437,7 @@ def add_told(project, body):
         if len(told) > 100:
             raise BadInput('too many')
         folder = project / 'notes'
-        folder.mkdir(exist_ok=True)
+        customize.make_notes(folder)  # with its empty .had, as claim() makes it
         part = folder / '.told.json.part'
         part.write_text(json.dumps(told, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
         os.replace(part, folder / '.told.json')

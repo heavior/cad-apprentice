@@ -604,7 +604,7 @@ class ToldTest(Base):
 
     def test_no_part_file_left(self):
         serve.add_told(self.project, b'{"a": "b"}')
-        self.assertEqual(sorted(p.name for p in self.notes().iterdir()), ['.told.json'])
+        self.assertEqual(sorted(p.name for p in self.notes().iterdir()), ['.had', '.told.json'])  # .had: made with notes/
 
     def test_many_at_once_none_lost(self):
         threads = [threading.Thread(target=serve.add_told, args=(self.project, json.dumps({'k%d' % i: 'v'}).encode()))
