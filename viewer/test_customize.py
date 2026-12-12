@@ -845,10 +845,10 @@ class Rebuild(unittest.TestCase):
                               if json.loads(f.read_text()).get('kind') == 'rebuild']), 1)
 
     def test_an_ok_rebuild_without_pictures_says_so(self):
-        # A round passes without a browser for the pictures; the note mustn't say they match.
-        tail = '12:00:01 pictures: not drawn: the pictures need playwright\n12:00:02 DONE'
+        # A round passes without Pillow for the pictures; the note mustn't say they match.
+        tail = '12:00:01 pictures: not drawn: the pictures need Pillow\n12:00:02 DONE'
         n = json.loads(self.c.rebuild_note(self.c.design(), True, 3, None, tail).read_text())
-        self.assertEqual(n['pictures_not_drawn'], ['pictures: not drawn: the pictures need playwright'])
+        self.assertEqual(n['pictures_not_drawn'], ['pictures: not drawn: the pictures need Pillow'])
         self.assertIn('pictures were not drawn', n['what_to_do'])
         self.assertNotIn('parts, pictures and view.json match', n['what_to_do'])
 

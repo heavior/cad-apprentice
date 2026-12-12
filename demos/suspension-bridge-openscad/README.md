@@ -10,9 +10,9 @@ demo's sources allow; the Golden Gate is the inspiration only, and its name is n
 file or the part names. It is a model for looks, not a print.
 <!-- /hand -->
 
-![The bridge from several sides, drawn in the viewer](pictures/gallery/suspension_bridge.png)
+![suspension_bridge, iso view, Z up](pictures/suspension_bridge_iso.png)
 
-*Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
+*Iso view, Z up. Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
 
 **Spec and setup:**
 
@@ -98,7 +98,7 @@ bottom and stepped corbels where they meet the legs; the top one is plain. Below
 stacked X's with struts between them. A balcony runs round the legs at road level. A rounded saddle
 cover sits on each leg top ([decisions.md](decisions.md) § 13 and § 14).
 
-![One tower, close-up](pictures/close_tower.png) ![The tower alone, same camera](pictures/part_towers_close.png)
+![One tower, close-up, iso view, Z up](pictures/close_tower.png) ![The tower alone, same camera](pictures/part_towers_close.png)
 
 *Close-ups for scale: at the defaults the tower is 150 mm tall and its legs are 19.2 mm apart, centre
 to centre.*
@@ -211,7 +211,7 @@ person's calls; the rest are the agent's, made while the person was asleep.
 | deck | gray | 28.2 × 1377.8 × 57.8 | 84.9 | 5 | wall 0.29 mm, detail 0.30 mm |
 | cables | black | 20.1 × 1377.1 × 112.3 | 2.0 | 2 | detail 0.14 mm, wall 0.30 mm |
 
-*From the last run, 2026-12-11 15:24. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray straight in, details by the width of each flat face), not taken from the script's numbers. Spots from 0.32 mm up to the 0.4 mm nozzle are listed as "near the nozzle": a slicer may print them thinner or leave them out, and a round rod drawn 0.4 mm wide lands there too. Above 0.4 mm it says nothing. Grams and time come from a slicer, not from here.*
+*From the last run, 2026-12-12 04:59. "Thinnest" is measured on each exported mesh (`thin.py`: walls by a ray straight in, details by the width of each flat face), not taken from the script's numbers. Spots from 0.32 mm up to the 0.4 mm nozzle are listed as "near the nozzle": a slicer may print them thinner or leave them out, and a round rod drawn 0.4 mm wide lands there too. Above 0.4 mm it says nothing. Grams and time come from a slicer, not from here.*
 
 <!-- hand: printing -->
 Not printed and not prepared for print: no `.3mf` (the task asked for none). The round's STLs in
@@ -221,7 +221,7 @@ print would need the deck in sections; that is not designed.
 
 ## Tests
 
-- **Last run:** 2026-12-11 15:24, `check` mode, passed, 490 s, script `56ce46cc3d6b`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
+- **Last run:** 2026-12-12 04:59, `check` mode, passed, 472 s, script `56ce46cc3d6b`, OpenSCAD 2026.10.11, BOSL2 2.0.791.
   - Parameter test: stages ends, steps, extremes, random; 187 trials, 0 failed.
 
 Every run checks: the fail-fast lint, a clean solid for each part and color (binary STL too), the colors adding up to the part, no two colors or parts sharing space, thin spots on each mesh, and the pictures. Details in `out/run.log`.

@@ -186,12 +186,14 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   `r = r_true / cos(180 / n)` with `n` sides, or BOSL2's `cyl(..., circum = true)`. Printed holes
   shrink too, so a fit gap comes from the person's test print (rule DESIGN-13), and BOSL2's `$slop`
   is set from it, never from memory.
-- SCAD-21. **Pictures come from the exported meshes, with a scale.** OpenSCAD's preview shows colors
-  but speckles where two faces meet, and its render drops colors and draws poorly. So the kit renders
-  each part and color to a mesh first, and the viewer takes the pictures of those meshes in their
-  colors (`viewer/pictures.py`), never OpenSCAD. The flat views (front, top, side) are orthographic with a scale bar, so a sketch drawn on top turns into
-  numbers (rule DOC-4). Each view fills its frame, even the end of a long model, and dark lines mark
-  where faces meet, so steps and struts of one color read apart.
+- SCAD-21. **Pictures come from the exported meshes, with a scale.** The kit renders each part and
+  color to a mesh first, then pictures a small file that imports those meshes with their colors. It
+  draws that file as a full render (with the Manifold backend, which keeps the colors) at 4 times
+  the size, then shrinks it, so thin cables and edges come out smooth, with none of the preview's
+  specks where faces meet. The flat views (front, top, side) are orthographic with a scale bar, so a
+  sketch drawn on top turns into numbers (rule DOC-4). Each view fills its frame, even the end of a
+  long model. An OpenSCAD without Manifold draws the quick preview instead (a CGAL render would take
+  far too long); `python3 tools/scad.py` says which backend you have.
 - SCAD-22. **Round in 2D, then extrude; know the loop and extrude traps.**
   - `offset(r = R) offset(delta = -R)` rounds the outside corners of a profile, and
     `offset(r = -R) offset(delta = R)` the inside ones, cheaply. Hull 2D outlines, not 3D solids.

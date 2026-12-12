@@ -269,7 +269,7 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
     """Run OpenSCAD once on scad, writing out (.stl, .png, .echo, .param, .ast, .3mf ...).
 
     defines: (name, python value) pairs, passed with -D only (never -p/-P, which win over -D).
-    render: for a .png, a full render (no colors) instead of the preview (colors).
+    render: for a .png, a full render instead of the preview (no colors without Manifold).
     timeout: seconds (TIMEOUT when None); the call is stopped and fails when it runs longer.
     """
     r = Result()
@@ -392,6 +392,11 @@ if __name__ == '__main__':
     print('OpenSCAD: %s' % binary())
     print('version: %s' % version())
     print('backend: %s' % ('Manifold' if manifold() else 'CGAL only: every render is slow. Install a development snapshot of OpenSCAD'))
+    try:
+        import PIL
+        print('Pillow: %s' % PIL.__version__)
+    except ImportError:
+        print('Pillow: not found. The pictures need it: python3 -m pip install pillow')
     b = bosl2_version()
     print('BOSL2: %s' % (b or 'not found in %s. Needed only by a design that includes it: then put the BOSL2 '
                              'folder in one of them' % ', '.join(library_dirs())))

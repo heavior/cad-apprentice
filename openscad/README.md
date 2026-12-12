@@ -21,10 +21,7 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   `~/Documents/OpenSCAD/libraries/BOSL2`). The template uses plain OpenSCAD; a design that needs
   threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and
   Thingiverse both have it.
-- **[uv](https://docs.astral.sh/uv/)** for the pictures. The viewer takes them
-  (`viewer/pictures.py`), in a headless Chromium through playwright, which uv fetches. Install
-  Chromium once: `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`.
-  Without them a round still passes and its log says why there are no pictures.
+- **Pillow** for the pictures (`python3 -m pip install pillow`).
 
 ## How a design is laid out
 
@@ -36,7 +33,7 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   pictures/        written by each round
   stl/             one binary STL per part, one per color of a part with more than one, and stl/view/ for the viewer
   view.json        the viewer's parts list
-  out/             run.log (the parameter test too), last-run.json, last-test.json, the passed versions
+  out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad, the passed versions
   publish/         the one-file copy for a Customize site (scad_bundle.py)
 ```
 
@@ -75,10 +72,11 @@ One round, in this order. A step that fails stops the round, after it lists all 
    intersect each pair. A color that is switched off (a stripe set to "no") renders empty, and
    that's fine. Walls echoed with `echo("WALL", name, mm)` under 0.4 mm are reported as THIN.
 3. **Each part where it sits in "all",** one STL per color, for the pictures and the viewer.
-4. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
-5. **Pictures** of those STLs, taken in the viewer: iso, front, top and side, cropped, on white,
-   with a scale bar on the flat views (rule SCAD-21). When the viewer can't take them (no uv or no
-   Chromium), the log says `pictures: not drawn` and why, and the round goes on.
+4. **Pictures** from those STLs: iso, front, top and side, cropped, on white, with a scale bar on
+   the flat views (rule SCAD-21). With the Manifold backend each is a full render, drawn at 4 times
+   the size and shrunk, so thin parts come out smooth. Without Manifold it's OpenSCAD's quick preview,
+   which can show specks where faces meet.
+5. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
 6. **The parameter test,** when the mode asks for it.
 
 The log is `out/run.log`. Its last line is `DONE`, `CHECK FAILED` with each reason above it, or
@@ -158,6 +156,7 @@ To try one failed trial by hand, the log prints the command: `try it: openscad -
 | `scad_lint.py design.scad [--publish]` | The fail-fast check alone. `--publish` adds the rules for a Customize site |
 | `scad_params.py design.scad` | Every parameter: value, tab, range, favorite or not |
 | `scad_parts.py design.scad OUTDIR [-D name=value]` | Parts and colors to STL, with the checks and the 3MF command |
+| `scad_pictures.py out/scene.scad OUTDIR [--views iso,front] [--camera ... --name close_x] [--part P] [--size 1600x1200] [--timeout S] [-D name=value]` | Pictures, or a close-up from a camera point. Final pictures come from the round's `out/scene.scad` (its STLs, in color); a quick try before a round can shoot the design itself. `--part` and `-D` work only on the design: `scene.scad` holds the round's meshes as they are |
 | `scad_trials.py design.scad [--mode check:...] [-D name=value] [--skip a,b] [--jobs N] [--timeout S] [--log FILE] [--stop FILE]` | The parameter test alone, logged to `out/trials.log`. `--mode` takes `check`, `check:...` or `night` |
 | `scad_preview.py design.scad --params` and `scad_preview.py design.scad OUTDIR --values JSON` | The viewer's Customizer runs it: the parameters as its controls, then each part built with the person's values (viewer/README.md, Customize). You rarely run it yourself |
 | `scad_bundle.py design.scad` | The one file a Customize site takes: own files copied in, then checked to make the same model |
@@ -177,9 +176,7 @@ kept each time the tool writes the document again. A block still saying "Not wri
 when the tool finishes.
 
 Run it after a round (and after a test, so Tests shows it). `--check` exits 1 when the footer's
-hash doesn't match the script or a section is missing; `--no-pictures` skips the renders. The
-viewer takes the pictures in one go, as in a round. When `pictures/gallery/<design>.png` exists (a
-collage the cad-apprentice-pictures skill makes), it is the main picture.
+hash doesn't match the script or a section is missing; `--no-pictures` skips the renders.
 
 ## Printing
 

@@ -14,9 +14,10 @@ notes/.server-*
 demos/*/notes/.server-*
 
 # The views each OpenSCAD round writes for the agent (<design>_<view>.png): a round takes them
-# again, and no README shows them. A part's picture keeps its name and stays.
+# again. A part's picture keeps its name and stays; a view a README shows is added by hand.
 demos/*/pictures/*_iso.png
 demos/*/pictures/*_front.png
 demos/*/pictures/*_top.png
 demos/*/pictures/*_side.png
 !demos/*/pictures/part_*
+demos/*/notes/*.json

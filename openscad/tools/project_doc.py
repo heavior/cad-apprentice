@@ -14,15 +14,15 @@ import argparse, json, os, re, shutil, sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import scad, scad_params, scad_parts, thin
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer'))
-import pictures
+import scad, scad_params, scad_parts, scad_pictures, thin
 
 SECTIONS = ('What it is', 'Where it stands', 'How to change it', "How it's built", "Why it's like this",
             'Printing', 'Tests', 'Not done or not checked')
 HAND = re.compile(r'<!-- hand: ([^>\n]+?) -->\n?(.*?)\n?<!-- /hand -->', re.S)
 FOOTER = re.compile(r'Script hash: `([0-9a-f]{12})`')
 NOT_YET = 'Not written yet.'
+# The range pictures show 220 px wide in the document: four times that is sharp enough, and small.
+RANGE_SIZE = (880, 660)
 # Two renders count as the same shape when the volume differs by less than this share and each side of
 # the box by less than SAME_MM.
 SAME_SHARE, SAME_MM = 1e-4, 0.01
@@ -105,10 +105,9 @@ def size_text(s):
     return '%s mm' % ' × '.join('%.1f' % (h - l) for l, h in zip(s[1], s[2])) if s else 'not measured'
 
 
-def range_pictures(path, project, favorites, lay, view_name, jobs, timeout, todo):
+def range_pictures(path, project, favorites, lay, view_name, jobs, timeout):
     """Renders the design at each end of every favorite. Returns {name: {'changes': bool, 'shots': [(label,
-    png or None, size text)], 'failed': [text]}} and the default shape. The pictures to take go on todo,
-    as draw() takes them."""
+    png or None, size text)], 'failed': [text]}} and the default shape."""
     work = os.path.join(project, 'stl', 'doc')
     pics = os.path.join(project, 'pictures', 'range')
     os.makedirs(pics, exist_ok=True)
@@ -136,8 +135,10 @@ def range_pictures(path, project, favorites, lay, view_name, jobs, timeout, todo
                     continue
                 view, tag = v
                 png = os.path.join(pics, tag + '_' + view_name + '.png')
-                todo.append(('range ' + tag, view, png))
-                shots.append((label, png, size))
+                why = picture(view, os.path.join(work, tag + '.scad'), png, view_name, timeout, size=RANGE_SIZE)
+                shots.append((label, None if why else png, size))
+                if why:
+                    info['failed'].append('picture %s: %s' % (os.path.basename(png), why))
             info['shots'] = shots
         else:
             info['shots'] = [(l, None, s) for l, v, s in info['shots']]
@@ -145,7 +146,7 @@ def range_pictures(path, project, favorites, lay, view_name, jobs, timeout, todo
     return out, base
 
 
-def part_pictures(path, project, lay, view_name, jobs, timeout, todo):
+def part_pictures(path, project, lay, view_name, jobs, timeout):
     # One picture of each part where it sits in the "all" view, when there is more than one part.
     if len(lay['parts']) < 2:
         return {}
@@ -154,59 +155,21 @@ def part_pictures(path, project, lay, view_name, jobs, timeout, todo):
     for part in lay['parts']:
         mine = [t for t in view if t['part'] == part]
         png = os.path.join(project, 'pictures', 'part_%s_%s.png' % (scad_parts.safe(part), view_name))
-        todo.append(('part ' + part, mine, png))
-        out[part] = (png, shape(mine))
+        why = picture(mine, os.path.join(project, 'stl', 'doc', 'part_%s.scad' % scad_parts.safe(part)), png,
+                      view_name, timeout)
+        out[part] = (None if why else png, shape(mine), why)
     return out
 
 
-RANGE_LONG = 880  # px: the table shows a range picture 220 px wide; 4 times that stays sharp when clicked
-
-
-def shot(name, view_name, group):
-    # A range picture is a small one in the parameters table, so it's taken smaller than the rest.
-    s = {'name': name, 'view': view_name, 'show': [group]}
-    if group.startswith('range '):
-        s['long'] = RANGE_LONG
-    return s
-
-
-BATCH_BYTES = 200 * 2 ** 20  # STL bytes per page load: a whole range of a big design is gigabytes
-
-
-def draw(project, todo, view_name, timeout):
-    """Takes the pictures on todo, [(group, view, png)], in the viewer: stl/doc/view.json holds a batch of
-    groups' STLs, and each picture shows its group alone. Returns {png: error or None} and why none
-    could be taken (None when they could)."""
-    work = os.path.join(project, 'stl', 'doc')
-    good = [(g, [t for t in v if t['result'].ok and os.path.exists(t['stl'])], png) for g, v, png in todo]
-    good = [x for x in good if x[1]]
-    done = {png: 'nothing to draw' for g, v, png in todo}
-    batches, size = [], BATCH_BYTES
-    for x in good:
-        n = sum(os.path.getsize(t['stl']) for t in x[1])
-        if size + n > BATCH_BYTES:
-            batches.append([])
-            size = 0
-        batches[-1].append(x)
-        size += n
-    shots = os.path.join(work, 'shots')
-    for batch in batches:
-        parts = [{'name': g, 'children': [scad_parts.view_item(t['part'] + (' ' + t['color'] if t['color'] else ''),
-                                                               t, work) for t in v]} for g, v, png in batch]
-        with open(os.path.join(work, 'view.json'), 'w', encoding='utf8') as f:
-            json.dump({'title': 'project_doc pictures', 'parts': parts}, f, indent=1, ensure_ascii=False)
-        made, why = pictures.take(work, shots, [shot('shot%d' % i, view_name, g) for i, (g, v, png) in enumerate(batch)],
-                                  timeout=max(600, timeout or 0))
-        if why:
-            shutil.rmtree(shots, ignore_errors=True)
-            return done, why
-        for (g, v, png), (made_png, err) in zip(batch, made):
-            done[png] = err
-            if not err:
-                os.makedirs(os.path.dirname(png), exist_ok=True)
-                os.replace(made_png, png)
-    shutil.rmtree(shots, ignore_errors=True)
-    return done, None
+def picture(view, scene, png, view_name, timeout, **kw):
+    # Writes the scene file for the view's meshes and draws one picture; returns why it failed, or None.
+    # A broken picture never stops the doc.
+    try:
+        scad_parts.picture_scene(view, scene)
+        r, _ = scad_pictures.shoot(scene, png, view_name, timeout=timeout, **kw)
+    except (SystemExit, Exception) as e:
+        return str(e) or type(e).__name__
+    return None if r.ok else r.why()
 
 
 def load(path):
@@ -252,36 +215,21 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
     test = load(os.path.join(project, 'out', 'last-test.json'))
     sha = scad.sha12(path)
     rng, parts_pics, base = {}, {}, None
-    not_drawn = []
+    no_pillow = pictures and scad_pictures.Image is None
+    if no_pillow:
+        pictures = False                     # the page is still written, without the new pictures
     if pictures:
         # Renders from an older version would pile up or be read as current: start from an empty folder.
         shutil.rmtree(os.path.join(project, 'stl', 'doc'), ignore_errors=True)
-        todo = []
-        rng, base = range_pictures(path, project, favorites, lay, view_name, jobs, timeout, todo)
-        parts_pics = part_pictures(path, project, lay, view_name, jobs, timeout, todo)
-        drawn, why = draw(project, todo, view_name, timeout)
-        if why:
-            print('pictures: not drawn: %s' % why)
-            not_drawn.append('The pictures were not drawn: %s.' % why)
-        for info in rng.values():
-            for i, (label, png, size) in enumerate(info['shots']):
-                if png and drawn.get(png, 'not drawn'):
-                    if not why:
-                        info['failed'].append('picture %s: %s' % (os.path.basename(png), drawn.get(png, 'not drawn')))
-                    info['shots'][i] = (label, None, size)
-        parts_pics = {k: (png if not drawn.get(png, 'not drawn') else None, sz) for k, (png, sz) in parts_pics.items()}
-    open_items = list(not_drawn)
+        rng, base = range_pictures(path, project, favorites, lay, view_name, jobs, timeout)
+        parts_pics = part_pictures(path, project, lay, view_name, jobs, timeout)
+    open_items = [scad_pictures.NO_PILLOW[0].upper() + scad_pictures.NO_PILLOW[1:] + '.'] if no_pillow else []
     L = ['# %s' % (title or stem.replace('_', ' ').replace('-', ' ').capitalize()), '']
 
     # What it is
     L += ['## What it is', '', d.hand('about', NOT_YET + ' One paragraph: what it is and what it is for.'), '']
     main = os.path.join(project, 'pictures', '%s_%s.png' % (stem, view_name))
-    gallery = os.path.join(project, 'pictures', 'gallery', stem + '.png')
-    if os.path.exists(gallery):
-        # A gallery collage, when the pictures skill made one, is the better first picture.
-        L += ['![%s](%s)' % (stem, rel(project, gallery)), '']
-        L += ['*Overall %s (from the last render).*' % size_text(base), ''] if base else []
-    elif os.path.exists(main):
+    if os.path.exists(main):
         L += ['![%s, %s view, Z up](%s)' % (stem, view_name, rel(project, main)), '',
               '*%s view, Z up. Overall %s (from the last render).*' % (view_name.capitalize(), size_text(base))
               if base else '*%s view, Z up.*' % view_name.capitalize(), '']
@@ -324,7 +272,8 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
                   + '; '.join('`%s` = %s%s' % (p['name'], fmt(p['value']), ' (%s)' % cell(p['caption']) if p['caption'] else '')
                               for p in small) + '.', '']
         if not pictures:
-            open_items.append('The pictures at the ends of the ranges were not taken (`--no-pictures`), so the '
+            open_items.append('The pictures at the ends of the ranges were not taken (%s), so the ' % (
+                              'no Pillow' if no_pillow else '`--no-pictures`') +
                               'table does not split the parameters that change the shape from the small settings.')
         for name, info in rng.items():
             for f in info['failed']:
@@ -340,7 +289,9 @@ def write(path, pictures=True, view_name='iso', jobs=None, timeout=scad.TIMEOUT)
         if len(lay['parts']) > 1:
             L += ['### %s' % part, '']
         L += [d.hand('part:' + part), '']
-        png, s = parts_pics.get(part, (None, None))
+        png, s, why = parts_pics.get(part, (None, None, None))
+        if why:
+            open_items.append('The picture of %s was not drawn: %s.' % (part, why))
         if png:
             L += ['![%s](%s)' % (part, rel(project, png)), '', '*%s view, Z up. %s.*' % (view_name.capitalize(), size_text(s)), '']
         cols = lay['colors'][part]
@@ -466,7 +417,7 @@ def main():
     ap.add_argument('scad')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--no-pictures', action='store_true')
-    ap.add_argument('--view', default='iso', choices=sorted(pictures.VIEWS))
+    ap.add_argument('--view', default='iso', choices=sorted(scad_pictures.VIEWS))
     ap.add_argument('--jobs', type=int)
     ap.add_argument('--timeout', type=float, default=scad.TIMEOUT)
     a = ap.parse_args()

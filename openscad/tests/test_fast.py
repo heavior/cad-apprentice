@@ -9,7 +9,6 @@ from helpers import read_json, read_text, Folder, design, cube_triangles, write_
 from pathlib import Path
 import json
 import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
-import pictures  # viewer/pictures.py, on the path through scad_run
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -555,132 +554,67 @@ class NoCrashPython(Folder):
 
 
 class Pictures(Folder):
-    # viewer/pictures.py: the parts that need no browser. Its browser tests are viewer/test_pictures.py.
-    def test_shots_get_their_defaults(self):
-        shots = pictures.plan([{'view': 'front'}, {'name': 'c', 'eye': [1, 2, 3], 'at': [0, 0, 0]},
-                               {'name': 'd', 'view': [1, 0, 1]}])
-        self.assertEqual([s['name'] for s in shots], ['front', 'c', 'd'])
-        self.assertTrue(shots[0]['bar'], 'a flat view gets a scale bar')
-        self.assertEqual(shots[0]['dir'], [0, -1, 0])
-        self.assertEqual(shots[1]['size'], list(pictures.SIZE))
-        self.assertFalse(shots[1]['bar'], 'a close-up has no scale: lengths shrink with distance')
-        self.assertFalse(shots[2]['bar'])
-        self.assertTrue(all(s['edges'] and s['crop'] for s in shots))
+    def test_close_up_background_turns_white(self):
+        # A close-up where the model covers the top-left corner: the background must still turn white.
+        from PIL import Image
+        import scad_pictures
+        im = Image.new('RGB', (100, 100), scad_pictures.BACKGROUND)
+        for x in range(60):
+            for y in range(60):
+                im.putpixel((x, y), (200, 0, 0))
+        p = os.path.join(self.dir, 'p.png')
+        im.save(p)
+        scad_pictures.finish(p, None, (100, 100))
+        out = Image.open(p).convert('RGB')
+        self.assertNotIn(scad_pictures.BACKGROUND, [c for n, c in out.getcolors(10000)])
+        self.assertIn((200, 0, 0), [c for n, c in out.getcolors(10000)])
 
-    def test_bad_shots_say_why(self):
-        for shots, word in (([{'view': 'frnt'}], 'front'), ([{'view': 'iso'}, {'view': 'iso'}], 'two shots'),
-                            ([{'name': 'a b', 'view': 'iso'}], 'name'), ([{'name': 'c', 'eye': [1, 2]}], 'eye'),
-                            ([{'name': 'c', 'eye': [1, 1, 1], 'at': [1, 1, 1]}], 'same point'),
-                            ([{'name': 'c', 'eye': [1, 1, 1], 'at': [0, 0, 0], 'fov': 180}], 'fov'),
-                            ([{'name': 'c', 'view': 'iso', 'long': 9000}], 'px')):
-            with self.assertRaises(pictures.Failed) as e:
-                pictures.plan(shots)
-            self.assertIn(word, str(e.exception))
+    def test_the_big_drawing_shrinks_to_size_with_smooth_edges(self):
+        # Drawn SHARP times bigger: it ends at the size asked for, and the model's edge is smoothed,
+        # with no trace of the background's colour left round it.
+        from PIL import Image
+        import scad_pictures
+        k = scad_pictures.SHARP
+        im = Image.new('RGB', (100 * k, 100 * k), scad_pictures.BACKGROUND)
+        im.paste((200, 0, 0), (20 * k, 20 * k, 80 * k + 2, 80 * k))   # the right edge off the grid
+        p = os.path.join(self.dir, 'p.png')
+        im.save(p)
+        scad_pictures.finish(p, None, (100, 100))
+        out = Image.open(p).convert('RGB')
+        self.assertLessEqual(max(out.size), 100)
+        colors = [c for n, c in out.getcolors(10000)]
+        self.assertTrue(any(c not in ((255, 255, 255), (200, 0, 0)) for c in colors), 'a blended edge')
+        # Red on white blends green and blue alike; the cream background would leave less blue.
+        self.assertTrue(all(abs(c[1] - c[2]) <= 1 for c in colors), 'no cream from the background')
 
-    def test_project_doc_draws_in_batches(self):
-        # A whole range of a big design is gigabytes of STLs: one page can't load it all at once.
+    def test_the_drawing_is_big_and_a_full_render_with_manifold(self):
         from unittest import mock
-        doc = os.path.join(self.dir, 'stl', 'doc')
-        todo = []
-        for g in 'abc':
-            os.makedirs(os.path.join(doc, g))
-            stl = os.path.join(doc, g, 'p.stl')
-            with open(stl, 'wb') as f:
-                f.write(b'x' * 600)
-            ok = mock.Mock(ok=True)
-            todo.append((g, [{'part': 'p', 'color': None, 'stl': stl, 'result': ok}], os.path.join(self.dir, g + '.png')))
-        loads = []
-        def take(work, outdir, shots, timeout):
-            loads.append([p['name'] for p in read_json(os.path.join(work, 'view.json'))['parts']])
-            os.makedirs(outdir, exist_ok=True)
-            made = []
-            for s in shots:
-                Path(outdir, s['name'] + '.png').write_bytes(b'png')
-                made.append((os.path.join(outdir, s['name'] + '.png'), None))
-            return made, None
-        with mock.patch.object(project_doc, 'BATCH_BYTES', 1000), mock.patch.object(pictures, 'take', take):
-            done, why = project_doc.draw(self.dir, todo, 'iso', 60)
-        self.assertIsNone(why)
-        self.assertEqual(loads, [['a'], ['b'], ['c']])
-        self.assertEqual(done, {os.path.join(self.dir, g + '.png'): None for g in 'abc'})
-        self.assertTrue(all(os.path.exists(os.path.join(self.dir, g + '.png')) for g in 'abc'))
+        import scad, scad_pictures
+        for has in (True, False):
+            with mock.patch.object(scad, 'manifold', return_value=has), mock.patch.object(scad, 'run') as run:
+                scad_pictures.draw('a.scad', 'a.png', (), (160, 120), ['--projection=ortho'], 30)
+            kw = run.call_args.kwargs
+            self.assertEqual(kw['render'], has)
+            self.assertIn('--imgsize=%d,%d' % (160 * scad_pictures.SHARP, 120 * scad_pictures.SHARP), kw['extra'])
+            self.assertIn('--projection=ortho', kw['extra'])
 
-    def test_no_playwright_and_no_uv(self):
-        # A round must go on without a browser: take() says why instead of failing.
-        from unittest import mock
-        import sys
-        with mock.patch.dict(sys.modules, {'playwright': None}), mock.patch.object(pictures.shutil, 'which', lambda n: None):
-            made, why = pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}])
-        self.assertEqual(made, [])
-        self.assertIn('uv', why)
-        self.assertIn('playwright', why)
-
-    def fake_uv(self, body):
-        # A stand-in for uv: a script that does what body says with the arguments take() gives.
-        import stat, sys
-        f = os.path.join(self.dir, 'uv')
-        with open(f, 'w') as fh:
-            fh.write('#!%s\nimport os, subprocess, sys, time\n%s\n' % (sys.executable, body))
-        os.chmod(f, os.stat(f).st_mode | stat.S_IEXEC)
-        return f
-
-    def take_with(self, uv, **kw):
-        import sys
-        from unittest import mock
-        with mock.patch.dict(sys.modules, {'playwright': None}), \
-                mock.patch.object(pictures.shutil, 'which', lambda n: uv):
-            return pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}], **kw)
-
-    @unittest.skipIf(os.name != 'posix', 'a script as uv')
-    def test_through_uv_a_crash_says_why(self):
-        made, why = self.take_with(self.fake_uv("sys.stderr.write('Traceback ...\\nOSError: no browser\\n'); sys.exit(1)"))
-        self.assertEqual(made, [])
-        self.assertIn('no browser', why)
-        self.assertEqual(os.listdir(os.path.join(self.dir, 'p')), [], 'nothing but pictures goes in the folder')
-
-    @unittest.skipIf(os.name != 'posix', 'a script as uv')
-    def test_through_uv_the_pictures_come_back(self):
-        uv = self.fake_uv("a = sys.argv; spec = a[a.index('--shots') + 1]; "
-                          "assert os.path.dirname(spec) != a[a.index('--shots') - 1], 'the spec is in OUTDIR'; "
-                          "print('drawing'); print('{\"made\": [[\"p/iso.png\", null]], \"why\": null}')")
-        made, why = self.take_with(uv)
-        self.assertIsNone(why)
-        self.assertEqual(made, [('p/iso.png', None)])
-
-    @unittest.skipIf(os.name != 'posix', 'process groups')
-    def test_through_uv_a_timeout_ends_the_browser_too(self):
-        # uv's children (its Python, Chromium) go with it, so none writes a picture afterwards.
-        import time
-        pidfile = os.path.join(self.dir, 'child')
-        uv = self.fake_uv("c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
-                          "open(%r, 'w').write(str(c.pid)); time.sleep(60)" % pidfile)
-        t = time.time()
-        made, why = self.take_with(uv, timeout=2)
-        self.assertLess(time.time() - t, 15)
-        self.assertEqual(made, [])
-        self.assertIn('over 2 s', why)
-        child = int(read_text(pidfile))
-        for _ in range(50):
-            try:
-                os.kill(child, 0)
-            except ProcessLookupError:
-                break
-            try:
-                os.waitpid(child, os.WNOHANG)
-            except ChildProcessError:
-                pass
-            time.sleep(0.1)
-        else:
-            os.kill(child, 9)
-            self.fail("uv's child outlived the timeout")
-
-    def test_close_up_size_without_an_x(self):
-        import subprocess, sys
-        r = subprocess.run([sys.executable, pictures.__file__, self.dir, self.dir, '--eye', '1,1,1', '--at', '0,0,0',
-                            '--size', '1600'], capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('width x height', r.stderr)
-        self.assertNotIn('Traceback', r.stderr)
+    def test_small_model_gets_zoomed(self):
+        # A model in the middle tenth of the frame: the camera can go several times closer.
+        from PIL import Image
+        import scad_pictures
+        im = Image.new('RGB', (200, 100), scad_pictures.BACKGROUND)
+        for x in range(95, 105):
+            for y in range(45, 55):
+                im.putpixel((x, y), (0, 0, 0))
+        p = os.path.join(self.dir, 'p.png')
+        im.save(p)
+        k = scad_pictures.fill(p, (200, 100))
+        self.assertTrue(6 < k < 10, k)
+        for x in range(10, 190):
+            for y in range(10, 90):
+                im.putpixel((x, y), (0, 0, 0))
+        im.save(p)
+        self.assertIsNone(scad_pictures.fill(p, (200, 100)), 'a model that fills the frame stays as it is')
 
 
 class Mesh(Folder):
@@ -786,11 +720,6 @@ class DocHelpers(Folder):
         self.assertTrue(project_doc.same(a, (1000.05, [0, 0, 0], [10, 10, 10.005])))
         self.assertFalse(project_doc.same(a, (1200.0, [0, 0, 0], [10, 10, 12])))
         self.assertFalse(project_doc.same(a, None))
-
-    def test_range_pictures_are_taken_small(self):
-        # They show 220 px wide in the parameters table; parts get the full size.
-        self.assertEqual(project_doc.shot('shot0', 'iso', 'range width_low')['long'], project_doc.RANGE_LONG)
-        self.assertNotIn('long', project_doc.shot('shot1', 'iso', 'part lid'))
 
     def test_hand_blocks_are_kept(self):
         readme = self.write('README.md', '# My box\n\n<!-- hand: about -->\nA box for pens.\n<!-- /hand -->\n')
@@ -995,6 +924,13 @@ class Failures(Folder):
             scad_run.OPEN_LOG[:] = []
         self.assertEqual(read_text(log.path).splitlines()[-2:], ['stopped by SIGTERM', 'STOPPED'])
 
+    def test_unknown_view(self):
+        from scad_pictures import shoot_all
+        with self.assertRaises(SystemExit) as e:
+            shoot_all(os.path.join(self.dir, 'x.scad'), self.dir, ['iso', 'frnt'])
+        self.assertIn('frnt', str(e.exception))
+        self.assertIn('front', str(e.exception))
+
     def test_wrong_openscad_path(self):
         from unittest import mock
         with mock.patch.dict(os.environ, {'OPENSCAD': os.path.join(self.dir, 'no-such-openscad')}):
@@ -1013,6 +949,8 @@ class Failures(Folder):
 
     def test_one_timeout_for_every_render(self):
         # Every render gets the shared timeout when none is given (the README promises it).
+        import inspect, scad_pictures
+        self.assertIsNone(inspect.signature(scad_pictures.shoot).parameters['timeout'].default)
         from unittest import mock
         seen = []
         with mock.patch.object(scad, '_run', lambda r, s, o, d, e, t, *rest: seen.append(t) or r):
@@ -1143,6 +1081,14 @@ class AuditFixes(Folder):
         with self.assertRaises(SystemExit) as e:
             scad_parts.layout(p)
         self.assertIn('colors row', str(e.exception))
+
+    def test_pictures_size_without_an_x(self):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_pictures.py'), self.write('d.scad', 'cube(1);'),
+                            self.dir, '--size', '1600'], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('width x height', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
 
     def test_naming_a_fixed_ok_parameter_says_so(self):
         top = TOP + '// Wall\nwall = 2; // fixed-ok: the nozzle sets it\n'

@@ -6,8 +6,8 @@ the choice in `~/Library/Application Support/cad-apprentice/cad.txt`. The skills
 ask for a design without naming a program; with `both`, the agent asks for each design.
 
 This was built on a Mac with Fusion's own Python. For OpenSCAD there is nothing to set up inside
-it: run `python3 <kit>/openscad/tools/scad.py` to check that OpenSCAD (with the Manifold backend) and
-BOSL2 are found, and see [openscad/README.md](openscad/README.md#what-you-need). The steps below are
+it: run `python3 <kit>/openscad/tools/scad.py` to check that OpenSCAD (with the Manifold backend), Pillow
+and BOSL2 are found, and see [openscad/README.md](openscad/README.md#what-you-need). The steps below are
 for Fusion. `<kit>` below is the kit's folder: the plugin's
 folder if your agent installed it as a plugin, or your own copy.
 

@@ -16,13 +16,11 @@ MODE:
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
-  check or night)  out/.versions/NNN.scad (each design that passed a round)  out/.last-built.scad
-  (the last one)  out/running (its process id, while it runs; a second round of the design waits up
+  check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
+  passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs; a second round of the design waits up
   to 30 minutes for it, the viewer's Customizer as long as it takes). stl mode leaves the pictures,
   stl/view and view.json as they were.
 -D values are the base the parameter test steps around.
-The pictures are the viewer's (viewer/pictures.py, in a headless Chromium through playwright and uv).
-Without them the round says why in the log and still passes.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
 only the checks and the parameter test matter.
 The log's last line is DONE, STOPPED (the stop file out/stop was made during the parameter test; nothing
@@ -32,9 +30,8 @@ import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, sys,
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mesh, scad, scad_lint, scad_params, scad_parts, scad_trials, thin
+import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer'))
-import pictures
 try:
     import serve    # viewer/serve.py: the viewer's notes the agent hasn't read
 except Exception as e:                  # a broken viewer never stops a round
@@ -81,7 +78,10 @@ def view_json(project, title, view, lay, params, scad_file, defines):
     # "customize" tells the viewer's Customizer which design to render and the -D values these
     # parts were built with, so its Reset goes back to what the saved parts show.
     def item(name, t):
-        return scad_parts.view_item(name, t, project)
+        it = {'name': name, 'stl': os.path.relpath(t['stl'], project)}
+        if t['color']:
+            it['color'] = VIEW_COLORS.get(t['color'].lower(), t['color'])
+        return it
     parts = []
     for p in lay['parts']:
         ts = [t for t in view if t['part'] == p]
@@ -302,7 +302,7 @@ def main():
     times.append(('thin', thin_s))
     print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
 
-    # 3. Each part where it sits in "all", for the viewer and its pictures.
+    # 3. Each part where it sits in "all", for the pictures and the viewer.
     view = []
     if mode != 'stl' and not failed:
         s = time.time()
@@ -315,6 +315,23 @@ def main():
             log('PROBLEM: ' + p)
             failed.append(p)
         step('view', s)
+    if mode != 'stl' and not failed and a.no_pictures:
+        log('pictures: not drawn (--no-pictures)')
+    elif mode != 'stl' and not failed:
+        s = time.time()
+        pics = os.path.join(project, 'pictures')
+        try:
+            scene = scad_parts.picture_scene(view, os.path.join(out, 'scene.scad'))
+            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=a.jobs or 4,
+                                           timeout=a.timeout)
+            log('pictures: %s' % ', '.join(os.path.relpath(m, project) for m, r in made if r.ok))
+            for m, r in made:
+                if not r.ok:
+                    log('pictures: %s not drawn: %s' % (os.path.basename(m), r.why()))
+        except (SystemExit, Exception) as e:
+            # The pictures are for the person, not a check: the round still passes and says why.
+            log('pictures: not drawn: %s' % e)
+        step('pictures', s)
     params = {}
     try:
         for p in scad_params.read(path):
@@ -329,22 +346,6 @@ def main():
         # No path in the log: a full path holds the account name, and the folder gets shared.
         log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
             % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
-    # The pictures come from the viewer, of the parts view.json lists. A round without a browser for them
-    # still passes: they are for the person, not a check.
-    if mode != 'stl' and not failed and a.no_pictures:
-        log('pictures: not drawn (--no-pictures)')
-    elif mode != 'stl' and not failed:
-        s = time.time()
-        made, why = pictures.take(project, os.path.join(project, 'pictures'),
-                                  [{'name': '%s_%s' % (stem, v), 'view': v} for v in VIEWS])
-        if why:
-            log('pictures: not drawn: %s' % why)
-        else:
-            log('pictures: %s' % ', '.join(os.path.relpath(m, project) for m, e in made if not e))
-            for m, e in made:
-                if e:
-                    log('pictures: %s not drawn: %s' % (os.path.basename(m), e))
-        step('pictures', s)
 
     # 4. The parameter test.
     test = None

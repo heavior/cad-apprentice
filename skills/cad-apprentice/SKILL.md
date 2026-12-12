@@ -167,17 +167,26 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     for the notes you haven't read and exits at once. After a Save note that says to wait for its
     rebuild note, run `--next-note --wait 15` in the foreground (it waits up to 15 minutes); if
     your shell stops it sooner, run `--unread` when the person writes again.
+    So the habit outlives a long chat, also run
+    `python3 <kit>/viewer/serve.py PROJECT_DIR --remember-in FILE` once, FILE being the
+    instruction file your agent reads each turn in the project (`AGENTS.md` for Codex and most
+    others, `GEMINI.md` for Gemini CLI). It writes a short block there with the `--unread` command;
+    running it again replaces the block, and the rest of the file stays. Lost the project's path?
+    `--unread` with no folder looks for the viewers' projects in the current folder and the ones
+    under it; when it finds several, it lists them with each one's command and takes no notes.
 
   However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
   haven't read and the command that takes them: take them before you report the round. A note
-  left unread for 8 s puts a badge in the page with the `--unread` command for the
-  person to paste into your chat; when they paste it, run it. `--unread` folds older automatic
+  left unread for 8 s puts a badge in the page with a sentence for the person to send you: "Use the
+  cad-apprentice skill: read my notes in the 3D viewer for the project in PATH, and keep listening
+  for new ones." When it comes, run `--unread` for that PATH, then listen as above: `--watch` if you
+  can run it in the background, else `--remember-in` once and `--unread` each turn. `--unread` folds older automatic
   Customizer notes for one design into a line: only the newest values count.
 
   Read each `.json` first: the camera and each mark with its text, the part and point it points
   at, and its `parts`: an arrow's `from` and `to` part, the parts a line or stroke is `touching`,
-  the parts `inside` a box or ellipse and the ones it is `touching` (its outline crosses them or
-  they reach out of it). A mark that meets other marks also has `marks`, with the same keys.
+  the parts `inside` a box, an ellipse or a pen loop drawn round and back to its start, and the
+  ones it is `touching` (its outline crosses them or they reach out of it). A mark that meets other marks also has `marks`, with the same keys.
   Each entry gives the other mark's `index` in the list, its `type` and, for a text, its `text`. An arrow from
   a text to a part means those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
   The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds

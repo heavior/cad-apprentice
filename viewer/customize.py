@@ -833,8 +833,8 @@ class Customizer:
         if ok:
             note['text'] = 'The viewer rebuilt the parts from the saved values in %d s.' % seconds
             note['what_to_do'] = (('Nothing to build: the parts and view.json match the design file, but the '
-                                   'pictures were not drawn (pictures_not_drawn says why); they are older than '
-                                   'the parts.' if missed else
+                                   'pictures were not drawn (pictures_not_drawn says why), so this design has '
+                                   'none yet.' if missed else
                                    'Nothing to build: the parts, pictures and view.json match the design file. Look at '
                                    'the pictures if the change could break something.') +
                                   (' collect ran without --prune: the files of a part the new values dropped stay '
