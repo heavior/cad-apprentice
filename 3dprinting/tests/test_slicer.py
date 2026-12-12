@@ -9,7 +9,7 @@ make_template.py's profiles. No slicer needs to be installed, and none is opened
 
 Run: python3 3dprinting/tests/run_tests.py, or python3 -m unittest test_slicer from this folder.
 """
-import json, os, plistlib, shutil, subprocess, sys, tempfile, time, unittest
+import json, os, plistlib, re, shutil, subprocess, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
@@ -40,6 +40,23 @@ if [ -f "$FAKE_LOG/quits.pid" ]; then kill $(cat "$FAKE_LOG/quits.pid"); fi
 FAILING_PS = '#!/bin/sh\necho "ps: Operation not permitted" >&2\nexit 1\n'
 EMPTY_PS = '#!/bin/sh\nexit 0\n'
 FAILING_PGREP = '#!/bin/sh\necho "pgrep: Cannot get process list" >&2\nexit 3\n'
+PARTIAL_PS = '#!/bin/sh\necho "  500 /bin/sh"\n'  # no launchd: it sees only some processes
+EMPTY_PGREP = '#!/bin/sh\nexit 1\n'
+# Every test runs with these first on PATH: the real ps and pgrep, minus the person's real apps, so a
+# slicer they have open never shows (a stand-in lives in a temporary folder, never in Applications).
+REAL_APPS = r'^ *[0-9]+ +(/Applications|%s/Applications)/' % re.escape(os.path.expanduser('~'))
+HIDE_PS = '''#!/bin/sh
+out=$(/bin/ps "$@") || exit $?
+printf '%%s\\n' "$out" | grep -v -E '%s'
+exit 0
+''' % REAL_APPS
+HIDE_PGREP = '''#!/bin/sh
+out=$(/usr/bin/pgrep "$@"); rc=$?
+out=$(printf '%%s\\n' "$out" | grep -v -E '%s' | grep .)
+if [ -n "$out" ]; then printf '%%s\\n' "$out"; exit 0; fi
+if [ $rc -gt 1 ]; then exit $rc; fi
+exit 1
+''' % REAL_APPS
 
 
 def text(path):
@@ -83,6 +100,11 @@ class SlicerCase(Case):
             os.makedirs(d)
         self.prefs = os.path.join(self.home, 'Library', 'Application Support', 'cad-apprentice', 'preferences.json')
         self.procs = []
+        # Seen before the real apps are hidden: --quit is never run while one is open.
+        self.real_slicer_open = bool([x for x in slicer_running() if self.tmp not in x])
+        self.hide = fake_bin(os.path.join(self.tmp, 'hide'), {'ps': HIDE_PS, 'pgrep': HIDE_PGREP})
+        self.old_path = os.environ['PATH']
+        os.environ['PATH'] = self.hide + os.pathsep + self.old_path
         # The module, for the tests that call it directly.
         self.saved_state = (slicer.APP_DIRS, slicer.MAC, slicer.preferences.FILE)
         slicer.APP_DIRS = [self.apps, self.home_apps]
@@ -94,6 +116,7 @@ class SlicerCase(Case):
                 p.kill()
             p.wait()
         slicer.APP_DIRS, slicer.MAC, slicer.preferences.FILE = self.saved_state
+        os.environ['PATH'] = self.old_path
         data = os.path.dirname(self.prefs)
         if os.path.isdir(data):
             os.chmod(data, 0o755)
@@ -101,6 +124,7 @@ class SlicerCase(Case):
 
     def env(self, path_first=None, **extra):
         e = env()
+        e['PATH'] = self.hide + os.pathsep + self.old_path
         e['HOME'] = self.home
         e['FAKE_LOG'] = self.log
         if path_first:
@@ -174,6 +198,7 @@ class S(SlicerCase):
                  ('PrusaSlicer', '2.9.0', slicer.SHAPES), ('PrusaSlicer', '2.10.0', slicer.SHAPES),
                  ('UltiMaker Cura', '5.10.1', slicer.OLD), ('UltiMaker Cura', '5.11.0', slicer.SHAPES),
                  ('Ultimaker Cura', '5.3.0', slicer.OLD), ('UltiMaker Cura', '5.11.0-beta.1', slicer.SHAPES),
+                 ('UltiMaker Cura', '5.11', slicer.SHAPES), ('PrusaSlicer', '2.7', slicer.OLD),
                  ('SuperSlicer', '2.5.59.13', slicer.OLD), ('ElegooSlicer', '1.5.3.5', slicer.LIKELY),
                  ('Snapmaker Orca', '2.4.2', slicer.LIKELY)]
         for i, (name, version, verdict) in enumerate(cases):
@@ -248,8 +273,12 @@ class S(SlicerCase):
         self.assertIn('give its path', r.stderr)
 
     def test_S10_use_refuses_what_isnt_there(self):
+        notes = os.path.join(self.tmp, 'Notes')
+        os.makedirs(notes)
         for word, code, why in (('OrcaSlicer', 1, 'no slicer called OrcaSlicer'),
-                                (os.path.join(self.apps, 'Gone.app'), 1, 'no app at')):
+                                (os.path.join(self.apps, 'Gone.app'), 1, 'no app at'),
+                                (notes, 1, 'is not an app (a folder ending in .app)'),
+                                (self.apps, 1, 'is not an app')):
             with self.subTest(word=word):
                 r = self.cli('--use', word)
                 self.assertEqual(r.returncode, code, r.stdout + r.stderr)
@@ -261,6 +290,9 @@ class S(SlicerCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertEqual(len(self.lines(r, 'found')), 2)
         self.assertFalse(os.path.exists(self.prefs))
+        # A bare folder name is a name from the list first, not a path in the current folder.
+        r = self.cli('--use', 'OrcaSlicer.app')
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_S11_a_saved_path_gone(self):
         self.save({'slicer': os.path.join(self.apps, 'OrcaSlicer.app')})
@@ -336,15 +368,21 @@ class S(SlicerCase):
         p = subprocess.Popen(['/bin/sh', '-c', 'sleep 300; echo %s' % fake], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            time.sleep(0.3)
+            end = time.time() + 5
+            while time.time() < end and str(p.pid) not in [pid for pid, _ in slicer.ps_lines()]:
+                time.sleep(0.05)
+            self.assertIn(str(p.pid), [pid for pid, _ in slicer.ps_lines()], 'the sh never showed')
             self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
         finally:
             os.killpg(p.pid, 9)
             p.wait()
 
     def test_S17_fails_closed_when_the_process_list_cant_be_read(self):
-        for ps, pgrep in ((FAILING_PS, FAILING_PGREP), (EMPTY_PS, FAILING_PGREP)):
-            with self.subTest(ps=ps.splitlines()[1]):
+        for ps, pgrep, why in ((FAILING_PS, FAILING_PGREP, 'pgrep: Cannot get process list'),
+                               (EMPTY_PS, FAILING_PGREP, 'pgrep: Cannot get process list'),
+                               (FAILING_PS, EMPTY_PGREP, 'found no app at all'),
+                               (PARTIAL_PS, EMPTY_PGREP, 'no launchd (pid 1)')):
+            with self.subTest(ps=ps.splitlines()[1], pgrep=pgrep.splitlines()[1]):
                 bins = self.fake_bins(ps=ps, pgrep=pgrep)
                 old = os.environ['PATH']
                 os.environ['PATH'] = bins + os.pathsep + old
@@ -353,7 +391,7 @@ class S(SlicerCase):
                         slicer.running()
                 finally:
                     os.environ['PATH'] = old
-                self.assertIn('pgrep: Cannot get process list', str(e.exception))
+                self.assertIn(why, str(e.exception))
                 r = self.cli(path_first=bins)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertTrue(self.lines(r, 'running')[0].startswith("can't tell"), r.stdout)
@@ -497,22 +535,24 @@ class S(SlicerCase):
         return text(p).splitlines() if os.path.exists(p) else []
 
     def test_S25_quit_with_nothing_running(self):
+        # A real slicer the person has open is never quit, though the tests can't see it.
+        if self.real_slicer_open:
+            self.skipTest('a real slicer is running; --quit is not run against it')
         bins = self.fake_bins(osascript=FAKE_OSASCRIPT)
         r = self.cli('--quit', path_first=bins)
-        # Only the test's own stand-ins can be checked: a real slicer the person has open is never quit.
-        if [x for x in slicer.running() if self.tmp not in x.app]:
-            self.skipTest('a real slicer is running; --quit is not run against it')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(r.stdout.strip(), 'running: none')
         self.assertEqual(self.quits(), [])
 
     def quit_case(self, app, kill):
-        if [x for x in slicer.running() if self.tmp not in x.app]:
+        if self.real_slicer_open:
             self.skipTest('a real slicer is running; --quit is not run against it')
-        p = self.start(app)
+        apps = app if isinstance(app, list) else [app]
+        procs = [self.start(a) for a in apps]
         if kill:
             with open(os.path.join(self.log, 'quits.pid'), 'w') as f:
-                f.write(str(p.pid))
+                f.write(' '.join(str(p.pid) for p in procs))
+        p = procs if isinstance(app, list) else procs[0]
         bins = self.fake_bins(osascript=FAKE_OSASCRIPT)
         return p, self.cli('--quit', path_first=bins)
 
@@ -538,6 +578,18 @@ class S(SlicerCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn('no bundle id', r.stdout)
         self.assertEqual(self.quits(), [])
+
+    def test_S30_two_slicers_both_quit(self):
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3', 'com.orcaslicer.OrcaSlicer')
+        bambu = fake_app(os.path.join(self.tmp, 'other'), 'BambuStudio', '02.09.02.62', 'com.bambulab.bambu-studio')
+        (p, q), r = self.quit_case([orca, bambu], kill=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        quits = [l for l in self.quits() if l.startswith('quit app id')]
+        self.assertEqual(sorted(quits), ['quit app id "com.bambulab.bambu-studio"', 'quit app id "com.orcaslicer.OrcaSlicer"'])
+        quit = self.lines(r, 'quit')
+        self.assertEqual(len(quit), 1, r.stdout)
+        self.assertEqual(sorted(quit[0].split(', ')), ['Bambu Studio (pid %d)' % q.pid, 'OrcaSlicer (pid %d)' % p.pid])
+        self.assertTrue(r.stdout.strip().endswith('running: none'), r.stdout)
 
     def test_S29_quit_when_it_cant_tell(self):
         bins = self.fake_bins(osascript=FAKE_OSASCRIPT, ps=FAILING_PS, pgrep=FAILING_PGREP)

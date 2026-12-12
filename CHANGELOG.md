@@ -11,7 +11,8 @@ the git history.
   the agent tells you so. The agent finds the slicers on your Mac and, if it finds more than one,
   asks you which to use.
 - **One place for your choices:** the program you design in and your slicer are kept in one file
-  in the kit's data folder. A choice saved by an older kit still counts. Uninstalling removes it.
+  in the kit's data folder. A choice saved by an older kit still counts, and is kept. Uninstalling
+  removes the new file.
 - **Safer changes to a print project:** the agent won't change a project while any slicer is
   open, and when it can't tell whether one is open, it asks you first instead of going ahead.
 

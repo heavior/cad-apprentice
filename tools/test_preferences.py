@@ -69,6 +69,35 @@ class Preferences(unittest.TestCase):
             preferences.put('slicer', '/Applications/OrcaSlicer.app')
         self.assertEqual(self.text(), '{"cad": "fusion",')
 
+    def test_not_utf8_reads_as_empty_and_a_bom_reads(self):
+        os.makedirs(self.data, exist_ok=True)
+        with open(preferences.FILE, 'wb') as f:
+            f.write(b'\xff\xfe{"cad": "fusion"}')
+        values, problem = preferences.load()
+        self.assertEqual(values, {})
+        self.assertIn('not UTF-8', problem)
+        with self.assertRaises(preferences.Broken):
+            preferences.put('slicer', '/Applications/OrcaSlicer.app')
+        with open(preferences.FILE, 'wb') as f:
+            f.write(b'\xef\xbb\xbf{"cad": "fusion"}')
+        self.assertEqual(preferences.load(), ({'cad': 'fusion'}, None))
+
+    def test_a_file_that_cant_be_read(self):
+        self.write('{"cad": "fusion"}')
+        os.chmod(preferences.FILE, 0)
+        try:
+            values, problem = preferences.load()
+            self.assertEqual(values, {})
+            self.assertIn("can't read", problem)
+            # A read the sandbox refuses is no broken file: the person gets the command to run.
+            out = io.StringIO()
+            with redirect_stdout(out), self.assertRaises(SystemExit):
+                preferences.save_or_explain('slicer', '/Applications/OrcaSlicer.app', ['python3', 'x.py'])
+            self.assertIn('run this in Terminal', out.getvalue())
+        finally:
+            os.chmod(preferences.FILE, 0o644)
+        self.assertEqual(self.text(), '{"cad": "fusion"}')
+
     def test_a_folder_that_cant_be_written(self):
         self.write('{"cad": "fusion"}')
         os.chmod(self.data, 0o555)

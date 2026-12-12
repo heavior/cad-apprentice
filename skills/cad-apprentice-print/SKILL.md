@@ -22,8 +22,8 @@ the kit folder and follow them. In short:
 - **Which slicer:** `python3 <kit>/3dprinting/slicer.py` lists the slicers on the Mac and the saved
   pick; the rules' "Which slicer" section says when to ask.
 - **Do it all from the shell.** Open the `.3mf` once at the end with
-  `python3 <kit>/3dprinting/slicer.py --open <file>`, so the person can look. They send it to the
-  printer themselves.
+  `python3 <kit>/3dprinting/slicer.py --open <file>`, so the person can look (without the kit's
+  scripts: `open -a "<slicer app>" <file>`). They send it to the printer themselves.
 
 The 3MF tools are listed in `fusion/tools/README.md` § 3MF tools.
 

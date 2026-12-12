@@ -21,23 +21,33 @@ class Broken(Exception):
     """The file is there but can't be read as a JSON object."""
 
 
-def load():
-    """(values, problem): the saved values, and why the file was not read, or None.
-    A missing file is no problem: nothing is saved yet."""
+def read():
+    """The saved values. Raises Broken when the file isn't a JSON object in UTF-8, or OSError when it
+    can't be read, as under a sandbox. A missing file is nothing saved yet."""
     try:
-        with open(FILE, encoding='utf-8') as f:
+        with open(FILE, encoding='utf-8-sig') as f:  # -sig: a file saved with a BOM still reads
             text = f.read()
     except FileNotFoundError:
-        return {}, None
-    except OSError as e:
-        return {}, "can't read %s (%s)" % (FILE, e.strerror or e)
+        return {}
+    except UnicodeDecodeError:
+        raise Broken('%s is not UTF-8 text; fix or delete it' % FILE)
     try:
         values = json.loads(text)
     except ValueError as e:
-        return {}, '%s is not valid JSON (%s); fix or delete it' % (FILE, e)
+        raise Broken('%s is not valid JSON (%s); fix or delete it' % (FILE, e))
     if not isinstance(values, dict):
-        return {}, '%s holds no JSON object; fix or delete it' % FILE
-    return values, None
+        raise Broken('%s holds no JSON object; fix or delete it' % FILE)
+    return values
+
+
+def load():
+    """(values, problem): the saved values, and why the file was not read, or None."""
+    try:
+        return read(), None
+    except Broken as e:
+        return {}, str(e)
+    except OSError as e:
+        return {}, "can't read %s (%s)" % (FILE, e.strerror or e)
 
 
 def get(key):
@@ -46,11 +56,9 @@ def get(key):
 
 
 def put(key, value):
-    """Save one value and keep the rest. Raises Broken when the file can't be read (it is left as it
-    is), or OSError when it can't be written, as under a sandbox."""
-    values, problem = load()
-    if problem:
-        raise Broken(problem)
+    """Save one value and keep the rest. Raises Broken when the file isn't a JSON object (it is left
+    as it is), or OSError when it can't be read or written, as under a sandbox."""
+    values = read()
     values[key] = value
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
     tmp = FILE + '.tmp'

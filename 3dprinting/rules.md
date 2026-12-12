@@ -29,12 +29,15 @@ Older ones don't open it.
   `python3 <kit>/3dprinting/slicer.py --use <app path>`.
 - **Several:** ask once which one, then save it the same way.
 - **Only a shapes-only one:** say what's lost (plates, a filament per part, the settings) and ask.
+- **Only a likely or unknown one:** say it's not tried with the kit and ask before opening it.
 - **None:** build the `.3mf` anyway, say where it is, and name Bambu Studio and OrcaSlicer (both
   free).
 - **The save fails** (`not saved:`, as under a sandbox): use the pick for the rest of the session
   with `--app <app path>` on each open. Write it nowhere else. If the person chose among several,
   give them once, in one line, the command the script printed, to run in Terminal or approve
-  outside the sandbox. With one compatible slicer, say nothing: next time it's picked again.
+  outside the sandbox. With one compatible slicer, say nothing: next time it's picked again. A
+  pick that is neither saved nor a slicer the script knows is invisible to its running check: ask
+  the person to quit it before a `.3mf` edit.
 - **It can't tell what's running** (the process list can't be read, as under a sandbox): the
   scripts that change a `.3mf` refuse. Ask the person to approve the command outside the sandbox.
 - **Without the kit's scripts,** ask the person which slicer they use.
@@ -227,7 +230,8 @@ project.
   screenshots of the slicer or click in it to check; read the files inside the zip instead.
 - BAMBU-16. **When the slicer is in the way, ask, then quit it yourself.** That covers a `.3mf`
   edit, which needs it quit, and the slicer sitting on top of the CAD tool during a build.
-  `python3 <kit>/3dprinting/slicer.py` lists what's running. Ask in one line, and on a yes run
+  `python3 <kit>/3dprinting/slicer.py` lists what's running. Ask in one line that names every
+  running slicer, since the quit closes them all, and on a yes run
   `python3 <kit>/3dprinting/slicer.py --quit`: it quits each running slicer by its app id, with a
   10-second timeout (without one, a quit hangs for 2 minutes), and checks again. Don't ask the
   person to quit it. PrusaSlicer shows an "only geometry was loaded" box on a kit file, so its quit
@@ -235,7 +239,7 @@ project.
   `osascript -e 'with timeout of 10 seconds' -e 'quit app "<slicer app>"' -e 'end timeout'`.
 - BAMBU-17. **If Bambu Studio is set to save on its own,** don't ask whether to save; ask only to
   quit it. Other slicers: ask the person to save first. After the quit, check that it's gone
-  (`slicer.py --quit` does). If it's still running, something is waiting on the person: look with a
+  (`slicer.py --quit` does; without the kit's scripts, look at the running apps). If it's still running, something is waiting on the person: look with a
   screenshot and tell them what's on screen. Don't click it. Once, Bambu Studio's save prompt could
   not be clicked anyway: the prompt is a separate process, and the screen tool refuses clicks on it with a Bambu Studio grant ("belongs to a different process").
   System Events lists no windows or buttons for Bambu Studio either. A timed-out quit doesn't always

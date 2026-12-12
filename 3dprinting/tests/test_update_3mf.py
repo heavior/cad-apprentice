@@ -611,8 +611,11 @@ class U(Case):
         stls = stl_files(d, {'alpha': box(30, 20, 20)})
         proc = subprocess.Popen([fake, '300'], executable='/bin/sleep')
         try:
-            time.sleep(0.5)
-            self.assertTrue(slicer_running(), 'the stand-in does not show as Bambu Studio')
+            mine = lambda: [l for l in slicer_running() if l.startswith('Bambu Studio (pid %d) ' % proc.pid)]
+            end = time.time() + 5
+            while time.time() < end and not mine():
+                time.sleep(0.1)
+            self.assertTrue(mine(), 'the stand-in does not show as Bambu Studio: %s' % slicer_running())
             p = os.path.join(d, 'u11.3mf')
             shutil.copyfile(self.tuned, p)
             r = update(p, stls)
@@ -623,6 +626,7 @@ class U(Case):
             proc.wait()
         self.assertNotEqual(r.returncode, 0, 'the update ran while Bambu Studio was running')
         self.assertIn('save and quit', r.stdout + r.stderr)
+        self.assertIn('Bambu Studio (pid %d)' % proc.pid, r.stdout + r.stderr)
         self.assertEqual(sha1(p), sha1(self.tuned), 'the file changed')
         self.assertEqual(slicer_running(), [], 'the stand-in is still running')
         self.note('stand-in running: refused with "%s"; file untouched' % (r.stdout + r.stderr).strip().splitlines()[-1][:110])

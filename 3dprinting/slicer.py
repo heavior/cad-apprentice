@@ -71,6 +71,10 @@ def version_tuple(v):
     return tuple(int(x) for x in m.group(1).split('.')) if m else None
 
 
+def pad(t, n):
+    return tuple(t) + (0,) * (n - len(t))
+
+
 def info(path):
     """An app's Info.plist as a dict; empty when it has none or it can't be read."""
     try:
@@ -97,7 +101,8 @@ def describe(path):
     name, rule = known
     if isinstance(rule, tuple):
         v = version_tuple(version)
-        rule = UNKNOWN + ' (version unknown)' if v is None else SHAPES if v >= rule else OLD
+        n = max(len(v or ()), len(rule))  # 5.11 is 5.11.0
+        rule = UNKNOWN + ' (version unknown)' if v is None else SHAPES if pad(v, n) >= pad(rule, n) else OLD
     return Slicer(path, name, version, bundle_id, rule)
 
 
@@ -147,18 +152,25 @@ def ps_lines():
     why = []
     try:
         r = subprocess.run(['ps', '-axwwo', 'pid=,comm='], capture_output=True, text=True, timeout=30)
-        if r.returncode == 0 and r.stdout.strip():
-            return [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
-        why.append('ps: %s' % ((r.stderr.strip().splitlines() or ['printed nothing'])[-1]))
+        lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
+        # A list that can see every process has launchd, pid 1. One that only sees some (a
+        # sandbox may hide the others) could miss a slicer, so it doesn't count.
+        if r.returncode == 0 and any(pid == '1' for pid, _ in lines):
+            return lines
+        why.append('ps: %s' % ((r.stderr.strip().splitlines() if r.returncode else [])
+                               or ['printed no launchd (pid 1), so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('ps: %s' % e)
-    # pgrep reads the list another way, and runs where ps (setuid) is refused. It prints whole
-    # command lines, so it is only the fallback.
+    # pgrep reads the list another way; it prints whole command lines, so it is only the fallback.
+    # Under Claude Code's sandbox both are refused (checked 2026-12-12). A logged-in Mac always
+    # runs some app (Finder, the Dock), so finding none means it can't see them.
     try:
         r = subprocess.run(['pgrep', '-lif', r'\.app/Contents/MacOS/'], capture_output=True, text=True, timeout=30)
-        if r.returncode == 0 or (r.returncode == 1 and not r.stderr.strip()):
-            return [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
-        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1]))
+        lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
+        if r.returncode == 0 and lines:
+            return lines
+        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() if r.returncode > 1 else [])
+                                  or ['found no app at all, so it may not see them'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('pgrep: %s' % e)
     raise CannotCheck('; '.join(why))
@@ -191,20 +203,26 @@ def command(*args):
 def resolve(word, found):
     """The app path for --use or --app: a path, or a name from the list. Exits with a message when
     there is no such app, or when the name fits more than one."""
-    if '/' in word or word.lower().endswith('.app'):
-        p = os.path.abspath(os.path.expanduser(word)).rstrip('/')
-        if not os.path.exists(p) or (MAC and not os.path.isdir(p)):
-            sys.exit('no app at %s' % p)
-        return p
-    hits = [s for s in found if key(word) in (key(s.name), key(os.path.basename(s.path)[:-4]))]
-    if len(hits) == 1:
-        return hits[0].path
-    if hits:
-        for s in hits:
-            print('found: ' + line(s))
-        print('several apps are called %s: give the path of the one to use' % word)
-        sys.exit(2)
-    sys.exit('no slicer called %s found%s; give its path instead' % (word, ' in ' + ' or '.join(APP_DIRS) if MAC else ''))
+    if '/' not in word:
+        name = word[:-4] if word.lower().endswith('.app') else word
+        hits = [s for s in found if key(name) in (key(s.name), key(os.path.basename(s.path)[:-4]))]
+        if len(hits) == 1:
+            return hits[0].path
+        if hits:
+            for s in hits:
+                print('found: ' + line(s))
+            print('several apps are called %s: give the path of the one to use' % word)
+            sys.exit(2)
+        if not os.path.exists(word):
+            sys.exit('no slicer called %s found%s; give its path instead'
+                     % (word, ' in ' + ' or '.join(APP_DIRS) if MAC else ''))
+    p = os.path.abspath(os.path.expanduser(word)).rstrip('/')
+    if not os.path.exists(p):
+        sys.exit('no app at %s' % p)
+    # Only an app: the pick is what --quit quits and what stops the 3MF updates.
+    if MAC and not (os.path.isdir(p) and p.lower().endswith('.app')):
+        sys.exit('%s is not an app (a folder ending in .app)' % p)
+    return p
 
 
 def check_running(extra=()):

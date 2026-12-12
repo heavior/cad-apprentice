@@ -36,8 +36,9 @@ Apart from the design rules server below and the viewer's requests to jsDelivr, 
 - **Autodesk Fusion** saves each version of your design to your Autodesk cloud, as it does for any
   design you save. Autodesk's privacy policy applies.
 - **Your slicer** (Bambu Studio, OrcaSlicer or another) has its own account and its own privacy
-  policy. The kit only opens the print project in it, and quits it on your yes; it sends the slicer
-  nothing else and reads nothing back from it.
+  policy. The kit only opens the print project in it, and quits it on your yes. From the slicer's
+  app folder it reads only its version and app id, and the names of its filament settings; it
+  sends the slicer nothing else.
 - **The viewer** stays on your computer. Its server listens on your computer only, and the page
   and the three.js library it uses come from that server, apart from the two files from jsDelivr below. The page also asks the 3Dconnexion
   driver on your own computer for the 3D mouse, every few seconds.
