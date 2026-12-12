@@ -76,14 +76,18 @@ release. Nobody tags or publishes by hand.
 **Between releases, every change logs itself.** A change that reaches `main` adds its line under
 `## Unreleased` in CHANGELOG.md, and updates README.md, in the same pull request or merge.
 
-**How to write a CHANGELOG line.** The reader uses the kit and has never opened its files.
+**How to write a CHANGELOG line.** The reader uses the kit, has never opened its files, and
+doesn't know what the change was about. Each line has to make sense to them on its own.
 
 - **One line for each thing the person notices.** Several commits on one feature make one line.
   Leave out tests, refactors, typo fixes and docs that only follow the code.
-- **Start with a few bold words** that name the thing the way the person would name it: "**Save
-  rebuilds the parts.**", not "**customize.py rebuild thread.**"
-- **Then one or two short sentences on the effect:** what they can do now, or what no longer goes
-  wrong. Not how it works inside.
+- **Start with what the person gets, from their side,** in a few bold words: "**Your parts are
+  ready as soon as you save new sizes in the viewer.**" Not "**Save rebuilds the parts.**" (which
+  Save? rebuilds how?), and never "**customize.py rebuild thread.**"
+- **Name everything so a newcomer can find it:** "Save in the viewer's Customize panel", not
+  "Save"; "your agent", not "the watcher".
+- **Then one or two short sentences** on what they can do now, or what no longer goes wrong. Not
+  how it works inside.
 - **Keep out the kit's insides:** file names, functions, flags, settings keys, folder names,
   ticket and TODO numbers. A command the person types may stay, in code.
 - **A new or changed rule** puts its ID in parentheses at the end: "(PRINT-18)".
@@ -94,8 +98,9 @@ release. Nobody tags or publishes by hand.
 
 | Not this | This |
 |---|---|
-| `serve.py --watch` streams notes/ events to the agent | **Your agent hears the viewer.** Notes, saves and rebuilds reach the agent the moment they happen. |
-| Fixed `scad_run` race on `out/running` | **Fixes:** two renders of one design no longer run at once. |
+| `serve.py --watch` streams notes/ events to the agent | **Your agent sees your notes right away.** A note you take in the viewer reaches your agent the moment you save it; you don't have to tell it to look. |
+| Save rebuilds the parts | **Your parts are ready as soon as you save new sizes in the viewer.** After Save in the Customize panel, the viewer builds the parts again; you don't wait for your agent. |
+| Fixed `scad_run` race on `out/running` | **Fixes:** two builds of the same OpenSCAD design started at once no longer spoil each other's files. |
 
 **How to update README.md.** The README is the kit's front page; after each change it says what
 the kit can do now.
