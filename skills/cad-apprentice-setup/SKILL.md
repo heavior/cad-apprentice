@@ -52,5 +52,8 @@ Nothing is installed inside OpenSCAD, so there is no add-in and nothing to ask f
 2. **If something is missing,** tell the person what and how to get it, as `openscad/README.md`
    § What you need says: an OpenSCAD build with the Manifold backend and Pillow, plus BOSL2 in a
    library folder when a design includes it. Installing is the person's call: ask before you install anything.
+   When you install OpenSCAD or BOSL2, take the tested versions that README names (OpenSCAD
+   2026.10.11 checked against its checksum, BOSL2 tag v2.0.791). A newer one the person already
+   has, or updates to later, is fine: don't replace it.
 3. **Check it renders:** copy `<kit>/openscad/template/design.scad` into a scratch folder and run
    `python3 <kit>/openscad/tools/scad_run.py design.scad`. Its log ends in `DONE`.

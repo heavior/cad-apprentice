@@ -153,8 +153,13 @@ def pillow_install(prefix=None, stdlib=None):
 
 
 def untested(found, tested):
-    # A note to print after a version the kit wasn't tested with; empty for the tested one.
-    return '' if found == tested else ' (the kit was tested with %s; see openscad/README.md)' % tested
+    # A note to print after a version older than the tested one. The tested version and newer ones
+    # print plain: the kit installs the tested version, and updating later is fine.
+    import re
+    nums = lambda s: tuple(int(n) for n in re.findall(r'\d+', s or ''))
+    if not nums(found) or nums(found) >= nums(tested):
+        return ''
+    return ' (older than %s, the version the kit was tested with; see openscad/README.md)' % tested
 
 
 def version():

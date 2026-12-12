@@ -275,13 +275,17 @@ class Values(unittest.TestCase):
 
 
 class TestedVersions(unittest.TestCase):
-    def test_note_only_for_another_version(self):
-        # scad.py names the tested version when the one found differs, so a person on another
-        # snapshot knows where to look; the tested one prints plain.
+    def test_note_only_for_an_older_version(self):
+        # The tested version and newer ones print plain (updating is fine); an older one names
+        # the tested version so the person knows where to look.
         self.assertEqual(scad.untested(scad.TESTED_OPENSCAD, scad.TESTED_OPENSCAD), '')
-        note = scad.untested('2027.01.01', scad.TESTED_OPENSCAD)
-        self.assertIn('tested with ' + scad.TESTED_OPENSCAD, note)
+        self.assertEqual(scad.untested('2027.01.01', scad.TESTED_OPENSCAD), '')
+        self.assertEqual(scad.untested('2.0.800', scad.TESTED_BOSL2), '')
+        self.assertEqual(scad.untested('unknown', scad.TESTED_OPENSCAD), '')
+        note = scad.untested('2025.06.01', scad.TESTED_OPENSCAD)
+        self.assertIn('older than ' + scad.TESTED_OPENSCAD, note)
         self.assertIn('openscad/README.md', note)
+        self.assertIn('older than', scad.untested('2.0.700', scad.TESTED_BOSL2))
 
     def test_pillow_install_fits_the_python(self):
         import tempfile
