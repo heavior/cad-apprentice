@@ -208,7 +208,7 @@ function merge(meshes, fileColors) {
     f0 += bf.length + 1;
   });
   const main = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0].split(',').map(Number) ?? GREY;
-  return { position, normal: meshes.every((m) => m.attributes.normal) ? normal : null, color, index, edges: edges(position, index, face), main };
+  return { position, normal: meshes.every((m) => m.attributes.normal) ? normal : null, color, index, edges: edges(position, index, face), main, face };
 }
 
 function edges(position, index, face) {

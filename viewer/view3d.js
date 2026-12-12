@@ -94,7 +94,7 @@ export class View3D {
   hitNdc(ndc, camera = this.camera, solids = this.solids()) {
     this.raycaster.setFromCamera(ndc, camera);
     const h = this.raycaster.intersectObjects(solids, false)[0];
-    return h ? { point: h.point, leaf: h.object.parent.userData.leaf } : null;
+    return h ? { point: h.point, leaf: h.object.parent.userData.leaf, tri: h.faceIndex } : null;
   }
 
   // Which shown part is seen at each pixel of a w × h picture of the view: one draw with each part in

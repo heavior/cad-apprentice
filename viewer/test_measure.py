@@ -147,5 +147,131 @@ class CoreTest(Base):
         self.assertTrue(any(abs(r - 2.5) < 1e-4 for r in three), three)
 
 
+# ---------------------------------------------------------------------------------------------
+# The viewer's own parts, and the tool in the page.
+
+# A selection's rows as the panel shows them: { key: [numbers…], text }.
+PANEL = r'''(i) => {
+  const s = document.querySelector(['#m-sel1', '#m-sel2', '#m-results'][i]);
+  if (s.hidden || !s.children.length) return null;
+  const rows = {};
+  for (const r of s.querySelectorAll('.m-row')) { const b = r.querySelector('.m-val'); rows[r.dataset.key] = { value: b.dataset.value.split(',').map(Number), text: b.textContent }; }
+  return { title: s.querySelector('.m-title')?.textContent ?? '', rows };
+}'''
+
+# The 2D layer's alpha at a page spot, and whether it has anything painted at all.
+LAYER = r'''([x, y]) => {
+  const c = document.querySelector('#measure-layer'), r = c.getBoundingClientRect(), g = c.getContext('2d');
+  return g.getImageData(Math.round((x - r.left) * c.width / r.width), Math.round((y - r.top) * c.height / r.height), 1, 1).data[3];
+}'''
+LAYER_EMPTY = r'''() => {
+  const c = document.querySelector('#measure-layer'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return false;
+  return true;
+}'''
+FRAMES = '() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))'
+
+
+class Tool(Base):
+    """Helpers: where to click, the tool's state and its panel."""
+
+    def screen(self, p, part=None):
+        """Page px of a point: in the view's coordinates, or in a part's own (moved by its matrix)."""
+        if part:
+            return self.ev('''([p, path]) => { const l = viewer.parts.leaves.get(path); const v = new T.V(...p).applyMatrix4(l.obj.matrix);
+              return T.screen(v.toArray()); }''', [p, part])
+        return self.ev('(p) => T.screen(p)', p)
+
+    def near(self, a, b, part=None):
+        """3 px from point a toward point b on screen: on the face, inside the 8 px and 6 px of a
+        corner and an edge."""
+        (ax, ay), (bx, by) = self.screen(a, part), self.screen(b, part)
+        d = math.hypot(bx - ax, by - ay)
+        self.assertGreater(d, 20, 'the face is seen nearly edge-on')
+        return ax + 3 * (bx - ax) / d, ay + 3 * (by - ay) / d
+
+    def on(self):
+        if not self.ev('() => viewer.measure.on'):
+            self.page.click('#t-measure')
+        self.assertTrue(self.ev('() => viewer.measure.on'))
+
+    def click(self, spot, part=None, **kw):
+        """Clicks a page spot, after checking which part is under it."""
+        if part:
+            self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', list(spot)), part, 'the part under the pointer')
+        self.page.mouse.click(*spot, **kw)
+
+    def pick(self, p, part=None, toward=None, own=None):
+        """Picks a face at the point p, or (with toward) the corner or the edge at p. own: p and toward
+        are the part's own points; part is then the part's path."""
+        before = len(self.picks())
+        spot = self.near(p, toward, own and part) if toward else self.screen(p, own and part)
+        self.click(spot, part)
+        self.assertEqual(len(self.picks()), min(before + 1, 2), 'a pick at %s' % (p,))
+
+    def picks(self):
+        return self.ev('() => viewer.measure.state().picks')
+
+    def mstate(self):
+        return self.ev('() => viewer.measure.state()')
+
+    def panel(self, i):
+        return self.ev(PANEL, i)
+
+    def value(self, i, key):
+        rows = self.panel(i)['rows']
+        self.assertIn(key, rows, 'the row %s of %s' % (key, ['Selection 1', 'Selection 2', 'Results'][i]))
+        v = rows[key]['value']
+        return v if len(v) > 1 else v[0]
+
+    def no_approx(self, i):
+        for k, r in self.panel(i)['rows'].items():
+            self.assertNotIn('≈', r['text'], 'row %s' % k)
+
+    def frames(self):
+        self.ev(FRAMES)
+
+
+class FacesTest(Tool):
+    """Faces, edges and corners of the sample's STL parts."""
+
+    def test_5_the_sample_parts(self):
+        self.open()
+        r = self.ev('''(names) => names.map((n) => { const m = viewer.measure.model(T.leaf(n));
+          return { faces: m.faces.map((f) => [f.kind, f.radius ?? null]), edges: m.edges.map((e) => e.kind), corners: m.corners.length }; })''', [PLATE, POST])
+        plate, post = r
+        self.assertEqual((len(plate['faces']), len(plate['edges']), plate['corners']), (6, 12, 8))
+        self.assertEqual(sorted(k for k, _ in post['faces']), ['cylinder', 'plane', 'plane'])
+        self.assertNear([rad for k, rad in post['faces'] if k == 'cylinder'], [8], 1e-6)
+        self.assertEqual((post['edges'], post['corners']), (['circle', 'circle'], 0))
+
+
+class StepFacesTest(Tool):
+    """The faces of a STEP part come from the file (the worker's face numbers)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        step_view(cls.shared.dir)
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+        self.until('() => viewer.parts.leaves.get("Board / PCB")?.obj && viewer.parts.leaves.get("Arm / Bar")?.obj')
+
+    def test_6_the_board(self):
+        m = self.ev('''() => { const m = viewer.measure.model(viewer.parts.leaves.get('Board / PCB'));
+          return [m.faces.length, m.edges.length, m.corners.length]; }''')
+        self.assertEqual(m, [6, 12, 8])
+        x, y = self.screen([-15, -10, 7.6])
+        h = self.ev('''([x, y]) => { const r = viewer.view.canvas.getBoundingClientRect(), h = viewer.view.hit(x - r.left, y - r.top);
+          const m = viewer.measure.model(h.leaf), f = m.faces[m.faceOf[h.tri]];
+          return { path: h.leaf.path, tri: h.tri, kind: f.kind, normal: f.normal }; }''', [x, y])
+        self.assertEqual(h['path'], 'Board / PCB')
+        self.assertIsInstance(h['tri'], int)
+        self.assertEqual(h['kind'], 'plane')
+        self.assertNear(h['normal'], [0, 0, 1], 1e-6)
+
+
 if __name__ == '__main__':
     unittest.main()
