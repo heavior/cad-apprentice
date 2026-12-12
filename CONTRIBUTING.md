@@ -75,8 +75,9 @@ release. Nobody tags or publishes by hand.
 
 **Between releases, every change logs itself.** A change that reaches `main` adds its line under
 `## Unreleased` in CHANGELOG.md, in the same pull request or merge. Write it for the person using the
-kit: what they can do now, or what no longer goes wrong. Start it with a few bold words, and name the
-rule IDs it adds or changes. Leave out tests-only changes, refactors and typo fixes. Several commits
+kit, in plain words: what they can do now, or what no longer goes wrong. Start it with a few bold
+words. Keep out file names, flags, settings keys and ticket numbers; the person should understand it
+without knowing the kit's insides. A new or changed rule puts its ID in parentheses at the end. Leave out tests-only changes, refactors and typo fixes. Several commits
 on one feature make one line.
 
 **The version number.** `0.MINOR.PATCH` until 1.0.
