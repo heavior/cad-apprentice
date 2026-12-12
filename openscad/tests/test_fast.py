@@ -560,6 +560,34 @@ class Pictures(Folder):
                 pictures.plan(shots)
             self.assertIn(word, str(e.exception))
 
+    def test_project_doc_draws_in_batches(self):
+        # A whole range of a big design is gigabytes of STLs: one page can't load it all at once.
+        from unittest import mock
+        doc = os.path.join(self.dir, 'stl', 'doc')
+        todo = []
+        for g in 'abc':
+            os.makedirs(os.path.join(doc, g))
+            stl = os.path.join(doc, g, 'p.stl')
+            with open(stl, 'wb') as f:
+                f.write(b'x' * 600)
+            ok = mock.Mock(ok=True)
+            todo.append((g, [{'part': 'p', 'color': None, 'stl': stl, 'result': ok}], os.path.join(self.dir, g + '.png')))
+        loads = []
+        def take(work, outdir, shots, timeout):
+            loads.append([p['name'] for p in read_json(os.path.join(work, 'view.json'))['parts']])
+            os.makedirs(outdir, exist_ok=True)
+            made = []
+            for s in shots:
+                Path(outdir, s['name'] + '.png').write_bytes(b'png')
+                made.append((os.path.join(outdir, s['name'] + '.png'), None))
+            return made, None
+        with mock.patch.object(project_doc, 'BATCH_BYTES', 1000), mock.patch.object(pictures, 'take', take):
+            done, why = project_doc.draw(self.dir, todo, 'iso', 60)
+        self.assertIsNone(why)
+        self.assertEqual(loads, [['a'], ['b'], ['c']])
+        self.assertEqual(done, {os.path.join(self.dir, g + '.png'): None for g in 'abc'})
+        self.assertTrue(all(os.path.exists(os.path.join(self.dir, g + '.png')) for g in 'abc'))
+
     def test_no_playwright_and_no_uv(self):
         # A round must go on without a browser: take() says why instead of failing.
         from unittest import mock

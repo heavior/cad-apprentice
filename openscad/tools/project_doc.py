@@ -159,30 +159,43 @@ def part_pictures(path, project, lay, view_name, jobs, timeout, todo):
     return out
 
 
+BATCH_BYTES = 200 * 2 ** 20  # STL bytes per page load: a whole range of a big design is gigabytes
+
+
 def draw(project, todo, view_name, timeout):
-    """Takes the pictures on todo, [(group, view, png)], in one go in the viewer: stl/doc/view.json holds
-    each group's STLs, and each picture shows its group alone. Returns {png: error or None} and why none
+    """Takes the pictures on todo, [(group, view, png)], in the viewer: stl/doc/view.json holds a batch of
+    groups' STLs, and each picture shows its group alone. Returns {png: error or None} and why none
     could be taken (None when they could)."""
     work = os.path.join(project, 'stl', 'doc')
     good = [(g, [t for t in v if t['result'].ok and os.path.exists(t['stl'])], png) for g, v, png in todo]
     good = [x for x in good if x[1]]
-    if not good:
-        return {png: 'nothing to draw' for g, v, png in todo}, None
-    parts = [{'name': g, 'children': [scad_parts.view_item(t['part'] + (' ' + t['color'] if t['color'] else ''), t, work)
-                                      for t in v]} for g, v, png in good]
-    with open(os.path.join(work, 'view.json'), 'w', encoding='utf8') as f:
-        json.dump({'title': 'project_doc pictures', 'parts': parts}, f, indent=1, ensure_ascii=False)
-    shots = os.path.join(work, 'shots')
-    made, why = pictures.take(work, shots, [{'name': 'shot%d' % i, 'view': view_name, 'show': [g]}
-                                            for i, (g, v, png) in enumerate(good)], timeout=max(600, timeout or 0))
     done = {png: 'nothing to draw' for g, v, png in todo}
-    for (g, v, png), (made_png, err) in zip(good, made):
-        done[png] = err
-        if not err:
-            os.makedirs(os.path.dirname(png), exist_ok=True)
-            os.replace(made_png, png)
+    batches, size = [], BATCH_BYTES
+    for x in good:
+        n = sum(os.path.getsize(t['stl']) for t in x[1])
+        if size + n > BATCH_BYTES:
+            batches.append([])
+            size = 0
+        batches[-1].append(x)
+        size += n
+    shots = os.path.join(work, 'shots')
+    for batch in batches:
+        parts = [{'name': g, 'children': [scad_parts.view_item(t['part'] + (' ' + t['color'] if t['color'] else ''),
+                                                               t, work) for t in v]} for g, v, png in batch]
+        with open(os.path.join(work, 'view.json'), 'w', encoding='utf8') as f:
+            json.dump({'title': 'project_doc pictures', 'parts': parts}, f, indent=1, ensure_ascii=False)
+        made, why = pictures.take(work, shots, [{'name': 'shot%d' % i, 'view': view_name, 'show': [g]}
+                                                for i, (g, v, png) in enumerate(batch)], timeout=max(600, timeout or 0))
+        if why:
+            shutil.rmtree(shots, ignore_errors=True)
+            return done, why
+        for (g, v, png), (made_png, err) in zip(batch, made):
+            done[png] = err
+            if not err:
+                os.makedirs(os.path.dirname(png), exist_ok=True)
+                os.replace(made_png, png)
     shutil.rmtree(shots, ignore_errors=True)
-    return done, why
+    return done, None
 
 
 def load(path):
