@@ -14,6 +14,9 @@ the git history.
 - **Measure:** click faces, edges or corners of the model in the viewer to see their sizes, and the
   distance or angle between two of them, as in Fusion. A note you draw keeps the picks, so your
   agent gets the numbers.
+- **OpenSCAD pictures from the viewer:** the pictures of each round are taken in the 3D viewer, not
+  OpenSCAD's renderer, so they look like what you see in the viewer. They need uv, which fetches
+  playwright and a headless Chromium on your yes. The Golden Gate demo has a new gallery of views.
 
 ## 0.6.1 2026-12-12
 
