@@ -3,7 +3,7 @@
 How to shape a part so it prints well: the edges on the build plate, overhangs and supports, the
 print problems the agent fixes on its own, strength, fits, joining parts, and small details. Read
 this file only when the part will be 3D printed (rule DESIGN-18). Every rule in [design.md](design.md) still holds. Getting a finished design into a slicer
-project is a separate step: [3dprinting/rules.md](../3dprinting/rules.md) for Bambu Studio. Each
+project is a separate step: [3dprinting/rules.md](../3dprinting/rules.md), for the slicer. Each
 rule's ID is PRINT and a number. The index, the rules that win and the map of rule IDs are in
 [rules.md](../rules.md).
 

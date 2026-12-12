@@ -11,7 +11,7 @@ MODE:
   night                a round, then all three stages and 200 random sets, the random stage held to
                        15 minutes (after random sets that failed, the same seed again until it passes)
   stl                  the parts and colors to STL with their checks, no pictures, and the
-                       command that builds the Bambu Studio file
+                       command that builds the .3mf print project
   changed              what changed in the .scad since the last round that passed (a diff)
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
@@ -372,7 +372,7 @@ def main():
         keep(out, path)
     record(out, path, mode, defines, done, test, trials, failed, time.time() - t0, stopped)
     if mode == 'stl' and not failed:
-        log('to build the Bambu Studio file: %s' % print_cmd)
+        log('to build the .3mf print project: %s' % print_cmd)
     if scad.CRASHES:
         log('OpenSCAD crashed %d time%s and passed on a retry (a crash of OpenSCAD itself, not the design; '
             'say so in the report, rule SCAD-11): %s' % (len(scad.CRASHES), '' if len(scad.CRASHES) == 1 else 's',

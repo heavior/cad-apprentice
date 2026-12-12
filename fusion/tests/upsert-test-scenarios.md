@@ -364,9 +364,9 @@ The person does these before bed. The session checks each one it can and says wh
 - **Power plugged in, lid open.** The session runs `caffeinate` (or the app's keep-awake) for the
   night.
 - **Fusion up to date and signed in,** so a restart doesn't stop on an update or sign-in screen.
-- **Bambu Studio quit.** `update_3mf.py` refuses to run while any Bambu Studio is running
+- **Every slicer quit.** `update_3mf.py` refuses to run while any slicer is running
   ([3MF plan](../../3dprinting/3mf-test-scenarios.md) § 1).
-- **No scheduled task opens Fusion or Bambu Studio before 7:00.** The session checks the scheduled
+- **No scheduled task opens Fusion or a slicer before 7:00.** The session checks the scheduled
   task list.
 - **The runner add-in on** with "Run on Startup" (step 1 of § 4).
 - **How the session starts.** As a chat session the person starts, not a scheduled task: a

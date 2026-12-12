@@ -35,6 +35,9 @@ Apart from the design rules server below and the viewer's requests to jsDelivr, 
   pictures of your design to its own model provider. That provider's privacy policy applies.
 - **Autodesk Fusion** saves each version of your design to your Autodesk cloud, as it does for any
   design you save. Autodesk's privacy policy applies.
+- **Your slicer** (Bambu Studio, OrcaSlicer or another) has its own account and its own privacy
+  policy. The kit only opens the print project in it, and quits it on your yes; it sends the slicer
+  nothing else and reads nothing back from it.
 - **The viewer** stays on your computer. Its server listens on your computer only, and the page
   and the three.js library it uses come from that server, apart from the two files from jsDelivr below. The page also asks the 3Dconnexion
   driver on your own computer for the 3D mouse, every few seconds.
@@ -67,7 +70,7 @@ in [mcp.json](mcp.json). It has no account and no sign-in, sets no cookies and s
 ## What stays on your computer
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
-folder, and the viewer's notes there; `kit.txt`, `cad.txt` (the program you chose), run requests, logs and, if you set them up, the viewer's offline copies in
+folder, and the viewer's notes there; `kit.txt`, `preferences.json` (the program and the slicer you chose; an older kit's `cad.txt` is still read), run requests, logs and, if you set them up, the viewer's offline copies in
 `~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and

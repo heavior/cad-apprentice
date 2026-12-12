@@ -30,8 +30,8 @@ Give the auditor only the project folder and the kit's folder, never the designe
     so, the rule is "not checked", unless the auditor ran it on a copy (rule AUDIT-3): then it judges
     from that run and says where the result came from.
 - AUDIT-3. **The auditor changes nothing.** It doesn't edit, write or delete a file in the project
-  or the kit, doesn't run a build in Fusion (every run saves a version) and doesn't save in Bambu
-  Studio. It may run read-only tools, with any output in a temporary folder:
+  or the kit, doesn't run a build in Fusion (every run saves a version) and doesn't save in the
+  slicer. It may run read-only tools, with any output in a temporary folder:
   `python3 <kit>/fusion/lib/cad_apprentice/precheck.py <build.py>`,
   `python3 <kit>/openscad/tools/scad_lint.py <design.scad> --publish`, OpenSCAD itself with its
   output in the temporary folder, reading STL and `.3mf` files with its own short scripts, and

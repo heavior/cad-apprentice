@@ -95,7 +95,7 @@ has its own `.gitignore`; never share it (rule SCAD-26).
 | `check:width,height` | The test for these parameters only |
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
 | `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
-| `stl` | Parts and colors with their checks, no pictures and no part-overlap check (that runs in a round); prints the command that builds the Bambu Studio file |
+| `stl` | Parts and colors with their checks, no pictures and no part-overlap check (that runs in a round); prints the command that builds the `.3mf` print project |
 | `changed` | What changed in the design since the last round that passed |
 
 Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a
@@ -181,8 +181,8 @@ hash doesn't match the script or a section is missing; `--no-pictures` skips the
 
 ## Printing
 
-`scad_run.py design.scad stl` checks the parts and prints the `build_3mf.py` command for a Bambu
-Studio file, one object per part, one filament slot per color. Then follow
+`scad_run.py design.scad stl` checks the parts and prints the `build_3mf.py` command for the
+`.3mf` print project, one object per part, one filament slot per color. Then follow
 `3dprinting/rules.md` as for any design.
 
 ## Publishing on MakerWorld or Thingiverse

@@ -66,7 +66,7 @@
               "description": "Getting a part ready to print",
               "prompt": "I finished a bracket in Fusion and want to 3D print it. What should I do before printing?",
               "tools_triggered": "get_design_rules",
-              "expected_behavior": "Opens the 3d-printing rule set and walks through it: pick the printable parts, export each as its own STL, give each a filament, build the Bambu Studio .3mf. Links to the rules."
+              "expected_behavior": "Opens the 3d-printing rule set and walks through it: pick the printable parts, export each as its own STL, give each a filament, build the .3mf print project for the slicer. Links to the rules."
             },
             {
               "description": "The Python library",

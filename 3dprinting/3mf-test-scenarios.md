@@ -48,11 +48,11 @@ The scripts:
   - the global settings file
 
   Most checks compare two summaries.
-- **Bambu Studio quit, and the U group alone.** `update_3mf.py` refuses to run while any process's
-  command line holds `BambuStudio.app/Contents/MacOS/BambuStudio`. The person's own window counts,
-  and so does the slicing command line that the B tests start. So they quit Bambu Studio before the night,
-  and the U
-  tests never run while a B test is running.
+- **Every slicer quit, and the U group alone.** `update_3mf.py` refuses to run while any slicer is
+  running (`slicer.py`: a program inside a known slicer's `.app`, or inside the saved one), and when
+  the list of running programs can't be read. The person's own window counts, and so does the
+  slicing command line that the B tests start. So they quit every slicer before the night, and the
+  U tests never run while a B test is running.
 - **Slicing as the final check.** Try Bambu Studio's command line to slice every plate of an output
   (`--slice 0`, with output to the test folder). If it slices with no error and no warning about
   parts off the bed or floating, the project is printable. First check that the command line
@@ -152,9 +152,11 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 - **U9** The modifier inside an object is kept when the object's main mesh changes.
 - **U10** A backup is written to `.backups/` next to the project before the file is changed, and
   putting the backup back gives the original byte for byte.
-- **U11** Bambu Studio is running: the update stops and asks the person to save and quit it first. The
-  script checks the process list, not file locks, so the stand-in is a copy of `/bin/sleep` at
-  `run/tmp/BambuStudio.app/Contents/MacOS/BambuStudio`, started for the test and stopped after.
+- **U11** A slicer is running: the update stops, names it and asks the person to save and quit it
+  first. The script checks the process list, not file locks, so the stand-in is a copy of
+  `/bin/sleep` at `run/tmp/BambuStudio.app/Contents/MacOS/BambuStudio`, started for the test and
+  stopped after. OrcaSlicer, a saved app off the list and an unreadable process list are in the S
+  group.
   *Changed in the run:* macOS kills a copy of `/bin/sleep` at that path as soon as it
   starts (exit 137). So the test starts `/bin/sleep` itself under that path name instead. Its
   command line holds the path all the same, which is what the script checks.
@@ -205,19 +207,51 @@ Runs with Bambu Studio open too: R1–R5 and R7 call the script's functions and 
   `filament_*` setting of slot 1 changes to the other project's, slot 2 and every non-filament
   setting stay, the slot's colour stays, and `print_sequence` is still "by object". Done by hand
   once to make slot 1 PLA Basic, copied from another project: 38 settings changed, 3 empty mixed-filament fields not copied. No automated test yet.
+- **T2–T4** Which slicer's filament profiles name the settings to copy: Bambu Studio's first,
+  even with another slicer saved (T2); the saved slicer's when there is no Bambu Studio (T3);
+  neither, so a note, and only `filament_*` settings count (T4). In `test_slicer.py`.
+
+### S. `slicer.py`: which slicer, and is one running
+No slicer is installed or opened for these: the apps are empty `.app` folders with an
+`Info.plist`, in a temporary folder; the data folder is a temporary home; `open`, `osascript`,
+`ps` and `pgrep` are fake scripts first on the path where a test needs them; a running slicer is
+`/bin/sleep` started under the app's program path, as in U11. `--quit` is never run while a real
+slicer is open.
+- **S1–S7** Finding: nothing found; Bambu Studio and OrcaSlicer compatible; PrusaSlicer and Cura
+  by version (2.7.3, 5.11.0), SuperSlicer too old, Orca's forks likely; versions compared as
+  numbers; no `Info.plist` or a broken one; one folder deep in `/Applications` only; names match
+  ignoring case and spaces.
+- **S8–S14** The saved pick: `--use` by name and by path, keeping other keys; an app off the list
+  by path; a name not found, a path not there, two copies of one name; a saved path gone; a broken
+  `slicer` or a broken file counts as not set, and a set leaves it alone; a data folder that can't
+  be written prints the command to run in Terminal; off a Mac.
+- **S15–S19** The running check: names each app, counts an app off the list only when saved or
+  asked about; a command line that only mentions a slicer doesn't count; fails closed when `ps`
+  and `pgrep` both fail; `pgrep` when `ps` is refused; `update_3mf.py` and `ranges_3mf.py` refuse
+  and leave the file as it was, with OrcaSlicer running, the saved app running, and no process list.
+- **S20–S24** `--open`: the saved slicer, `--app` by path or name, never changing the pick; nothing
+  saved: none found, one compatible used, several asked; refuses while a slicer runs or when it
+  can't tell; a failed open prints the plain command; a slicer that isn't compatible gets a note.
+- **S25–S29** `--quit`: nothing running; quit by app id, then checked again; one that won't quit
+  is reported; an app with no app id; can't tell.
+
+### W. The words of the rules and skills
+- **W1** No rule, skill or README runs Bambu Studio by name: `open -a BambuStudio`, `pgrep` on
+  Bambu, `quit app "BambuStudio"`. They go through `slicer.py`.
+- **W2** The check catches those words and passes the new ones.
 
 ## 4. Order
 
 1. The summary helper and the § 2 checks, proved on B1.
 2. The **(gap)** scenarios B13–B15 and B19. Fix each in `build_3mf.py`, one commit per ID.
 3. The rest of B, then R.
-4. The U group, alone (§ 1). With Bambu Studio open they can't run, and each is listed as a
-   skip, "Bambu Studio is open". A failure is fixed in `update_3mf.py`, one commit per ID.
+4. The U group, alone (§ 1). With a slicer open they can't run, and each is listed as a
+   skip, "a slicer is open". A failure is fixed in `update_3mf.py`, one commit per ID.
 5. Results in `<kit>/3dprinting/tests/run/results/`, and a short section in the night's morning
    report.
 
 These need no Fusion, so in the overnight session they run while Fusion is busy, or first, if
-the Fusion runner isn't ready. One at a time: B, R, then U.
+the Fusion runner isn't ready. One at a time: S and W, B, R, then U.
 
 ## 5. Permissions and questions
 

@@ -2,8 +2,13 @@
 
 First, which program: `python3 <kit>/tools/cad.py` says whether Fusion and OpenSCAD are installed
 and which one you chose. `python3 <kit>/tools/cad.py --use openscad` (or `fusion`, or `both`) saves
-the choice in `~/Library/Application Support/cad-apprentice/cad.txt`. The skills read it when you
-ask for a design without naming a program; with `both`, the agent asks for each design.
+the choice as `cad` in `~/Library/Application Support/cad-apprentice/preferences.json` (a `cad.txt`
+there from an older kit still counts until then). The skills read it when you ask for a design
+without naming a program; with `both`, the agent asks for each design.
+
+Printing needs no setup: the kit writes the `.3mf` itself. `python3 <kit>/3dprinting/slicer.py`
+lists the slicers it finds and which ones open the file; `--use <app path>` saves yours as `slicer`
+in the same `preferences.json`.
 
 This was built on a Mac with Fusion's own Python. For OpenSCAD there is nothing to set up inside
 it: run `python3 <kit>/openscad/tools/scad.py` to check that OpenSCAD (with the Manifold backend), Pillow

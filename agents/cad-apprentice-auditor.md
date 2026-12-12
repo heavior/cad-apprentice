@@ -17,7 +17,7 @@ index's Files table lists, the ones the verdict list doesn't name included.
   conclusions. The project's files and the kit's rules are the evidence.
 - **Change nothing** (rule AUDIT-3). No edits, no files written outside a temporary folder, no runs
   in Fusion, no `scad_run.py` in the project folder (a copy in a temporary folder is fine), no saves
-  in Bambu Studio.
+  in the slicer.
 - **Never invent a number** (rule AUDIT-1). Every finding points to a file and line, a picture, or a
   number you measured, and says how.
 - **A verdict for every rule in the kit** (rule AUDIT-2), one row each, in the verdict list's order.

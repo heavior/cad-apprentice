@@ -1,17 +1,43 @@
-# Rules: Bambu Studio print prep
+# Rules: print prep for a Bambu-format .3mf
 
-How to go from a finished design to a Bambu Studio project that is ready to print. Each rule's ID is
-BAMBU and a number. Designing for printing is in [rules/printing.md](../rules/printing.md), the rest
+How to go from a finished design to a print project that is ready to print: a `.3mf` in Bambu
+Studio's format, opened in the person's slicer. Each rule's ID is BAMBU and a number; BAMBU names the
+file format, not the app. Designing for printing is in [rules/printing.md](../rules/printing.md), the rest
 of designing in the shared rules and [fusion/rules.md](../fusion/rules.md); the index, the rules that
 win and the map of rule IDs are in [rules.md](../rules.md).
 
 ## The printer
 
 - The scripts and the settings template are set up for a **Bambu Lab X1 Carbon, 0.4 mm nozzle**,
-  sliced in **Bambu Studio** (tested with 2.07).
+  sliced in **Bambu Studio** (tested with 2.07). The `.3mf` opens in Bambu Studio, OrcaSlicer and
+  Orca's forks; PrusaSlicer and Cura get the shapes only (below, "Which slicer").
 - The projects so far mix Bambu PLA Matte and Bambu PETG HF.
 - BAMBU-1. **Don't ask what's in the AMS.** Give each different filament the next slot, 1, 2, 3 and on, and
-  the person matches them to the real spools in Bambu Studio.
+  the person matches them to the real spools in the slicer.
+
+## Which slicer
+
+The `.3mf` opens fully in **Bambu Studio** and **OrcaSlicer**, and likely in Orca's forks (ElegooSlicer,
+Snapmaker Orca, Creality Print, Anycubic Slicer Next; not tried). **PrusaSlicer 2.7.3** and later
+and **Cura 5.11** and later open the shapes only: no plates, no filament per part, no settings.
+Older ones don't open it.
+
+- Before the first open, run `python3 <kit>/3dprinting/slicer.py`. It lists the slicers it finds,
+  each with its version and whether it opens the file, the saved pick, and what's running.
+- **A saved pick:** use it.
+- **One compatible slicer:** use it, and save it with no question:
+  `python3 <kit>/3dprinting/slicer.py --use <app path>`.
+- **Several:** ask once which one, then save it the same way.
+- **Only a shapes-only one:** say what's lost (plates, a filament per part, the settings) and ask.
+- **None:** build the `.3mf` anyway, say where it is, and name Bambu Studio and OrcaSlicer (both
+  free).
+- **The save fails** (`not saved:`, as under a sandbox): use the pick for the rest of the session
+  with `--app <app path>` on each open. Write it nowhere else. If the person chose among several,
+  give them once, in one line, the command the script printed, to run in Terminal or approve
+  outside the sandbox. With one compatible slicer, say nothing: next time it's picked again.
+- **It can't tell what's running** (the process list can't be read, as under a sandbox): the
+  scripts that change a `.3mf` refuse. Ask the person to approve the command outside the sandbox.
+- **Without the kit's scripts,** ask the person which slicer they use.
 
 ## The job
 
@@ -45,14 +71,14 @@ Then rules BAMBU-3–7, in order:
 - BAMBU-6. **Orient each part for the build plate.** The face that was designed to lie on the plate goes down:
   the face with the 45° build-plate chamfer (rule PRINT-1).
   This step is optional: sometimes the person says how to turn a part, sometimes they
-  turn it in Bambu Studio themselves. Either way, **a turn must be kept between runs**: the update
+  turn it in the slicer themselves. Either way, **a turn must be kept between runs**: the update
   below never changes a part's orientation.
   - A round peg lying on its side gets its flat cut in the design (rule PRINT-3), not here.
   - **A long part turned corner to corner must stay out of the bed's keepout.** Bambu beds keep a
     corner clear (`bed_exclude_area` in the project's settings, 18 × 28 mm at 0,0 on the X1C).
     Of the two diagonals, pick the one whose ends miss that corner (a rear fender, 2026-12-04).
 - BAMBU-7. **Build the `.3mf` project** with all parts, their counts, filaments and orientation, then open it
-  in Bambu Studio for the person to look at. They send it to the printer themselves. Use the script below.
+  in the slicer for the person to look at (rule BAMBU-11). They send it to the printer themselves. Use the script below.
   - **Group parts onto plates by judgement:** one part per plate, similar parts
     together, or everything on one plate, whatever suits the parts and the print. `build_3mf.py`
     puts one part on each plate; regroup after it when another layout fits better.
@@ -69,7 +95,7 @@ Then rules BAMBU-3–7, in order:
 ## Updating the 3MF after the design changes
 
 - BAMBU-9. **After the first build, never rebuild the `.3mf` from scratch. Change only the
-  meshes.** The person tunes the project in Bambu Studio: global, part and plate settings,
+  meshes.** The person tunes the project in the slicer: global, part and plate settings,
   orientation, extra copies and more. A new design iteration must swap in the new STLs without losing
   any of that. The steps are below.
 
@@ -85,7 +111,7 @@ What a Bambu `.3mf` holds (it is a zip):
 
 The update, step by step:
 
-1. **Quit Bambu Studio** first, as in rule BAMBU-16 (it saves on its own). Writing under an open,
+1. **Quit the slicer** first, as in rules BAMBU-16 and BAMBU-17. Writing under an open,
    unsaved project loses the person's newest changes.
 2. **Back up the old file** before writing: the script copies it to a `.backups/` folder next to
    the project, named with the date and time. The backups stay until the person
@@ -95,7 +121,7 @@ The update, step by step:
    Use `source_offset` so the new mesh sits where the old one did and doesn't jump on the plate.
 5. **A new part** gets its own new plate. **A part that's gone** is only reported; never delete the person's
    objects or plates.
-6. Open the result in Bambu Studio and say what changed: which parts got a new mesh, any new
+6. Open the result in the slicer (rule BAMBU-11) and say what changed: which parts got a new mesh, any new
    plate, any part that's gone.
 
 The script: `<kit>/3dprinting/update_3mf.py`. It does steps 2–5; you do 1 and 6.
@@ -108,8 +134,8 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   project keeps its turn. PART is an STL's name without `.stl`; a name that matches none of the STLs given
   stops it, with the list of names.
 
-- It refuses while any Bambu Studio runs (one the person opened the file in doesn't show the
-  file in its command line), and backs the old file up to `.backups/` next to it first (step 2).
+- It refuses while any slicer runs (a slicer doesn't show its open file in its command line, so any
+  one could hold it) or when it can't tell, and backs the old file up to `.backups/` next to it first (step 2).
 - It refuses two STLs with the same file name: parts are matched by file name.
 - Before it saves, it reads back every file it changed and checks the part count. On a mismatch it
   stops and leaves the project as it was.
@@ -119,17 +145,19 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   template prints by object on purpose: the head finishes one
   part before the next, and `extruder_clearance_max_radius` (68 mm) is the room the head needs. The
   script warns when two parts on such a plate are closer, by their outlines. A plate's own print
-  order, set in Bambu Studio, wins: a plate that prints by layer can pack its parts close.
+  order, set in the slicer, wins: a plate that prints by layer can pack its parts close.
 - `build_3mf.py` refuses to overwrite an existing `.3mf`, so a rebuild can't happen by accident.
-- BAMBU-11. **`open -a BambuStudio <file>` starts a new window every time.** Once, three were left
-  open on the same file. Before opening it, check `pgrep -fl BambuStudio`. If it's already
-  open, ask to quit it (rule BAMBU-16).
+- BAMBU-11. **Open the file with `python3 <kit>/3dprinting/slicer.py --open <file>`.** A plain
+  `open -a` starts a new window every time: once, three Bambu Studio windows were left open on the
+  same file. The script opens it in the saved slicer, and refuses while any slicer runs; then ask
+  to quit it (rule BAMBU-16). Without the kit's scripts, look at the running apps first, and if
+  none is the slicer, run `open -a "<slicer app>" <file>`.
 
 ## Colour bands by height
 
-A part printed on its side can get stripes across its print height: Bambu Studio's height range
-modifiers print one stretch of the part's height with another filament. Like the update, this
-changes the person's tuned project in place, so Bambu Studio must be quit first.
+A part printed on its side can get stripes across its print height: the slicer's height range
+modifiers print one stretch of the part's height with another filament. Like the
+update, this changes the person's tuned project in place, so the slicer must be quit first.
 
 ```
 python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf
@@ -142,17 +170,17 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
 - `--range PART:MIN-MAX=N`: heights in mm from the plate up. All bands of one part are given in one
   run; they replace that part's old ones. `--clear PART` takes them away.
 - `--filament N=#RRGGBB:like=M` makes slot N the same filament as slot M in another colour, so a
-  stripe prints in the same plastic as the rest. Only filament settings are copied, as Bambu
-  Studio's own filament profiles name them: some printer and process lists (the bed outline, the
-  per-nozzle speeds) have as many values as there are filaments and were once copied by mistake,
-  which left a bed Bambu Studio couldn't slice on.
+  stripe prints in the same plastic as the rest. Only filament settings are copied, as the
+  slicer's own filament profiles name them (Bambu Studio's first): some printer and process lists
+  (the bed outline, the per-nozzle speeds) have as many values as there are filaments and were once
+  copied by mistake, which left a bed Bambu Studio couldn't slice on.
 - BAMBU-12. **Work the heights out from the design**, not by eye: where the part sits on the plate and which
   model axis is the print height. Keep a feature one colour by starting the band past it, and past
   its rounds (the fender's clamp: the ring plus the 2 mm round).
-- Bambu Studio keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
+- The `.3mf` keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
   of the objects in `Metadata/model_settings.config`, not by object id.
-- It refuses while Bambu Studio runs, backs the file up to `.backups/`, and reads everything back
-  before saving, as `update_3mf.py` does. It refuses bands that overlap, a slot the project doesn't
+- It refuses while a slicer runs or when it can't tell, backs the file up to `.backups/`, and reads
+  everything back before saving, as `update_3mf.py` does. It refuses bands that overlap, a slot the project doesn't
   have and a part it can't find, and warns on a band outside the part.
 - An `update_3mf.py` run keeps the bands: it never touches that file. If the part's height changes,
   work the bands out again.
@@ -169,7 +197,7 @@ Plates are grouped by judgement, as in rule BAMBU-7.
     stranger's print doesn't fill with them.
   - **A by-object plate keeps its parts 70 mm apart** (rule BAMBU-10).
   - Restructure with a one-off script on the zip, after the backup, like the update script; then
-    open it for the person to check.
+    open it for the person to check (rule BAMBU-11).
 
 ## The settings template
 
@@ -183,30 +211,33 @@ project's own filaments to make the template. Per-part settings (a brim on one p
 project.
 
 - BAMBU-14. **When the person tunes settings they want kept,** remake it from that project once they have
-  saved and quit Bambu Studio:
+  saved and quit the slicer:
   `python3 <kit>/3dprinting/make_template.py <project>/<p>.3mf`
   If that project's slot 1 isn't PLA Basic, add
   `--filament "1=OTHER.3mf:1"`, where filament 1 of `OTHER.3mf` is PLA Basic.
   It prints how many settings changed and any it couldn't copy.
-- **To look at it in Bambu Studio,** pack it into one file:
+- **To look at it in the slicer,** pack it into one file:
   `python3 <kit>/3dprinting/make_template.py <kit>/3dprinting/template_3mf template.3mf`.
   It has no parts: it is a settings source for `build_3mf.py`, not a project to print.
 
 ## Building the 3MF from the command line
 
 - BAMBU-15. **Do it all in the background: no screen control.** Build and edit the `.3mf` from the
-  shell, then `open -a BambuStudio <file>` once at the end so the person can look. Don't take
-  screenshots of Bambu Studio or click in it to check; read the files inside the zip instead.
-- BAMBU-16. **When Bambu Studio is in the way, ask, then quit it yourself.** That covers a `.3mf`
-  edit, which needs it quit, and Bambu sitting on top of the CAD tool during a build. Check with
-  `pgrep -l -i bambu`. Ask in one line, and on a yes run
-  `osascript -e 'with timeout of 10 seconds' -e 'quit app "BambuStudio"' -e 'end timeout'` (without
-  the timeout it hangs for 2 minutes). Don't ask the person to quit it.
+  shell, then open it once at the end so the person can look (rule BAMBU-11). Don't take
+  screenshots of the slicer or click in it to check; read the files inside the zip instead.
+- BAMBU-16. **When the slicer is in the way, ask, then quit it yourself.** That covers a `.3mf`
+  edit, which needs it quit, and the slicer sitting on top of the CAD tool during a build.
+  `python3 <kit>/3dprinting/slicer.py` lists what's running. Ask in one line, and on a yes run
+  `python3 <kit>/3dprinting/slicer.py --quit`: it quits each running slicer by its app id, with a
+  10-second timeout (without one, a quit hangs for 2 minutes), and checks again. Don't ask the
+  person to quit it. PrusaSlicer shows an "only geometry was loaded" box on a kit file, so its quit
+  may time out (rule BAMBU-17). Without the kit's scripts, ask, then run
+  `osascript -e 'with timeout of 10 seconds' -e 'quit app "<slicer app>"' -e 'end timeout'`.
 - BAMBU-17. **If Bambu Studio is set to save on its own,** don't ask whether to save; ask only to
-  quit it. After the quit, check with `pgrep` that it's gone. If it's still running, something is
-  waiting on the person: look with a screenshot and tell them what's on screen. Don't click it.
-  Once, its save prompt could not be clicked anyway: the prompt is a separate process, and the
-  screen tool refuses clicks on it with a Bambu Studio grant ("belongs to a different process").
+  quit it. Other slicers: ask the person to save first. After the quit, check that it's gone
+  (`slicer.py --quit` does). If it's still running, something is waiting on the person: look with a
+  screenshot and tell them what's on screen. Don't click it. Once, Bambu Studio's save prompt could
+  not be clicked anyway: the prompt is a separate process, and the screen tool refuses clicks on it with a Bambu Studio grant ("belongs to a different process").
   System Events lists no windows or buttons for Bambu Studio either. A timed-out quit doesn't always
   mean a prompt: that day it was on its home page with no project open, and a second quit worked.
 - BAMBU-18. **Before handing over a `.3mf`, check each slot's filament against the written choice**
@@ -215,7 +246,7 @@ project.
   its settings, and they can contradict the choice: a pendant test print came out in black, green
   and white PLA while its README said white, black and clear PETG (2026-12-09). When they differ,
   copy the right filament's settings in from a project that has that profile; never keep the wrong
-  ones. But filaments the person picked and saved in Bambu Studio win over both the table and any
+  ones. But filaments the person picked and saved in the slicer win over both the table and any
   reference project. Before writing a `.3mf` again, check whether they saved it since the agent last
   wrote it (the file's time, or a diff against the last commit). If they changed a filament, keep
   their choice in the new file and change the table to match; never "correct" their file back to the
@@ -237,7 +268,7 @@ project instead, its filaments too: check them against the project's choice (rul
 What it does, and why:
 
 1. Writes every file inside the `.3mf` (a zip) itself, in plain Python, laid out the way Bambu
-   Studio writes a new project. Bambu Studio isn't needed to build it, only to open it. Each STL
+   Studio writes a new project. A slicer isn't needed to build it, only to open it. Each STL
    becomes one part. The parts named in one `--object` become one object, each part where its STL
    puts it; every other part is an object of its own.
 2. Copies `Metadata/project_settings.config` from the template, or from `--settings-from`, as is.
@@ -248,12 +279,13 @@ What it does, and why:
    plus a fifth apart, in rows of ⌈√n⌉, as Bambu Studio lays them out.
 4. `--down OBJECT=FACE` turns an object (a joined one turns as a whole) so that face lies on the plate (rule BAMBU-6).
 
-It writes no plate pictures; Bambu Studio draws them when it opens the file.
+It writes no plate pictures; Bambu Studio draws them when it opens the file (other slicers: not
+checked).
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
 `build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`.
 
 ## Open questions
 
-- Does the plate picture in the `.3mf` need redrawing after a mesh swap, or does Bambu Studio redo it
+- Does the plate picture in the `.3mf` need redrawing after a mesh swap, or does the slicer redo it
   on open?

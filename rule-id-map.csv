@@ -55,5 +55,5 @@ fusion § Fusion facts (18 bullets in order),FUSION-37 to FUSION-54,fusion/rules
 3dprinting § Getting the 3MF ready to publish,BAMBU-13,3dprinting/rules.md
 3dprinting: remake the settings template,BAMBU-14,3dprinting/rules.md
 3dprinting: do it all in the background,BAMBU-15,3dprinting/rules.md
-"3dprinting: ask, then quit Bambu Studio",BAMBU-16,3dprinting/rules.md
+"3dprinting: ask, then quit the slicer (was: Bambu Studio)",BAMBU-16,3dprinting/rules.md
 "3dprinting: autosave, don't ask about saving",BAMBU-17,3dprinting/rules.md

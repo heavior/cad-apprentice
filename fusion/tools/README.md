@@ -101,8 +101,19 @@ it, so the add-in never reads half a file.
 
 ## 3MF tools
 
-For the Bambu Studio print project. They need Bambu Studio installed. How to use them in a design
-round: [../../3dprinting/rules.md](../../3dprinting/rules.md).
+For the print project, a `.3mf` in Bambu Studio's format. They need nothing installed: no slicer
+is needed to build or change it, only to open it. How to use them in a design round:
+[../../3dprinting/rules.md](../../3dprinting/rules.md).
+
+- **[slicer.py](../../3dprinting/slicer.py)** finds the slicers on a Mac (in `/Applications`, one
+  folder deep there, and `~/Applications`), says which ones open the `.3mf`, and keeps the one the
+  person chose as `slicer` in `preferences.json`. `update_3mf.py` and `ranges_3mf.py` use its
+  running check: they refuse while any slicer runs, or when the list of running apps can't be read.
+  `python3 <kit>/3dprinting/slicer.py` lists what it found, the saved pick and what's running.
+  `--use APP` saves a pick (a path, or a name from the list). `--open FILE [--app APP]` opens the
+  file in the saved slicer, the `--app` one, or the one compatible slicer found; it refuses while a
+  slicer runs. `--quit`, only on the person's yes, quits every running slicer by its app id and
+  checks again. Without the scripts: `open -a "<slicer app>" FILE`, and ask before quitting.
 
 - **[build_3mf.py](../../3dprinting/build_3mf.py)** makes a new `.3mf` from STLs, one plate per object,
   with the settings of a template project. It won't overwrite a `.3mf` that exists.

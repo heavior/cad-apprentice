@@ -341,16 +341,17 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | Rules for any design | the index and the rules that win, working with you, names and parameters, testing, the project document, the clean audit; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/) |
 | Rules for designing in Fusion | Working with you, sketches, parameters, the timeline, best practices from Autodesk and its forums, lessons from designs that broke | [fusion/rules.md](fusion/rules.md) |
 | Rules for designing for 3D printing | edges on the build plate, overhangs and supports, print problems the agent fixes itself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text; read only for a part that will be printed | [rules/printing.md](rules/printing.md) |
-| Rules for Bambu Studio print prep | which parts to print, STLs, a filament for each, the Bambu Studio project | [3dprinting/rules.md](3dprinting/rules.md) |
+| Rules for print prep | which parts to print, STLs, a filament for each, the print project and which slicer opens it | [3dprinting/rules.md](3dprinting/rules.md) |
 | Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md) |
 | Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
 | `cad.py` | sees whether Fusion and OpenSCAD are installed and keeps the program you chose | [tools/cad.py](tools/cad.py) |
+| `slicer.py` | finds the slicers on your Mac, says which ones open the print project, keeps the one you chose, opens the project in it and quits it on your yes | [3dprinting/slicer.py](3dprinting/slicer.py) |
 | Installer | `cad-apprentice install`, `update`, `status` and `uninstall`, run with `uvx` straight from GitHub: clones the kit and links its skills for Codex and Claude Code | [tools/cad_apprentice_install.py](tools/cad_apprentice_install.py) |
 | Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
-| 3MF tools | make the Bambu Studio project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
+| 3MF tools | make the print project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
 | Skill files | tell the agent to use the kit for every CAD task in Fusion 360 or OpenSCAD: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Design rules server | the Fusion and 3D printing rules for agents that don't have the kit installed, over MCP, read-only; optional. The OpenSCAD rules aren't on it yet: they come with the kit | [mcp.json](mcp.json) |
@@ -360,9 +361,23 @@ Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/READ
 ## 3D printing
 
 Once you approve the design, the agent can build a 3D print project for it, a
-[3MF](https://3mf.io/) file. Bambu Studio,
-OrcaSlicer, PrusaSlicer and UltiMaker Cura all open 3MF, but so far the skill has been tested only with
-Bambu Studio.
+[3MF](https://3mf.io/) file in Bambu Studio's format. So far the skill has been tested only with
+Bambu Studio. Which slicers open it:
+
+- **All of it** (plates, a filament per part, your settings): Bambu Studio and OrcaSlicer. Likely
+  OrcaSlicer's forks too, not tried: ElegooSlicer, Snapmaker Orca, Creality Print and Anycubic
+  Slicer Next.
+- **The shapes only:** PrusaSlicer 2.7.3 and later, UltiMaker Cura 5.11 and later.
+- **Not at all:** older PrusaSlicer and Cura, and SuperSlicer.
+
+The agent finds the slicers on your Mac. With one that opens all of it, it uses that one; with
+several, it asks you once and remembers.
+
+Under Claude Code's sandbox, the agent can't save your choice or read the list of running apps. It
+uses your slicer for that session and gives you a command to keep the choice. Before it changes a
+print project, it asks your OK to run outside the sandbox, since it can't see whether your slicer
+has the project open. If your sandbox settings also block reading the Applications folders or the
+kit's data folder, the agent can't find your slicers and asks you which one, each session.
 
 - **Creates the project.** Every part goes in with its count, filament and orientation.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
@@ -454,7 +469,7 @@ everything below on your computer, and only for the design you asked for.
 
 **Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
 it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, for the pictures: it shrinks and crops OpenSCAD's, and crops Fusion's
-(`python3 -m pip install pillow`). Bambu Studio, only to open and print the 3D print project (the kit writes the `.3mf` itself). What the agent
+(`python3 -m pip install pillow`). A slicer that opens Bambu Studio projects, only to open and print the 3D print project: Bambu Studio or OrcaSlicer (the kit writes the `.3mf` itself). What the agent
 sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
@@ -467,6 +482,10 @@ your agent uses its own.
   (as with `npx skills add`).
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
+- `python3 3dprinting/slicer.py`, to find your slicers and save which one you chose; with `--open`,
+  to open the print project in it (`open -a`); with `--quit`, only on your yes, to quit it before
+  the agent changes a project it may have open (`osascript`). It reads the list of running apps
+  (`ps`) to see whether a slicer is open.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
@@ -487,7 +506,7 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
 | `~/cad-apprentice/` (or the folder you named) | only if you ran the installer or the agent downloaded the kit: the kit, a git clone |
 | `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
-| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
+| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `preferences.json`, the program you chose (Fusion, OpenSCAD or both) and your slicer (`cad.txt` from an older kit is still read); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
 | your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
 | `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](#offline-or-behind-a-firewall) |
@@ -609,7 +628,7 @@ the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the c
    - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
    - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`
-     removes the skill links and `kit.txt`. Then delete the kit folder (`~/cad-apprentice` unless you
+     removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder (`~/cad-apprentice` unless you
      picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
      too, if the agent downloaded it.
@@ -645,8 +664,9 @@ made, endorsed or supported by Autodesk. Autodesk, Autodesk Fusion and Fusion 36
 trademarks or trademarks of Autodesk, Inc., and/or its subsidiaries and/or affiliates in the USA
 and/or other countries.
 
-Bambu Studio, OrcaSlicer, PrusaSlicer and UltiMaker Cura are named only to say which slicers can
-open the 3D print project. cad-apprentice is independent of their makers, who don't sponsor or
+Bambu Studio, OrcaSlicer, ElegooSlicer, Snapmaker Orca, Creality Print, Anycubic Slicer Next,
+PrusaSlicer, SuperSlicer and UltiMaker Cura are named only to say which slicers can open the 3D
+print project. cad-apprentice is independent of their makers, who don't sponsor or
 endorse it. Their names belong to their owners. The 3D print template
 (`3dprinting/template_3mf/`) holds printer, print and filament settings saved by Bambu Studio,
 with Bambu Lab's profile names.

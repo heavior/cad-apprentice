@@ -6,6 +6,15 @@ the git history.
 
 ## Unreleased
 
+- **Any compatible slicer:** the print project opens in the slicer you have, not only Bambu
+  Studio. OrcaSlicer opens all of it too; PrusaSlicer and UltiMaker Cura open the shapes only, and
+  the agent tells you so. The agent finds the slicers on your Mac and, if it finds more than one,
+  asks you which to use.
+- **One place for your choices:** the program you design in and your slicer are kept in one file
+  in the kit's data folder. A choice saved by an older kit still counts. Uninstalling removes it.
+- **Safer changes to a print project:** the agent won't change a project while any slicer is
+  open, and when it can't tell whether one is open, it asks you first instead of going ahead.
+
 - **Offline use of the viewer:** keep copies of the STEP reader and the 3D mouse library on your
   computer, and the viewer works with no network or behind a firewall. Ask your agent to set it
   up, or follow "Offline or behind a firewall" in the README.
