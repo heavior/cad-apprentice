@@ -13,7 +13,7 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 **Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
 
-**Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
+**Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) · [Known limits](#known-limits) ·
 [Testing your design](#testing-your-design) ·
 [Prerequisites, permissions and data](#prerequisites-permissions-and-data) · [Uninstall](#uninstall) ·
