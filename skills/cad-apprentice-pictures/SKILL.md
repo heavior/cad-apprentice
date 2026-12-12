@@ -80,13 +80,23 @@ Two or three pictures are fine when one would be crowded; group by step, never o
 ## OpenSCAD
 
 The steps above are for Fusion. For an OpenSCAD design, What to show and Pictures of the settings
-hold as they are; the camera is `scad_pictures.py`:
+hold as they are; the camera is the viewer's, [pictures.py](../../viewer/pictures.py). Don't use
+OpenSCAD's own render for pictures: the viewer draws them better.
 
-- **Run a round first.** It writes `out/scene.scad`: the round's STLs in place, in the design's
-  colors. Shoot that file, not the design: pictures of meshes have no speckles where faces meet.
-- Whole-model views:
-  `python3 <kit>/openscad/tools/scad_pictures.py out/scene.scad pictures/gallery --views iso,front`.
-- A close-up: add `--camera ex,ey,ez,tx,ty,tz` (the eye and the point it looks at, in mm) and
-  `--name` for the file.
-- At other values: run a round with `-D name=value` first, then shoot the scene. The design file is
-  never changed.
+- **Run a round first.** Its STLs, in the design's colors, and `view.json` are what the pictures
+  show. At other values: a round with `-D name=value`. The design file is never changed.
+- **Write the shots in `pictures/gallery/shots.json`** and take them in one go, from the project:
+  `uv run --no-project -q --with playwright==1.61.0 python <kit>/viewer/pictures.py . pictures/gallery --shots pictures/gallery/shots.json`.
+  The file stays, so the gallery can be taken again after the design changes. Its format is at the
+  top of `pictures.py`.
+- **The whole model:** a shot with `view`: `iso`, `front`, `top`, `side` and the others, or a
+  direction `[x, y, z]` from the model toward the camera. Orthographic, fit and cropped tight; the
+  flat views get a scale bar. A long model reads best from low down, such as `[1, -0.4, 0.3]`, edges
+  off.
+- **Close-ups:** `eye` and `at` in mm, `size` in px, `fov` in degrees, in perspective.
+  `"crop": false` keeps the frame as you set it. `show` and `hide` pick parts or groups by name.
+- **Without Chromium** the tool says so. Install it on the person's yes, once:
+  `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`.
+- **A collage,** as in the OpenSCAD bridge demo: the wide view on top, the close-ups under it with
+  thin grey gutters, put together with Pillow and saved as `pictures/gallery/<design>.png`.
+  `project_doc.py` then shows it first in the README.

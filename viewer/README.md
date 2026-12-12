@@ -426,12 +426,37 @@ last 300 moves the library asked for.
 3Dconnexion's credit line is in the kit's README, under
 [License and notices](../README.md#license-and-notices).
 
+## Pictures without a person: pictures.py
+
+`pictures.py` takes pictures of a project as the viewer draws it, in a headless Chromium, for the
+agent's own use: the OpenSCAD rounds and project document call it, and the
+cad-apprentice-pictures skill takes gallery shots with it. The page's panels, cube, buttons and grid
+are hidden; the background is white.
+
+```bash
+uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --views iso,front
+uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --eye 170,-215,115 --at 0,0,72 --name tower
+uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --shots shots.json
+```
+
+- **Views of the whole model** (`iso`, `front`, `top`, `side` and the rest) are orthographic and
+  fit the shown parts, cropped tight. The flat ones get a scale bar under the model.
+- **A close-up** looks from an eye point at a target point, in mm, in perspective.
+- **A shots file** lists many shots for one browser: each picks its parts (`show`, `hide`), its
+  size, its edges and its crop. The format is at the top of `pictures.py`.
+- It reads the project as `serve.py` does and writes only the PNGs: notes, `told.json` and the
+  Customizer's files are not touched.
+- The first time, Chromium needs installing:
+  `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`. Without it, or
+  without uv, the tool says so, and an OpenSCAD round goes on without pictures.
+
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
+| `pictures.py` | Pictures of a project in a headless browser (above). `test_pictures.py` tests it, run like `test_viewer` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |

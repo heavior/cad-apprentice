@@ -187,9 +187,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   shrink too, so a fit gap comes from the person's test print (rule DESIGN-13), and BOSL2's `$slop`
   is set from it, never from memory.
 - SCAD-21. **Pictures come from the exported meshes, with a scale.** OpenSCAD's preview shows colors
-  but speckles where two faces meet, and its render drops colors. So the kit renders each part and
-  color to a mesh first, then pictures a small file that imports those meshes with their colors. The
-  flat views (front, top, side) are orthographic with a scale bar, so a sketch drawn on top turns into
+  but speckles where two faces meet, and its render drops colors and draws poorly. So the kit renders
+  each part and color to a mesh first, and the viewer takes the pictures of those meshes in their
+  colors (`viewer/pictures.py`), never OpenSCAD. The flat views (front, top, side) are orthographic with a scale bar, so a sketch drawn on top turns into
   numbers (rule DOC-4). Each view fills its frame, even the end of a long model, and dark lines mark
   where faces meet, so steps and struts of one color read apart.
 - SCAD-22. **Round in 2D, then extrude; know the loop and extrude traps.**

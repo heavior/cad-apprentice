@@ -53,7 +53,9 @@ When the person is there, these come first:
 2. Iterate with pictures and the viewer, both every round: the pictures in `pictures/`, and the
    viewer, opened without being asked with the first round that passes (a failed round writes no `view.json`; the last good one stays, so reopen the viewer only after a round passes). It works as in the cad-apprentice skill's
    [Show the design in the viewer](../cad-apprentice/SKILL.md#show-the-design-in-the-viewer);
-   `view.json` is written by each round, so don't edit it by hand.
+   `view.json` is written by each round, so don't edit it by hand. The round's pictures are taken in
+   the viewer (uv and playwright's Chromium). When the log says `pictures: not drawn`, tell the
+   person why and show the viewer instead. Never take pictures with OpenSCAD's own render.
 3. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
 4. Fits come from a test print on their printer.
 5. When they ask for the parameter test, use the cad-apprentice-test skill.
@@ -61,7 +63,7 @@ When the person is there, these come first:
 ## Other jobs
 
 - **Printing:** the cad-apprentice-print skill. It starts from `scad_run.py <name>.scad stl`.
-- **Pictures for a gallery:** the cad-apprentice-pictures skill.
+- **Pictures for a gallery:** the cad-apprentice-pictures skill, with the viewer's `pictures.py`.
 - **Publishing on MakerWorld or Thingiverse:** `openscad/README.md` § Publishing, and rule SCAD-26.
   Ask for a clean audit by the cad-apprentice-auditor agent first (`rules/audit.md`).
 - **A run that fails or never starts:** the cad-apprentice-fix skill.
