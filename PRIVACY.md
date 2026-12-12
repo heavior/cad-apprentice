@@ -40,8 +40,8 @@ Apart from the design rules server below and the viewer's requests to jsDelivr, 
   driver on your own computer for the 3D mouse, every few seconds.
 - **jsDelivr** serves the viewer's two optional files: the STEP reader, when the viewer opens a
   STEP file, and 3Dconnexion's 3D mouse library, when the 3Dconnexion driver answers. Your browser
-  asks for each once, then keeps it in its cache. It sends no cookies and doesn't say which page
-  asked; jsDelivr sees your IP address and browser, as any website does
+  asks for each once, then keeps it in its cache. It sends no cookies and no page address, only that it came
+  from a page on your own computer; jsDelivr sees your IP address and browser, as any website does
   ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
   design is sent. With [offline copies](README.md#offline-or-behind-a-firewall) in place, nothing
   goes to jsDelivr. Why each file is safe:

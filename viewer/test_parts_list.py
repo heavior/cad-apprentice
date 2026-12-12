@@ -14,7 +14,7 @@ import os
 import unittest
 
 import test_viewer as tv
-from test_viewer import Base, Project, LOADED, HELPERS, DRIVER, WIDE, PLATE, POST, BAR, HOOK, stl_box
+from test_viewer import Base, LOADED, HELPERS, WIDE, PLATE, POST, BAR, HOOK, stl_box
 
 
 def setUpModule():

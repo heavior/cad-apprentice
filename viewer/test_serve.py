@@ -177,8 +177,15 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.req('GET', '/vendor/occt-import-js@0.0.23/dist/occt-import-js.wasm'), (200, b'\0asm wasm'))
             for path in ['/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js',  # not there
                          '/vendor/up.js', '/vendor/out/secret.txt', '/vendor/occt-import-js@0.0.23/dist/',
-                         '/vendor/../lib/up.js', '/vendor/%2e%2e/proj/secret.txt', '/vendor/']:
-                self.assertEqual(self.req('GET', path)[0], 404, path)
+                         '/vendor/../lib/up.js', '/vendor/%2e%2e/proj/secret.txt', '/vendor/']:   # (the first
+                self.assertEqual(self.req('GET', path)[0], 404, path)        # two are cleaned up before /vendor/)
+            # A path that still climbs out when it gets to the folder's own check.
+            for rel in ['../proj/secret.txt', 'occt-import-js@0.0.23/../../proj/secret.txt', str(self.project / 'secret.txt')]:
+                h = mock.Mock()
+                serve.Handler.send_lib(h, rel)
+                h.send_error.assert_called_once_with(404)
+                h.send_response.assert_not_called()
+                h.wfile.write.assert_not_called()
         # The kit has no copy of its own: viewer/vendor/ is never looked at.
         self.assertEqual(serve.LIBS, (serve.data_folder() / 'vendor',))
 

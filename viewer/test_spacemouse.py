@@ -1070,9 +1070,9 @@ class StatusTest(Base):
         self.until_title('3D mouse: driver not responding')
         self.assertGreaterEqual(self.ev('() => FAKE.connects'), 1)
 
-    def no_library(self, lib, says):
+    def no_library(self, lib, says, init=None):
         """The library can't be had: "!", the message as the tip and the note, and the page works."""
-        self.open_status(lib=lib, driver='1.5.1')
+        self.open_status(lib=lib, driver='1.5.1', init=init)
         self.until_title(says)
         self.assertEqual(self.ev(DOT), 'dot bad')
         self.assertEqual(self.ev('() => getComputedStyle(document.getElementById("mouse-dot"), "::after").content'), '"!"')
@@ -1098,6 +1098,18 @@ class StatusTest(Base):
 
     def test_an_offline_copy_with_other_bytes_is_refused_not_passed_over(self):
         self.no_library('bad-copy', BAD_COPY)
+        self.assertEqual(self.asked['cdn'], [], 'no quiet download')
+
+    NO_SUBTLE = "Object.defineProperty(crypto, 'subtle', { get: () => undefined });"
+
+    def test_with_no_crypto_subtle_the_browser_checks_the_offline_copy(self):
+        self.open_status(driver='1.5.1', init=self.NO_SUBTLE)
+        self.until_title('3D mouse: ready')
+        self.assertEqual(len(self.asked['vendor']), 2, 'read again, with integrity')
+        self.assertEqual(self.asked['cdn'], [])
+
+    def test_with_no_crypto_subtle_other_bytes_are_still_refused(self):
+        self.no_library('bad-copy', BAD_COPY, init=self.NO_SUBTLE)
         self.assertEqual(self.asked['cdn'], [], 'no quiet download')
 
     def test_once_per_page_load_and_a_reload_tries_again(self):

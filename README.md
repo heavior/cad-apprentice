@@ -567,7 +567,7 @@ that hash, from jsDelivr and from an offline copy alike, and refuses a file that
 
 **What leaves your computer.** One request to cdn.jsdelivr.net for each file, the first time it's
 needed. After that the browser's cache answers, for up to a year. The request carries no cookies
-and doesn't say which page asked. jsDelivr sees your IP address and your browser's name, as any
+and no page address, only that it came from a page on your own computer. jsDelivr sees your IP address and your browser's name, as any
 website does ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing
 about your design goes with it. With an offline copy in place, nothing goes to jsDelivr.
 

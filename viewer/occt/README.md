@@ -57,6 +57,6 @@ openssl dgst -sha256 -binary package/dist/occt-import-js.wasm | openssl base64 -
 ```
 
 Then change the wasm's version and hash in `../pins.js`, update the version, the checksums and the
-source links here, and run the viewer's tests. An offline copy of the old version stops working:
-download the new one. `step-worker.js` uses `ReadFile`, `wasmBinary` and the
+source links here, and run the viewer's tests. An offline copy of the old version isn't used any
+more: download the new one for offline use. `step-worker.js` uses `ReadFile`, `wasmBinary` and the
 `brep_faces` of each mesh.

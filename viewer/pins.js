@@ -35,11 +35,19 @@
   async function get(pin) {
     const local = await fetch(`vendor/${pin.path}`, { cache: 'no-store' }).catch(() => null);
     if (local?.ok) {
-      const bytes = await local.arrayBuffer();
-      // crypto.subtle is there on 127.0.0.1 and localhost; elsewhere the browser checks a second read.
-      const ok = self.crypto?.subtle ? await matches(bytes, pin)
-        : await fetch(local.url, { cache: 'no-store', integrity: pin.integrity }).then((r) => r.ok, () => false);
-      if (ok) return bytes;
+      let bytes = null;
+      try {
+        if (self.crypto?.subtle) {
+          const b = await local.arrayBuffer();
+          if (await matches(b, pin)) bytes = b;
+        } else {
+          // No crypto.subtle (it's there on 127.0.0.1 and localhost): the browser checks a second
+          // read, and that read's bytes are the ones used.
+          const r = await fetch(local.url, { cache: 'no-store', integrity: pin.integrity });
+          if (r.ok) bytes = await r.arrayBuffer();
+        }
+      } catch { bytes = null; }
+      if (bytes) return bytes;
       throw new Error(`the offline copy of ${pin.name} doesn't match the kit's hash. ${ASK}`);
     }
     // integrity: the browser refuses bytes that don't match. Nothing of the person's goes with it.

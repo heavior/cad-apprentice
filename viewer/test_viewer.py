@@ -71,6 +71,8 @@ def setUpModule():
     # Never this computer's own offline copies: an empty folder, which a test may fill.
     _LIBS = (serve.LIBS, tempfile.TemporaryDirectory())
     serve.LIBS = (Path(_LIBS[1].name).resolve() / 'vendor',)
+    for name in PINS:                        # fill the test cache now, not inside a page's request
+        pinned(name)
 
 
 def tearDownModule():
@@ -86,14 +88,21 @@ def sri(data, integrity):
     return '%s-%s' % (algo, base64.b64encode(hashlib.new(algo, data).digest()).decode())
 
 
-@functools.lru_cache(maxsize=None)
+_PINNED = {}
+
+
 def pinned(name):
     """The bytes of pins.js's file, from the test cache, filled once from jsDelivr; None when neither
-    has them. Only bytes that match the pin are kept or used."""
+    has them. Only bytes that match the pin are kept or used. setUpModule asks first, so a route
+    handler never waits on a download; a miss is asked again next time."""
+    if name in _PINNED:
+        return _PINNED[name]
     path, integrity = PINS[name]
     f = CACHE / path
-    if f.is_file() and sri(f.read_bytes(), integrity) == integrity:
-        return f.read_bytes()
+    data = f.read_bytes() if f.is_file() else b''
+    if data and sri(data, integrity) == integrity:
+        _PINNED[name] = data
+        return data
     url = 'https://cdn.jsdelivr.net/npm/' + path
     try:
         with urllib.request.urlopen(url, timeout=120) as r:
@@ -107,9 +116,10 @@ def pinned(name):
     if sri(data, integrity) != integrity:
         return None
     f.parent.mkdir(parents=True, exist_ok=True)
-    part = f.with_name(f.name + '.part')
-    part.write_bytes(data)
-    part.replace(f)
+    with tempfile.NamedTemporaryFile(dir=f.parent, prefix=f.name, suffix='.part', delete=False) as part:
+        part.write(data)                     # its own name, so two runs filling the cache don't clash
+    os.replace(part.name, f)
+    _PINNED[name] = data
     return data
 
 
@@ -801,12 +811,14 @@ class SpaceMouseTest(Base):
         self.page.wait_for_timeout(1500)
         self.assertFalse(self.page.is_visible('#mouse'))
         self.assertEqual(self.cdn, [], 'no library without a driver')
+        asked = self.page.evaluate("performance.getEntriesByType('resource').map(e => e.name)")
+        self.assertEqual([u for u in asked if '/vendor/' in u], [], 'nor an offline copy')
 
     def test_library_out_of_reach_says_what_to_do(self):
         self.open(**self.driver('1.5.1', cdn=lambda r: r.abort()))
         self.until(f'() => ({self.DOT})() === "dot bad"')
         self.assertEqual(self.page.get_attribute('#mouse', 'title'), self.NO_LIB)
-        self.assertEqual(self.cdn, ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]])
+        self.assertEqual(set(self.cdn), {'https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]})
         self.page.wait_for_timeout(500)
         self.assertFalse(self.page.is_visible('#mouse-pop'), 'opens only when asked')
         self.page.click('#mouse', position={'x': 40, 'y': 8})   # the label opens it

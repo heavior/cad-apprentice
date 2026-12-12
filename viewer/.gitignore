@@ -1,2 +1,5 @@
+# Never used by the viewer now, but old copies of 3Dconnexion's 3D mouse library may sit here, and
+# its license keeps that file confidential: never commit it.
+vendor/
 __pycache__/
 sample/notes/

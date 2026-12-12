@@ -17,7 +17,7 @@ the git history.
   what to do.
 - **3D mouse with no install:** the viewer gets 3Dconnexion's library from jsDelivr when the
   3Dconnexion driver answers, and checks it the same way. Nothing to install and no question from
-  your agent. The 3D mouse dot shows once the driver answers, rather than when the server sees a 3D
+  your agent; the command that installed it is gone. The 3D mouse dot shows once the driver answers, rather than when the server sees a 3D
   mouse plugged in. The old install's copy of the library, the `3dconnexionjs` folder in
   the kit's data folder under `viewer/vendor/`, isn't used any more; you can delete it.
 
