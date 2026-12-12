@@ -193,7 +193,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   specks where faces meet. The flat views (front, top, side) are orthographic with a scale bar, so a
   sketch drawn on top turns into numbers (rule DOC-4). Each view fills its frame, even the end of a
   long model. An OpenSCAD without Manifold draws the quick preview instead (a CGAL render would take
-  far too long); `python3 tools/scad.py` says which backend you have.
+  far too long); `python3 tools/scad.py` says which backend you have. A dark print color shows
+  lifted to dark grey in the pictures and the viewer, so a black part's edges and holes show;
+  `"lighten": false` in the project's `view-style.json` keeps it black (`viewer/README.md`).
 - SCAD-22. **Round in 2D, then extrude; know the loop and extrude traps.**
   - `offset(r = R) offset(delta = -R)` rounds the outside corners of a profile, and
     `offset(r = -R) offset(delta = R)` the inside ones, cheaply. Hull 2D outlines, not 3D solids.

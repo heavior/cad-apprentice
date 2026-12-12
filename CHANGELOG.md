@@ -17,6 +17,9 @@ the git history.
   click replaces the first pick. Length, radius, distance and angle show at once; Advanced holds the
   rest. The distance line is white with a black outline and arrows, so it shows on any color. The
   panel sits on top of Customize, in the same place, so it never covers the model's tools.
+- **Dark parts show their shape:** in OpenSCAD pictures and the viewer, a part printed in black or
+  another dark color shows lifted to dark grey. Before, it came out as a flat black shape with no
+  edges, slots or holes. `"lighten": false` in `view-style.json` keeps a part's dark colors.
 - **Clicks reach the model under the tool column:** the empty part of the column at the bottom left
   no longer catches clicks and drags meant for the model.
 - **Sharper OpenSCAD pictures:** each picture is a full render at 4 times the size, shrunk, on

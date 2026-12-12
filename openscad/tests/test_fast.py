@@ -553,6 +553,53 @@ class NoCrashPython(Folder):
         self.assertIn("Apple's own python3", p.stderr)
 
 
+class ViewColors(Folder):
+    def test_dark_colors_lift_and_white_greys(self):
+        v = scad_parts.view_color
+        self.assertEqual(v('black'), '#4c4c4c')
+        self.assertEqual(v('#000'), '#4c4c4c')
+        self.assertEqual(v('navy'), '#000099', 'the hue stays')
+        self.assertEqual(v('#11223380'), '#264c7380', 'the alpha stays')
+        for c in ('red', 'dimgray', '#808080', 'not a color'):
+            self.assertEqual(v(c), c)
+        self.assertEqual(v('White'), scad_parts.VIEW_COLORS['white'])
+        self.assertEqual(v('black', lighten=False), 'black')
+        self.assertEqual(v('white', lighten=False), scad_parts.VIEW_COLORS['white'], 'white still shows on the page')
+        self.assertIsNone(v(None))
+
+    def entries(self, *pc):
+        return [dict(part=p, color=c) for p, c in pc]
+
+    def test_lighten_false_in_view_style_keeps_black(self):
+        path = self.write('my_case.scad', 'cube(1);')
+        view = self.entries(('frame', 'black'), ('lid', 'black'), ('lid', 'red'), ('knob', 'black'), ('all', 'navy'))
+        self.write('view-style.json', json.dumps({'frame': {'lighten': False}, 'lid / black': {'lighten': False},
+                                                  'my case': {'lighten': False}, 'knob': {'color': '#123456'}}))
+        got = [t['view_color'] for t in scad_parts.paint(path, view)]
+        self.assertEqual(got, ['black', 'black', 'red', '#4c4c4c', 'navy'])
+
+    def test_a_group_entry_covers_its_colors(self):
+        path = self.write('d.scad', 'cube(1);')
+        self.write('view-style.json', json.dumps({'lid': {'lighten': False}}))
+        got = [t['view_color'] for t in scad_parts.paint(path, self.entries(('lid', 'black'), ('lid', 'navy')))]
+        self.assertEqual(got, ['black', 'navy'])
+
+    def test_no_or_broken_style_file_lifts(self):
+        path = self.write('d.scad', 'cube(1);')
+        self.assertEqual(scad_parts.paint(path, self.entries(('lid', 'black')))[0]['view_color'], '#4c4c4c')
+        self.write('view-style.json', '{')
+        self.assertEqual(scad_parts.paint(path, self.entries(('lid', 'black')))[0]['view_color'], '#4c4c4c')
+
+    def test_the_scene_and_view_json_use_the_view_color(self):
+        stl = os.path.join(self.dir, 'a.stl'); write_stl(stl, cube_triangles())
+        view = [dict(part='a', color='black', stl=stl, result=type('R', (), {'ok': True})(), view_color='#4c4c4c')]
+        scene = scad_parts.picture_scene(view, os.path.join(self.dir, 'scene.scad'))
+        self.assertIn('color("#4c4c4c") import(', read_text(scene))
+        lay = {'parts': ['a']}
+        scad_run.view_json(self.dir, 't', view, lay, {}, os.path.join(self.dir, 'd.scad'), ())
+        self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['color'], '#4c4c4c')
+
+
 class Pictures(Folder):
     def test_close_up_background_turns_white(self):
         # A close-up where the model covers the top-left corner: the background must still turn white.

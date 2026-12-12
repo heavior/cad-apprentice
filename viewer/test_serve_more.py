@@ -221,6 +221,15 @@ class StyleTest(Base):
         deck = next(p for p in serve.scene(self.project)['parts'] if p['name'] == 'deck')
         self.assertEqual(deck['color'], '#7fa66a')
 
+    def test_lighten_is_for_the_runner_not_the_page(self):
+        self.view({'parts': [{'name': 'Frame', 'stl': 'stl/deck.stl', 'color': 'black'},
+                             {'name': 'Case', 'children': [{'name': 'black', 'stl': 'stl/deck.stl', 'color': 'black'}]}]})
+        self.style({'Frame': {'lighten': False}, 'Case': {'lighten': False}})
+        frame, case = serve.scene(self.project)['parts']
+        self.assertEqual((frame['color'], 'lighten' in frame), ('black', False))
+        self.assertNotIn('lighten', case)
+        self.assertNotIn('lighten', case['children'][0])
+
     def test_no_style_file_changes_nothing(self):
         self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl', 'color': 'white'}]})
         self.assertEqual(serve.scene(self.project)['parts'][0]['color'], 'white')
@@ -230,7 +239,8 @@ class StyleTest(Base):
         for text, words in (('{', 'view-style.json is not valid JSON'),
                             ('[]', 'view-style.json must be an object of part paths'),
                             ('{"Lid": "#fff"}', 'view-style.json: "Lid" must be an object'),
-                            ('{"Lid": {"opacity": 0.5}}', 'view-style.json: "Lid" has "opacity"; it can have color, see_through, hidden'),
+                            ('{"Lid": {"opacity": 0.5}}', 'view-style.json: "Lid" has "opacity"; it can have color, see_through, hidden, lighten'),
+                            ('{"Lid": {"lighten": "no"}}', 'view-style.json: "Lid": "lighten" must be true or false'),
                             ('{"Lid": {"color": 5}}', 'view-style.json: "Lid": "color" must be a color'),
                             ('{"Lid": {"see_through": 1}}', 'view-style.json: "Lid": "see_through" must be true or false')):
             self.style(text)

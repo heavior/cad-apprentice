@@ -265,7 +265,8 @@ def scene(project):
     return data
 
 
-STYLE_KEYS = {'color': str, 'see_through': bool, 'hidden': bool}
+# lighten is for the OpenSCAD runner (false keeps a dark print color as it prints); the page doesn't use it.
+STYLE_KEYS = {'color': str, 'see_through': bool, 'hidden': bool, 'lighten': bool}
 
 
 def read_style(project):
@@ -297,7 +298,7 @@ def style_parts(parts, style, prefix='', color=None):
     in view-style.json; see_through and hidden pass down in the viewer."""
     for p in parts:
         path = '%s / %s' % (prefix, p['name']) if prefix else p['name']
-        s = style.get(path, {})
+        s = {k: v for k, v in style.get(path, {}).items() if k != 'lighten'}
         own = s.get('color', color)
         if 'children' in p:
             p.update({k: v for k, v in s.items() if k != 'color'})

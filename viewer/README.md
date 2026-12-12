@@ -339,7 +339,7 @@ git with the design.
 ```
 
 - Each key is a part's path as the list shows it: names joined by ` / `. Each entry has any of
-  `color`, `see_through` and `hidden`. The server lays it over `view.json` (or over `stl/` when
+  `color`, `see_through`, `hidden` and `lighten`. The server lays it over `view.json` (or over `stl/` when
   there's no `view.json`); the nearer entry wins.
 - A group's `color` goes to each part under it that has no entry of its own: one entry colors a
   part with several print colors. `see_through` and `hidden` start the group's parts that way.
@@ -352,6 +352,10 @@ git with the design.
   asks; then change it in `view-style.json`, so it stays.
 - A part from another program (a board, a bought module) shown from its STEP file keeps the
   file's own colors: give it no `color`.
+- **The OpenSCAD runner lifts dark print colors** in `view.json` and in the pictures, so a part
+  printed in black shows dark grey (`#4c4c4c`) with its edges, slots and holes. White shows a little
+  grey, so it stands out from the white page. `"lighten": false` on a part, or on a group for all its
+  colors, keeps its dark colors as they print. A `color` you set here is shown as you set it.
 
 With no `view.json` the server lists `PROJECT_DIR/stl/`. The files at the top start shown. Each
 subfolder is a group that starts hidden, since subfolders often hold other sizes of the same parts.

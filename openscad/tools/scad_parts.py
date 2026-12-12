@@ -11,7 +11,7 @@ Usage: scad_parts.py design.scad OUTDIR [-D name=value ...]
   writes OUTDIR/<part>.stl and OUTDIR/<part>_<color>.stl, checks each, prints a JSON report and the
   build_3mf.py command for the 3MF.
 """
-import argparse, itertools, json, os, re, shlex, sys, tempfile
+import argparse, colorsys, itertools, json, os, re, shlex, sys, tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
@@ -22,6 +22,9 @@ BUILD_3MF = str(Path(__file__).resolve().parents[2] / '3dprinting' / 'build_3mf.
 
 # OpenSCAD names a few colors that the pictures' and the viewer's light background would hide.
 VIEW_COLORS = {'white': '#e9e9e4', 'ivory': '#e9e6d8', 'snow': '#ecebe9'}
+# A dark color would hide its part's edges, holes and slots: it shows lifted to this lightness (HLS),
+# so black shows as dark grey #4c4c4c. A part's "lighten": false in view-style.json keeps it as printed.
+DARK = 0.3
 OVERLAP_MM3 = 0.01  # two colors may touch; a shared volume over this is an overlap
 TOUCH_MM = 0.05     # two parts may touch: shared space less deep than this on average is a touch, not a clash
 # The colors of a part must add up to the whole part within this share (or 0.5 mm³ on small parts).
@@ -132,7 +135,7 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
     lay = lay or layout(path)
     if lay['parts'] == ['all'] and done:
         cols = [t for t in done if t['color'] and not t.get('empty')]
-        return cols or [t for t in done if t['color'] is None]
+        return paint(path, cols or [t for t in done if t['color'] is None])
     os.makedirs(outdir, exist_ok=True)
     todo = []
     for p in lay['parts']:
@@ -150,7 +153,62 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
 
     # A color switched off is left out of the view.
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
-        return [t for t in ex.map(one, todo) if not t['empty']]
+        return paint(path, [t for t in ex.map(one, todo) if not t['empty']])
+
+
+def view_color(color, lighten=True):
+    """The color a part shows in, in the pictures and the viewer: its print color, but white a little
+    grey so it shows on the white page, and a dark color lifted to DARK so its edges show.
+    lighten=False keeps a dark color as it prints. A color that isn't a known name or #hex stays."""
+    if not color:
+        return None
+    if color.lower() in VIEW_COLORS:
+        return VIEW_COLORS[color.lower()]
+    if not lighten:
+        return color
+    try:
+        from PIL import ImageColor
+        rgba = ImageColor.getrgb(color)
+    except (ImportError, ValueError):
+        return color
+    h, l, s = colorsys.rgb_to_hls(*(x / 255 for x in rgba[:3]))
+    if l >= DARK:
+        return color
+    lifted = [round(x * 255) for x in colorsys.hls_to_rgb(h, DARK, s)] + list(rgba[3:])
+    return '#' + ''.join('%02x' % x for x in lifted)
+
+
+def keep_dark(project):
+    """The part paths ("frame", "frame / black") whose entry in the project's view-style.json has
+    "lighten": false: their dark colors show as they print. An entry for a part covers its colors.
+    A missing or broken file keeps nothing (the viewer says what's wrong with it)."""
+    try:
+        with open(os.path.join(project, 'view-style.json'), encoding='utf8') as f:
+            style = json.load(f)
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(style, dict):
+        return set()
+    return {p for p, s in style.items() if isinstance(s, dict) and s.get('lighten') is False}
+
+
+def paint(path, view):
+    """Gives each view entry its view_color, by its path in the viewer's list: the part's name (the
+    design's title for "all"), and the part's name / the color when the part has more than one."""
+    keep = keep_dark(os.path.dirname(os.path.abspath(path)))
+    title = os.path.splitext(os.path.basename(path))[0].replace('_', ' ')
+    for t in view:
+        name = title if t['part'] == 'all' else t['part']
+        paths = {name}
+        if sum(u['part'] == t['part'] for u in view) > 1:
+            paths.add('%s / %s' % (name, t['color']))
+        t['view_color'] = view_color(t['color'], not keep & paths)
+    return view
+
+
+def shown_color(t):
+    """A view entry's view color (from paint), or its print color made into one."""
+    return t['view_color'] if 'view_color' in t else view_color(t['color'])
 
 
 def picture_scene(view, scene):
@@ -162,7 +220,7 @@ def picture_scene(view, scene):
             if not (t['result'].ok and os.path.exists(t['stl'])):
                 continue
             imp = 'import(%s);' % json.dumps(os.path.relpath(os.path.abspath(t['stl']), here))
-            c = VIEW_COLORS.get(t['color'].lower(), t['color']) if t['color'] else None
+            c = shown_color(t)
             f.write(('color(%s) %s\n' % (json.dumps(c), imp)) if c else imp + '\n')
     return scene
 

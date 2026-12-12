@@ -41,7 +41,6 @@ except Exception as e:                  # a broken viewer never stops a round
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-13: one timed out at about 16 s)
 SLOW_TEST_S = 2    # a part slower than this makes the parameter test slow: it renders each part once a set
-VIEW_COLORS = scad_parts.VIEW_COLORS
 
 
 def versions(out, path):
@@ -80,7 +79,7 @@ def view_json(project, title, view, lay, params, scad_file, defines):
     def item(name, t):
         it = {'name': name, 'stl': os.path.relpath(t['stl'], project)}
         if t['color']:
-            it['color'] = VIEW_COLORS.get(t['color'].lower(), t['color'])
+            it['color'] = scad_parts.shown_color(t)
         return it
     parts = []
     for p in lay['parts']:

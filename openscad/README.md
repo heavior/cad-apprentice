@@ -75,7 +75,8 @@ One round, in this order. A step that fails stops the round, after it lists all 
 4. **Pictures** from those STLs: iso, front, top and side, cropped, on white, with a scale bar on
    the flat views (rule SCAD-21). With the Manifold backend each is a full render, drawn at 4 times
    the size and shrunk, so thin parts come out smooth. Without Manifold it's OpenSCAD's quick preview,
-   which can show specks where faces meet.
+   which can show specks where faces meet. A dark color shows lifted to dark grey, so a black
+   part's edges and holes show.
 5. **`view.json`** for the viewer (`viewer/README.md`), with the favorites' values.
 6. **The parameter test,** when the mode asks for it.
 
