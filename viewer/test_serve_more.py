@@ -199,6 +199,44 @@ for _name, (_text, _words) in BAD_VIEWS.items():
     setattr(BadViewTest, 'test_bad_view_' + _name, _bad_view_test(_text, _words))
 
 
+class StyleTest(Base):
+    """view-style.json: the agent's view colors and starting states, laid over view.json by part path."""
+
+    def style(self, data):
+        (self.project / 'view-style.json').write_text(data if isinstance(data, str) else json.dumps(data), encoding='utf-8')
+
+    def test_color_and_see_through_by_path_over_view_json(self):
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl', 'color': 'white'},
+                             {'name': 'Case', 'children': [{'name': 'red', 'stl': 'stl/deck.stl', 'color': 'red'},
+                                                           {'name': 'black', 'stl': 'stl/deck.stl', 'color': 'black'}]}]})
+        self.style({'Lid': {'color': '#6f8fb3', 'see_through': True}, 'Case': {'color': '#b9bec4', 'hidden': True},
+                    'Case / black': {'color': '#c77b5c'}, 'Gone': {'color': '#000000'}})
+        lid, case = serve.scene(self.project)['parts']
+        self.assertEqual((lid['color'], lid['see_through']), ('#6f8fb3', True))
+        self.assertEqual((case['hidden'], 'color' in case), (True, False), 'a group passes its color to its parts')
+        self.assertEqual([c['color'] for c in case['children']], ['#b9bec4', '#c77b5c'], 'the nearer entry wins')
+
+    def test_a_folder_without_view_json_is_styled_too(self):
+        self.style({'deck': {'color': '#7fa66a'}})
+        deck = next(p for p in serve.scene(self.project)['parts'] if p['name'] == 'deck')
+        self.assertEqual(deck['color'], '#7fa66a')
+
+    def test_no_style_file_changes_nothing(self):
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl', 'color': 'white'}]})
+        self.assertEqual(serve.scene(self.project)['parts'][0]['color'], 'white')
+
+    def test_bad_style_files(self):
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl'}]})
+        for text, words in (('{', 'view-style.json is not valid JSON'),
+                            ('[]', 'view-style.json must be an object of part paths'),
+                            ('{"Lid": "#fff"}', 'view-style.json: "Lid" must be an object'),
+                            ('{"Lid": {"opacity": 0.5}}', 'view-style.json: "Lid" has "opacity"; it can have color, see_through, hidden'),
+                            ('{"Lid": {"color": 5}}', 'view-style.json: "Lid": "color" must be a color'),
+                            ('{"Lid": {"see_through": 1}}', 'view-style.json: "Lid": "see_through" must be true or false')):
+            self.style(text)
+            self.assertIn(words, self.scene_error(), text)
+
+
 class SceneTest(Base):
     def test_absolute_path_to_a_file_outside_is_refused(self):
         out = str(self.root / 'outside.stl')

@@ -256,15 +256,49 @@ with its colors as children when it has more than one (`openscad/README.md`).
   own place. Export each copy through its occurrence (`helpers.write_stl` takes one). If two
   copies' STL files come out the same, the export took the component and every copy sits at the
   first one's spot: export them again, each through its occurrence.
-- `color` is optional; parts without one get colors in turn. A STEP part keeps the colors in its
-  file unless it has one.
+- `color` is optional; parts without one get colors in turn, which move when a part is added: set
+  each part's color in `view-style.json` instead (below). A STEP part keeps the colors in its file
+  unless it has one.
 - `at` and `turn` (optional) move a part or a whole group: `"at": [x, y, z]` in mm and
   `"turn": [x, y, z]` in degrees. It turns about the origin, about x, then y, then z, and then
   moves by `at`. A group's move carries its parts, and a part's own comes on top. Use them when a
   file sits away from the others, as a file from another program often does.
 - `hidden: true` starts a part, or a whole group, hidden.
+- `see_through: true` starts a part, or a whole group, see-through (a window, a cover over the
+  works). `hidden` wins when both are set.
 - `params` (optional) are the design's key values. The page doesn't show them; each note carries
   them, so you know which version the person drew on.
+
+### View colors: `view-style.json`
+
+**Every design gets fixed view colors, picked by you and kept in `PROJECT_DIR/view-style.json`.**
+A runner makes `view.json` again each round; no runner touches `view-style.json`, so the colors stay
+the same from round to round and the parts never change color under the person's eyes. Keep it in
+git with the design.
+
+```json
+{
+  "Case": { "color": "#b9bec4" },
+  "Case / Lines": { "color": "#c77b5c" },
+  "Window": { "color": "#6f8fb3", "see_through": true },
+  "Buttons": { "color": "#7fa66a" }
+}
+```
+
+- Each key is a part's path as the list shows it: names joined by ` / `. Each entry has any of
+  `color`, `see_through` and `hidden`. The server lays it over `view.json` (or over `stl/` when
+  there's no `view.json`); the nearer entry wins.
+- A group's `color` goes to each part under it that has no entry of its own: one entry colors a
+  part with several print colors. `see_through` and `hidden` start the group's parts that way.
+- **Pick colors for seeing the shapes, not the print's filaments:** black and white hide the edges.
+  Neighbors that touch get colors that differ. Same kind of part, same color.
+- **Windows, glass, clear covers and other see-through parts get `"see_through": true`,** so the
+  person sees what's behind them from the start.
+- **Don't ask about colors and don't bring them up.** Write them once, when the design first shows
+  in the viewer, and give each new part a color when it's added. Change one only when the person
+  asks; then change it in `view-style.json`, so it stays.
+- A part from another program (a board, a bought module) shown from its STEP file keeps the
+  file's own colors: give it no `color`.
 
 With no `view.json` the server lists `PROJECT_DIR/stl/`. The files at the top start shown. Each
 subfolder is a group that starts hidden, since subfolders often hold other sizes of the same parts.
