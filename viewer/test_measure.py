@@ -272,6 +272,107 @@ class StepFacesTest(Tool):
         self.assertEqual(h['kind'], 'plane')
         self.assertNear(h['normal'], [0, 0, 1], 1e-6)
 
+    def test_12_a_step_face_and_a_turned_corner(self):
+        self.on()
+        self.pick([-15, -10, 7.6], 'Board / PCB')
+        s = self.picks()[0]
+        self.assertEqual((s['part'], s['kind']), ('Board / PCB', 'face'))
+        self.assertNear(self.value(0, 'area'), 1200, 1e-6)
+        self.assertNear(self.value(0, 'loop'), 140, 1e-6)
+        self.pick([-20, -5, 46], 'Arm / Bar', toward=[5, 0, 46], own=True)
+        s = self.picks()[1]
+        self.assertEqual((s['part'], s['kind']), ('Arm / Bar', 'corner'))
+        self.assertNear([self.value(1, k) for k in 'xyz'], [5, -20, 56], 1e-6)
+
+
+class OnePickTest(Tool):
+    """The tool on and off, the hover, and the sizes of one pick."""
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+
+    def test_7_on_and_off(self):
+        pg = self.page
+        def is_on(on):
+            self.assertEqual(self.ev('() => viewer.measure.on'), on)
+            self.assertEqual('on' in pg.get_attribute('#t-measure', 'class').split(), on)
+            self.assertEqual(pg.get_attribute('#t-measure', 'aria-pressed'), 'true' if on else 'false')
+            self.assertEqual(pg.is_visible('#measure'), on)
+        is_on(False)
+        self.assertTrue(pg.get_attribute('#t-measure', 'title').endswith('(D)'))
+        pg.click('#t-measure')
+        is_on(True)
+        self.assertEqual(pg.inner_text('#m-note'), 'Click a corner, an edge or a face.')
+        pg.click('#t-measure')
+        is_on(False)
+        pg.mouse.move(640, 760)
+        pg.keyboard.press('d')
+        is_on(True)
+        pg.keyboard.press('d')
+        is_on(False)
+        pg.keyboard.press('Shift+D')
+        is_on(False)
+        pg.keyboard.press('Meta+D' if self.ev('() => navigator.platform').startswith('Mac') else 'Control+D')
+        is_on(False)
+
+    def test_8_hover(self):
+        self.on()
+        hover = '(want) => JSON.stringify(viewer.measure.state().hover) === JSON.stringify(want)'
+        spot = self.screen([20, -15, 6])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', spot), PLATE)
+        self.page.mouse.move(*spot)
+        self.until(hover, {'part': PLATE, 'kind': 'face'})
+        self.page.mouse.move(*self.near([40, -25, 6], [0, 0, 6]))
+        self.until(hover, {'part': PLATE, 'kind': 'corner'})
+        self.page.mouse.move(*self.near([0, -25, 6], [0, 0, 6]))
+        self.until(hover, {'part': PLATE, 'kind': 'edge'})
+        self.page.mouse.move(640, 790)
+        self.until(hover, None)
+
+    def test_9_a_face(self):
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.assertTrue(self.panel(0)['title'].startswith('Selection 1 · Face · '))
+        self.assertNear(self.value(0, 'area'), 4000, 1e-6)
+        self.assertNear(self.value(0, 'loop'), 260, 1e-6)
+        self.assertEqual(self.page.inner_text('#m-note'), 'Click another to see the distance.')
+
+    def test_10_a_corner_and_an_edge(self):
+        self.on()
+        self.pick([40, -25, 6], PLATE, toward=[0, 0, 6])
+        self.assertTrue(self.panel(0)['title'].startswith('Selection 1 · Vertex · '))
+        self.assertEqual(list(self.panel(0)['rows']), ['x', 'y', 'z'])
+        self.assertNear([self.value(0, k) for k in 'xyz'], [40, -25, 6], 1e-6)
+        self.pick([0, -25, 6], PLATE, toward=[0, 0, 6])
+        self.assertTrue(self.panel(1)['title'].startswith('Selection 2 · Edge · '))
+        self.assertNear(self.value(1, 'length'), 80, 1e-6)
+
+    def test_11_round_things(self):
+        self.on()
+        clear = lambda: self.page.click('#m-clear')
+        self.pick([-14.3, -5.66, 30], POST)
+        self.assertNear(self.value(0, 'radius'), 8, 1e-6)
+        self.assertNear(self.value(0, 'diameter'), 16, 1e-6)
+        self.assertNear(self.value(0, 'area'), 2211.68, 0.01)
+        self.assertNear(self.value(0, 'loop'), 100.531, 0.001)
+        self.no_approx(0)
+        clear()
+        self.pick([-12, 0, 50], POST, toward=[-20, 0, 50])
+        self.assertEqual(self.picks()[0]['kind'], 'edge')
+        self.assertNear(self.value(0, 'length'), 16 * math.pi, 1e-6)
+        self.assertNear(self.value(0, 'radius'), 8, 1e-6)
+        self.assertNear(self.value(0, 'diameter'), 16, 1e-6)
+        self.assertNear(self.value(0, 'centre'), [-20, 0, 50], 1e-6)
+        self.no_approx(0)
+        clear()
+        self.pick([-20, 0, 50], POST)
+        self.assertNear(self.value(0, 'area'), 64 * math.pi, 0.001)
+        self.assertNear(self.value(0, 'centre'), [-20, 0, 50], 1e-6)
+        self.no_approx(0)
+        # 25: zero has no minus sign, each number of a Center Position on its own (D18)
+        self.assertNotIn('-0', self.panel(0)['rows']['centre']['text'])
+
 
 if __name__ == '__main__':
     unittest.main()

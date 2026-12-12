@@ -12,6 +12,7 @@ export const KEYS = {
   top: 'Mod+4', bottom: 'Mod+5', left: 'Mod+6', right: 'Mod+7', front: 'Mod+8', back: 'Mod+9',
   update: 'F5',             // OpenSCAD: Preview
   stop: 'Escape',           // Fusion: Esc stops a command
+  measure: 'D',             // OpenSCAD: Measure Distance
   undo: 'Mod+Z',
 };
 

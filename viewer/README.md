@@ -73,8 +73,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
-- **Tools:** a column of buttons above the scale, at the bottom left: **Comment** and **Customize**
-  (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
+- **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
+  (below) and **Customize** (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -116,6 +116,7 @@ is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any l
 | ⌘4 … ⌘9 | Top, bottom, left, right, front, back | OpenSCAD |
 | F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
 | Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
+| D | Measure on and off | OpenSCAD Measure Distance |
 | ⌘Z | Undo a mark | both |
 
 Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) and F6 (there is no
