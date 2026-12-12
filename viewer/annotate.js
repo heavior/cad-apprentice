@@ -86,7 +86,7 @@ function markSvg(m) {
 }
 
 // The box around a mark, in picture px.
-function bbox(m) {
+export function bbox(m) {
   if (m.type === 'text') return { x: m.at[0], y: m.at[1], w: textWidth(m.text, m.size), h: m.size * 1.15 };
   const pts = m.type === 'pen' ? m.points : [m.from, m.to];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -228,6 +228,126 @@ export function markParts(m, map) {
   })();
   const whole = (i) => past.has(i) && met.get(i) === total[i];
   return { touching: sorted(met, (i) => !whole(i)), inside: sorted(met, whole) };
+}
+
+// Points every `step` px along a polyline, both ends included.
+function along(pts, step = 2) {
+  const out = [pts[0]];
+  for (let n = 1; n < pts.length; n++) {
+    const [ax, ay] = pts[n - 1], [bx, by] = pts[n], steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let s = 1; s <= steps; s++) out.push([ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps]);
+  }
+  return out;
+}
+
+// A box or an ellipse's outline as a closed polyline.
+function ring(m) {
+  const b = bbox(m);
+  if (m.type === 'box') return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]];
+  const rx = b.w / 2, ry = b.h / 2, cx = b.x + rx, cy = b.y + ry, n = Math.max(16, Math.ceil(Math.PI * (rx + ry) / 2));
+  return Array.from({ length: n + 1 }, (_, j) => [cx + rx * Math.cos((j / n) * Math.PI * 2), cy + ry * Math.sin((j / n) * Math.PI * 2)]);
+}
+
+// How far p is from a mark's ink, in px (0 on it): a stroke, a box or ellipse's outline, or
+// anywhere in a text's box.
+function inkDistance(m, p) {
+  if (m.type === 'text') {
+    const b = bbox(m);
+    return Math.hypot(Math.max(b.x - p[0], 0, p[0] - b.x - b.w), Math.max(b.y - p[1], 0, p[1] - b.y - b.h));
+  }
+  const pts = m.type === 'pen' ? m.points : m.type === 'box' || m.type === 'ellipse' ? ring(m) : [m.from, m.to];
+  let d = pts.length === 1 ? Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) : Infinity;
+  for (let i = 1; i < pts.length; i++) d = Math.min(d, toSegment(p, pts[i - 1], pts[i]));
+  return Math.max(0, d - m.width / 2);
+}
+
+// Is p past a box or ellipse's outline, inside it?
+function within(m, p) {
+  const b = bbox(m), rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
+  if (m.type === 'box') return Math.abs(dx) < rx && Math.abs(dy) < ry;
+  return rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 < 1;
+}
+
+const isShape = (m) => m.type === 'box' || m.type === 'ellipse';
+const isStroke = (m) => m.type === 'line' || m.type === 'arrow' || m.type === 'pen';
+const area = (m) => { const b = bbox(m); return b.w * b.h; };
+// How far from a mark's ink still counts as on it: words get more room, as people start and end an
+// arrow a little away from them and underline a little below.
+const reachOf = (o, tol) => (o.type === 'text' ? Math.max(tol, o.size * 0.6) : tol);
+
+// The mark at p, of `marks` but not `self`: the one whose ink is nearest within reach (the smaller
+// one on a tie); else the smallest box or ellipse p is inside of; else -1.
+function markAt(marks, self, p, tol) {
+  let best = -1, bd = Infinity, ba = Infinity;
+  marks.forEach((o, i) => {
+    if (o === self) return;
+    const d = inkDistance(o, p);
+    if (d > reachOf(o, tol)) return;
+    const a = area(o);
+    if (d < bd - 0.5 || (Math.abs(d - bd) <= 0.5 && a < ba)) { best = i; bd = d; ba = a; }
+  });
+  if (best >= 0) return best;
+  marks.forEach((o, i) => {
+    if (o === self || !isShape(o) || !within(o, p)) return;
+    const a = area(o);
+    if (a < ba) { best = i; ba = a; }
+  });
+  return best;
+}
+
+// Points that stand for a mark when a box or ellipse asks whether it is inside: along its ink, and
+// for a text along a box a little smaller than its own (an ellipse drawn snug round words cuts the
+// corners of their box), plus its middle.
+function samples(m) {
+  if (m.type === 'text') {
+    const b = bbox(m), ix = Math.min(b.w * 0.15, b.h * 0.3), iy = b.h * 0.15;
+    const x0 = b.x + ix, y0 = b.y + iy, x1 = b.x + b.w - ix, y1 = b.y + b.h - iy;
+    return [...along([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]), [(x0 + x1) / 2, (y0 + y1) / 2]];
+  }
+  if (isShape(m)) return along(ring(m));
+  return along(m.type === 'pen' ? m.points : [m.from, m.to]);
+}
+
+// The other marks each mark meets, by their place in `marks` (the marks the note keeps, as drawn,
+// in picture px). One entry per mark, null when it meets none:
+// - an arrow: `from` and `to`, the mark at its tail and at its tip (null for none). A box or an
+//   ellipse counts there when the end is inside it and no other mark is at the end;
+// - a line or a pen stroke: `touching`, the marks its stroke crosses or runs along;
+// - a box or an ellipse: `inside`, the marks wholly inside it (they may lie on its outline), and
+//   `touching`, the texts, boxes and ellipses its outline crosses. A line, arrow or pen stroke
+//   that crosses the outline names the shape itself, so it isn't listed twice;
+// - a text: null. The marks round it or pointing at it name it.
+export function markLinks(marks) {
+  const sorted = (set) => [...set].sort((a, b) => a - b);
+  return marks.map((m) => {
+    const tol = Math.max(4 * (m.k ?? 1), m.width);
+    if (m.type === 'arrow') {
+      const at = (p) => { const i = markAt(marks, m, p, tol); return i < 0 ? null : i; };
+      const from = at(m.from), to = at(m.to);
+      return from === null && to === null ? null : { from, to };
+    }
+    if (m.type === 'line' || m.type === 'pen') {
+      const pts = along(m.type === 'pen' ? m.points : [m.from, m.to]), hit = new Set();
+      marks.forEach((o, i) => {
+        if (o !== m && pts.some((p) => inkDistance(o, p) <= reachOf(o, m.width / 2 + 2 * (m.k ?? 1)))) hit.add(i);
+      });
+      return hit.size ? { touching: sorted(hit) } : null;
+    }
+    if (!isShape(m)) return null;
+    const inside = new Set(), touching = new Set(), edge = m.width / 2;
+    marks.forEach((o, i) => {
+      if (o === m) return;
+      let on = 0, past = 0, out = 0;
+      for (const p of samples(o)) {
+        if (inkDistance(m, p) <= edge) on++;
+        else if (within(m, p)) past++;
+        else out++;
+      }
+      if (!out && past) inside.add(i);
+      else if (!isStroke(o) && (on || (past && out))) touching.add(i);
+    });
+    return inside.size || touching.size ? { inside: sorted(inside), touching: sorted(touching) } : null;
+  });
 }
 
 function rectHandles(b) {
@@ -960,9 +1080,19 @@ export class Annotate {
     if (this.partMap && this.marks.some((m) => m.type !== 'text')) {
       try { map = this.partMap(this.W, this.H); } catch (e) { console.warn('no part map:', e); }
     }
-    for (const m of this.marks) {
+    // The marks the note keeps: one wholly cropped away is left out, as the person chose not to send it.
+    const kept = this.marks.filter((m) => meetsCrop(bbox(m)));
+    // The other kept marks each one meets, by their place in the note's list.
+    let links = [];
+    try { links = markLinks(kept); } catch (e) { console.warn('no links between marks:', e); }
+    const ref = (i) => {
+      if (i === null) return null;
+      const r = { index: i, type: kept[i].type };
+      if (kept[i].type === 'text') r.text = kept[i].text;
+      return r;
+    };
+    kept.forEach((m, n) => {
       const a = anchor(m);
-      if (!meetsCrop(bbox(m))) continue;     // wholly cropped away: the person chose not to send it
       const item = { type: m.type, color: m.color, px: rel(a) };
       if (!inCrop(a)) item.clipped = true;   // part of it shows in the picture, its anchor doesn't
       if (m.type === 'text') item.text = m.text;
@@ -975,8 +1105,10 @@ export class Annotate {
       let parts = null;
       try { parts = map && markParts(m, map); } catch (e) { console.warn('no parts for a mark:', e); }
       if (parts) item.parts = parts;
+      const l = links[n];
+      if (l) item.marks = Object.fromEntries(Object.entries(l).map(([key, v]) => [key, Array.isArray(v) ? v.map(ref) : ref(v)]));
       list.push(item);
-    }
+    });
 
     const marks = new Image();
     marks.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

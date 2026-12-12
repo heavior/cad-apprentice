@@ -1527,6 +1527,190 @@ for name, v, words in (('front', (0, -1, 0), 'from front'), ('back', (0, 1, 0), 
 
 
 # ---------------------------------------------------------------------------------------------
+RED = '#e03131'
+
+
+def text_mark(x, y, words='too thin', size=20, k=1):
+    return {'type': 'text', 'at': [x, y], 'text': words, 'size': size * k, 'width': 4 * k, 'k': k, 'color': RED}
+
+
+def shape(kind, a, b, width=4, k=1):
+    return {'type': kind, 'from': list(a), 'to': list(b), 'width': width * k, 'k': k, 'color': RED}
+
+
+def pen(points, width=4, k=1):
+    return {'type': 'pen', 'points': [list(p) for p in points], 'width': width * k, 'k': k, 'color': RED}
+
+
+class MarkLinksTest(Note):
+    """Each mark names the other marks it meets (`marks` in the note): an arrow the marks at its two
+    ends, a line or a pen stroke the marks it crosses, a box or an ellipse the marks inside it and the
+    words and shapes its outline crosses. First markLinks on marks made up here, then marks drawn and
+    saved."""
+
+    def links(self, marks):
+        return self.ev("""async (marks) => {
+          const { markLinks } = await import(new URL('annotate.js', location.href));
+          return markLinks(marks); }""", marks)
+
+    def box_of(self, m):
+        """A mark's box in picture px: x, y, w, h."""
+        b = self.ev("""async (m) => { const { bbox } = await import(new URL('annotate.js', location.href)); return bbox(m); }""", m)
+        return b['x'], b['y'], b['w'], b['h']
+
+    # ----- an arrow's ends -----
+    def test_an_arrow_from_words_to_a_box(self):
+        words, box = text_mark(100, 100), shape('box', (300, 80), (400, 180))
+        arrow = shape('arrow', (110, 110), (300, 130))
+        self.assertEqual(self.links([words, box, arrow]), [None, None, {'from': 0, 'to': 1}])
+
+    def test_an_arrow_from_a_box_to_just_under_the_words(self):
+        # People stop an arrow a little short of the words: 6 px under them still counts.
+        words, box = text_mark(100, 100), shape('box', (300, 80), (400, 180))
+        x, y, w, h = self.box_of(words)
+        arrow = shape('arrow', (350, 180), (x + w / 2, y + h + 6))
+        self.assertEqual(self.links([words, box, arrow])[2], {'from': 1, 'to': 0})
+
+    def test_an_arrow_that_ends_nowhere_names_nothing(self):
+        words = text_mark(100, 100)
+        self.assertEqual(self.links([words, shape('arrow', (300, 300), (500, 400))]), [None, None])
+
+    def test_an_arrow_out_of_a_box_names_the_box(self):
+        box = shape('box', (300, 80), (400, 180))
+        self.assertEqual(self.links([box, shape('arrow', (350, 130), (600, 300))])[1], {'from': 0, 'to': None})
+
+    def test_an_arrow_from_words_inside_a_box_names_the_words(self):
+        box, words = shape('box', (80, 80), (400, 200)), text_mark(120, 120)
+        x, y, w, h = self.box_of(words)
+        got = self.links([box, words, shape('arrow', (x + 5, y + h / 2), (600, 300))])
+        self.assertEqual(got[2], {'from': 1, 'to': None})
+        self.assertEqual(got[0], {'inside': [1], 'touching': []})
+
+    def test_the_nearest_mark_wins(self):
+        near, far = shape('box', (300, 100), (400, 200)), shape('box', (280, 80), (420, 220))
+        # The tip is 1 px from the inner box's top and 19 px past the outer one's.
+        got = self.links([far, near, shape('arrow', (350, 30), (350, 99))])
+        self.assertEqual(got[2], {'from': None, 'to': 1})
+
+    def test_a_tip_just_off_a_line_names_the_line(self):
+        line = shape('line', (100, 300), (500, 300))
+        self.assertEqual(self.links([line, shape('arrow', (300, 100), (300, 295))])[1], {'from': None, 'to': 0})
+
+    def test_a_tip_well_off_a_line_names_nothing(self):
+        line = shape('line', (100, 300), (500, 300))
+        self.assertIsNone(self.links([line, shape('arrow', (300, 100), (300, 285))])[1])
+
+    def test_room_grows_with_the_zoom(self):
+        # Drawn zoomed out (k 3), a 12 px stroke: 10 px from the box is on it. At k 1 it isn't.
+        box = shape('box', (300, 100), (400, 200))
+        self.assertEqual(self.links([box, shape('arrow', (350, 20), (350, 90), k=3)])[1], {'from': None, 'to': 0})
+        self.assertIsNone(self.links([box, shape('arrow', (350, 20), (350, 90))])[1])
+
+    # ----- lines and pen strokes -----
+    def test_a_line_names_what_it_crosses_in_order(self):
+        ell, box, far = shape('ellipse', (100, 250), (200, 350)), shape('box', (300, 250), (400, 350)), shape('box', (600, 600), (700, 700))
+        got = self.links([box, far, ell, shape('line', (50, 300), (500, 300))])
+        self.assertEqual(got[3], {'touching': [0, 2]})
+
+    def test_a_pen_underline_names_the_words(self):
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        got = self.links([words, pen([(x, y + h + 5), (x + w / 2, y + h + 6), (x + w, y + h + 4)])])
+        self.assertEqual(got, [None, {'touching': [0]}])
+
+    # ----- boxes and ellipses -----
+    def test_a_box_round_words_has_them_inside(self):
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        got = self.links([words, shape('box', (x - 10, y - 10), (x + w + 10, y + h + 10))])
+        self.assertEqual(got, [None, {'inside': [0], 'touching': []}])
+
+    def test_a_snug_ellipse_round_words_has_them_inside(self):
+        # The ellipse through the corners of the words' box would be much bigger; one drawn round
+        # them by hand cuts the corners.
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        got = self.links([words, shape('ellipse', (x - 4, y - 3), (x + w + 4, y + h + 3))])
+        self.assertEqual(got[1], {'inside': [0], 'touching': []})
+
+    def test_a_box_half_over_words_touches_them(self):
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        got = self.links([words, shape('box', (x + w / 2, y - 10), (x + w + 60, y + h + 10))])
+        self.assertEqual(got[1], {'inside': [], 'touching': [0]})
+
+    def test_boxes_nest(self):
+        small, big = shape('box', (150, 150), (200, 200)), shape('ellipse', (50, 50), (300, 300))
+        self.assertEqual(self.links([small, big]), [None, {'inside': [0], 'touching': []}])
+
+    def test_two_boxes_that_overlap_touch_each_other(self):
+        a, b = shape('box', (100, 100), (200, 200)), shape('box', (150, 150), (250, 250))
+        self.assertEqual(self.links([a, b]), [{'inside': [], 'touching': [1]}, {'inside': [], 'touching': [0]}])
+
+    def test_a_stroke_across_a_box_is_named_once(self):
+        # The line names the box; the box doesn't name the line back.
+        box = shape('box', (100, 100), (200, 200))
+        self.assertEqual(self.links([box, shape('line', (50, 150), (250, 150))]), [None, {'touching': [0]}])
+
+    def test_strokes_wholly_inside_a_box_are_inside(self):
+        box = shape('box', (100, 100), (300, 300))
+        got = self.links([box, shape('arrow', (150, 150), (250, 250)), pen([(120, 280), (150, 260), (180, 280)])])
+        self.assertEqual(got[0], {'inside': [1, 2], 'touching': []})
+
+    def test_marks_far_apart_name_nothing(self):
+        marks = [text_mark(50, 50), shape('box', (300, 300), (400, 400)), shape('line', (600, 50), (700, 60)),
+                 pen([(50, 500), (80, 520), (110, 500)]), shape('arrow', (600, 500), (700, 600))]
+        self.assertEqual(self.links(marks), [None] * 5)
+
+    # ----- drawn and saved -----
+    def part_spot(self):
+        """A picture point with a part under it, near the middle."""
+        for dx, dy in ((0, 0), (20, 0), (-20, 0), (0, 20), (0, -20), (40, 40), (-40, -40)):
+            x, y = self.W / 2 + dx, self.H / 2 + dy
+            if self.ev('([x, y]) => !!T.hitAt(x, y)', list(self.s(x, y))):
+                return x, y
+        self.fail('no part near the middle of the picture')
+
+    def text_box(self, i):
+        return self.box_of(self.marks()[i])
+
+    def test_drawn_words_an_arrow_and_a_box_name_each_other(self):
+        px, py = self.part_spot()
+        self.write((px - 240, py - 160), 'too thin')
+        x, y, w, h = self.text_box(0)
+        # The arrow starts a little under the words (a press on them would move them) and ends on the part.
+        self.tool('arrow')
+        self.stroke((x + w / 2, y + h + 8 * self.k), (px, py))
+        self.tool('box')
+        self.stroke((px - 50, py - 50), (px + 50, py + 50))
+        f, note, _ = self.save()
+        self.assertEqual([m['type'] for m in note['marks']], ['text', 'arrow', 'box'])
+        words, arrow, box = note['marks']
+        self.assertEqual(arrow['marks'], {'from': {'index': 0, 'type': 'text', 'text': 'too thin'}, 'to': {'index': 2, 'type': 'box'}})
+        self.assertIsNone(arrow['parts']['from'])
+        self.assertTrue(arrow['parts']['to'], 'the arrow names the part at its tip')
+        self.assertNotIn('marks', words)
+        self.assertNotIn('marks', box, 'a stroke across a box is named by the stroke only')
+
+    def test_a_mark_the_crop_leaves_out_is_named_by_none(self):
+        self.write((CROP['x'] + CROP['w'] + 150, CROP['y'] + CROP['h'] + 80), 'gone')
+        self.write((CROP['x'] + 10, CROP['y'] + 10), 'kept')
+        x, y, w, h = self.text_box(1)
+        self.tool('arrow')
+        self.stroke((x + w / 2, y + h + 8 * self.k), (CROP['x'] + 140, CROP['y'] + 120))
+        self.tool('crop')
+        self.stroke((CROP['x'], CROP['y']), (CROP['x'] + CROP['w'], CROP['y'] + CROP['h']))
+        f, note, _ = self.save()
+        self.assertEqual([m.get('text', m['type']) for m in note['marks']], ['kept', 'arrow'])
+        self.assertEqual(note['marks'][1]['marks'], {'from': {'index': 0, 'type': 'text', 'text': 'kept'}, 'to': None})
+
+    def test_a_mark_that_meets_nothing_has_no_marks_key(self):
+        self.draw('box')
+        f, note, _ = self.save()
+        self.assertNotIn('marks', note['marks'][0])
+
+
+# ---------------------------------------------------------------------------------------------
 class WindowTest(Note):
     """Other window sizes: the picture is the view's size, at most 1600 px on its long side."""
     auto = False

@@ -17,6 +17,12 @@ the git history.
 - **OpenSCAD pictures from the viewer:** the pictures of each round are taken in the 3D viewer, not
   OpenSCAD's renderer, so they look like what you see in the viewer. They need uv, which fetches
   playwright and a headless Chromium on your yes. The Golden Gate demo has a new gallery of views.
+- **Notes for any agent:** agents that background output doesn't wake, such as Codex, take your
+  notes with `serve.py --unread`. The end of each build lists the notes your agent hasn't read
+  yet. A note left unread shows a badge in the viewer, with a command to paste
+  into your agent's chat.
+- **Marks that point at marks:** a note now says which of your marks meet each other, so an arrow
+  from your words to a part, or a box round them, tells the agent which words go with which part.
 
 ## 0.6.1 2026-12-12
 

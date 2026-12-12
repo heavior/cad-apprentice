@@ -386,6 +386,16 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     seen in the picture: a part hidden behind another isn't listed. The parts are read off the
     whole view, so with a crop a mark's parts can include some outside the crop. (An arrow or
     line's own `from` and `to` are its ends in pixels);
+  - each mark's `marks`, the other marks of the note it meets, with the same keys as `parts`, so
+    an arrow from a text to a part, or a box round a text, tells you which words go with which
+    part. Each is `{"index": 2, "type": "text", "text": "too thin"}`: its place in this list, from
+    0, its type, and for a text its words. An arrow's end counts at a mark within 4 px of it, or
+    more for a thick stroke or a zoomed-out view, and a little further from a text; an end inside
+    a box or an ellipse with no mark nearer counts at that box or ellipse. A box or an ellipse
+    lists in `inside` the marks wholly inside it, and in `touching` only the texts, boxes and
+    ellipses its outline crosses: a line, an arrow or a pen stroke that crosses it names it
+    instead. A text names nothing; the marks round it or pointing at it name it. A mark that meets
+    no other mark has no `marks`, and a mark the crop leaves out isn't named;
   - the crop, when there is one.
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
 - `.png`: the picture with the marks. Open it only when you need to see the model.

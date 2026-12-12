@@ -176,8 +176,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   Read each `.json` first: the camera and each mark with its text, the part and point it points
   at, and its `parts`: an arrow's `from` and `to` part, the parts a line or stroke is `touching`,
   the parts `inside` a box or ellipse and the ones it is `touching` (its outline crosses them or
-  they reach out of it). Open the `.svg` or the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
-  The anchor point of a mark with `clipped: true` is outside the picture. A `measure` entry holds
+  they reach out of it). A mark that meets other marks has `marks` too, the same keys with each
+  other mark's `index` in the list, its `type` and its `text`: an arrow from a text to a part means
+  those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
+  The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
   numbers. Then act. Don't tell the person to tell you about the note.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
