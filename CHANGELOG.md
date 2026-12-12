@@ -15,6 +15,11 @@ the git history.
   removes the new file.
 - **Safer changes to a print project:** the agent won't change a project while your slicer, or
   any it knows, is open, and when it can't tell whether one is open, it asks you first instead of going ahead.
+- **Tested OpenSCAD and BOSL2:** the README names the OpenSCAD snapshot (2026.10.11, with its
+  checksum) and the BOSL2 tag (v2.0.791) the kit was tested with, and the agent installs those. A
+  newer one is fine; `scad.py` says so only when yours is older.
+- **Pillow explained:** the README says what it is and why the pictures need it, and gives the
+  install command that works on your computer (`brew install pillow` with Homebrew's Python).
 
 - **Offline use of the viewer:** keep copies of the STEP reader and the 3D mouse library on your
   computer, and the viewer works with no network or behind a firewall. Ask your agent to set it
