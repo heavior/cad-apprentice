@@ -151,8 +151,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   the groups in the parts list folded; then zoom on the part in question. Copies of one component
   that sit on top of each other were exported from the component: export each through its
   occurrence.
-- **Hear the viewer:** the person's notes come in while you work. How you hear them depends on
-  what wakes you:
+- **Hear the viewer:** the person's notes come in while you work.
   - **Each line a background command prints reaches you as it comes** (Claude Code's Monitor
     tool): right after opening the page, run `python3 <kit>/viewer/serve.py PROJECT_DIR --watch`
     with the longest timeout, and start it again when it times out. It prints
@@ -160,25 +159,27 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     server for the project stops.
   - **A background shell wakes you when it ends, but its lines don't:** run `--next-note` in a
     background shell. It exits with the new notes' paths; start it again after each. If it exits
-    with code 1 and "no new note" (an hour went by, `--wait` changes it), start it again.
-  - **Neither** (most agents other than Claude Code): don't start `--watch` or `--next-note` in the
+    with code 1 and "no new note" (no note came for an hour; `--wait` sets that time), start it
+    again.
+  - **Neither** (Codex, for one): don't start `--watch` or `--next-note` in the
     background, since nothing would read them. At the start of each of your turns while the viewer
     is open, run `python3 <kit>/viewer/serve.py PROJECT_DIR --unread`: it prints the same lines
-    for the notes you haven't had and exits at once. After a Save note that says to wait for its
-    rebuild note, run `--next-note --wait 30` in the foreground.
+    for the notes you haven't read and exits at once. After a Save note that says to wait for its
+    rebuild note, run `--next-note --wait 15` in the foreground (it waits up to 15 minutes); if
+    your shell stops it sooner, run `--unread` when the person writes again.
 
   However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
-  haven't had and the command that takes them: take them before you report the round. A note that
-  waits more than a few seconds puts a badge in the page with the `--unread` command for the
+  haven't read and the command that takes them: take them before you report the round. A note
+  left unread for 8 s puts a badge in the page with the `--unread` command for the
   person to paste into your chat; when they paste it, run it. `--unread` folds older automatic
   Customizer notes for one design into a line: only the newest values count.
 
   Read each `.json` first: the camera and each mark with its text, the part and point it points
   at, and its `parts`: an arrow's `from` and `to` part, the parts a line or stroke is `touching`,
   the parts `inside` a box or ellipse and the ones it is `touching` (its outline crosses them or
-  they reach out of it). A mark that meets other marks has `marks` too, the same keys with each
-  other mark's `index` in the list, its `type` and its `text`: an arrow from a text to a part means
-  those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
+  they reach out of it). A mark that meets other marks also has `marks`, with the same keys.
+  Each entry gives the other mark's `index` in the list, its `type` and, for a text, its `text`. An arrow from
+  a text to a part means those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
   The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
   numbers. Then act. Don't tell the person to tell you about the note.

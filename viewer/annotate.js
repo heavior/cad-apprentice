@@ -240,37 +240,76 @@ function along(pts, step = 2) {
   return out;
 }
 
-// A box or an ellipse's outline as a closed polyline.
-function ring(m) {
-  const b = bbox(m);
+// A box or an ellipse's outline as a closed polyline, a corner every 6 px or so on an ellipse.
+function ring(m, b) {
   if (m.type === 'box') return [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]];
-  const rx = b.w / 2, ry = b.h / 2, cx = b.x + rx, cy = b.y + ry, n = Math.max(16, Math.ceil(Math.PI * (rx + ry) / 2));
+  const rx = b.w / 2, ry = b.h / 2, cx = b.x + rx, cy = b.y + ry, n = Math.max(16, Math.ceil(Math.PI * (rx + ry) / 6));
   return Array.from({ length: n + 1 }, (_, j) => [cx + rx * Math.cos((j / n) * Math.PI * 2), cy + ry * Math.sin((j / n) * Math.PI * 2)]);
 }
 
-// How far p is from a mark's ink, in px (0 on it): a stroke, a box or ellipse's outline, or
-// anywhere in a text's box.
-function inkDistance(m, p) {
-  if (m.type === 'text') {
+// A mark's box, its ink as a polyline and the points that stand for it, worked out once a mark for
+// each markLinks: a Save measures many points against the same marks.
+let shapes = new WeakMap();
+function geo(m) {
+  let g = shapes.get(m);
+  if (!g) {
     const b = bbox(m);
-    return Math.hypot(Math.max(b.x - p[0], 0, p[0] - b.x - b.w), Math.max(b.y - p[1], 0, p[1] - b.y - b.h));
+    g = { b, ink: m.type === 'text' ? null : m.type === 'pen' ? m.points : isShape(m) ? ring(m, b) : [m.from, m.to] };
+    shapes.set(m, g);
   }
-  const pts = m.type === 'pen' ? m.points : m.type === 'box' || m.type === 'ellipse' ? ring(m) : [m.from, m.to];
-  let d = pts.length === 1 ? Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) : Infinity;
-  for (let i = 1; i < pts.length; i++) d = Math.min(d, toSegment(p, pts[i - 1], pts[i]));
-  return Math.max(0, d - m.width / 2);
+  return g;
+}
+
+// How far p is from a box, 0 inside it.
+const boxDistance = (b, p) => Math.hypot(Math.max(b.x - p[0], 0, p[0] - b.x - b.w), Math.max(b.y - p[1], 0, p[1] - b.y - b.h));
+// Do two boxes overlap, the first grown by `grow` px?
+const overlap = (a, b, grow) => a.x - grow <= b.x + b.w && b.x <= a.x + a.w + grow && a.y - grow <= b.y + b.h && b.y <= a.y + a.h + grow;
+
+// How far p is from a mark's ink, in px (0 on it): a stroke, a box or ellipse's outline, or
+// anywhere in a text's box. Past `limit` it may give any distance over the limit, found from the
+// mark's box alone.
+function inkDistance(m, p, limit = Infinity) {
+  const g = geo(m), { b, ink } = g, out = boxDistance(b, p), half = m.width / 2;
+  if (!ink) return out;
+  if (out - half > limit) return out - half;
+  let d = ink.length === 1 ? Math.hypot(p[0] - ink[0][0], p[1] - ink[0][1]) : Infinity;
+  if (ink.length > 32 && limit < Infinity) {     // a long stroke: only the pieces in cells near p
+    const grid = (g.grid ??= cells(ink)), r = limit + half;
+    for (let X = Math.floor((p[0] - r) / CELL); X <= Math.floor((p[0] + r) / CELL); X++)
+      for (let Y = Math.floor((p[1] - r) / CELL); Y <= Math.floor((p[1] + r) / CELL); Y++)
+        for (const i of grid.get(X + ',' + Y) ?? []) d = Math.min(d, toSegment(p, ink[i - 1], ink[i]));
+    return d === Infinity ? limit + 1 : Math.max(0, d - half);
+  }
+  for (let i = 1; i < ink.length; i++) d = Math.min(d, toSegment(p, ink[i - 1], ink[i]));
+  return Math.max(0, d - half);
+}
+
+// A polyline's pieces by the CELL px squares they pass through, so a point looks only at nearby ones.
+const CELL = 16;
+function cells(ink) {
+  const grid = new Map();
+  for (let i = 1; i < ink.length; i++) {
+    const [ax, ay] = ink[i - 1], [bx, by] = ink[i];
+    for (let X = Math.floor(Math.min(ax, bx) / CELL); X <= Math.floor(Math.max(ax, bx) / CELL); X++)
+      for (let Y = Math.floor(Math.min(ay, by) / CELL); Y <= Math.floor(Math.max(ay, by) / CELL); Y++) {
+        const key = X + ',' + Y;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(i);
+      }
+  }
+  return grid;
 }
 
 // Is p past a box or ellipse's outline, inside it?
 function within(m, p) {
-  const b = bbox(m), rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
+  const { b } = geo(m), rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
   if (m.type === 'box') return Math.abs(dx) < rx && Math.abs(dy) < ry;
   return rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 < 1;
 }
 
 const isShape = (m) => m.type === 'box' || m.type === 'ellipse';
 const isStroke = (m) => m.type === 'line' || m.type === 'arrow' || m.type === 'pen';
-const area = (m) => { const b = bbox(m); return b.w * b.h; };
+const area = (m) => { const { b } = geo(m); return b.w * b.h; };
 // How far from a mark's ink still counts as on it: words get more room, as people start and end an
 // arrow a little away from them and underline a little below.
 const reachOf = (o, tol) => (o.type === 'text' ? Math.max(tol, o.size * 0.6) : tol);
@@ -281,8 +320,8 @@ function markAt(marks, self, p, tol) {
   let best = -1, bd = Infinity, ba = Infinity;
   marks.forEach((o, i) => {
     if (o === self) return;
-    const d = inkDistance(o, p);
-    if (d > reachOf(o, tol)) return;
+    const reach = reachOf(o, tol), d = inkDistance(o, p, reach);
+    if (d > reach) return;
     const a = area(o);
     if (d < bd - 0.5 || (Math.abs(d - bd) <= 0.5 && a < ba)) { best = i; bd = d; ba = a; }
   });
@@ -299,12 +338,16 @@ function markAt(marks, self, p, tol) {
 // for a text along a box a little smaller than its own (an ellipse drawn snug round words cuts the
 // corners of their box), plus its middle.
 function samples(m) {
+  const g = geo(m);
+  return (g.samples ??= sampled(m, g.b));
+}
+function sampled(m, b) {
   if (m.type === 'text') {
-    const b = bbox(m), ix = Math.min(b.w * 0.15, b.h * 0.3), iy = b.h * 0.15;
+    const ix = Math.min(b.w * 0.15, b.h * 0.3), iy = b.h * 0.15;
     const x0 = b.x + ix, y0 = b.y + iy, x1 = b.x + b.w - ix, y1 = b.y + b.h - iy;
     return [...along([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]), [(x0 + x1) / 2, (y0 + y1) / 2]];
   }
-  if (isShape(m)) return along(ring(m));
+  if (isShape(m)) return along(geo(m).ink);
   return along(m.type === 'pen' ? m.points : [m.from, m.to]);
 }
 
@@ -314,10 +357,12 @@ function samples(m) {
 //   ellipse counts there when the end is inside it and no other mark is at the end;
 // - a line or a pen stroke: `touching`, the marks its stroke crosses or runs along;
 // - a box or an ellipse: `inside`, the marks wholly inside it (they may lie on its outline), and
-//   `touching`, the texts, boxes and ellipses its outline crosses. A line, arrow or pen stroke
-//   that crosses the outline names the shape itself, so it isn't listed twice;
+//   `touching`, the texts, boxes and ellipses its outline crosses. A line or a pen stroke that
+//   crosses the outline names the shape itself, so it isn't listed twice; an arrow names only
+//   the marks at its ends;
 // - a text: null. The marks round it or pointing at it name it.
 export function markLinks(marks) {
+  shapes = new WeakMap();                       // marks move between Saves: measure them afresh
   const sorted = (set) => [...set].sort((a, b) => a - b);
   return marks.map((m) => {
     const tol = Math.max(4 * (m.k ?? 1), m.width);
@@ -327,19 +372,21 @@ export function markLinks(marks) {
       return from === null && to === null ? null : { from, to };
     }
     if (m.type === 'line' || m.type === 'pen') {
-      const pts = along(m.type === 'pen' ? m.points : [m.from, m.to]), hit = new Set();
+      const pts = along(geo(m).ink), hit = new Set();
       marks.forEach((o, i) => {
-        if (o !== m && pts.some((p) => inkDistance(o, p) <= reachOf(o, m.width / 2 + 2 * (m.k ?? 1)))) hit.add(i);
+        if (o === m) return;
+        const reach = reachOf(o, m.width / 2 + 2 * (m.k ?? 1));
+        if (overlap(geo(m).b, geo(o).b, reach + o.width / 2) && pts.some((p) => inkDistance(o, p, reach) <= reach)) hit.add(i);
       });
       return hit.size ? { touching: sorted(hit) } : null;
     }
     if (!isShape(m)) return null;
     const inside = new Set(), touching = new Set(), edge = m.width / 2;
     marks.forEach((o, i) => {
-      if (o === m) return;
+      if (o === m || !overlap(geo(m).b, geo(o).b, m.width)) return;   // apart: neither inside nor touching
       let on = 0, past = 0, out = 0;
       for (const p of samples(o)) {
-        if (inkDistance(m, p) <= edge) on++;
+        if (inkDistance(m, p, edge) <= edge) on++;
         else if (within(m, p)) past++;
         else out++;
       }

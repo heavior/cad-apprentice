@@ -388,14 +388,16 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     line's own `from` and `to` are its ends in pixels);
   - each mark's `marks`, the other marks of the note it meets, with the same keys as `parts`, so
     an arrow from a text to a part, or a box round a text, tells you which words go with which
-    part. Each is `{"index": 2, "type": "text", "text": "too thin"}`: its place in this list, from
-    0, its type, and for a text its words. An arrow's end counts at a mark within 4 px of it, or
-    more for a thick stroke or a zoomed-out view, and a little further from a text; an end inside
-    a box or an ellipse with no mark nearer counts at that box or ellipse. A box or an ellipse
-    lists in `inside` the marks wholly inside it, and in `touching` only the texts, boxes and
-    ellipses its outline crosses: a line, an arrow or a pen stroke that crosses it names it
-    instead. A text names nothing; the marks round it or pointing at it name it. A mark that meets
-    no other mark has no `marks`, and a mark the crop leaves out isn't named;
+    part. Each is `{"index": 2, "type": "text", "text": "too thin"}`: its place in the note's
+    list of marks, counting from 0, its type, and for a text its words. An arrow names only the
+    marks at its two ends. An end is at the nearest mark whose ink is within 4 screen px of it;
+    a thick stroke, or a view zoomed out while drawing, gets more. A text gets 0.6 of its
+    letter height. An end with no mark that near, inside a box or an ellipse, is at that box or
+    ellipse. A box or an ellipse lists in `inside` the marks wholly inside it, and in `touching`
+    only the texts, boxes and ellipses its outline crosses: a line or a pen stroke that crosses it
+    names it instead. A text names nothing; the marks round it or pointing at it name it. A mark
+    that meets no other mark has no `marks`. A mark the crop leaves out isn't named, but two kept
+    marks that meet only outside the crop still name each other;
   - the crop, when there is one.
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
 - `.png`: the picture with the marks. Open it only when you need to see the model.
@@ -420,36 +422,36 @@ Where nothing can stream lines to the agent, wait for one batch of notes instead
 python3 viewer/serve.py PROJECT_DIR --next-note
 ```
 
-It starts no server. It waits for notes you haven't had yet, prints their paths and exits, which
+It starts no server. It waits for notes you haven't read yet, prints their paths and exits, which
 wakes you. Read them, act, and run it again. Notes saved while it wasn't running come out next
-time; the notes already there when the server first started count as already handed out (the list
+time; the notes already there when the server first started count as already read (the list
 is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
 within an hour (`--wait MINUTES`): run it again then too. The server also prints each new note.
 
-Most agents other than Claude Code are woken neither by a printed line nor by a finished
-background shell. They take the notes when they next look:
+Some agents, Codex for one, are woken neither by a printed line nor by a finished background
+shell. They take the notes when they next look:
 
 ```bash
 python3 viewer/serve.py PROJECT_DIR --unread
 ```
 
-It starts no server and doesn't wait. It prints the `--watch` line of each note you haven't had,
-hands them out and exits; `no new note` when there are none. Older automatic Customizer notes for
+It starts no server and doesn't wait. It prints the `--watch` line of each note you haven't read,
+marks them as read and exits; `no new note` when there are none. Older automatic Customizer notes for
 one design fold into one line, since only the newest values still count. The agent runs it at the
 start of each of its turns while the viewer is open.
 
-Two more ways a note gets noticed, whatever the agent:
+Any agent also sees notes in two other places:
 
 - Each OpenSCAD round's log, and `fusion_outputs.py collect` after a Fusion build, ends with the
-  notes no agent has had and the `--unread` command that takes them. They only list the notes;
+  notes no agent has read and the `--unread` command that takes them. They only list the notes;
   the agent still runs the command.
 - A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
   hasn't seen". Clicking it shows the `--unread` command with this project's full paths and a
   Copy button, for the person to paste into the agent's chat. When an agent takes them, the badge
   says "Your agent has them" and goes. The page reads the count from `/notes-status`.
 
-`--watch`, `--next-note` and `--unread` hand out from the same `notes/.had` list, so a note comes
-to the agent once, whichever it runs.
+`--watch`, `--next-note` and `--unread` share one list of read notes (`notes/.had`), so a note
+comes to the agent once, whichever it runs.
 
 ## The 3D mouse
 

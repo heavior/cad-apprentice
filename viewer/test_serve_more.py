@@ -500,7 +500,8 @@ class SaveNoteTest(Base):
                          {'title': 'Мост', 'marks': [{'type': 'pen'}], 'picture': stem + '.png', 'marks_svg': stem + '.svg'})
         self.assertIn('Мост', f.read_text(encoding='utf-8'), 'written as UTF-8, not \\u escapes')
         self.assertEqual((f.parent / (stem + '.png')).read_bytes(), PNG_BYTES)
-        self.assertEqual(sorted(p.name for p in f.parent.iterdir()), sorted([stem + '.png', stem + '.svg', stem + '.json']))
+        self.assertEqual(sorted(p.name for p in f.parent.iterdir() if p.name != '.had'),
+                         sorted([stem + '.png', stem + '.svg', stem + '.json']), 'nothing left behind')
 
     def test_the_page_names_the_values_it_shows(self):
         # A view locked by marks keeps its scene while newer previews come in: the page's own values

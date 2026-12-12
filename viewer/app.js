@@ -449,7 +449,7 @@ async function notesStatus() {
 
 function showUnseen(s) {
   const box = $('unseen');
-  if (s.unseen > 0 && s.oldest_s >= SEEN_AFTER) {
+  if (s.unseen > 0 && (unseenShown || s.oldest_s >= SEEN_AFTER)) {     // shown: keep the count true
     clearTimeout(box.timer);
     box.classList.remove('done');
     $('unseen-btn').textContent = s.unseen === 1 ? "1 note your agent hasn't seen" : `${s.unseen} notes your agent hasn't seen`;

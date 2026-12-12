@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import io
 import json
+import shutil
 import os
 import signal
 import subprocess
@@ -405,6 +406,7 @@ class ServerTest(unittest.TestCase):
 
     # ----- the agent waiting for notes -----
     def test_next_note_skips_old_notes_and_hands_out_new_once(self):
+        (self.project / 'notes').mkdir()                                 # a folder from an older viewer, no list yet
         self.post_note({'png': PNG, 'svg': '<svg/>'})
         self.assertEqual(serve.next_notes(self.project, 0), [])          # there before the first watch
         later = threading.Timer(0.3, self.post_note, [{'png': PNG, 'svg': '<svg/>'}])
@@ -481,7 +483,7 @@ class ServerTest(unittest.TestCase):
         for w in (1, 2):
             self.values_note(w)
         s = json.loads(self.req('GET', '/notes-status')[1])
-        self.assertEqual(s['unseen'], 2, 'two values notes for one design count once')
+        self.assertEqual(s['unseen'], 3, 'every note counts, as the badge says notes')
         self.assertGreaterEqual(s['oldest_s'], 0)
         serve.next_notes(self.project, 0)
         self.assertEqual(json.loads(self.req('GET', '/notes-status')[1])['unseen'], 0)
@@ -500,6 +502,16 @@ class ServerTest(unittest.TestCase):
         got = serve.next_notes(self.project, 0)
         self.assertEqual(len(got), 1)
         self.assertNotEqual(got[0], old)
+
+    def test_notes_folder_deleted_while_a_server_runs_keeps_the_next_note(self):
+        # The whole of notes/ went, the server's marker with it: the next note is still unread for
+        # an agent that runs --unread after it.
+        serve.start_had(self.project)
+        self.values_note(1)
+        shutil.rmtree(self.project / 'notes')
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(len(serve.unread(self.project)), 1)
+        self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
 
     def test_hand_out_makes_the_had_list_again_if_it_went(self):
         had = serve.start_had(self.project)

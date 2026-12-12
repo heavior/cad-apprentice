@@ -1587,10 +1587,26 @@ class MarkLinksTest(Note):
         self.assertEqual(got[0], {'inside': [1], 'touching': []})
 
     def test_the_nearest_mark_wins(self):
-        near, far = shape('box', (300, 100), (400, 200)), shape('box', (280, 80), (420, 220))
-        # The tip is 1 px from the inner box's top and 19 px past the outer one's.
-        got = self.links([far, near, shape('arrow', (350, 30), (350, 99))])
+        # Both outlines are in reach of the tip: it is on the big box's ink and 3 px off the small
+        # one's, so the big box wins though it is bigger.
+        big, small = shape('box', (280, 97), (420, 220)), shape('box', (300, 101), (400, 200))
+        got = self.links([small, big, shape('arrow', (350, 30), (350, 96))])
         self.assertEqual(got[2], {'from': None, 'to': 1})
+
+    def test_on_a_tie_the_smaller_mark_wins(self):
+        big, small = shape('box', (280, 98), (420, 220)), shape('box', (300, 102), (400, 200))
+        for marks in ([big, small], [small, big]):
+            got = self.links(marks + [shape('arrow', (350, 30), (350, 100))])
+            self.assertEqual(got[2], {'from': None, 'to': marks.index(small)})
+
+    def test_many_big_ellipses_link_quickly(self):
+        # Six nested ellipses near the picture's size and a long scribble: a Save stays quick.
+        marks = [shape('ellipse', (40 + 20 * n, 30 + 15 * n), (1560 - 20 * n, 1000 - 15 * n)) for n in range(6)]
+        marks.append(pen([(800 + 600 * math.cos(i / 50), 500 + 400 * math.sin(i / 37)) for i in range(3000)]))
+        took = self.page.evaluate('''async (marks) => {
+            const { markLinks } = await import('./annotate.js');
+            const t = performance.now(); markLinks(marks); return performance.now() - t; }''', marks)
+        self.assertLess(took, 500, '%d ms' % took)
 
     def test_a_tip_just_off_a_line_names_the_line(self):
         line = shape('line', (100, 300), (500, 300))

@@ -819,7 +819,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/notes-status':
             # The page's badge: notes no agent has taken yet.
             new = unread(self.project) or []
-            count = len(new) - len(superseded(new))
+            count = len(new)
             oldest = min((p.stat().st_mtime for p in new), default=None)
             return self.send_json(200, {'unseen': count,
                                         'oldest_s': None if oldest is None else round(time.time() - oldest, 1),

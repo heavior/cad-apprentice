@@ -35,7 +35,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh, scad, scad_lint, scad_params, scad_parts, scad_trials, thin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer'))
 import pictures
-import serve        # viewer/serve.py: the viewer's notes the agent hasn't had
+try:
+    import serve    # viewer/serve.py: the viewer's notes the agent hasn't read
+except Exception as e:                  # a broken viewer never stops a round
+    serve = None
+    SERVE_ERROR = e
 
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-13: one timed out at about 16 s)
@@ -375,7 +379,7 @@ def main():
                                                    '; '.join(scad.CRASHES[:5])))
     # Notes from the viewer the agent hasn't taken: an agent that can't hear the viewer as it works
     # still learns of them here, at the end of each round.
-    for line in serve.round_report(project):
+    for line in (serve.round_report(project) if serve else ['viewer notes not checked: %s' % SERVE_ERROR]):
         log(line)
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:

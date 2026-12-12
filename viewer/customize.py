@@ -247,7 +247,16 @@ def show(x):
 def claim(folder, base=None):
     """A free note name in folder, <date>_<time>[_n], held by a .claim file until done() lets it go:
     two notes in the same second, from the page and from the Customizer, never share a name."""
+    made = not folder.is_dir()
     folder.mkdir(exist_ok=True)
+    if made:
+        # notes/ was deleted while the viewer ran, and its list of read notes with it: start the list
+        # empty now, so this note counts as unread for whatever agent asks first.
+        try:
+            with open(folder / '.had', 'x', encoding='utf-8'):
+                pass
+        except FileExistsError:
+            pass
     base = base or time.strftime('%Y-%m-%d_%H%M%S')
     name, n = base, 1
     while True:
