@@ -6,6 +6,8 @@ before 0.6.0 are in the git history.
 
 ## Unreleased
 
+## 0.6.1 2026-12-12
+
 - **A Customizer in the viewer**, for OpenSCAD and Fusion designs. Customize opens the design's
   parameters beside the model (a sheet on a phone). A changed value renders a preview after a short
   pause; a newer change or Esc stops the running one. A value of the wrong kind turns red and never

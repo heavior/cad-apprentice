@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cad-apprentice",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Human-friendly CAD, fast: an AI agent designs a part with you in Autodesk Fusion or OpenSCAD, with pictures each iteration, a saved version per iteration and your own edits kept.",
   "author": {
     "name": "Evgeny Balashov",
@@ -93,7 +93,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "0.6.0 adds OpenSCAD: a skill that builds one parametric .scad file with you, tests it across its sliders, checks thin walls and part overlaps, and makes pictures, STLs and a Bambu Studio project. CAD Apprentice is curated best practices for designing parts in Autodesk Fusion or OpenSCAD and getting them ready for 3D printing. Three read-only tools list, open and search the Fusion and 3D printing rules, including a reference of the kit's Python library. The plugin's skills let an agent build the part with you in Fusion on your Mac, or in OpenSCAD."
+        "release_notes": "0.6.1 adds a Customizer to the viewer: change a design's parameters beside the model, see a preview, and save them into the design file. CAD Apprentice is curated best practices for designing parts in Autodesk Fusion or OpenSCAD and getting them ready for 3D printing. Three read-only tools list, open and search the Fusion and 3D printing rules, including a reference of the kit's Python library. The plugin's skills let an agent build the part with you in Fusion on your Mac, or in OpenSCAD."
       }
     }
   }
