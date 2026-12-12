@@ -496,7 +496,9 @@ your agent uses its own.
   They call OpenSCAD from the command line; nothing is installed inside it.
 - `osascript`, to bring Fusion to the front when a run needs it there.
 - `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
-  `open` to open its page.
+  `open` to open its page. It runs a small web server on your own computer only (`127.0.0.1`,
+  port 8770, or the next free one up to 8790); nothing outside your computer can reach it. The page also asks 3Dconnexion's driver, on your computer
+  (`127.51.68.120:8181`), whether a 3D mouse is there.
 - Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog

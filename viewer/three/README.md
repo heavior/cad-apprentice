@@ -2,7 +2,9 @@
 
 [three.js](https://threejs.org/) 0.170.0, MIT License (`LICENSE`), copied unchanged from the npm
 package `three@0.170.0` (`build/three.module.min.js`, `examples/jsm/loaders/STLLoader.js`). It
-ships here so the viewer page loads nothing from the internet.
+ships here so the viewer works without the internet. Only two optional files come from jsDelivr,
+hash-checked: the STEP reader and the 3D mouse library (`../pins.js`, and the main README's
+"What the viewer downloads, and why it's safe").
 
 To move to a newer version, take the same two files from the new package and check the npm
 checksum (`npm view three@<version> dist`), then run the viewer tests.
