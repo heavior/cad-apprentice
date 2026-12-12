@@ -148,11 +148,11 @@ class Ranges(Case):
         self.assertEqual(sha1(path), sha)
         p = run([sys.executable, RANGES_PY, path, '--approved', 'test run', '--filament', '2=%s:like=1' % PINK,
                  '--range', 'tall:10-15=2'])
-        if bambu_running():
+        if slicer_running():
             self.assertNotEqual(p.returncode, 0)
-            self.assertIn('Bambu Studio is running', p.stdout + p.stderr)
+            self.assertRegex(p.stdout + p.stderr, "is running and may have|Can't tell whether a slicer is running")
             self.assertEqual(sha1(path), sha)
-            self.skip_part('saving: Bambu Studio is open, checked the refusal only')
+            self.skip_part('saving: a slicer is open, checked the refusal only')
             return
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertTrue(os.listdir(os.path.join(os.path.dirname(path), '.backups')))

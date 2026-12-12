@@ -1,6 +1,6 @@
-"""Swap new STLs into a Bambu Studio .3mf and keep everything the person set up in it.
+"""Swap new STLs into a Bambu-format .3mf and keep everything the person set up in it.
 
-The person tunes the project in Bambu Studio: settings, orientation, copies, plates. So
+The person tunes the project in their slicer: settings, orientation, copies, plates. So
 a design round changes only the meshes. Each part whose source_file is the STL's name gets the new
 mesh; transforms, settings, filaments and plates stay. See 3dprinting/rules.md.
 
@@ -17,18 +17,20 @@ Usage:
 - A part that now sticks out over its plate's edge, or is bigger than the bed, gets a warning.
 - On a plate that prints by object (the template does, on purpose), parts closer
   than the print head's clearance (extruder_clearance_max_radius, 68 mm) get a warning. A plate's own
-  print order, set in Bambu Studio, wins over the project's.
+  print order, set in the slicer, wins over the project's.
 - When a new plate gives the plate grid a new column, every part moves with its plate.
 - A part with no STL given is left alone and listed. So is an STL whose mesh hasn't changed.
 - When no STL changed, the file is not written at all.
-- Refuses while any Bambu Studio is running (it may have the file open), and backs the file up first.
+- Refuses while any slicer is running (it may have the file open), or when it can't tell (slicer.py),
+  and backs the file up first.
 - Refuses two STLs with the same file name: parts are matched by file name.
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
   count of objects, parts, copies or plates isn't the one expected.
 """
-import math, os, re, shutil, subprocess, sys, time, uuid, zipfile
+import math, os, re, shutil, sys, time, uuid, zipfile
 import xml.etree.ElementTree as ET
 
+import slicer
 from build_3mf import DOWN, GAP, approved, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
 
 IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
@@ -108,7 +110,7 @@ def spacing_check(settings, blocks, plate_of, boxes, items, names, world, old_me
                 gap = math.hypot(*(max(0, l2[j] - h1[j], l1[j] - h2[j]) for j in range(2)))
                 if gap < clear:
                     print('WARNING: plate %d: %s and %s are %.0f mm apart; printing by object needs %.0f mm. '
-                          'Move them apart in Bambu Studio' % (k + 1, names[c1[0]], names[c2[0]], gap, clear))
+                          'Move them apart in the slicer' % (k + 1, names[c1[0]], names[c2[0]], gap, clear))
 
 
 def local(el):
@@ -147,14 +149,19 @@ def check_xml(files, orig, new_names):
     return out
 
 
-def refuse_if_studio(path):
-    """Stops the run while any Bambu Studio is running. Writing under an open project loses the
-    person's newest changes when they save it again. Any running Bambu Studio counts: one they opened
-    the file in has no path in its command line."""
-    ps = subprocess.run(['ps', '-axwwo', 'pid=,command='], capture_output=True, text=True).stdout
-    busy = [l.split()[0] for l in ps.splitlines() if 'BambuStudio.app/Contents/MacOS/BambuStudio' in l]
+def refuse_if_slicer_open(path):
+    """Stops the run while any slicer is running: every known one, and the saved pick (slicer.py).
+    Writing under an open project loses the person's newest changes when they save it again. Any
+    running slicer counts: one they opened the file in has no path in its command line. When the
+    process list can't be read (as under a sandbox), it stops too."""
+    try:
+        busy = slicer.running()
+    except slicer.CannotCheck as e:
+        sys.exit("Can't tell whether a slicer is running (%s), so %s is left as is. Run it outside the "
+                 'sandbox, or ask the person to approve that.' % (e, path))
     if busy:
-        sys.exit('Bambu Studio is running (pid %s) and may have %s open. Ask the person to save and quit it first.' % (', '.join(busy), path))
+        sys.exit('%s is running and may have %s open. Ask the person to save and quit it first.'
+                 % (slicer.show_running(busy), path))
 
 
 def read_3mf(path):
@@ -206,7 +213,7 @@ def main():
     for part in down:
         if part not in known:
             sys.exit('--down %s: no part named %s. The parts are: %s' % (part, part, ', '.join(known)))
-    refuse_if_studio(path)
+    refuse_if_slicer_open(path)
     order, files = read_3mf(path)
     orig = dict(files)
     model, ms = files['3D/3dmodel.model'], files['Metadata/model_settings.config']
@@ -332,7 +339,7 @@ def main():
             elif k is not None:
                 ox, oy = (k % cols0) * bw * GAP, -(k // cols0) * bh * GAP
                 if lo[0] < ox - 1e-3 or hi[0] > ox + bw + 1e-3 or lo[1] < oy - 1e-3 or hi[1] > oy + bh + 1e-3:
-                    print('WARNING: %s now sticks out over the edge of plate %d. Move it in Bambu Studio'
+                    print('WARNING: %s now sticks out over the edge of plate %d. Move it in the slicer'
                           % (names.get(oid, oid), k + 1))
 
     spacing_check(files['Metadata/project_settings.config'], blocks, plate_of, boxes, items, names, world, old_meshes)

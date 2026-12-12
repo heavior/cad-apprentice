@@ -1,7 +1,8 @@
 """Build a Bambu Studio .3mf from STLs: one plate per object, print settings from one of the person's own projects.
 
 Plain Python, no Bambu Studio needed: it writes every file inside the .3mf (a zip) itself, laid out
-as Bambu Studio writes a new project. See 3dprinting/rules.md.
+as Bambu Studio writes a new project. It opens in any compatible slicer (3dprinting/slicer.py). See
+3dprinting/rules.md.
 
 Usage:
   python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<their words>" [--settings-from REF.3mf]

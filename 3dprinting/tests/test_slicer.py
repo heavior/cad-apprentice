@@ -1,0 +1,603 @@
+"""Tests for slicer.py: finding slicers, the saved pick, the running check, --open and --quit, and
+make_template.py's profiles. No slicer needs to be installed, and none is opened or quit.
+
+- The app folders are fake: empty .app folders with an Info.plist, in a temporary folder. The
+  person's real /Applications never counts: the script's two app folders are pointed elsewhere.
+- The data folder is a temporary HOME, so preferences.json is a test copy.
+- A running slicer is /bin/sleep started under the app's program path (as U11 does).
+- open, osascript, ps and pgrep are fake scripts first on PATH where a test needs them.
+
+Run: python3 3dprinting/tests/run_tests.py, or python3 -m unittest test_slicer from this folder.
+"""
+import json, os, plistlib, shutil, subprocess, sys, tempfile, time, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import *  # noqa
+import slicer  # noqa: E402  (common puts 3dprinting/ on the path)
+import make_template  # noqa: E402
+
+SLICER = os.path.join(PRINT, 'slicer.py')
+RANGES = os.path.join(PRINT, 'ranges_3mf.py')
+# Runs slicer.py's main() with its app folders pointed at the test's own.
+WRAP = '''import sys
+sys.path.insert(0, %r)
+import slicer
+slicer.APP_DIRS = %r
+slicer.QUIT_WAIT = 1
+if %r is not None:
+    slicer.MAC = %r
+sys.argv = ['slicer.py'] + %r
+slicer.main()
+'''
+FAKE_OPEN = '''#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_LOG/open.txt"
+if [ -n "$FAKE_OPEN_FAILS" ]; then echo "LSOpenURLsWithRole() failed with error -10810" >&2; exit 1; fi
+'''
+FAKE_OSASCRIPT = '''#!/bin/sh
+printf '%s\\n' "$@" >> "$FAKE_LOG/osascript.txt"
+if [ -f "$FAKE_LOG/quits.pid" ]; then kill $(cat "$FAKE_LOG/quits.pid"); fi
+'''
+FAILING_PS = '#!/bin/sh\necho "ps: Operation not permitted" >&2\nexit 1\n'
+EMPTY_PS = '#!/bin/sh\nexit 0\n'
+FAILING_PGREP = '#!/bin/sh\necho "pgrep: Cannot get process list" >&2\nexit 3\n'
+
+
+def text(path):
+    with open(path) as f:
+        return f.read()
+
+
+def fake_app(folder, name, version=None, bundle_id=None, plist=True):
+    """An app folder with an Info.plist, as macOS has it. Returns its path."""
+    app = os.path.join(folder, name + '.app')
+    os.makedirs(os.path.join(app, 'Contents', 'MacOS'), exist_ok=True)
+    if plist:
+        d = {'CFBundleName': name}
+        if version:
+            d['CFBundleShortVersionString'] = version
+        if bundle_id:
+            d['CFBundleIdentifier'] = bundle_id
+        with open(os.path.join(app, 'Contents', 'Info.plist'), 'wb') as f:
+            plistlib.dump(d, f)
+    return app
+
+
+def fake_bin(folder, scripts):
+    os.makedirs(folder, exist_ok=True)
+    for name, text in scripts.items():
+        p = os.path.join(folder, name)
+        with open(p, 'w') as f:
+            f.write(text)
+        os.chmod(p, 0o755)
+    return folder
+
+
+class SlicerCase(Case):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='slicer-', dir=TMP)
+        self.home = os.path.join(self.tmp, 'home')
+        self.apps = os.path.join(self.tmp, 'Applications')
+        self.home_apps = os.path.join(self.home, 'Applications')
+        self.log = os.path.join(self.tmp, 'log')
+        for d in (self.home, self.apps, self.home_apps, self.log):
+            os.makedirs(d)
+        self.prefs = os.path.join(self.home, 'Library', 'Application Support', 'cad-apprentice', 'preferences.json')
+        self.procs = []
+        # The module, for the tests that call it directly.
+        self.saved_state = (slicer.APP_DIRS, slicer.MAC, slicer.preferences.FILE)
+        slicer.APP_DIRS = [self.apps, self.home_apps]
+        slicer.preferences.FILE = self.prefs
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        slicer.APP_DIRS, slicer.MAC, slicer.preferences.FILE = self.saved_state
+        data = os.path.dirname(self.prefs)
+        if os.path.isdir(data):
+            os.chmod(data, 0o755)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def env(self, path_first=None, **extra):
+        e = env()
+        e['HOME'] = self.home
+        e['FAKE_LOG'] = self.log
+        if path_first:
+            e['PATH'] = path_first + os.pathsep + e['PATH']
+        e.update(extra)
+        return e
+
+    def cli(self, *args, mac=None, path_first=None, **extra):
+        code = WRAP % (PRINT, [self.apps, self.home_apps], mac, mac, list(args))
+        return subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120,
+                              env=self.env(path_first, **extra), cwd=self.tmp)
+
+    def lines(self, r, key):
+        return [l.split(': ', 1)[1] for l in r.stdout.splitlines() if l.startswith(key + ': ')]
+
+    def save(self, values):
+        os.makedirs(os.path.dirname(self.prefs), exist_ok=True)
+        with open(self.prefs, 'w') as f:
+            f.write(values if isinstance(values, str) else json.dumps(values))
+
+    def start(self, app, program=None):
+        """A stand-in for the app running: /bin/sleep under its program's path."""
+        prog = os.path.join(app, 'Contents', 'MacOS', program or os.path.basename(app)[:-4])
+        p = subprocess.Popen([prog, '300'], executable='/bin/sleep')
+        self.procs.append(p)
+        end = time.time() + 5
+        while time.time() < end and not any(r.pid == str(p.pid) for r in slicer.running()):
+            time.sleep(0.1)
+        return p
+
+    def project(self):
+        """A copy of the template project and one STL, for the update and ranges refusals."""
+        d = os.path.join(self.tmp, 'project')
+        os.makedirs(d)
+        p = os.path.join(d, 'p.3mf')
+        shutil.copyfile(TEMPLATE_3MF, p)
+        stl = os.path.join(d, 'stl', 'alpha.stl')
+        write_stl(stl, box(20, 20, 20))
+        return p, stl
+
+    def fake_bins(self, **scripts):
+        return fake_bin(os.path.join(self.tmp, 'bin'), scripts)
+
+
+class S(SlicerCase):
+    # ---------- finding ----------
+
+    def test_S1_nothing_found(self):
+        self.assertEqual(slicer.find(), [])
+        r = self.cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.lines(r, 'found'), ['none in %s or %s' % (self.apps, self.home_apps)])
+        self.assertEqual(self.lines(r, 'saved'), ['not set'])
+        self.assertEqual(len(self.lines(r, 'running')), 1)
+        self.assertFalse(os.path.exists(self.prefs), 'listing must write nothing')
+
+    def test_S2_bambu_and_orca_are_compatible(self):
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62', 'com.bambulab.bambu-studio')
+        orca = fake_app(self.home_apps, 'OrcaSlicer', '2.5.3', 'com.orcaslicer.OrcaSlicer')
+        found = {s.name: s for s in slicer.find()}
+        self.assertEqual(sorted(found), ['Bambu Studio', 'OrcaSlicer'])
+        self.assertEqual(found['Bambu Studio'], slicer.Slicer(bambu, 'Bambu Studio', '02.09.02.62', 'com.bambulab.bambu-studio', slicer.COMPATIBLE))
+        self.assertEqual(found['OrcaSlicer'].verdict, slicer.COMPATIBLE)
+        self.assertEqual(found['OrcaSlicer'].path, orca)
+        r = self.cli()
+        self.assertIn('Bambu Studio 02.09.02.62, compatible, %s' % bambu, self.lines(r, 'found'))
+        self.assertIn('OrcaSlicer 2.5.3, compatible, %s' % orca, self.lines(r, 'found'))
+
+    def test_S3_prusaslicer_and_cura_by_version(self):
+        cases = [('PrusaSlicer', '2.7.2', slicer.OLD), ('PrusaSlicer', '2.7.3', slicer.SHAPES),
+                 ('PrusaSlicer', '2.9.0', slicer.SHAPES), ('PrusaSlicer', '2.10.0', slicer.SHAPES),
+                 ('UltiMaker Cura', '5.10.1', slicer.OLD), ('UltiMaker Cura', '5.11.0', slicer.SHAPES),
+                 ('Ultimaker Cura', '5.3.0', slicer.OLD), ('UltiMaker Cura', '5.11.0-beta.1', slicer.SHAPES),
+                 ('SuperSlicer', '2.5.59.13', slicer.OLD), ('ElegooSlicer', '1.5.3.5', slicer.LIKELY),
+                 ('Snapmaker Orca', '2.4.2', slicer.LIKELY)]
+        for i, (name, version, verdict) in enumerate(cases):
+            with self.subTest(name=name, version=version):
+                app = fake_app(os.path.join(self.tmp, 'v%d' % i), name, version)
+                self.assertEqual(slicer.describe(app).verdict, verdict)
+        # The older Cura's folder name is found and named as Cura.
+        fake_app(self.apps, 'Ultimaker Cura', '5.3.0', 'nl.ultimaker.cura_UltiMaker_Cura_5.3.0')
+        self.assertEqual([(s.name, s.verdict) for s in slicer.find()], [('UltiMaker Cura', slicer.OLD)])
+
+    def test_S4_versions_compare_as_numbers(self):
+        self.assertEqual(slicer.version_tuple('02.09.02.62'), (2, 9, 2, 62))
+        self.assertEqual(slicer.version_tuple('5.11.0-beta.1'), (5, 11, 0))
+        self.assertIsNone(slicer.version_tuple('beta'))
+        self.assertIsNone(slicer.version_tuple(None))
+        self.assertGreater(slicer.version_tuple('2.10.0'), (2, 7, 3))
+
+    def test_S5_no_info_plist_or_a_broken_one(self):
+        app = fake_app(self.apps, 'PrusaSlicer', plist=False)
+        s = slicer.describe(app)
+        self.assertEqual((s.name, s.version, s.bundle_id), ('PrusaSlicer', None, None))
+        self.assertIn('version unknown', s.verdict)
+        with open(os.path.join(app, 'Contents', 'Info.plist'), 'w') as f:
+            f.write('<plist><dict><key>CFBundle')
+        self.assertIn('version unknown', slicer.describe(app).verdict)
+        # Bambu Studio needs no version to be compatible.
+        self.assertEqual(slicer.describe(fake_app(self.apps, 'BambuStudio', plist=False)).verdict, slicer.COMPATIBLE)
+        r = self.cli()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('PrusaSlicer, %s, %s' % (s.verdict, app), self.lines(r, 'found'))
+
+    def test_S6_one_folder_deep_in_applications_only(self):
+        vendor = os.path.join(self.apps, 'Bambu Lab')
+        app = fake_app(vendor, 'BambuStudio', '2.0')
+        fake_app(os.path.join(vendor, 'deeper'), 'OrcaSlicer', '2.5.3')        # two deep: not searched
+        fake_app(os.path.join(self.home_apps, 'Vendor'), 'PrusaSlicer', '2.9.0')  # ~/Applications: top only
+        fake_app(self.apps, 'TextEdit', '1.0')                                     # not a slicer
+        self.assertEqual([s.path for s in slicer.find()], [app])
+
+    def test_S7_names_match_ignoring_case_and_spaces(self):
+        fake_app(self.apps, 'orcaslicer', '2.5.3')
+        fake_app(self.apps, 'Snapmaker_Orca', '2.4.2')
+        self.assertEqual(sorted(s.name for s in slicer.find()), ['OrcaSlicer', 'Snapmaker Orca'])
+
+    # ---------- the saved pick ----------
+
+    def test_S8_use_by_name_and_by_path(self):
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
+        orca = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        self.save({'cad': 'openscad', 'later': [1]})
+        r = self.cli('--use', 'orcaslicer')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(text(self.prefs)), {'cad': 'openscad', 'later': [1], 'slicer': orca})
+        self.assertIn('(was not set)', r.stdout)
+        r = self.cli('--use', 'Bambu Studio')
+        self.assertEqual(json.loads(text(self.prefs))['slicer'], bambu)
+        self.assertIn('(was %s)' % orca, r.stdout)
+        r = self.cli('--use', orca + '/')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(text(self.prefs))['slicer'], orca)
+        self.assertEqual(self.lines(self.cli(), 'saved'), ['OrcaSlicer 2.5.3, compatible, %s' % orca])
+
+    def test_S9_an_app_off_the_list_by_path(self):
+        app = fake_app(os.path.join(self.tmp, 'elsewhere'), 'My Slicer', '1.0', 'com.example.myslicer')
+        r = self.cli('--use', app)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(text(self.prefs))['slicer'], app)
+        self.assertEqual(self.lines(self.cli(), 'saved'), ['My Slicer 1.0, %s, %s' % (slicer.UNKNOWN, app)])
+        # By name it isn't found: only the known slicers are searched.
+        r = self.cli('--use', 'My Slicer')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('give its path', r.stderr)
+
+    def test_S10_use_refuses_what_isnt_there(self):
+        for word, code, why in (('OrcaSlicer', 1, 'no slicer called OrcaSlicer'),
+                                (os.path.join(self.apps, 'Gone.app'), 1, 'no app at')):
+            with self.subTest(word=word):
+                r = self.cli('--use', word)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn(why, r.stderr)
+        # Two copies by one name: the path is asked for.
+        fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        fake_app(self.home_apps, 'OrcaSlicer', '2.6.0-beta')
+        r = self.cli('--use', 'OrcaSlicer')
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(len(self.lines(r, 'found')), 2)
+        self.assertFalse(os.path.exists(self.prefs))
+
+    def test_S11_a_saved_path_gone(self):
+        self.save({'slicer': os.path.join(self.apps, 'OrcaSlicer.app')})
+        self.assertEqual(self.lines(self.cli(), 'saved'), ['%s, moved or removed; pick again from the list'
+                                                           % os.path.join(self.apps, 'OrcaSlicer.app')])
+
+    def test_S12_a_broken_slicer_in_preferences_counts_as_not_set(self):
+        for body, why in (('{"slicer": 5}', 'not an app path'), ('{"slicer": ""}', 'not an app path'),
+                          ('{"slicer": ', 'not valid JSON'), ('[]', 'no JSON object')):
+            with self.subTest(body=body):
+                self.save(body)
+                self.assertEqual(slicer.saved()[0], None)
+                saved = self.lines(self.cli(), 'saved')
+                self.assertEqual(len(saved), 1)
+                self.assertTrue(saved[0].startswith('not set (') and why in saved[0], saved[0])
+        # A set on a broken file leaves it alone.
+        fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        r = self.cli('--use', 'OrcaSlicer')
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(r.stdout.startswith('not saved: '), r.stdout)
+        self.assertEqual(text(self.prefs), '[]')
+
+    def test_S13_a_data_folder_that_cant_be_written(self):
+        orca = fake_app(self.apps, 'Orca Slicer copy', '2.5.3')
+        os.makedirs(os.path.dirname(self.prefs))
+        os.chmod(os.path.dirname(self.prefs), 0o555)
+        r = self.cli('--use', orca)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        out = r.stdout.splitlines()
+        self.assertEqual(len(out), 2, r.stdout)
+        self.assertTrue(out[0].startswith('not saved: '), out[0])
+        self.assertIn('run this in Terminal', out[1])
+        self.assertTrue(out[1].endswith("slicer.py --use '%s'" % orca), out[1])
+        self.assertFalse(os.path.exists(self.prefs))
+
+    def test_S14_off_a_mac(self):
+        app = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        r = self.cli(mac=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.lines(r, 'found')), 1)
+        self.assertIn('Mac only', self.lines(r, 'found')[0])
+        r = self.cli('--use', app, mac=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(text(self.prefs))['slicer'], app)
+        p, _ = self.project()
+        bins = self.fake_bins(open=FAKE_OPEN, osascript=FAKE_OSASCRIPT)
+        for args in (('--open', p), ('--quit',)):
+            with self.subTest(args=args):
+                r = self.cli(*args, mac=False, path_first=bins)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn('Ask the person', r.stdout)
+        self.assertEqual(os.listdir(self.log), [], 'open or osascript ran')
+
+    # ---------- the running check ----------
+
+    def test_S15_running_names_each_app(self):
+        self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        p = self.start(orca)
+        self.assertIn(slicer.Running(str(p.pid), 'OrcaSlicer', orca), slicer.running())
+        # An app off the list counts only when it is the saved one, or asked about.
+        mystery = fake_app(os.path.join(self.tmp, 'apps2'), 'Mystery', '1.0', 'com.example.mystery')
+        q = self.start(mystery)
+        self.assertFalse([r for r in slicer.running() if r.app == mystery])
+        self.assertTrue([r for r in slicer.running([mystery]) if r.app == mystery])
+        self.save({'slicer': mystery})
+        self.assertIn(slicer.Running(str(q.pid), 'Mystery', mystery), slicer.running())
+        p.kill(), q.kill(), p.wait(), q.wait()
+        self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
+
+    def test_S16_a_command_line_that_only_mentions_a_slicer_doesnt_count(self):
+        fake = os.path.join(self.tmp, 'OrcaSlicer.app', 'Contents', 'MacOS', 'OrcaSlicer')
+        p = subprocess.Popen(['/bin/sh', '-c', 'sleep 300; echo %s' % fake], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(0.3)
+            self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
+        finally:
+            os.killpg(p.pid, 9)
+            p.wait()
+
+    def test_S17_fails_closed_when_the_process_list_cant_be_read(self):
+        for ps, pgrep in ((FAILING_PS, FAILING_PGREP), (EMPTY_PS, FAILING_PGREP)):
+            with self.subTest(ps=ps.splitlines()[1]):
+                bins = self.fake_bins(ps=ps, pgrep=pgrep)
+                old = os.environ['PATH']
+                os.environ['PATH'] = bins + os.pathsep + old
+                try:
+                    with self.assertRaises(slicer.CannotCheck) as e:
+                        slicer.running()
+                finally:
+                    os.environ['PATH'] = old
+                self.assertIn('pgrep: Cannot get process list', str(e.exception))
+                r = self.cli(path_first=bins)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(self.lines(r, 'running')[0].startswith("can't tell"), r.stdout)
+
+    def test_S18_pgrep_when_ps_is_refused(self):
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        p = self.start(orca)
+        bins = self.fake_bins(ps=FAILING_PS)
+        old = os.environ['PATH']
+        os.environ['PATH'] = bins + os.pathsep + old
+        try:
+            busy = slicer.running()
+        finally:
+            os.environ['PATH'] = old
+        self.assertIn(slicer.Running(str(p.pid), 'OrcaSlicer', orca), busy)
+
+    def test_S19_update_and_ranges_refuse_and_name_the_slicer(self):
+        """update_3mf.py and ranges_3mf.py use the check: an OrcaSlicer, a saved app off the list,
+        and a process list that can't be read each stop them, and the file stays as it was."""
+        proj, stl = self.project()
+        sha = sha1(proj)
+        update_cmd = [sys.executable, UPDATE, proj, '--approved', 'test run', stl]
+        ranges_cmd = [sys.executable, RANGES, proj, '--approved', 'test run', '--range', 'alpha:1-2=1']
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        mystery = fake_app(os.path.join(self.tmp, 'apps2'), 'Mystery', '1.0')
+        self.save({'slicer': mystery})
+        bins = self.fake_bins(ps=FAILING_PS, pgrep=FAILING_PGREP)
+        for what, app, path_first, want in (('OrcaSlicer', orca, None, 'OrcaSlicer (pid'),
+                                            ('the saved app', mystery, None, 'Mystery (pid'),
+                                            ('no process list', None, bins, "Can't tell whether a slicer is running")):
+            p = self.start(app) if app else None
+            try:
+                for cmd in (update_cmd, ranges_cmd):
+                    with self.subTest(what=what, script=os.path.basename(cmd[1])):
+                        r = subprocess.run(cmd, capture_output=True, text=True, env=self.env(path_first), cwd=self.tmp, timeout=120)
+                        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                        self.assertIn(want, r.stderr)
+                        self.assertIn('save and quit' if app else 'left as is', r.stderr)
+                        self.assertEqual(sha1(proj), sha, 'the file changed')
+                        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(proj), '.backups')))
+            finally:
+                if p:
+                    p.kill()
+                    p.wait()
+
+    # ---------- --open ----------
+
+    def opened(self):
+        p = os.path.join(self.log, 'open.txt')
+        return text(p).splitlines() if os.path.exists(p) else None
+
+    def test_S20_open_in_the_saved_slicer_or_the_one_asked(self):
+        proj, _ = self.project()
+        bins = self.fake_bins(open=FAKE_OPEN)
+        orca = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
+        self.save({'slicer': orca})
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.opened(), ['-a', orca, proj])
+        self.assertIn('opened: ', r.stdout)
+        r = self.cli('--open', proj, '--app', bambu, path_first=bins)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.opened(), ['-a', bambu, proj])
+        r = self.cli('--open', proj, '--app', 'Bambu Studio', path_first=bins)
+        self.assertEqual(self.opened(), ['-a', bambu, proj])
+        self.assertEqual(json.loads(text(self.prefs)), {'slicer': orca}, '--open must not change the pick')
+
+    def test_S21_open_with_nothing_saved(self):
+        proj, _ = self.project()
+        bins = self.fake_bins(open=FAKE_OPEN)
+        # Nothing found at all: exit 2, and the free slicers are named.
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('Bambu Studio and OrcaSlicer are free', r.stdout)
+        # One compatible slicer (Cura doesn't count): used, not saved.
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
+        fake_app(self.apps, 'UltiMaker Cura', '5.11.0')
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.opened(), ['-a', bambu, proj])
+        self.assertIn('the one compatible slicer found', r.stdout)
+        self.assertFalse(os.path.exists(self.prefs))
+        # Several: listed, exit 2, nothing opened.
+        os.remove(os.path.join(self.log, 'open.txt'))
+        fake_app(self.home_apps, 'OrcaSlicer', '2.5.3')
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(len(self.lines(r, 'found')), 3)
+        self.assertIn('ask the person', self.lines(r, 'pick')[0])
+        self.assertIsNone(self.opened())
+        # A saved pick that is gone counts as none.
+        self.save({'slicer': os.path.join(self.apps, 'Gone.app')})
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('moved or removed', r.stdout)
+
+    def test_S22_open_refuses_while_a_slicer_runs_or_when_it_cant_tell(self):
+        proj, _ = self.project()
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
+        self.save({'slicer': bambu})
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        p = self.start(orca)
+        bins = self.fake_bins(open=FAKE_OPEN)
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('already running: OrcaSlicer (pid %d)' % p.pid, r.stdout)
+        self.assertIsNone(self.opened())
+        p.kill(), p.wait()
+        bins = self.fake_bins(open=FAKE_OPEN, ps=FAILING_PS, pgrep=FAILING_PGREP)
+        r = self.cli('--open', proj, path_first=bins)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("can't tell whether a slicer is running", r.stdout)
+        self.assertIsNone(self.opened())
+
+    def test_S23_open_that_fails_gives_the_plain_command(self):
+        proj, _ = self.project()
+        orca = fake_app(self.apps, 'Orca Slicer', '2.5.3')
+        bins = self.fake_bins(open=FAKE_OPEN)
+        r = self.cli('--open', proj, '--app', orca, path_first=bins, FAKE_OPEN_FAILS='1')
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        out = r.stdout.splitlines()
+        self.assertIn('not opened: LSOpenURLsWithRole() failed with error -10810', out)
+        self.assertIn("run this in Terminal, or approve it outside the sandbox: open -a '%s' %s" % (orca, proj), out)
+        r = self.cli('--open', os.path.join(self.tmp, 'none.3mf'), '--app', orca, path_first=bins)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('no file at', r.stderr)
+
+    def test_S24_open_in_a_slicer_that_isnt_compatible_says_so(self):
+        proj, _ = self.project()
+        cura = fake_app(self.apps, 'UltiMaker Cura', '5.11.0')
+        bins = self.fake_bins(open=FAKE_OPEN)
+        r = self.cli('--open', proj, '--app', cura, path_first=bins)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('note: UltiMaker Cura is shapes only', r.stdout)
+
+    # ---------- --quit ----------
+
+    def quits(self):
+        p = os.path.join(self.log, 'osascript.txt')
+        return text(p).splitlines() if os.path.exists(p) else []
+
+    def test_S25_quit_with_nothing_running(self):
+        bins = self.fake_bins(osascript=FAKE_OSASCRIPT)
+        r = self.cli('--quit', path_first=bins)
+        # Only the test's own stand-ins can be checked: a real slicer the person has open is never quit.
+        if [x for x in slicer.running() if self.tmp not in x.app]:
+            self.skipTest('a real slicer is running; --quit is not run against it')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(), 'running: none')
+        self.assertEqual(self.quits(), [])
+
+    def quit_case(self, app, kill):
+        if [x for x in slicer.running() if self.tmp not in x.app]:
+            self.skipTest('a real slicer is running; --quit is not run against it')
+        p = self.start(app)
+        if kill:
+            with open(os.path.join(self.log, 'quits.pid'), 'w') as f:
+                f.write(str(p.pid))
+        bins = self.fake_bins(osascript=FAKE_OSASCRIPT)
+        return p, self.cli('--quit', path_first=bins)
+
+    def test_S26_quit_by_bundle_id_then_check_again(self):
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3', 'com.orcaslicer.OrcaSlicer')
+        p, r = self.quit_case(orca, kill=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.quits(), ['-e', 'with timeout of 10 seconds', '-e', 'quit app id "com.orcaslicer.OrcaSlicer"', '-e', 'end timeout'])
+        self.assertIn('quit: OrcaSlicer (pid %d)' % p.pid, r.stdout)
+        self.assertTrue(r.stdout.strip().endswith('running: none'), r.stdout)
+
+    def test_S27_a_slicer_that_wont_quit_is_reported(self):
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3', 'com.orcaslicer.OrcaSlicer')
+        p, r = self.quit_case(orca, kill=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('still running: OrcaSlicer (pid %d)' % p.pid, r.stdout)
+        self.assertIn('never click it', r.stdout)
+        self.assertEqual(len(self.quits()), 6)
+
+    def test_S28_an_app_with_no_bundle_id(self):
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        p, r = self.quit_case(orca, kill=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('no bundle id', r.stdout)
+        self.assertEqual(self.quits(), [])
+
+    def test_S29_quit_when_it_cant_tell(self):
+        bins = self.fake_bins(osascript=FAKE_OSASCRIPT, ps=FAILING_PS, pgrep=FAILING_PGREP)
+        r = self.cli('--quit', path_first=bins)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("can't tell", r.stdout)
+        self.assertEqual(self.quits(), [])
+
+
+class T(SlicerCase):
+    """make_template.py reads which settings are filament settings from a slicer's own profiles:
+    Bambu Studio's first, then the saved slicer's."""
+
+    def profile(self, app, keys):
+        d = os.path.join(app, 'Contents', 'Resources', 'profiles', 'Vendor', 'filament', 'base')
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'pla.json'), 'w') as f:
+            json.dump({k: '1' for k in keys}, f)
+
+    def setUp(self):
+        super().setUp()
+        # The keys are cached for the run: these fake ones must not reach the tests after (R2).
+        self.cached_keys = make_template._FILAMENT_KEYS
+        make_template._FILAMENT_KEYS = None
+
+    def tearDown(self):
+        make_template._FILAMENT_KEYS = self.cached_keys
+        super().tearDown()
+
+    def keys(self):
+        make_template._FILAMENT_KEYS = None
+        return make_template.filament_keys()
+
+    def test_T2_bambu_studio_profiles_first(self):
+        bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
+        orca = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        self.profile(bambu, ['from_bambu'])
+        self.profile(orca, ['from_orca'])
+        self.save({'slicer': orca})
+        self.assertEqual(self.keys(), {'from_bambu', 'filament_ids'})
+
+    def test_T3_the_saved_slicer_when_there_is_no_bambu_studio(self):
+        orca = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        self.profile(orca, ['from_orca'])
+        self.save({'slicer': orca})
+        self.assertEqual(self.keys(), {'from_orca', 'filament_ids'})
+
+    def test_T4_neither_the_note(self):
+        orca = fake_app(self.apps, 'OrcaSlicer', '2.5.3')
+        self.profile(orca, ['from_orca'])  # found, but not saved: not read
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with redirect_stdout(out):
+            keys = self.keys()
+            self.assertFalse(make_template.is_filament_key('from_orca'))
+            self.assertTrue(make_template.is_filament_key('filament_type'))
+        self.assertEqual(keys, {'filament_ids'})
+        self.assertIn('no slicer filament profiles found', out.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()

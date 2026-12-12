@@ -1,4 +1,4 @@
-"""Colour bands by height in a Bambu Studio .3mf: height range modifiers, and the filament slots they use.
+"""Colour bands by height in a Bambu-format .3mf: height range modifiers, and the filament slots they use.
 
 A height range modifier prints one stretch of a part's height (min_z to max_z, from the plate up) with
 another filament. Stripes on a part printed on its side are bands across the print height. Bambu Studio
@@ -19,8 +19,8 @@ Usage:
                    filament N. All --range of one part replace that part's old ranges.
 --clear PART       takes all of PART's ranges away.
 
-- PART is the object's name as Bambu Studio shows it.
-- Refuses while any Bambu Studio is running, and backs the file up first (as update_3mf.py).
+- PART is the object's name as the slicer shows it.
+- Refuses while any slicer is running, and backs the file up first (as update_3mf.py).
 - Refuses ranges that overlap, a slot the project doesn't have, and a part it can't find.
 - Warns when a range reaches past the part's top or below 0.
 - Reads back every file it changed and refuses to save if a range or a count isn't the one asked for.
@@ -29,7 +29,7 @@ import json, re, sys
 
 from build_3mf import approved, xml_attr, xml_text
 from make_template import swap_filament
-from update_3mf import IDENTITY, apply, attrs, box, counts, local, mesh_verts, read_3mf, refuse_if_studio, save_3mf
+from update_3mf import IDENTITY, apply, attrs, box, counts, local, mesh_verts, read_3mf, refuse_if_slicer_open, save_3mf
 
 import xml.etree.ElementTree as ET
 
@@ -237,7 +237,7 @@ def main():
         show(read_3mf(path)[1])
         return
     approved(args['ok'])
-    refuse_if_studio(path)
+    refuse_if_slicer_open(path)
     order, files = read_3mf(path)
     orig = dict(files)
     want = change(files, args)

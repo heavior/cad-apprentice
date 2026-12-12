@@ -1,4 +1,4 @@
-"""Make the empty Bambu Studio template project from one of the person's tuned projects.
+"""Make the empty Bambu-format template project from one of the person's tuned projects.
 
 The person tunes the printer, print and filament settings in a project, then wants them as the start
 of every new one. The template keeps only the global settings, one empty plate and
@@ -15,7 +15,9 @@ OUT defaults to 3dprinting/template_3mf/. An OUT ending in .3mf gets a zipped pr
 packs the template back into one file. --filament puts filament M of OTHER.3mf into slot N
 (both counted from 1), for when FROM has the wrong filament there. Filament 1 is Bambu PLA Basic.
 """
-import glob, json, os, re, shutil, subprocess, sys, zipfile
+import glob, json, os, re, shutil, sys, zipfile
+
+import slicer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, 'template_3mf')
@@ -32,27 +34,42 @@ SLOT_KEYS = {'filament_colour', 'filament_multi_colour', 'filament_colour_type',
              'flush_volumes_matrix'}
 
 
-# Bambu Studio's own filament profiles name every filament setting.
-PROFILES = '/Applications/BambuStudio.app/Contents/Resources/profiles'
+# Bambu Studio's own filament profiles name every filament setting. Its profiles come first, then
+# the saved slicer's (OrcaSlicer keeps them in the same place; whether the layout matches is not checked).
+PROFILES = os.path.join('Contents', 'Resources', 'profiles')
 _FILAMENT_KEYS = None
+
+
+def profile_folders():
+    """The profiles folders to read: every Bambu Studio found, then the saved slicer."""
+    apps = [s.path for s in slicer.find() if s.name == 'Bambu Studio']
+    p = slicer.saved()[0]
+    if p and p not in apps:
+        apps.append(p)
+    return [os.path.join(a, PROFILES) for a in apps if os.path.isdir(os.path.join(a, PROFILES))]
 
 
 def filament_keys():
     """Every setting a filament profile can hold. The length of a list doesn't tell: the bed outline
     (printable_area, 4 points) and the per-nozzle speeds are as long as a project's filament list
     when it has 2 or 4 filaments. Copied as filament settings, they broke the bed (seen 2026-12-04).
-    Without Bambu Studio's profiles, only the settings named filament_*."""
+    Without a slicer's profiles, only the settings named filament_*."""
     global _FILAMENT_KEYS
     if _FILAMENT_KEYS is None:
         _FILAMENT_KEYS = set()
-        for f in glob.glob(os.path.join(PROFILES, '*', 'filament', '**', '*.json'), recursive=True):
-            try:
-                with open(f) as fh:
-                    _FILAMENT_KEYS |= set(json.load(fh))
-            except (OSError, ValueError):
-                pass
+        folders = profile_folders()
+        for folder in folders:
+            for f in glob.glob(os.path.join(folder, '*', 'filament', '**', '*.json'), recursive=True):
+                try:
+                    with open(f) as fh:
+                        _FILAMENT_KEYS |= set(json.load(fh))
+                except (OSError, ValueError, TypeError):
+                    pass
+            if _FILAMENT_KEYS:
+                break
         if not _FILAMENT_KEYS:
-            print('note: no Bambu Studio filament profiles in %s; copying only the filament_* settings' % PROFILES)
+            print('note: no slicer filament profiles found (%s); copying only the filament_* settings'
+                  % (', '.join(folders) or 'no Bambu Studio and no saved slicer with a profiles folder'))
         # A profile names its id filament_id; a project keeps them as filament_ids. Left out, a pink PLA
         # copied over a PETG slot kept the PETG id (2026-12-04).
         _FILAMENT_KEYS.add('filament_ids')
@@ -60,7 +77,9 @@ def filament_keys():
 
 
 def is_filament_key(k):
-    return k in filament_keys() if filament_keys() else k.startswith('filament_')
+    keys = filament_keys()
+    # filament_ids is always in the set, so only a bigger set means profiles were found.
+    return k in keys if len(keys) > 1 else k.startswith('filament_')
 
 
 def swap_filament(cfg, n, other, m):
@@ -105,8 +124,14 @@ def main():
         sys.exit(__doc__)
     src, out = args[0], args[1] if len(args) == 2 else TEMPLATE
     # Settings the person changed but hasn't saved are not in the file yet.
-    if subprocess.run(['pgrep', '-f', 'BambuStudio.app/Contents/MacOS/BambuStudio'], capture_output=True).returncode == 0:
-        print('note: Bambu Studio is running; unsaved changes are not in %s' % src)
+    try:
+        busy = slicer.running()
+    except slicer.CannotCheck:
+        busy = None
+    if busy is None:
+        print("note: can't tell whether a slicer is running; unsaved changes would not be in %s" % src)
+    elif busy:
+        print('note: %s is running; unsaved changes are not in %s' % (slicer.show_running(busy), src))
     z = read_3mf(src)  # All read before writing: OUT may be FROM.
     model = z['3D/3dmodel.model'].decode()
     model = re.sub(r'<resources>.*</build>', EMPTY, model, flags=re.S)

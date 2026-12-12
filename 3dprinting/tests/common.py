@@ -14,6 +14,7 @@ ROOT = os.path.abspath(os.path.expanduser(os.environ.get('CAD_PROJECTS', KIT)))
 BUILD = os.path.join(PRINT, 'build_3mf.py')
 UPDATE = os.path.join(PRINT, 'update_3mf.py')
 TEMPLATE = os.path.join(PRINT, 'template_3mf')  # The template, unpacked.
+# The B tests slice with Bambu Studio's command line: they test the file, not the slicer the person uses.
 BAMBU = '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio'
 RUN = os.path.join(HERE, 'run')
 TMP = os.path.join(RUN, 'tmp')
@@ -21,6 +22,9 @@ RESULTS = os.path.join(RUN, 'results')
 # B11's own .3mf with other printer settings, if you have one. Unset: that part of B11 is skipped.
 OTHER_REF = os.environ.get('B11_REF_3MF', '')
 FACES = ['-z', '+z', '-x', '+x', '-y', '+y']
+
+sys.path.insert(0, PRINT)
+import slicer  # noqa: E402
 
 for d in (RUN, TMP, RESULTS):
     os.makedirs(d, exist_ok=True)
@@ -185,10 +189,13 @@ def update(project, stls, extra=()):
     return run([sys.executable, UPDATE, project, '--approved', 'test run'] + list(stls) + list(extra))
 
 
-def bambu_running():
-    """Lines of any process whose command line holds Bambu Studio's binary."""
-    ps = subprocess.run(['ps', '-axwwo', 'pid=,command='], capture_output=True, text=True).stdout
-    return [l.strip() for l in ps.splitlines() if 'BambuStudio.app/Contents/MacOS/BambuStudio' in l]
+def slicer_running():
+    """One line for each slicer that runs (slicer.py's check, which update_3mf.py uses). When the
+    process list can't be read, one line that says so: the scripts refuse then too."""
+    try:
+        return ['%s (pid %s) %s' % (r.name, r.pid, r.app) for r in slicer.running()]
+    except slicer.CannotCheck as e:
+        return ["can't tell whether a slicer is running: %s" % e]
 
 
 SLICE_SUPPORTED = None

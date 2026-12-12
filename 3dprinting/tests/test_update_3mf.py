@@ -246,9 +246,9 @@ class U(Case):
 
     @classmethod
     def setUpClass(cls):
-        busy = bambu_running()
+        busy = slicer_running()
         if busy:
-            raise unittest.SkipTest('Bambu Studio is running (%s), and update_3mf.py refuses then' % busy[0][:80])
+            raise unittest.SkipTest('a slicer is running (%s), and update_3mf.py refuses then' % busy[0][:80])
         d = workdir('u-base')
         base = os.path.join(d, 'base.3mf')
         r = build(base, stl_files(d))
@@ -271,7 +271,7 @@ class U(Case):
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, name + '.3mf')
         shutil.copyfile(src or self.tuned, p)
-        self.assertEqual(bambu_running(), [], 'a Bambu Studio process is still running')
+        self.assertEqual(slicer_running(), [], 'a slicer is still running')
         r = update(p, stls, extra)
         with open(os.path.join(d, 'update.log'), 'w') as f:
             f.write('$ update_3mf.py %s %s\n%s%s' % (p, ' '.join(list(stls) + list(extra)), r.stdout, r.stderr))
@@ -612,7 +612,7 @@ class U(Case):
         proc = subprocess.Popen([fake, '300'], executable='/bin/sleep')
         try:
             time.sleep(0.5)
-            self.assertTrue(bambu_running(), 'the stand-in does not show as Bambu Studio')
+            self.assertTrue(slicer_running(), 'the stand-in does not show as Bambu Studio')
             p = os.path.join(d, 'u11.3mf')
             shutil.copyfile(self.tuned, p)
             r = update(p, stls)
@@ -624,7 +624,7 @@ class U(Case):
         self.assertNotEqual(r.returncode, 0, 'the update ran while Bambu Studio was running')
         self.assertIn('save and quit', r.stdout + r.stderr)
         self.assertEqual(sha1(p), sha1(self.tuned), 'the file changed')
-        self.assertEqual(bambu_running(), [], 'the stand-in is still running')
+        self.assertEqual(slicer_running(), [], 'the stand-in is still running')
         self.note('stand-in running: refused with "%s"; file untouched' % (r.stdout + r.stderr).strip().splitlines()[-1][:110])
 
     def test_U12_slices_and_twice(self):
@@ -682,7 +682,7 @@ class U(Case):
 def wait_quiet(seconds=30):
     """Wait until no Bambu Studio process is left from a build or slice."""
     end = time.time() + seconds
-    while bambu_running() and time.time() < end:
+    while slicer_running() and time.time() < end:
         time.sleep(1)
 
 
