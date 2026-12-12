@@ -74,48 +74,11 @@ section of [CHANGELOG.md](CHANGELOG.md) as the notes, plus a link to every chang
 release. Nobody tags or publishes by hand.
 
 **Between releases, every change logs itself.** A change that reaches `main` adds its line under
-`## Unreleased` in CHANGELOG.md, and updates README.md, in the same pull request or merge.
-
-**How to write a CHANGELOG line.** The reader uses the kit, has never opened its files, and
-doesn't know what the change was about. Each line has to make sense to them on its own.
-
-- **One line for each thing the person notices.** Several commits on one feature make one line.
-  Leave out tests, refactors, typo fixes and docs that only follow the code.
-- **Start with what the person gets, from their side,** in a few bold words: "**Your parts are
-  ready as soon as you save new sizes in the viewer.**" Not "**Save rebuilds the parts.**" (which
-  Save? rebuilds how?), and never "**customize.py rebuild thread.**"
-- **Name everything so a newcomer can find it:** "Save in the viewer's Customize panel", not
-  "Save"; "your agent", not "the watcher".
-- **Then one or two short sentences** on what they can do now, or what no longer goes wrong. Not
-  how it works inside.
-- **Keep out the kit's insides:** file names, functions, flags, settings keys, folder names,
-  ticket and TODO numbers. A command the person types may stay, in code.
-- **A new or changed rule** puts its ID in parentheses at the end: "(PRINT-18)".
-- **A change that makes an old design, setup or note need work** starts with "**Needs work:**" and
-  says what to do.
-- **Order:** new things first, then changes, then fixes. Small fixes share one "**Fixes:**" line.
-- **Test it:** read the line to someone who uses the kit. If they ask "what's that?", rewrite it.
-
-| Not this | This |
-|---|---|
-| `serve.py --watch` streams notes/ events to the agent | **Your agent sees your notes right away.** A note you take in the viewer reaches your agent the moment you save it; you don't have to tell it to look. |
-| Save rebuilds the parts | **Your parts are ready as soon as you save new sizes in the viewer.** After Save in the Customize panel, the viewer builds the parts again; you don't wait for your agent. |
-| Fixed `scad_run` race on `out/running` | **Fixes:** two builds of the same OpenSCAD design started at once no longer spoil each other's files. |
-
-**How to update README.md.** The README is the kit's front page; after each change it says what
-the kit can do now.
-
-- **A new thing the person sees or does** gets a line under Key features, in the group it belongs
-  to, in the same plain words as its CHANGELOG line. A changed thing updates its line; a removed
-  thing comes out.
-- **The how-to goes in the part's own README** (the viewer's, OpenSCAD's, the 3D printing one); the
-  main README says what it does and links there.
-- **Commands, install steps and prerequisites stay true.** Run each new or changed command once,
-  as written.
-- **Pictures:** a change that changes how the viewer or a demo looks gets its picture taken again,
-  into `pictures/`. At most 1600 px wide and under 1 MB. A picture that only backs a claim shows
-  small, with `<img width="380">`.
-- **A new section** gets a link in the Contents line at the top.
+`## Unreleased` in CHANGELOG.md, in the same pull request or merge. Write it for the person using the
+kit, in plain words: what they can do now, or what no longer goes wrong. Start it with a few bold
+words. Keep out file names, flags, settings keys and ticket numbers; the person should understand it
+without knowing the kit's insides. A new or changed rule puts its ID in parentheses at the end. Leave out tests-only changes, refactors and typo fixes. Several commits
+on one feature make one line.
 
 **The version number.** `0.MINOR.PATCH` until 1.0.
 
@@ -131,19 +94,13 @@ the kit can do now.
 1. Merge into `main` everything meant for it, and run the tests in [Run the tests](#run-the-tests).
 2. In one commit, `Release <version>`:
    - rename `## Unreleased` to `## <version> <YYYY-MM-DD>` and read its lines once more as a person
-     using the kit would, against How to write a CHANGELOG line above; add a new, empty
-     `## Unreleased` above it;
-   - read README.md's Key features and How to start against those lines: each new thing is there,
-     nothing gone is still there, and the pictures show the viewer as it is now;
+     using the kit would; add a new, empty `## Unreleased` above it;
    - set the version in `.claude-plugin/plugin.json` and in the root `plugin.json`;
    - in the root `plugin.json`, write `release_notes` new: one sentence on this release, then the
      plugin's standing description.
-3. Show the maintainer the README.md changes since the last release
-   (`git diff v<last version> -- README.md`) and the new CHANGELOG section, and wait for their OK.
-   An agent cutting the release never pushes before it.
-4. Run `python3 -m unittest discover tools`. It checks the two manifests agree, that the newest
+3. Run `python3 -m unittest discover tools`. It checks the two manifests agree, that the newest
    version in CHANGELOG.md is the manifests' version, and that its section has notes.
-5. Push `main`. Check the release appeared: `gh release view v<version>`. If the workflow failed,
+4. Push `main`. Check the release appeared: `gh release view v<version>`. If the workflow failed,
    fix it and push again; it releases only a version that has no release yet.
 
 ## License
