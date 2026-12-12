@@ -1110,6 +1110,7 @@ class StatusTest(Base):
 
     def test_with_no_crypto_subtle_other_bytes_are_still_refused(self):
         self.no_library('bad-copy', BAD_COPY, init=self.NO_SUBTLE)
+        self.assertEqual(len(self.asked['vendor']), 2, 'read again, with integrity')
         self.assertEqual(self.asked['cdn'], [], 'no quiet download')
 
     def test_once_per_page_load_and_a_reload_tries_again(self):

@@ -72,6 +72,8 @@ def setUpModule():
     _LIBS = (serve.LIBS, tempfile.TemporaryDirectory())
     serve.LIBS = (Path(_LIBS[1].name).resolve() / 'vendor',)
     for name in PINS:                        # fill the test cache now, not inside a page's request
+        if _PINNED.get(name, b'') is None:
+            del _PINNED[name]                # a miss in an earlier module: try once more
         pinned(name)
 
 
@@ -94,7 +96,7 @@ _PINNED = {}
 def pinned(name):
     """The bytes of pins.js's file, from the test cache, filled once from jsDelivr; None when neither
     has them. Only bytes that match the pin are kept or used. setUpModule asks first, so a route
-    handler never waits on a download; a miss is asked again next time."""
+    handler never waits on a download. A miss is kept too, so only the next setUpModule tries again."""
     if name in _PINNED:
         return _PINNED[name]
     path, integrity = PINS[name]
@@ -112,8 +114,9 @@ def pinned(name):
         try:
             data = subprocess.run(['curl', '-fsSL', '--max-time', '180', url], capture_output=True, timeout=200).stdout
         except (OSError, subprocess.SubprocessError):
-            return None
+            data = b''
     if sri(data, integrity) != integrity:
+        _PINNED[name] = None
         return None
     f.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=f.parent, prefix=f.name, suffix='.part', delete=False) as part:
