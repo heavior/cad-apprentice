@@ -604,8 +604,8 @@ class U(Case):
         self.note('; '.join(lines))
 
     def test_U11_bambu_running(self):
-        # The stand-in is /bin/sleep started under Bambu Studio's path, so its command line holds that
-        # path. A copy of /bin/sleep at that path, as the plan says, is killed by macOS at start (exit 137).
+        # The stand-in is /bin/sleep started under Bambu Studio's path, which `ps comm=` shows as its
+        # path. A copy of /bin/sleep at that path is killed by macOS at start (exit 137).
         fake = os.path.join(TMP, 'BambuStudio.app', 'Contents', 'MacOS', 'BambuStudio')
         d = workdir('u11')
         stls = stl_files(d, {'alpha': box(30, 20, 20)})

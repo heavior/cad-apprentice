@@ -340,6 +340,8 @@ class S(SlicerCase):
         self.assertIn('Ask the person to fix or delete %s' % self.prefs, r.stderr)
         self.assertEqual(sha1(proj), sha, 'the file changed')
         # One that can't be read (as under a sandbox) isn't the file's fault: no "fix or delete".
+        if os.geteuid() == 0:
+            return  # root reads a file of mode 000
         self.save({'slicer': '/Applications/OrcaSlicer.app'})
         os.chmod(self.prefs, 0)
         try:
@@ -349,6 +351,7 @@ class S(SlicerCase):
             os.chmod(self.prefs, 0o644)
         self.assertIn("can't read", str(e.exception))
         self.assertIn('outside the sandbox', e.exception.fix)
+        self.assertIn('fix or delete', e.exception.fix)
 
     def test_S13_a_data_folder_that_cant_be_written(self):
         orca = fake_app(self.apps, 'Orca Slicer copy', '2.5.3')
@@ -385,7 +388,7 @@ class S(SlicerCase):
         with self.assertRaises(slicer.CannotCheck) as e:
             slicer.running()
         self.assertIn('Mac only', str(e.exception))
-        self.assertIn('on a Mac', e.exception.fix)
+        self.assertIn('Mac only', e.exception.fix)
 
     # ---------- the running check ----------
 
@@ -404,6 +407,11 @@ class S(SlicerCase):
         # Saved in another case: a Mac's disk ignores case, so it is the same app.
         self.save({'slicer': mystery.upper()})
         self.assertTrue([r for r in slicer.running() if r.app == mystery])
+        # Saved with a ~ by hand: it is the home folder.
+        home = os.path.expanduser('~')
+        if mystery.startswith(home + '/'):
+            self.save({'slicer': '~' + mystery[len(home):]})
+            self.assertTrue([r for r in slicer.running() if r.app == mystery])
         p.kill(), q.kill(), p.wait(), q.wait()
         self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
 

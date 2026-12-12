@@ -18,10 +18,11 @@ its path once, with --use. The pick is the app's path, kept as "slicer" in
 none saved it lists them and exits 2: ask the person. It refuses while any known slicer, or the
 saved one, runs (opening again starts another window) or when it can't tell.
 --quit asks each running slicer to quit, by its bundle id, then checks again. Run it only after the
-person's yes. Off a Mac, --open and --quit print the command for the person instead.
+person's yes. Off a Mac, --open and --quit say what to ask the person instead, and the running
+check always refuses.
 Plain Python, standard library only. Writes nothing but preferences.json, and only with --use.
 """
-import argparse, collections, os, plistlib, re, shlex, subprocess, sys, time
+import argparse, collections, os, plistlib, re, shlex, subprocess, sys, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.dirname(HERE)
@@ -55,7 +56,8 @@ Running = collections.namedtuple('Running', 'pid name app')
 
 
 class CannotCheck(Exception):
-    """The process list can't be read, as under a sandbox, or the saved pick can't. FIX says what to do."""
+    """The process list or the saved pick can't be read (as under a sandbox), or it's not a Mac.
+    FIX says what to do."""
     def __init__(self, why, fix=None):
         Exception.__init__(self, why)
         self.fix = fix or 'run it outside the sandbox, or ask the person to approve that'
@@ -172,34 +174,41 @@ def ps_lines():
         lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
         if r.returncode == 0 and any(re.search(r'/(loginwindow|Dock)\.app/Contents/MacOS/', c) for _, c in lines):
             return lines
-        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode]) if r.returncode > 1
+        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode]) if r.returncode not in (0, 1)
                                   else ['found no loginwindow or Dock, so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('pgrep: %s' % e)
     raise CannotCheck('; '.join(why))
 
 
+def same(path):
+    """PATH as a Mac's disk compares it: case and accent forms ignored."""
+    return unicodedata.normalize('NFC', os.path.realpath(path).rstrip('/')).lower()
+
+
 def running(extra=()):
     """The known slicers that run now, and any app in EXTRA or the saved pick: a list of Running.
     Matches <Name>.app/Contents/MacOS/ in each program's path, so no program name is needed.
-    Raises CannotCheck when the process list can't be read: callers must refuse then."""
+    Raises CannotCheck when the process list or the saved pick can't be read, or off a Mac:
+    callers must refuse then."""
     if not MAC:
         raise CannotCheck('the check works on a Mac only',
-                          'ask the person to quit their slicer and make this change on a Mac')
+                          'this tool runs on a Mac only: the person makes this change in the slicer')
     mine, problem = saved()
     if problem:
         # The saved slicer may be one the kit doesn't know; without it the check could miss it.
         raise CannotCheck('the saved slicer is unknown: %s' % problem,
-                          None if problem.startswith(preferences.CANT_READ)
+                          'run it outside the sandbox, or ask the person to approve that; if it fails '
+                          'there too, ask the person to fix or delete %s' % preferences.FILE
+                          if problem.startswith(preferences.CANT_READ)
                           else 'ask the person to fix or delete %s' % preferences.FILE)
-    # A Mac's disk ignores case, so a path saved in another case is the same app.
-    apps = {os.path.realpath(p).rstrip('/').lower() for p in list(extra) + [mine] if p}
+    apps = {same(os.path.expanduser(p)) for p in list(extra) + [mine] if p}
     out = []
     for pid, prog in ps_lines():
         for m in re.finditer(r'([^/]+\.app)/Contents/MacOS/', prog, flags=re.I):
             app = prog[:m.end(1)]
             known = KNOWN_BY_KEY.get(key(m.group(1)[:-4]))
-            if known or os.path.realpath(app).lower() in apps:
+            if known or same(app) in apps:
                 out.append(Running(pid, known[0] if known else describe(app).name, app))
                 break
     return out

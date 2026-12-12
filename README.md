@@ -417,6 +417,9 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
 - **Tested on a Mac only.** Nothing here was run on Windows or Linux yet. All the scripting is
   cross-platform, though, so your agent should be able to set up the right environment easily.
+  One thing needs a Mac: the tools that change a print project after you edit the design check
+  that no slicer has it open, and that check works on a Mac only. Elsewhere they refuse, so make
+  those changes in the slicer.
 
 ## Testing your design
 
@@ -485,7 +488,7 @@ your agent uses its own.
 - `python3 3dprinting/slicer.py`, to find your slicers and save which one you chose; with `--open`,
   to open the print project in it (`open -a`); with `--quit`, only on your yes, to quit it before
   the agent changes a project it may have open (`osascript`). It reads the list of running apps
-  (`ps`, or `pgrep` when `ps` is refused) to see whether a slicer is open.
+  (`ps`, or `pgrep` when `ps` is refused or its list looks cut short) to see whether a slicer is open.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
