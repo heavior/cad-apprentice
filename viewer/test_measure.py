@@ -316,6 +316,20 @@ class OnePickTest(Tool):
         pg.keyboard.press('Meta+D' if self.ev('() => navigator.platform').startswith('Mac') else 'Control+D')
         is_on(False)
 
+    def test_7_off_picks_nothing(self):
+        # With Measure off, faces, edges and corners can't be hovered or picked: a click only
+        # turns or picks nothing, and the tip names the whole part.
+        self.assertFalse(self.ev('() => viewer.measure.on'))
+        for spot in (self.screen([20, -15, 6]), self.near([40, -25, 6], [0, 0, 6]), self.near([0, -25, 6], [0, 0, 6])):
+            self.assertEqual(self.ev('([x, y]) => viewer.measure.target(x, y)', list(spot)), None)
+            self.click(spot, PLATE)
+            self.frames()
+            st = self.mstate()
+            self.assertEqual((st['hover'], st['picks'], st['result']), (None, [], None))
+            self.assertEqual(self.page.inner_text('#tip'), PLATE)
+        self.on()
+        self.assertEqual(self.picks(), [])
+
     def test_8_hover(self):
         self.on()
         hover = '(want) => JSON.stringify(viewer.measure.state().hover) === JSON.stringify(want)'
