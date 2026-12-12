@@ -13,7 +13,7 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 **Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
 
-**Contents:** [Key features](#key-features) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
+**Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What the skill gains](#what-the-skill-gains-you-in-openscad-measured) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) · [Known limits](#known-limits) ·
 [Testing your design](#testing-your-design) ·
 [Prerequisites, permissions and data](#prerequisites-permissions-and-data) · [Uninstall](#uninstall) ·
@@ -25,14 +25,25 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 - **Quick sketch first.** Send your sketches (photos of paper drawings work well) and your
   thoughts. The agent renders quick pictures to confirm the idea with you.
-- **See the result and share feedback.** The built-in 3D viewer lets you spin the model, hide parts
-  and draw notes, in a panel beside the agent's chat. It works with a 3D mouse
-  ([viewer](viewer/README.md)).
 - **Automatic documentation.** For each design project the agent keeps track of its purpose,
   description, parameters, parts and your decisions.
   - Pick up your work anytime in a fresh agentic session.
 - **Version history.** In Fusion each iteration is a saved version with a note on what changed. In
   OpenSCAD each round that passes keeps a copy, and the agent can show what changed since.
+
+### Built-in 3D viewer
+
+A page that shows your design in 3D, in a panel beside the agent's chat or in your browser
+([viewer](viewer/README.md)).
+
+- **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
+  Show, fade or hide each part or group in the parts list.
+- **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. Your
+  agent reads the note and makes the change.
+- **Customize.** Tune the design's parameters with sliders and see the model update. Save the
+  values you like into the design.
+
+![The viewer: the parts list with the deck faded, a comment drawn on a tower, and the Customize panel with the tower height changed](pictures/viewer.png)
 
 ### Robust and fast parametric designs
 
@@ -277,9 +288,10 @@ Both times are from a Mac that was busy with other work.
 We gave fresh agents the same request, with and without the skill, for two designs:
 
 - **Cable clip:** one small part that slides onto a desk edge and holds cables. 5 sliders.
-- **Bridge:** the suspension bridge above, with towers, deck and cables as separate parts. 5 sliders.
 
-![Six cable clips from the test: three made with the skill, three without](pictures/openscad-ab-cable-clips.png)
+  <img src="pictures/openscad-cable-clips.png" width="380" alt="Three cable clips made with the skill">
+
+- **Bridge:** the suspension bridge above, with towers, deck and cables as separate parts. 5 sliders.
 
 Each design was built 3 times with the skill and 3 times without. Then:
 
