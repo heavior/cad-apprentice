@@ -115,6 +115,8 @@ built ones.
   No design: no panel.
 - **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; it folds to a
   button with its state on it. Narrower, a sheet over the bottom of the view that folds to its head.
+  Drag the panel's left edge, or the handle on top of the sheet, to give the model more room;
+  a double-click on it brings back the usual size.
 - **The values.** One long list of groups that fold. OpenSCAD: a group per Customizer tab, in file
   order, then the Hidden values that have a range under **More**. Fusion: the favorites in
   **Parameters**, the rest in **More**. A group starts open unless it is More or its name says

@@ -82,6 +82,7 @@ export class Customize {
     this.open = localStorage.getItem('cz-open') !== 'no';
     this.build();
     WIDE.addEventListener('change', () => this.layout());
+    addEventListener('resize', () => this.layout());
     new ResizeObserver(() => this.layout()).observe(box);
     this.poll();
   }
@@ -118,7 +119,8 @@ export class Customize {
     this.tell.onclick = () => this.tellAgent();
     this.foot = el('div', { id: 'cz-foot' }, this.update, this.resetAll, this.tell);
     this.body = el('div', { id: 'cz-body' }, this.say, this.set);
-    b.append(this.head, this.bar, this.body, this.foot);
+    this.grip = this.makeGrip();
+    b.append(this.grip, this.head, this.bar, this.body, this.foot);
     this.openButton.onclick = () => this.setOpen(true);
     addEventListener('keydown', (e) => {
       // Escape stops a render, unless it's closing something else (the comments, a list).
@@ -153,11 +155,73 @@ export class Customize {
     else if (!open && WIDE.matches && (this.box.contains(document.activeElement) || document.activeElement === document.body)) this.openButton.focus();
   }
 
+  // ----- the size: the person drags the panel's left edge (wide window) or the sheet's top (phone) -----
+  // The size is kept in the browser for every project; a double-click on the edge puts the usual one back.
+  limits(wide) {
+    return wide ? [260, Math.max(260, Math.min(innerWidth - 300, Math.round(innerWidth * 0.7)))]
+      : [140, Math.max(140, innerHeight - 160)];
+  }
+
+  // The person's size for this kind of window, inside today's limits, or null for the usual one.
+  kept(wide) {
+    const v = +localStorage.getItem(wide ? 'cz-width' : 'cz-height');
+    if (!v) return null;
+    const [lo, hi] = this.limits(wide);
+    return Math.min(hi, Math.max(lo, v));
+  }
+
+  resizeTo(px) {
+    const wide = WIDE.matches, [lo, hi] = this.limits(wide);
+    localStorage.setItem(wide ? 'cz-width' : 'cz-height', String(Math.round(Math.min(hi, Math.max(lo, px)))));
+    this.layout();
+  }
+
+  makeGrip() {
+    const g = el('div', { id: 'cz-grip', tabIndex: 0 });
+    g.setAttribute('role', 'separator');
+    g.setAttribute('aria-label', 'Resize the Customizer');
+    g.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      g.setPointerCapture(e.pointerId);
+      const wide = WIDE.matches, r = this.box.getBoundingClientRect();
+      const from = wide ? e.clientX : e.clientY, size = wide ? r.width : r.height;
+      g.classList.add('dragging');
+      document.body.classList.add('dragging-cz');
+      g.onpointermove = (m) => this.resizeTo(size + from - (wide ? m.clientX : m.clientY));
+      g.onpointerup = g.onpointercancel = () => {
+        g.classList.remove('dragging');
+        document.body.classList.remove('dragging-cz');
+        g.onpointermove = g.onpointerup = g.onpointercancel = null;
+      };
+    };
+    g.ondblclick = () => { localStorage.removeItem(WIDE.matches ? 'cz-width' : 'cz-height'); this.layout(); };
+    g.onkeydown = (e) => {
+      const wide = WIDE.matches, more = wide ? 'ArrowLeft' : 'ArrowUp', less = wide ? 'ArrowRight' : 'ArrowDown';
+      if (e.key !== more && e.key !== less) return;
+      e.preventDefault();
+      const r = this.box.getBoundingClientRect();
+      this.resizeTo((wide ? r.width : r.height) + (e.key === more ? 20 : -20));
+    };
+    return g;
+  }
+
   // Where the panel sits, and how much of the window the view gets.
   layout() {
     const s = this.status, shown = !!s && !s.none;
     const wide = WIDE.matches;
     document.body.classList.toggle('cz-wide', wide);
+    const w = this.kept(true), h = this.kept(false);
+    if (w) this.box.style.setProperty('--cz-w', `${w}px`); else this.box.style.removeProperty('--cz-w');
+    if (h) this.box.style.setProperty('--cz-h', `${h}px`); else this.box.style.removeProperty('--cz-h');
+    this.box.classList.toggle('sized', !wide && !!h);
+    const [lo, hi] = this.limits(wide);
+    this.grip.setAttribute('aria-orientation', wide ? 'vertical' : 'horizontal');
+    this.grip.setAttribute('aria-valuemin', lo);
+    this.grip.setAttribute('aria-valuemax', hi);
+    this.grip.setAttribute('aria-valuenow', Math.round(wide ? this.box.offsetWidth : this.box.offsetHeight));
+    this.grip.title = wide ? 'Drag to make the panel wider or narrower. Double-click: the usual width.'
+      : 'Drag to make the sheet taller or shorter. Double-click: the usual height.';
     this.box.hidden = !shown || (wide && !this.open);
     this.openButton.hidden = !shown || !wide || this.open;
     this.box.classList.toggle('folded', !this.open);

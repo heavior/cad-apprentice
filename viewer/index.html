@@ -131,9 +131,20 @@
 
   /* the Customizer: a panel on the right, or a sheet over the bottom under 700 px (customize.js) */
   #cz { position: fixed; z-index: 5; display: flex; flex-direction: column; background: #fff; border-left: 1px solid var(--line); }
-  body.cz-wide #cz { top: var(--bar, 0px); right: 0; bottom: 0; width: 340px; }
+  body.cz-wide #cz { top: var(--bar, 0px); right: 0; bottom: 0; width: var(--cz-w, 340px); }
   body:not(.cz-wide) #cz { left: 0; right: 0; bottom: 0; max-height: min(58%, calc(100% - 300px)); border-left: 0; border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0,0,0,.08); border-radius: 12px 12px 0 0; }
   body:not(.cz-wide) #cz.folded #cz-body, body:not(.cz-wide) #cz.folded #cz-foot, #cz.folded .cz-progress { display: none; }
+  /* the edge that resizes it: the panel's left edge, or a handle over the sheet's head (customize.js) */
+  #cz-grip { flex: none; touch-action: none; outline-offset: -2px; }
+  body.cz-wide #cz-grip { position: absolute; z-index: 1; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
+  body.cz-wide #cz-grip:hover, body.cz-wide #cz-grip.dragging, body.cz-wide #cz-grip:focus-visible { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
+  body:not(.cz-wide) #cz-grip { height: 16px; display: grid; place-items: center; cursor: ns-resize; }
+  body:not(.cz-wide) #cz-grip::after { content: ''; width: 36px; height: 4px; border-radius: 2px; background: #ced4da; }
+  body:not(.cz-wide) #cz-grip:hover::after, body:not(.cz-wide) #cz-grip.dragging::after, body:not(.cz-wide) #cz-grip:focus-visible::after { background: var(--accent); }
+  body:not(.cz-wide) #cz.folded #cz-grip { display: none; }
+  body:not(.cz-wide) #cz:not(.folded) #cz-head { padding-top: 2px; min-height: 36px; }
+  body:not(.cz-wide) #cz.sized:not(.folded) { height: var(--cz-h); max-height: none; }
+  body.dragging-cz, body.dragging-cz * { user-select: none; }
   #cz-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 10px 12px; text-align: left; min-height: 44px; flex: none; }
   #cz-head:hover { background: #f8f9fa; }
   .cz-name { font-size: 14px; font-weight: 600; }

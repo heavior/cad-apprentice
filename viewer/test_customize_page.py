@@ -286,6 +286,51 @@ class Panel(unittest.TestCase):
                       .filter(([, h]) => h < 24)''')
                     self.assertEqual(small, [], 'controls too small to tap')
 
+    def test_resize(self):
+        """The person drags the panel's left edge (wide) or the sheet's top (phone); the model gets the room."""
+        for size in ('wide', 'narrow'):
+            with self.at(size):
+                pg = self.page
+                grip = pg.locator('#cz-grip').bounding_box()
+                x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+                before = pg.locator('#cz').bounding_box()
+                pg.mouse.move(x, y)
+                pg.mouse.down()
+                if self.narrow:
+                    pg.mouse.move(x, y + 150, steps=5)
+                else:
+                    pg.mouse.move(x + 60, y, steps=5)
+                pg.mouse.up()
+                box = pg.locator('#cz').bounding_box()
+                stage = pg.locator('#stage').bounding_box()
+                vw, vh = WIDTHS[size]['width'], WIDTHS[size]['height']
+                if self.narrow:
+                    self.assertAlmostEqual(box['height'], before['height'] - 150, delta=2)
+                    self.assertAlmostEqual(stage['y'] + stage['height'], box['y'], delta=1, msg='the model is not under the sheet')
+                    key, want = 'cz-height', box['height']
+                else:
+                    self.assertAlmostEqual(box['width'], before['width'] - 60, delta=2)
+                    self.assertAlmostEqual(stage['width'], vw - box['width'], delta=1, msg='the model is not under the panel')
+                    key, want = 'cz-width', box['width']
+                    # It can't get narrower than 260 px.
+                    pg.focus('#cz-grip')
+                    for _ in range(10):
+                        pg.keyboard.press('ArrowRight')
+                    self.assertEqual(pg.locator('#cz').bounding_box()['width'], 260)
+                    want = 260
+                # The size stays across a reload.
+                pg.reload()
+                pg.wait_for_function(LOADED, timeout=30000)
+                box = pg.locator('#cz').bounding_box()
+                self.assertAlmostEqual(box['height' if self.narrow else 'width'], want, delta=2)
+                self.assertTrue(self.ev('(k) => !!localStorage.getItem(k)', key))
+                # A double-click puts the usual size back.
+                pg.dblclick('#cz-grip')
+                if self.narrow:
+                    self.assertAlmostEqual(pg.locator('#cz').bounding_box()['height'], before['height'], delta=2)
+                else:
+                    self.assertEqual(pg.locator('#cz').bounding_box()['width'], 340)
+
     def test_groups_more_and_controls(self):
         for size in WIDTHS:
             with self.at(size):
