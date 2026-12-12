@@ -34,8 +34,10 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -317,13 +319,32 @@ def shoot(project, outdir, shots, log=print):
                         f.write(base64.b64decode(r['png'].split(',', 1)[1]))
                     done.append((png, None))
                 if errors:
-                    raise Failed('the viewer page failed: %s' % '; '.join(errors[:3]))
+                    # A late error (a fetch after the last shot) doesn't undo pictures already on disk.
+                    if not any(e is None for _, e in done):
+                        raise Failed('the viewer page failed: %s' % '; '.join(errors[:3]))
+                    log('the viewer page reported: %s' % '; '.join(errors[:3]))
             finally:
                 browser.close()
     finally:
         srv.shutdown()
         srv.server_close()
     return done
+
+
+def kill_group(p):
+    """Ends a process started in its own group, with everything it started."""
+    try:
+        if os.name == 'posix':
+            os.killpg(p.pid, signal.SIGKILL)
+        else:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True)
+    except OSError:
+        pass
+    try:
+        p.kill()
+        p.communicate(timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def take(project, outdir, shots, timeout=600):
@@ -350,17 +371,26 @@ def take(project, outdir, shots, timeout=600):
                     'https://docs.astral.sh/uv/, then once: uv run --no-project -q --with %s playwright install '
                     'chromium)' % PLAYWRIGHT)
     os.makedirs(outdir, exist_ok=True)
-    spec = os.path.join(outdir, '.shots.json')
-    with open(spec, 'w', encoding='utf8') as f:
+    # The spec lives outside OUTDIR, so the folder holds only PNGs and two takes don't share it.
+    fd, spec = tempfile.mkstemp(prefix='shots-', suffix='.json')
+    with os.fdopen(fd, 'w', encoding='utf8') as f:
         json.dump(list(shots), f)
+    # Its own process group: on a timeout uv, its Python and the headless Chromium all go, so none
+    # writes PNGs after this returns.
+    group = {'start_new_session': True} if os.name == 'posix' else {
+        'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)}
     try:
-        r = subprocess.run([uv, 'run', '--no-project', '-q', '--with', PLAYWRIGHT, 'python', __file__,
-                            str(project), str(outdir), '--shots', spec, '--json'],
-                           capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return [], 'the pictures took over %d s' % timeout
+        p = subprocess.Popen([uv, 'run', '--no-project', '-q', '--with', PLAYWRIGHT, 'python', __file__,
+                              str(project), str(outdir), '--shots', spec, '--json'],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **group)
+        try:
+            stdout, stderr = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            kill_group(p)
+            return [], 'the pictures took over %d s' % timeout
     finally:
         os.remove(spec)
+    r = subprocess.CompletedProcess(p.args, p.returncode, stdout, stderr)
     last = (r.stdout.strip().splitlines() or [''])[-1]
     try:
         out = json.loads(last)

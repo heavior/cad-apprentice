@@ -812,10 +812,17 @@ class Customizer:
 
     def rebuild_note(self, d, ok, seconds, error, tail):
         note = {'kind': 'rebuild', 'design': d['design'], 'engine': d['kind'], 'ok': ok, 'seconds': seconds}
+        missed = [re.sub(r'^\d\d:\d\d:\d\d\s+', '', l).strip() for l in (tail or '').splitlines()
+                  if 'pictures:' in l and 'not drawn' in l]
+        if ok and missed:
+            note['pictures_not_drawn'] = missed
         if ok:
             note['text'] = 'The viewer rebuilt the parts from the saved values in %d s.' % seconds
-            note['what_to_do'] = ('Nothing to build: the parts, pictures and view.json match the design file. Look at '
-                                  'the pictures if the change could break something.' +
+            note['what_to_do'] = (('Nothing to build: the parts and view.json match the design file, but the '
+                                   'pictures were not drawn (pictures_not_drawn says why); they are older than '
+                                   'the parts.' if missed else
+                                   'Nothing to build: the parts, pictures and view.json match the design file. Look at '
+                                   'the pictures if the change could break something.') +
                                   (' collect ran without --prune: the files of a part the new values dropped stay '
                                    'until your next round\'s collect --prune.' if d['kind'] == 'fusion' else ''))
         else:
@@ -869,9 +876,12 @@ class Customizer:
             closer = self.closer
         if proc:
             self.kill(proc)
-        # Let a render that just ended finish writing its note before the server goes.
+        # Let a render or a rebuild that just ended finish writing its note before the server goes.
         if self.thread and self.thread is not threading.current_thread():
             self.thread.join(5)
+        rb = getattr(self, 'rebuild_thread', None)
+        if not interrupted and rb and rb is not threading.current_thread() and rb.is_alive():
+            rb.join(5)
         # A tab close already under way is left to finish: killing it would take its request back
         # and leave the tab open.
         if closer and closer.poll() is None:

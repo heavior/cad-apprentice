@@ -413,7 +413,8 @@ def other_round(f):
     try:
         with open(f) as fh:
             text = fh.read().split()
-        age = time.time() - os.path.getmtime(f)
+        mtime = os.path.getmtime(f)
+        age = time.time() - mtime
     except FileNotFoundError:
         return None
     try:
@@ -424,8 +425,13 @@ def other_round(f):
         pid = None
     if pid is not None and pid != os.getpid() and alive(pid):
         return pid
+    # Two waiters can both find the same left-behind file. The first removes it and claims a new
+    # one; the second must not remove that one, so it removes only the file it read.
     try:
-        os.remove(f)
+        with open(f) as fh:
+            still = fh.read().split() == text and os.path.getmtime(f) == mtime
+        if still:
+            os.remove(f)
     except FileNotFoundError:
         pass
     return None

@@ -844,6 +844,28 @@ class Rebuild(unittest.TestCase):
         self.assertEqual(len([f for f in (self.p / 'notes').glob('*.json')
                               if json.loads(f.read_text()).get('kind') == 'rebuild']), 1)
 
+    def test_an_ok_rebuild_without_pictures_says_so(self):
+        # A round passes without a browser for the pictures; the note mustn't say they match.
+        tail = '12:00:01 pictures: not drawn: the pictures need playwright\n12:00:02 DONE'
+        n = json.loads(self.c.rebuild_note(self.c.design(), True, 3, None, tail).read_text())
+        self.assertEqual(n['pictures_not_drawn'], ['pictures: not drawn: the pictures need playwright'])
+        self.assertIn('pictures were not drawn', n['what_to_do'])
+        self.assertNotIn('parts, pictures and view.json match', n['what_to_do'])
+
+    def test_stopping_just_after_a_rebuild_waits_for_its_note(self):
+        # The build ended but its note isn't written yet: close() waits for it.
+        real = self.c.rebuild_note
+        def slow(*a):
+            time.sleep(1)
+            return real(*a)
+        self.c.rebuild_note = slow
+        self.c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: (self.c.rebuild or {}).get('state') == 'done', 'the build to end', 15)
+        self.c.close()
+        n = self.note('rebuild')
+        self.assertIsNotNone(n, 'the viewer stopped before the rebuild note was written')
+        self.assertTrue(n['ok'])
+
     def test_a_crashing_rebuild_still_ends(self):
         c = self.customizer(rebuilders={'openscad': self.p / 'missing.py', 'fusion': self.p / 'missing.py'})
         c.save({'width': 55}, {'width': 40})

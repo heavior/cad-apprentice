@@ -505,6 +505,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(serve.live_servers(self.project, timeout=1), [])
         self.assertFalse(f.exists())
 
+    def test_live_servers_drops_a_port_another_kind_of_server_took(self):
+        # Some other web server took the port and answers 404: not a viewer, so the file goes.
+        from http.server import HTTPServer, BaseHTTPRequestHandler
+        other = HTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        serve.start_had(self.project)
+        f = self.project / 'notes' / ('.server-%d' % os.getppid())
+        f.write_text('%d\n' % other.server_address[1])
+        self.assertEqual(serve.live_servers(self.project, timeout=1), [])
+        self.assertFalse(f.exists())
+
     def watching(self, wait=1.0):
         lines, result = [], []
         t = threading.Thread(target=lambda: result.append(

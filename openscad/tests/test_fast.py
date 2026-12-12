@@ -460,6 +460,23 @@ class RoundWaits(Folder):
             p.kill()
             p.wait()
 
+    def test_a_left_behind_file_another_waiter_replaced_is_kept(self):
+        # Two waiters read the same dead pid; the first removed the file and claimed a new one.
+        # The second must not remove that new one.
+        import subprocess, sys
+        from unittest import mock
+        p = subprocess.Popen([sys.executable, '-c', 'pass'])
+        p.wait()
+        f = os.path.join(self.dir, 'running')
+        self.write('running', '%d\n' % p.pid)
+        def first_waiter_claims(pid):
+            os.remove(f)
+            self.write('running', '%d\n' % os.getppid())
+            return False
+        with mock.patch.object(scad_run, 'alive', first_waiter_claims):
+            self.assertIsNone(scad_run.other_round(f))
+        self.assertEqual(read_text(f).strip(), str(os.getppid()), "the other round's claim was removed")
+
     def test_empty_file_left_behind_is_taken_over(self):
         self.write('running', '')
         old = os.path.getmtime(os.path.join(self.dir, 'running')) - 60
@@ -598,17 +615,64 @@ class Pictures(Folder):
         self.assertIn('uv', why)
         self.assertIn('playwright', why)
 
-    def test_through_uv_a_crash_says_why(self):
-        import subprocess, sys
+    def fake_uv(self, body):
+        # A stand-in for uv: a script that does what body says with the arguments take() gives.
+        import stat, sys
+        f = os.path.join(self.dir, 'uv')
+        with open(f, 'w') as fh:
+            fh.write('#!%s\nimport os, subprocess, sys, time\n%s\n' % (sys.executable, body))
+        os.chmod(f, os.stat(f).st_mode | stat.S_IEXEC)
+        return f
+
+    def take_with(self, uv, **kw):
+        import sys
         from unittest import mock
-        done = subprocess.CompletedProcess([], 1, stdout='', stderr='Traceback ...\nOSError: no browser\n')
         with mock.patch.dict(sys.modules, {'playwright': None}), \
-                mock.patch.object(pictures.shutil, 'which', lambda n: '/bin/uv'), \
-                mock.patch.object(pictures.subprocess, 'run', lambda *a, **k: done):
-            made, why = pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}])
+                mock.patch.object(pictures.shutil, 'which', lambda n: uv):
+            return pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}], **kw)
+
+    @unittest.skipIf(os.name != 'posix', 'a script as uv')
+    def test_through_uv_a_crash_says_why(self):
+        made, why = self.take_with(self.fake_uv("sys.stderr.write('Traceback ...\\nOSError: no browser\\n'); sys.exit(1)"))
         self.assertEqual(made, [])
         self.assertIn('no browser', why)
-        self.assertEqual(os.listdir(os.path.join(self.dir, 'p')), [], 'the shots file is cleaned up')
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'p')), [], 'nothing but pictures goes in the folder')
+
+    @unittest.skipIf(os.name != 'posix', 'a script as uv')
+    def test_through_uv_the_pictures_come_back(self):
+        uv = self.fake_uv("a = sys.argv; spec = a[a.index('--shots') + 1]; "
+                          "assert os.path.dirname(spec) != a[a.index('--shots') - 1], 'the spec is in OUTDIR'; "
+                          "print('drawing'); print('{\"made\": [[\"p/iso.png\", null]], \"why\": null}')")
+        made, why = self.take_with(uv)
+        self.assertIsNone(why)
+        self.assertEqual(made, [('p/iso.png', None)])
+
+    @unittest.skipIf(os.name != 'posix', 'process groups')
+    def test_through_uv_a_timeout_ends_the_browser_too(self):
+        # uv's children (its Python, Chromium) go with it, so none writes a picture afterwards.
+        import time
+        pidfile = os.path.join(self.dir, 'child')
+        uv = self.fake_uv("c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                          "open(%r, 'w').write(str(c.pid)); time.sleep(60)" % pidfile)
+        t = time.time()
+        made, why = self.take_with(uv, timeout=2)
+        self.assertLess(time.time() - t, 15)
+        self.assertEqual(made, [])
+        self.assertIn('over 2 s', why)
+        child = int(read_text(pidfile))
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            try:
+                os.waitpid(child, os.WNOHANG)
+            except ChildProcessError:
+                pass
+            time.sleep(0.1)
+        else:
+            os.kill(child, 9)
+            self.fail("uv's child outlived the timeout")
 
     def test_close_up_size_without_an_x(self):
         import subprocess, sys

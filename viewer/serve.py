@@ -588,6 +588,8 @@ def live_servers(project, timeout=2.0):
                     ok = json.loads(r.read()).get('pid') == pid
             except ConnectionRefusedError:
                 ok = False
+            except urllib.error.HTTPError:
+                ok = False             # some other server took the port: not a viewer
             except urllib.error.URLError as e:
                 ok = not isinstance(e.reason, ConnectionRefusedError)
             except Exception:
