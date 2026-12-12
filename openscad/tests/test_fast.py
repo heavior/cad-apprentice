@@ -409,6 +409,64 @@ class NightSeed(Folder):
         self.assertIsNone(scad_run.failed_seed(os.path.join(self.dir, 'none')))
 
 
+class RoundWaits(Folder):
+    """Two rounds of one design never run at once: the second waits for out/running to go (#8: the
+    viewer rebuilds after a Save while the agent may start a round)."""
+
+    def tearDown(self):
+        scad_run.RUNNING[:] = []
+        super().tearDown()
+
+    def test_free_folder_is_claimed(self):
+        f = scad_run.mark_running(self.dir, wait=1)
+        self.assertEqual(read_text(f).strip(), str(os.getpid()))
+        scad_run.unmark_running()
+        self.assertFalse(os.path.exists(f))
+
+    def test_dead_holder_is_taken_over_at_once(self):
+        import subprocess, sys, time
+        p = subprocess.Popen([sys.executable, '-c', 'pass'])
+        p.wait()
+        self.write('running', '%d\n' % p.pid)
+        t = time.time()
+        f = scad_run.mark_running(self.dir, wait=5)
+        self.assertLess(time.time() - t, 1)
+        self.assertEqual(read_text(f).strip(), str(os.getpid()))
+
+    def test_live_holder_is_waited_for(self):
+        import subprocess, sys, threading, time
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        try:
+            self.write('running', '%d\n' % p.pid)
+            threading.Timer(1.5, lambda: os.remove(os.path.join(self.dir, 'running'))).start()
+            t = time.time()
+            f = scad_run.mark_running(self.dir, wait=20, every=0.1)
+            self.assertGreater(time.time() - t, 1.2)
+            self.assertEqual(read_text(f).strip(), str(os.getpid()))
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_live_holder_too_long_stops_the_round(self):
+        import subprocess, sys
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        try:
+            self.write('running', '%d\n' % p.pid)
+            with self.assertRaises(SystemExit) as e:
+                scad_run.mark_running(self.dir, wait=0.5, every=0.1)
+            self.assertIn('pid %d' % p.pid, str(e.exception))
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_empty_file_left_behind_is_taken_over(self):
+        self.write('running', '')
+        old = os.path.getmtime(os.path.join(self.dir, 'running')) - 60
+        os.utime(os.path.join(self.dir, 'running'), (old, old))
+        f = scad_run.mark_running(self.dir, wait=1)
+        self.assertEqual(read_text(f).strip(), str(os.getpid()))
+
+
 class Crash(Folder):
     # OpenSCAD killed by a signal is tried once more; a pass on the retry is noted, not failed.
     def fake(self, codes):

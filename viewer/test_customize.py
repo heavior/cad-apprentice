@@ -56,6 +56,37 @@ PARAMS = [
 ]
 
 
+# A rebuilder in place of scad_run.py and fusion_outputs.py: logs its arguments to rebuilt.log in the
+# project, and is steered by files there: rebuild_delay (seconds), rebuild_fail, held (Fusion's run
+# says "is already running" while it exists).
+FAKE_REBUILD = textwrap.dedent('''
+    import json, os, sys, time
+    open('rebuilt.log', 'a').write(json.dumps(sys.argv[1:]) + '\\n')
+    if os.path.exists('rebuild_delay'):
+        time.sleep(float(open('rebuild_delay').read()))
+    if sys.argv[1] == 'run' and os.path.exists('held'):
+        print('10:00:01 another run (pid 99) is already running; try again when it ends')
+        sys.exit(1)
+    if os.path.exists('rebuild_fail'):
+        print('10:00:01 render: 3 parts')
+        print('10:00:02 ERROR: wall.scad line 4: Parser error')
+        print('CHECK FAILED')
+        sys.exit(1)
+    print('10:00:03 DONE')
+''')
+REBUILD_DIR = tempfile.TemporaryDirectory()
+FAKE_REBUILDER = Path(REBUILD_DIR.name) / 'fake_rebuild.py'
+FAKE_REBUILDER.write_text(FAKE_REBUILD)
+# No test runs the real round or Fusion: every Customizer here rebuilds with the fake.
+customize.REBUILDERS = {'openscad': FAKE_REBUILDER, 'fusion': FAKE_REBUILDER}
+customize.fusion_running = lambda: True
+
+
+def rebuilt(project):
+    f = Path(project) / 'rebuilt.log'
+    return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+
+
 def wait_for(test, what, limit=15):
     end = time.time() + limit
     while time.time() < end:
@@ -665,6 +696,187 @@ class Engine(unittest.TestCase):
         self.addCleanup(c.close)
         c.save({'width': 60}, {'width': 40})
         self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
+
+
+class Rebuild(unittest.TestCase):
+    """Save builds the saved parts again (#8): the agent's own round, run by the viewer, then a note."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name)
+        (self.p / 'box.scad').write_text('width = 40;')
+        worker = self.p.parent / ('fake_worker_%s.py' % self.p.name)
+        worker.write_text(FAKE % repr(PARAMS))
+        self.addCleanup(worker.unlink)
+        self.worker = worker
+        self.c = self.customizer()
+
+    def customizer(self, **kw):
+        c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker}, **kw)
+        self.addCleanup(c.close)
+        self.addCleanup(lambda: wait_for(lambda: not c.rebuilding, 'the rebuild to end', 20))
+        return c
+
+    def done(self, c=None, limit=15):
+        c = c or self.c
+        wait_for(lambda: (c.rebuild or {}).get('state') in ('done', 'failed') and not c.rebuilding, 'the rebuild', limit)
+        wait_for(lambda: self.note('rebuild'), 'the rebuild note', 5)
+        return c.status()['rebuild']
+
+    def note(self, kind):
+        found = [json.loads(f.read_text()) for f in sorted((self.p / 'notes').glob('*.json'))] \
+            if (self.p / 'notes').is_dir() else []
+        found = [n for n in found if n.get('kind') == kind]
+        return found[-1] if found else None
+
+    def test_save_rebuilds_the_parts_and_tells_the_agent(self):
+        (self.p / 'rebuild_delay').write_text('0.5')
+        a = self.c.save({'width': 55}, {'width': 40})
+        self.assertTrue(a['rebuilding'])
+        self.assertEqual(a['rebuild']['state'], 'running')
+        save = self.note('customizer')
+        self.assertTrue(save['rebuilding'])
+        self.assertIn('wait for its "rebuild" note', save['what_to_do'])
+        r = self.done()
+        self.assertEqual(r['state'], 'done')
+        self.assertIsNone(r['error'])
+        self.assertIsNotNone(r['ago'])
+        self.assertEqual(rebuilt(self.p), [[str((self.p / 'box.scad').resolve()), 'round', '--quiet']])
+        n = self.note('rebuild')
+        self.assertEqual((n['ok'], n['engine'], n['design']), (True, 'openscad', 'box.scad'))
+        self.assertIn('Nothing to build', n['what_to_do'])
+        self.assertNotIn('log_tail', n)
+        self.assertNotIn('--prune', n['what_to_do'])
+
+    def test_values_left_for_the_agent_start_no_rebuild(self):
+        # "text" is set inside the code: the agent's round builds everything, so the viewer doesn't race it.
+        a = self.c.save({'width': 55, 'text': 'hey'}, {'width': 40, 'text': 'hi'})
+        self.assertFalse(a['rebuilding'])
+        self.assertIsNone(a['rebuild'])
+        self.assertIn('Run a normal round', self.note('customizer')['what_to_do'])
+        time.sleep(0.5)
+        self.assertEqual(rebuilt(self.p), [])
+
+    def test_a_failed_rebuild_says_why_and_carries_the_log(self):
+        (self.p / 'rebuild_fail').write_text('')
+        self.c.save({'width': 55}, {'width': 40})
+        r = self.done()
+        self.assertEqual(r['state'], 'failed')
+        self.assertEqual(r['error'], 'ERROR: wall.scad line 4: Parser error')   # not CHECK FAILED, no time
+        n = self.note('rebuild')
+        self.assertFalse(n['ok'])
+        self.assertIn('Parser error', n['text'])
+        self.assertIn('CHECK FAILED', n['log_tail'])
+        self.assertIn('Read log_tail', n['what_to_do'])
+
+    def test_previews_wait_for_the_rebuild(self):
+        (self.p / 'rebuild_delay').write_text('1.5')
+        self.c.save({'width': 55}, {'width': 40})
+        d = self.c.design()
+        self.assertEqual(self.c.busy(d), customize.WAIT_REBUILD)
+        self.assertTrue(self.c.save_rows(values={'width': 60})['rebuilding'])
+        self.assertFalse(self.c.save_rows(values={'width': 60})['busy'], 'the rebuild is not the agent')
+        self.c.set_values({'width': 60})
+        wait_for(lambda: self.c.state == 'busy', 'the preview to wait')
+        self.assertEqual(self.c.status()['busy_why'], customize.WAIT_REBUILD)
+        self.done()
+        wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the preview after the rebuild')
+        self.assertEqual(self.c.status()['shown']['width'], 60)
+        self.assertEqual(self.c.busy(d), '')
+
+    def test_a_save_during_a_rebuild_builds_once_more(self):
+        (self.p / 'rebuild_delay').write_text('1')
+        self.c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: len(rebuilt(self.p)) == 1, 'the first rebuild')
+        a = self.c.save({'width': 66}, {'width': 55})
+        self.assertTrue(a['rebuilding'])
+        self.done(limit=20)
+        self.assertEqual(len(rebuilt(self.p)), 2, 'the second Save was not built')
+        self.assertEqual(len([f for f in (self.p / 'notes').glob('*.json')
+                              if json.loads(f.read_text()).get('kind') == 'rebuild']), 1, 'one rebuild note for both')
+
+    def test_a_save_during_a_rebuild_of_the_same_file_builds_once(self):
+        # The second Save wrote what the first already had: nothing new to build.
+        (self.p / 'rebuild_delay').write_text('1')
+        self.c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: len(rebuilt(self.p)) == 1, 'the first rebuild')
+        with self.c.cv:
+            self.c.start_rebuild(self.c.design())
+        self.done(limit=20)
+        self.assertEqual(len(rebuilt(self.p)), 1)
+
+    def test_a_crashing_rebuild_still_ends(self):
+        c = self.customizer(rebuilders={'openscad': self.p / 'missing.py', 'fusion': self.p / 'missing.py'})
+        c.save({'width': 55}, {'width': 40})
+        r = self.done(c)
+        self.assertEqual(r['state'], 'failed')
+        self.assertTrue(r['error'])
+
+
+class FusionRebuild(unittest.TestCase):
+    """A Fusion design's rebuild: fusion_outputs run --mode saved, then collect, never --prune."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name)
+        d = self.p / 'scripts' / 'fusion' / 'block'
+        d.mkdir(parents=True)
+        (d / 'build.py').write_text("PARAMS = [\n    ('width', '40 mm', 'mm', 'Width'),\n]\ncad_apprentice.preview(VALUES)\n")
+        worker = self.p.parent / ('fake_fusion_rb_%s.py' % self.p.name)
+        worker.write_text(FAKE % repr(PARAMS))
+        self.addCleanup(worker.unlink)
+        self.worker = worker
+        runs = self.p / 'fusion-runs'
+        runs.mkdir()
+        for patch in (mock.patch.object(customize, 'fusion_scripts', lambda: runs),
+                      mock.patch.object(customize, 'REBUILD_RETRY', 0.2)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def customizer(self, up=True):
+        c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker},
+                                 fusion_up=lambda: up)
+        self.addCleanup(c.close)
+        self.addCleanup(lambda: wait_for(lambda: not c.rebuilding, 'the rebuild to end', 20))
+        return c
+
+    def finish(self, c):
+        wait_for(lambda: (c.rebuild or {}).get('state') in ('done', 'failed') and not c.rebuilding, 'the rebuild')
+        wait_for(lambda: list((self.p / 'notes').glob('*.json')) and any(
+            json.loads(f.read_text()).get('kind') == 'rebuild' for f in (self.p / 'notes').glob('*.json')), 'the note', 5)
+        return next(json.loads(f.read_text()) for f in (self.p / 'notes').glob('*.json')
+                    if json.loads(f.read_text()).get('kind') == 'rebuild')
+
+    def test_run_then_collect_without_prune(self):
+        c = self.customizer()
+        c.save({'width': 55}, {'width': 40})
+        n = self.finish(c)
+        self.assertTrue(n['ok'], n)
+        self.assertEqual(rebuilt(self.p), [['run', 'block', '--mode', 'saved'], ['collect', 'block', str(self.p.resolve())]])
+        self.assertIn('without --prune', n['what_to_do'])
+
+    def test_waits_while_the_agents_run_holds_the_design(self):
+        (self.p / 'held').write_text('')
+        c = self.customizer()
+        c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: len(rebuilt(self.p)) >= 2, 'a second try')
+        self.assertEqual(c.status()['rebuild']['state'], 'running')
+        (self.p / 'held').unlink()
+        n = self.finish(c)
+        self.assertTrue(n['ok'], n)
+        runs = [a for a in rebuilt(self.p) if a[0] == 'run']
+        self.assertGreaterEqual(len(runs), 2)
+        self.assertEqual(rebuilt(self.p)[-1][0], 'collect')
+
+    def test_fusion_closed_fails_at_once(self):
+        c = self.customizer(up=False)
+        c.save({'width': 55}, {'width': 40})
+        n = self.finish(c)
+        self.assertFalse(n['ok'])
+        self.assertIn("Fusion isn't running", n['text'])
+        self.assertEqual(rebuilt(self.p), [])
 
 
 class SaveValues(unittest.TestCase):

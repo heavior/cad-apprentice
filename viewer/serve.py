@@ -3,6 +3,7 @@
 
     python3 serve.py PROJECT_DIR [--port 8770]
     python3 serve.py PROJECT_DIR --launch-json FOLDER [--attach URL]
+    python3 serve.py PROJECT_DIR --watch [--wait 10]
     python3 serve.py PROJECT_DIR --next-note [--wait 60]
     python3 serve.py --add-3d-mouse
 
@@ -17,6 +18,14 @@ preview; POST /customize sends the person's values, /customize/cancel stops a re
 writes the values note now, /customize/save writes values into the design file (with {"check": true},
 what it would write: 409 when the file moved since). While the values differ from the built ones, /scene.json lists the
 preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
+
+--watch starts no server: it is how the agent hears from the viewer. It prints one line for each note
+it hasn't had yet, as the note comes ("note notes/NAME.json (KIND): SUMMARY", KIND being picture,
+customizer or rebuild), and runs while a viewer server for PROJECT_DIR runs: each server writes
+notes/.server-<pid> with its port, and --watch asks it /alive every few seconds. When the last one
+stops it prints "stopped: no viewer server runs for this project" and exits with 0; with none up, it waits --wait minutes
+(default 10) for one, then exits with 1. An agent runs it under a tool that turns each output line
+into a message (Claude Code's Monitor), or in the background, read when it wakes the agent.
 
 --next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
 exits, so an agent that runs it in the background is woken by each new note. The first time, the
@@ -41,6 +50,7 @@ Stops after an hour with no request (--idle). Python's standard library only.
 """
 import argparse
 import base64
+import contextlib
 import binascii
 import hashlib
 import io
@@ -61,9 +71,13 @@ import urllib.request
 import threading
 import time
 try:
-    import fcntl                      # locks notes/.had; not on Windows, where one watcher is assumed
+    import fcntl                      # locks notes/.had
 except ImportError:
     fcntl = None
+try:
+    import msvcrt                     # locks notes/.had on Windows, where fcntl is missing
+except ImportError:
+    msvcrt = None
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -451,29 +465,165 @@ def start_had(project):
     return had_file
 
 
-def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
-    """The notes in notes/ not handed out before, oldest first, waiting up to wait_minutes for
-    one. Calls show(path) for each before marking it handed out: if the process dies in between,
-    the note comes again rather than never. .had is read and written under a lock, so two
-    watchers never hand out the same note. Returns [] if none came."""
-    had_file = start_had(project)
-    folder = had_file.parent
-    end = time.monotonic() + wait_minutes * 60
+@contextlib.contextmanager
+def locked(f):
+    """Holds an exclusive lock on the open file f, so two watchers never hand out the same note."""
+    if fcntl:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+        return                          # closing the file lets go
+    if not msvcrt:
+        yield
+        return
+    f.seek(0)
     while True:
-        with open(had_file, 'r+', encoding='utf-8') as f:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def hand_out(had_file, show):
+    """One look at notes/: calls show(path) for each note not handed out before, oldest first, then
+    marks them handed out. If the process dies in between, the note comes again rather than never.
+    Returns the new notes."""
+    folder = had_file.parent
+    with open(had_file, 'r+', encoding='utf-8') as f:
+        with locked(f):
+            f.seek(0)
             had = set(f.read().split())
             new = [p for p in note_files(folder) if p.name not in had]
+            for p in new:
+                show(p)
             if new:
-                for p in new:
-                    show(p)
                 f.seek(0, os.SEEK_END)
                 f.write(''.join(p.name + '\n' for p in new))
-                return new
+                f.flush()
+    return new
+
+
+def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
+    """The notes in notes/ not handed out before, oldest first, waiting up to wait_minutes for
+    one. Calls show(path) for each before marking it handed out. Returns [] if none came."""
+    had_file = start_had(project)
+    end = time.monotonic() + wait_minutes * 60
+    while True:
+        new = hand_out(had_file, show)
+        if new:
+            return new
         if time.monotonic() >= end:
             return []
         time.sleep(every)
+
+
+SUMMARY_MAX = 200     # characters of a note's summary on its --watch line
+
+
+def note_line(project, path):
+    """A note as one line for --watch: "note notes/NAME.json (KIND): SUMMARY". The agent reads the
+    JSON for the rest."""
+    try:
+        note = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        note = None
+    if not isinstance(note, dict):
+        kind, said = 'note', "can't be read; open the file"
+    elif note.get('picture'):
+        kind = 'picture'
+        marks = [m for m in note.get('marks') or [] if isinstance(m, dict)]
+        words = next((str(m.get('text')) for m in marks if m.get('type') == 'text' and m.get('text')), '')
+        types = sorted({str(m.get('type')) for m in marks})
+        said = ('%d mark%s (%s)' % (len(marks), '' if len(marks) == 1 else 's', ', '.join(types)) if marks
+                else 'a picture with no marks') + (': "%s"' % words if words else '')
+    else:
+        kind = str(note.get('kind') or 'note')
+        said = str(note.get('text') or note.get('what_to_do') or '')
+    said = ' '.join(said.split())
+    if len(said) > SUMMARY_MAX:
+        said = said[:SUMMARY_MAX - 1] + '…'
+    try:
+        name = path.relative_to(project).as_posix()
+    except ValueError:
+        name = str(path)
+    return 'note %s (%s): %s' % (name, kind, said)
+
+
+def server_files(project):
+    return sorted((project / 'notes').glob('.server-*'))
+
+
+def project_key(project):
+    """A short name for the project's folder: /alive answers it, so a reused port is told apart."""
+    return hashlib.sha1(str(Path(project).resolve()).encode()).hexdigest()[:12]
+
+
+def live_servers(project, timeout=2.0):
+    """The viewer servers running for project, as their notes/.server-<pid> files. A file whose
+    process is gone, or whose port doesn't answer /alive for this project, is left behind (a killed
+    server, a reused pid) and deleted."""
+    live = []
+    key = project_key(project)
+    for f in server_files(project):
+        try:
+            pid = int(f.name.rsplit('-', 1)[1])
+            port = int(f.read_text(encoding='utf-8').split()[0])
+        except (OSError, ValueError, IndexError):
+            pid = port = None
+        ok = False
+        if pid and port and customize.alive(pid):
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:%d/alive' % port, timeout=timeout) as r:
+                    ok = json.loads(r.read()).get('project') == key
+            except Exception:
+                ok = False
+        if ok:
+            live.append(f)
+        else:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    return live
+
+
+STOPPED = 'stopped: no viewer server runs for this project'
+
+
+def watch(project, wait_minutes, every=1.0, check_every=5.0, out=None):
+    """--watch: prints a line for each note not handed out yet, as it comes, and never ends while a
+    viewer server runs for project. Returns 0 when the last server stops, 1 when none started within
+    wait_minutes."""
+    out = out or (lambda line: print(line, flush=True))
+    had_file = start_had(project)
+    give_up = time.monotonic() + wait_minutes * 60
+    seen = False
+    next_check = 0.0
+    while True:
+        # Servers first, then notes: a server seen here counts even if it stops right after its note.
+        now = time.monotonic()
+        if now >= next_check:
+            next_check = now + check_every
+            if live_servers(project):
+                seen = True
+            elif seen or now >= give_up:
+                hand_out(had_file, lambda p: out(note_line(project, p)))   # a note the last moments wrote
+                out(STOPPED)
+                return 0 if seen else 1
+        hand_out(had_file, lambda p: out(note_line(project, p)))
+        time.sleep(every)
+
+
+def mark_server(project, port):
+    """notes/.server-<pid>: this server runs, on port. --watch reads it."""
+    f = project / 'notes' / ('.server-%d' % os.getpid())
+    f.write_text('%d\n' % port, encoding='utf-8')
+    return f
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -499,6 +649,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def setup(self):
         super().setup()
+        self.before = self.server.last_request
         self.server.last_request = time.monotonic()
 
     def list_directory(self, path):
@@ -523,6 +674,10 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.ours():
             return
         path = posixpath.normpath(unquote(urlsplit(self.path).path))   # /vendor/../x is /x
+        if path == '/alive':
+            # --watch asks it every few seconds: that is no page open, so the idle stop still comes.
+            self.server.last_request = self.before
+            return self.send_json(200, {'project': project_key(self.project)})
         if path == '/scene.json':
             try:
                 data = scene(self.project)
@@ -736,9 +891,12 @@ def main():
     ap.add_argument('--port', type=int, default=None,
                     help='first port to try (default: $PORT if an app set it, else 8770)')
     ap.add_argument('--idle', type=float, default=60, help='minutes with no page open before it stops')
+    ap.add_argument('--watch', action='store_true',
+                    help="start no server: print a line for each new note while the project's viewer runs")
     ap.add_argument('--next-note', action='store_true',
                     help="start no server: wait for notes the agent hasn't had, print their paths, exit")
-    ap.add_argument('--wait', type=float, default=60, help='with --next-note: minutes to wait')
+    ap.add_argument('--wait', type=float, default=None,
+                    help='minutes to wait: with --next-note for a note (default 60), with --watch for a server (default 10)')
     ap.add_argument('--lib-folder', action='store_true',
                     help="print the folder 3Dconnexion's library goes in, on this computer, and exit")
     ap.add_argument('--launch-json', metavar='FOLDER',
@@ -776,10 +934,20 @@ def main():
         if hint:
             print(hint)
         return 0
+    if a.watch:
+        try:
+            sys.stdout.reconfigure(errors='replace')   # a note's words never stop the watch
+        except AttributeError:
+            pass
+        try:
+            return watch(project, 10 if a.wait is None else a.wait)
+        except KeyboardInterrupt:
+            return 0
     if a.next_note:
-        found = next_notes(project, a.wait, show=lambda p: print(p, flush=True))
+        wait = 60 if a.wait is None else a.wait
+        found = next_notes(project, wait, show=lambda p: print(p, flush=True))
         if not found:
-            print('no new note in %g minutes' % a.wait, flush=True)
+            print('no new note in %g minutes' % wait, flush=True)
         return 0 if found else 1
     try:
         scene(project)
@@ -788,6 +956,7 @@ def main():
     start_had(project)
     port = a.port if a.port is not None else int(os.environ.get('PORT') or 8770)
     srv = make_server(project, port)
+    marker = mark_server(project, srv.server_address[1])
     print('viewer: http://127.0.0.1:%d/' % srv.server_address[1], flush=True)
     print('notes go to: %s' % (project / 'notes'), flush=True)
     hint = mouse_hint(project)
@@ -801,6 +970,10 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            marker.unlink()
+        except OSError:
+            pass
         close_customizer(srv)
 
 

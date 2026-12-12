@@ -14,6 +14,7 @@ const TYPE_WAIT = 700;       // ms a typed box rests before the render starts (E
 const FAST = 300;            // ms between looks at the render while one runs
 const QUEUE_WARN = 15;       // seconds a Fusion preview may sit in the runner's queue before the panel asks why
 const SLOW = 2000;           // ms between looks otherwise (the design file may change)
+const REBUILD_SHOWN = 600;   // seconds a failed rebuild after a Save stays in the status line
 const WIDE = matchMedia('(min-width: 700px)');
 const MORE = 'More';
 // A group whose name says "optional" ("Towers (optional)") starts folded, like More (D25).
@@ -548,6 +549,7 @@ export class Customize {
     g.file.replaceChildren('Pick the parameters to save to ', el('strong', { textContent: a.design }), '.');
     const warn = [news,
       a.busy ? 'Your agent is building right now. Saving changes the file mid-build.' : '',
+      a.rebuilding ? 'The parts are rebuilding from your last save. Saving now builds them once more after.' : '',
       a.unbuilt ? 'The view is not updated with new parameters yet.' : ''].filter(Boolean);
     g.warn.replaceChildren(...warn.map((w) => el('p', { textContent: w })));
     const count = () => {
@@ -591,7 +593,8 @@ export class Customize {
       this.closeSave();
       this.take(a);
       const n = a.saved.length, k = a.agent.length;
-      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. Your agent rebuilds the parts next.` : '',
+      // With values left for the agent, its round builds the parts; else the viewer rebuilds them now.
+      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. ${a.rebuilding ? 'Rebuilding the parts…' : 'Your agent rebuilds the parts next.'}` : '',
         k ? `${k} parameter${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
       this.setOpen(false);
     } catch (e) {
@@ -875,6 +878,9 @@ export class Customize {
     } else if (!s.available) {
       chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
       short = s.short || 'Customizer can\'t start';
+    } else if (s.state === 'busy' && s.rebuild?.state === 'running') {
+      chip = `Rebuilding the parts… ${s.rebuild.seconds} s`; tone = 'busy';
+      words.push('Your new values wait for the parts to rebuild from the saved ones. Then the preview starts.');
     } else if (s.state === 'busy') {
       chip = 'Waiting'; tone = 'busy';
       words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
@@ -912,6 +918,15 @@ export class Customize {
         : `The model shows the last parameters that worked.${agent || s.last.short === 'Design changed' ? '' : ' Change a parameter to try again.'}`);
     } else if (stale) {
       chip = 'Not updated yet'; tone = 'warn';
+    } else if (s.rebuild?.state === 'running') {
+      chip = `Rebuilding the parts… ${s.rebuild.seconds} s`; tone = 'busy';
+      words.push('Building the parts from the saved values. The model shows the preview until they\'re done.');
+    } else if (s.rebuild?.state === 'failed' && s.rebuild.ago < REBUILD_SHOWN) {
+      chip = 'Rebuild failed'; tone = 'bad'; short = 'Rebuild failed';
+      detail = err = s.rebuild.error || 'the build stopped';
+      words.push('Your values are saved in the design file. Your agent got a note with the build\'s log.');
+    } else if (s.rebuild?.state === 'done' && s.rebuild.ago < 5 && !s.previewing) {
+      chip = `Parts rebuilt · ${s.rebuild.seconds} s`; tone = 'on';
     } else if (s.previewing) {
       chip = s.last?.seconds != null ? `Preview · ${s.last.seconds} s` : 'Preview'; tone = 'on';
       // A step over its time limit doesn't stop a preview; the agent can make it faster.
@@ -936,7 +951,8 @@ export class Customize {
     this.chip.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
     // The tool shows the state with the panel closed too (D34): a dot while values differ from the
     // design file's, a spinner while a preview builds, a red dot on a problem.
-    const working = rendering || s.state === 'busy' || (!!s.queued && !this.unsent) || this.sending > 0;
+    const working = rendering || s.state === 'busy' || (!!s.queued && !this.unsent) || this.sending > 0
+      || s.rebuild?.state === 'running';
     const broken = !working && (tone === 'bad' || !s.available || !!this.error || this.offline);
     const state = broken ? 'error' : working ? 'working' : changed.length ? 'changed' : '';
     this.tool.dataset.state = state;

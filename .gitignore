@@ -8,3 +8,6 @@ __pycache__/
 # The viewer's own state in a project (choices it was told, files it has seen)
 demos/*/notes/.told.json
 demos/*/notes/.had
+
+# a running viewer server: its port, for serve.py --watch
+notes/.server-*

@@ -18,7 +18,7 @@ The project folder is the one the .scad is in. It writes:
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
   check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
   passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs;
-  the viewer's Customizer waits for it). stl mode leaves the pictures, stl/view and
+  the viewer's Customizer and a second round of the design wait for it, up to 30 minutes). stl mode leaves the pictures, stl/view and
   view.json as they were.
 -D values are the base the parameter test steps around.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
@@ -175,9 +175,11 @@ def main():
         replay = failed_seed(out)
         trials['seed'] = replay
 
+    # Before the log opens: a round already running (the agent's, or the viewer's rebuild after a
+    # Save) is waited for, so its log and files aren't wiped under it.
+    mark_running(out)
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
     OPEN_LOG.append(log)
-    mark_running(out)
     if replay is not None:
         log('night: the last random sets failed with seed %d, so this night uses that seed again; a new '
             'seed comes once it passes' % replay)
@@ -381,13 +383,80 @@ def main():
 
 OPEN_LOG = []   # the run's log once it is open, so an error anywhere still ends it with its last line
 RUNNING = []    # out/running while this round runs: the viewer's Customizer waits for it to go
+RUN_WAIT = 30 * 60   # seconds a round waits for another round of the same design to end
+FRESH = 5            # seconds an empty out/running counts as just made, not left behind
 
 
-def mark_running(out):
+def alive(pid):
+    if os.name == 'nt':            # os.kill(pid, 0) would end the process there
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def other_round(f):
+    """The pid of the live round holding out/running, or None when the file is free or left behind
+    (then it is removed)."""
+    try:
+        with open(f) as fh:
+            text = fh.read().split()
+        age = time.time() - os.path.getmtime(f)
+    except FileNotFoundError:
+        return None
+    try:
+        pid = int(text[0])
+    except (ValueError, IndexError):
+        if age < FRESH:        # another round made it a moment ago and writes its pid next
+            return -1
+        pid = None
+    if pid is not None and pid != os.getpid() and alive(pid):
+        return pid
+    try:
+        os.remove(f)
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def mark_running(out, wait=RUN_WAIT, every=1.0):
+    """Claims out/running for this round. While another live round holds it, waits (up to wait
+    seconds), so two rounds of one design never write the same files."""
     f = os.path.join(out, 'running')
-    with open(f, 'w') as fh:
-        fh.write('%d\n' % os.getpid())
-    RUNNING.append(f)
+    end = time.time() + wait
+    told = False
+    while True:
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            pid = other_round(f)
+            if pid is None:
+                continue
+            if time.time() >= end:
+                raise SystemExit('another round of this design (pid %d) has run for %d minutes; try again when '
+                                 'it ends' % (pid, wait // 60))
+            if not told and pid > 0:
+                print('waiting for the round already running (pid %d)' % pid, flush=True)
+                told = True
+            time.sleep(every)
+            continue
+        os.write(fd, ('%d\n' % os.getpid()).encode())
+        os.close(fd)
+        RUNNING.append(f)
+        return f
 
 
 def unmark_running():

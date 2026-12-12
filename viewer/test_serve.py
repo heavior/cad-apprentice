@@ -5,11 +5,13 @@ import http.client
 import io
 import json
 import os
+import signal
 import subprocess
 import tarfile
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -438,6 +440,141 @@ class ServerTest(unittest.TestCase):
         serve.next_notes(self.project, 0)
         (self.project / 'notes' / 'x.json.part').write_text('{')
         self.assertEqual(serve.next_notes(self.project, 0), [])
+
+    # ----- the agent hearing from the viewer: --watch -----
+    def test_alive_answers_the_project_and_keeps_the_idle_clock(self):
+        self.srv.last_request = 123.0
+        code, data = self.req('GET', '/alive')
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(data), {'project': serve.project_key(self.project)})
+        self.assertEqual(self.srv.last_request, 123.0, '/alive kept the server from its idle stop')
+        self.req('GET', '/scene.json')
+        self.assertNotEqual(self.srv.last_request, 123.0)
+
+    def test_live_servers_keeps_ours_and_drops_the_dead(self):
+        serve.start_had(self.project)
+        ours = serve.mark_server(self.project, self.port)
+        gone = self.project / 'notes' / '.server-999999'          # a pid that isn't running
+        gone.write_text('%d\n' % self.port)
+        other = serve.Path(self.tmp.name) / 'other'
+        (other / 'stl').mkdir(parents=True)
+        (other / 'stl' / 'a.stl').write_bytes(STL)
+        elsewhere = self.project / 'notes' / ('.server-%d' % os.getppid())   # alive, but serves no project here
+        elsewhere.write_text('1\n')
+        self.assertEqual(serve.live_servers(self.project, timeout=1), [ours])
+        self.assertFalse(gone.exists())
+        self.assertFalse(elsewhere.exists())
+
+    def test_live_servers_drops_a_port_that_serves_another_project(self):
+        other = Path(self.tmp.name) / 'other'
+        (other / 'stl').mkdir(parents=True)
+        (other / 'stl' / 'a.stl').write_bytes(STL)
+        serve.start_had(other)
+        f = serve.mark_server(other, self.port)                    # our port answers for proj, not other
+        self.assertEqual(serve.live_servers(other, timeout=1), [])
+        self.assertFalse(f.exists())
+
+    def watching(self, wait=1.0):
+        lines, result = [], []
+        t = threading.Thread(target=lambda: result.append(
+            serve.watch(self.project, wait, every=0.05, check_every=0.1, out=lines.append)), daemon=True)
+        t.start()
+        return lines, result, t
+
+    def test_watch_prints_each_new_note_and_ends_when_the_server_stops(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})                  # there before the watch: handed out
+        marker = serve.mark_server(self.project, self.port)
+        lines, result, t = self.watching()
+        wait_until(lambda: len(lines) == 1)
+        self.post_note({'png': PNG, 'svg': '<svg/>', 'marks': [{'type': 'text', 'text': 'thinner'}]})
+        wait_until(lambda: len(lines) == 2)
+        self.assertRegex(lines[0], r'^note notes/[^ ]+\.json \(picture\): a picture with no marks$')
+        self.assertRegex(lines[1], r'^note notes/[^ ]+\.json \(picture\): 1 mark \(text\): "thinner"$')
+        self.assertTrue(t.is_alive(), 'the watch ended while the server runs')
+        marker.unlink()
+        t.join(5)
+        self.assertEqual(result, [0])
+        self.assertEqual(lines[-1], serve.STOPPED)
+        self.assertEqual(serve.next_notes(self.project, 0), [], 'a note was handed out twice')
+
+    def test_watch_gives_up_when_no_server_starts(self):
+        lines, result, t = self.watching(wait=0.005)
+        t.join(5)
+        self.assertEqual((result, lines), ([1], [serve.STOPPED]))
+
+    def test_watch_waits_for_a_server_to_start(self):
+        serve.start_had(self.project)
+        lines, result, t = self.watching(wait=0.05)
+        marker = serve.mark_server(self.project, self.port)
+        time.sleep(0.5)
+        self.assertTrue(t.is_alive())
+        marker.unlink()
+        t.join(5)
+        self.assertEqual(result, [0])
+
+    def test_note_line_says_what_the_note_is(self):
+        notes = self.project / 'notes'
+        notes.mkdir(exist_ok=True)
+        def line(name, note):
+            f = notes / name
+            f.write_text(note if isinstance(note, str) else json.dumps(note))
+            return serve.note_line(self.project, f)
+        self.assertEqual(line('a.json', {'kind': 'rebuild', 'text': 'Rebuilt\n the parts.'}),
+                         'note notes/a.json (rebuild): Rebuilt the parts.')
+        self.assertEqual(line('b.json', {'kind': 'customizer', 'what_to_do': 'Record it.'}),
+                         'note notes/b.json (customizer): Record it.')
+        self.assertEqual(line('c.json', {'picture': 'c.png', 'marks': [{'type': 'arrow'}, {'type': 'circle'}]}),
+                         'note notes/c.json (picture): 2 marks (arrow, circle)')
+        self.assertEqual(line('d.json', '{nope'), "note notes/d.json (note): can't be read; open the file")
+        long = line('e.json', {'kind': 'x', 'text': 'w' * 500})
+        self.assertEqual(len(long.split(': ', 1)[1]), serve.SUMMARY_MAX)
+        self.assertTrue(long.endswith('…'))
+
+
+def wait_until(test, limit=5):
+    end = time.monotonic() + limit
+    while not test():
+        if time.monotonic() > end:
+            raise AssertionError('timed out')
+        time.sleep(0.02)
+
+
+class WatchProcessTest(unittest.TestCase):
+    """serve.py --watch as the agent runs it: next to a real server, until that server stops."""
+
+    def test_watch_follows_a_real_server(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        project = Path(tmp.name).resolve() / 'proj'
+        (project / 'stl').mkdir(parents=True)
+        (project / 'stl' / 'a.stl').write_bytes(STL)
+        here = Path(serve.__file__).resolve().parent
+        server = subprocess.Popen([sys.executable, str(here / 'serve.py'), str(project), '--port', '0'],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: server.poll() is None and server.kill())
+        port = int(server.stdout.readline().strip().rsplit(':', 1)[1].strip('/'))
+        # The real pid: a macOS framework Python runs the script in a child of the process we started.
+        marker, = (project / 'notes').glob('.server-*')
+        real = int(marker.name.rsplit('-', 1)[1])
+        self.addCleanup(lambda: marker.exists() and os.kill(real, 9))
+        self.assertEqual(marker.read_text().split(), [str(port)])
+        watcher = subprocess.Popen([sys.executable, str(here / 'serve.py'), str(project), '--watch', '--wait', '1'],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: watcher.poll() is None and watcher.kill())
+        c = http.client.HTTPConnection('127.0.0.1', port)
+        c.request('POST', '/notes', json.dumps({'png': PNG, 'svg': '<svg/>'}).encode(),
+                  {'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:%d' % port})
+        self.assertEqual(c.getresponse().status, 200)
+        c.close()
+        self.assertRegex(watcher.stdout.readline(), r'^note notes/.+\.json \(picture\)')
+        os.kill(real, signal.SIGTERM)
+        wait_until(lambda: not marker.exists(), 10)
+        server.wait(10)
+        self.assertFalse(marker.exists(), 'the server left its .server file')
+        out, _ = watcher.communicate(timeout=20)
+        self.assertEqual(out.strip(), serve.STOPPED)
+        self.assertEqual(watcher.returncode, 0)
 
 
 if __name__ == '__main__':

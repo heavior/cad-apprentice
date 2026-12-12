@@ -32,6 +32,12 @@ KILL_AFTER = 3           # seconds from SIGTERM to SIGKILL
 PREVIEW_ID = 'preview.'  # how the viewer's own Fusion runs start their id (fusion_outputs.PREVIEW)
 FUSION_GIVE_UP = 600     # seconds the panel waits for a Fusion preview (rule D22 of the plan)
 PARAMS_TIMEOUT = 60      # seconds to read the parameter list
+# The tools that build the saved parts again after a Save (#8): the agent's own round.
+REBUILDERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_run.py',
+              'fusion': KIT / 'fusion' / 'tools' / 'fusion_outputs.py'}
+REBUILD_WAIT = 30 * 60   # seconds a Fusion rebuild retries while the agent's own run holds the design
+REBUILD_RETRY = 5        # seconds between those tries
+LOG_TAIL = 40            # lines of the build's log a failed rebuild note carries
 BUSY_EVERY = 2           # seconds between looks at a round that holds the design
 MAX_TEXT = 1000          # characters in a text value with no max length of its own
 KEEP = 2                 # preview folders kept
@@ -43,6 +49,7 @@ FUSION_MARK = 'cad_apprentice.preview('
 
 # Why a preview waits while the agent's own build runs (the panel adds the period).
 WAIT_AGENT = "waiting for your agent's build to finish. Then the preview starts"
+WAIT_REBUILD = 'waiting for the parts to rebuild from the saved values. Then the preview starts'
 
 
 class BadValues(Exception):
@@ -282,6 +289,13 @@ def fusion_scripts():
     return Path.home() / 'Library' / 'Application Support' / 'Autodesk' / 'Autodesk Fusion 360' / 'API' / 'Scripts'
 
 
+def fusion_running():
+    # Fusion is open (fusion_outputs.fusion_up). Elsewhere than macOS, the run itself says if it isn't.
+    if sys.platform != 'darwin':
+        return True
+    return subprocess.run(['pgrep', '-x', 'Autodesk Fusion'], capture_output=True).returncode == 0
+
+
 def alive(pid):
     if os.name == 'nt':            # os.kill(pid, 0) would end the process there
         import ctypes
@@ -304,7 +318,7 @@ def alive(pid):
 
 
 class Customizer:
-    def __init__(self, project, view_reader, workers=None, python=sys.executable):
+    def __init__(self, project, view_reader, workers=None, python=sys.executable, rebuilders=None, fusion_up=None):
         self.project = Path(project).resolve()
         # Names this project to the page, which keeps the person's choices (Update live, folded
         # groups) per project: every project is served on the same port, so they share a browser store.
@@ -312,6 +326,11 @@ class Customizer:
         self.view_reader = view_reader      # () -> view.json's data or None; serve.py's reader
         self.workers = workers or WORKERS
         self.python = python
+        self.rebuilders = rebuilders or REBUILDERS
+        self.fusion_up = fusion_up or fusion_running
+        self.rebuild = None        # the last rebuild after a Save: {state: running|done|failed, seconds, error, ended}
+        self.rebuilding = False    # a rebuild thread runs
+        self.rebuild_again = False # a Save came during it: build once more if the file changed
         self.cv = threading.Condition()
         self.cache = {}            # (kind, target, stamp) -> the worker's --params answer
         self.stamp = None          # the last design stamp seen
@@ -465,7 +484,8 @@ class Customizer:
                    # A change taken but not started yet: the page says it is on its way.
                    'queued': self.asked != self.handled and self.state == 'idle',
                    'previewing': self.files is not None,
-                   'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None}
+                   'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None,
+                   'rebuild': self.rebuild_status()}
             # Values changed since the model on screen was built (D8).
             out['stale'] = values is not None and out['shown'] is not None and values != out['shown']
             return out
@@ -580,7 +600,10 @@ class Customizer:
                 continue
             rows.append({'name': k, 'label': p.get('label') or k, 'unit': p.get('unit') or '',
                          'file': file, 'yours': mine[k], 'why': why.get(k), 'outside': outside(p, mine[k])})
-        return {'rows': rows, 'design': d['design'], 'busy': self.busy(d),
+        with self.cv:
+            rebuilding = self.rebuilding
+        return {'rows': rows, 'design': d['design'], 'busy': '' if rebuilding else self.busy(d),
+                'rebuilding': rebuilding,
                 'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
                                 (s['last'] and not s['last'].get('ok')))}
@@ -614,14 +637,20 @@ class Customizer:
                 current = self.current(d['baseline'])
                 self.noted, self.note_due, self.dirty = dict(current), None, False
                 self.seq += 1
+                # Values left for the agent: its round builds everything, so no second build races it.
+                rebuild = bool(written) and not skipped
+                if rebuild:
+                    self.start_rebuild(d)
         if changed:
             raise FileChanged(self.save_rows()['rows'])
         note = self.save_note(d, {k: {'from': d['defaults'].get(k), 'to': v} for k, v in written.items()},
-                              {k: {'from': d['defaults'].get(k), 'to': values[k], 'why': w} for k, w in skipped.items()})
+                              {k: {'from': d['defaults'].get(k), 'to': values[k], 'why': w} for k, w in skipped.items()},
+                              rebuild)
         out = self.status()
         out['saved'] = sorted(written)
         out['agent'] = sorted(skipped)
         out['note'] = note.relative_to(self.project).as_posix() if note else None
+        out['rebuilding'] = rebuild
         return out
 
     def keep_built(self, d, written):
@@ -644,23 +673,139 @@ class Customizer:
             built.setdefault(k, d['baseline'][k])
         save_values.put(f, json.dumps(view, indent=1, ensure_ascii=False))
 
-    def save_note(self, d, saved, agent):
+    def save_note(self, d, saved, agent, rebuild=False):
         words = lambda rows: ', '.join('%s %s -> %s' % (k, json.dumps(r['from']), json.dumps(r['to'])) for k, r in rows.items())
         note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'], 'asked': True,
                 'saved': saved, **({'not_written': agent} if agent else {}),
                 'text': ('The person saved values from the viewer\'s Customizer into %s: %s.' % (d['design'], words(saved))
                          if saved else 'The person asked to save values from the viewer\'s Customizer into %s.' % d['design']) +
                         (' The panel could not write these, so they are yours to change: %s.' % words(agent) if agent else ''),
-                'what_to_do': 'Run a normal round so the saved parts and pictures match the design file, and record '
-                              'the change in decisions.md with the person\'s words. ' +
-                              ('Change the values in not_written in the design yourself first (each says why the panel '
-                               'could not), then run the round.' if agent else '')}
+                'what_to_do': ('The viewer is rebuilding the parts from the saved values: wait for its "rebuild" note '
+                               'before running a round of your own. Record the change in decisions.md with the '
+                               'person\'s words.' if rebuild else
+                               'Run a normal round so the saved parts and pictures match the design file, and record '
+                               'the change in decisions.md with the person\'s words. ' +
+                               ('Change the values in not_written in the design yourself first (each says why the panel '
+                                'could not), then run the round.' if agent else ''))}
+        if rebuild:
+            note['rebuilding'] = True
         note['what_to_do'] = note['what_to_do'].strip()
         try:
             f = write_note(self.project, note)
         except OSError as e:
             print('customizer note not written: %s' % e, flush=True)
             return None
+        print('note saved: %s' % f, flush=True)
+        return f
+
+    # ---- the rebuild after a Save (#8)
+
+    def start_rebuild(self, d):
+        """Under the lock: builds the saved parts again, as the agent's round would, in a thread. A
+        rebuild is never stopped (a stopped round leaves stl/ half empty, and Fusion finishes a build
+        it started anyway): a Save during one makes it run once more after, if the file changed."""
+        if self.rebuilding:
+            self.rebuild_again = True
+            return
+        self.rebuilding, self.rebuild_again = True, False
+        self.rebuild = {'state': 'running', 'seconds': None, 'error': None, 'started': time.time(), 'ended': None}
+        self.seq += 1
+        threading.Thread(target=self.rebuild_loop, args=(d,), daemon=True, name='rebuild').start()
+
+    def rebuild_status(self):
+        # Under the lock: what /customize.json says of the rebuild; "ago" is seconds since it ended.
+        r = self.rebuild
+        if not r:
+            return None
+        now = time.time()
+        return {'state': r['state'], 'error': r['error'],
+                'seconds': r['seconds'] if r['seconds'] is not None else round(now - r['started']),
+                'ago': round(now - r['ended'], 1) if r['ended'] else None}
+
+    def file_text(self, d):
+        try:
+            return self.file_of(d).read_bytes()
+        except OSError:
+            return None
+
+    def rebuild_loop(self, d):
+        t0 = time.time()
+        while True:
+            before = self.file_text(d)
+            try:
+                ok, error, tail = self.rebuild_once(d)
+            except Exception as e:     # the panel must not say "Rebuilding" forever
+                ok, error, tail = False, 'the rebuild crashed: %s: %s' % (type(e).__name__, e), ''
+            with self.cv:
+                again = self.rebuild_again and not self.closed and self.file_text(d) != before
+                self.rebuild_again = False
+                if not again:
+                    seconds = round(time.time() - t0)
+                    self.rebuild = {'state': 'done' if ok else 'failed', 'seconds': seconds, 'error': error,
+                                    'started': t0, 'ended': time.time()}
+                    self.rebuilding = False
+                    self.seq += 1
+                    self.cv.notify_all()
+            if not again:
+                break
+        try:
+            self.rebuild_note(d, ok, seconds, error, tail)
+        except Exception as e:
+            print('rebuild note not written: %s: %s' % (type(e).__name__, e), flush=True)
+
+    def rebuild_once(self, d):
+        """One build of the saved parts: (ok, the error in a sentence, the log's last lines)."""
+        tool = str(self.rebuilders[d['kind']])
+        if d['kind'] == 'openscad':
+            return self.run_tool([tool, str(d['target']), 'round', '--quiet'], d['target'].parent / 'out' / 'run.log')
+        name = d['target'].name
+        if not self.fusion_up():
+            return False, "Fusion isn't running. Open it, and your agent's next round builds the parts.", ''
+        end = time.time() + REBUILD_WAIT
+        while True:
+            ok, error, tail = self.run_tool([tool, 'run', name, '--mode', 'saved'])
+            # The agent's own run holds the design: wait for it, then build the saved values.
+            if ok or 'is already running' not in error or time.time() > end or self.closed:
+                break
+            time.sleep(REBUILD_RETRY)
+        if not ok:
+            return ok, error, tail
+        # No --prune: deleting a part the new values dropped is the agent's call (fusion/rules.md).
+        ok, error, more = self.run_tool([tool, 'collect', name, str(self.project)])
+        return ok, error, '\n'.join((tail + '\n' + more).strip().splitlines()[-LOG_TAIL:])
+
+    def run_tool(self, args, log=None):
+        # Runs a kit tool to its end, never killed; (ok, the error in a sentence, the last lines).
+        p = subprocess.run([self.python] + args, cwd=str(self.project), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        text = p.stdout.decode('utf-8', 'replace')
+        if log is not None:
+            try:
+                text = log.read_text(encoding='utf-8', errors='replace') + '\n' + text
+            except OSError:
+                pass
+        lines = [l.rstrip() for l in text.splitlines() if l.strip()]
+        if p.returncode == 0:
+            return True, None, '\n'.join(lines[-LOG_TAIL:])
+        ends = ('CHECK FAILED', 'STOPPED', 'DONE')
+        said = [re.sub(r'^\d\d:\d\d:\d\d\s+', '', l).strip() for l in lines]
+        error = next((l for l in reversed(said) if l and l not in ends), 'the build stopped (exit %s)' % p.returncode)
+        return False, error[:300], '\n'.join(lines[-LOG_TAIL:])
+
+    def rebuild_note(self, d, ok, seconds, error, tail):
+        note = {'kind': 'rebuild', 'design': d['design'], 'engine': d['kind'], 'ok': ok, 'seconds': seconds}
+        if ok:
+            note['text'] = 'The viewer rebuilt the parts from the saved values in %d s.' % seconds
+            note['what_to_do'] = ('Nothing to build: the parts, pictures and view.json match the design file. Look at '
+                                  'the pictures if the change could break something.' +
+                                  (' collect ran without --prune: the files of a part the new values dropped stay '
+                                   'until your next round\'s collect --prune.' if d['kind'] == 'fusion' else ''))
+        else:
+            note['text'] = 'The viewer\'s rebuild after the Save FAILED: %s' % error
+            note['log_tail'] = tail
+            note['what_to_do'] = ('Read log_tail and tell the person what broke, in plain words. Change nothing '
+                                  'unasked; after a fix, run a normal round.')
+        f = write_note(self.project, note)
         print('note saved: %s' % f, flush=True)
         return f
 
@@ -940,7 +1085,11 @@ class Customizer:
 
     def busy(self, d):
         """Why a preview must wait now, or ''. OpenSCAD: the agent's round writes out/running. Fusion:
-        the agent's run holds run.lock, or waits for it (run.waiting)."""
+        the agent's run holds run.lock, or waits for it (run.waiting). The viewer's own rebuild after a
+        Save holds them too: it says so in its own words."""
+        with self.cv:
+            if self.rebuilding:
+                return WAIT_REBUILD
         if d['kind'] == 'openscad':
             f = d['target'].parent / 'out' / 'running'
             try:
