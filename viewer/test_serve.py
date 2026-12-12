@@ -446,7 +446,7 @@ class ServerTest(unittest.TestCase):
         self.srv.last_request = 123.0
         code, data = self.req('GET', '/alive')
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(data), {'project': serve.project_key(self.project)})
+        self.assertEqual(json.loads(data), {'project': serve.project_key(self.project), 'pid': os.getpid()})
         self.assertEqual(self.srv.last_request, 123.0, '/alive kept the server from its idle stop')
         self.req('GET', '/scene.json')
         self.assertNotEqual(self.srv.last_request, 123.0)
@@ -459,19 +459,50 @@ class ServerTest(unittest.TestCase):
         other = serve.Path(self.tmp.name) / 'other'
         (other / 'stl').mkdir(parents=True)
         (other / 'stl' / 'a.stl').write_bytes(STL)
-        elsewhere = self.project / 'notes' / ('.server-%d' % os.getppid())   # alive, but serves no project here
-        elsewhere.write_text('1\n')
+        refused = self.project / 'notes' / ('.server-%d' % os.getppid())   # a running pid; its port refuses
+        refused.write_text('1\n')
         self.assertEqual(serve.live_servers(self.project, timeout=1), [ours])
         self.assertFalse(gone.exists())
-        self.assertFalse(elsewhere.exists())
+        self.assertFalse(refused.exists())
 
-    def test_live_servers_drops_a_port_that_serves_another_project(self):
-        other = Path(self.tmp.name) / 'other'
-        (other / 'stl').mkdir(parents=True)
-        (other / 'stl' / 'a.stl').write_bytes(STL)
-        serve.start_had(other)
-        f = serve.mark_server(other, self.port)                    # our port answers for proj, not other
-        self.assertEqual(serve.live_servers(other, timeout=1), [])
+    def test_live_servers_goes_round_a_proxy_setting(self):
+        # An http_proxy without 127.0.0.1 in no_proxy must not hide a running server.
+        serve.start_had(self.project)
+        ours = serve.mark_server(self.project, self.port)
+        with mock.patch.dict(os.environ, {'http_proxy': 'http://127.0.0.1:1', 'HTTP_PROXY': 'http://127.0.0.1:1',
+                                          'no_proxy': 'localhost', 'NO_PROXY': 'localhost'}):
+            self.assertEqual(serve.live_servers(self.project, timeout=1), [ours])
+
+    def test_live_servers_keeps_a_server_whose_check_is_slow(self):
+        # A running pid whose port takes the call but doesn't answer in time: one slow check
+        # mustn't drop it from --watch for good.
+        import socket
+        lsn = socket.socket()
+        lsn.bind(('127.0.0.1', 0))
+        lsn.listen(1)
+        self.addCleanup(lsn.close)
+        serve.start_had(self.project)
+        slow = self.project / 'notes' / ('.server-%d' % os.getppid())
+        slow.write_text('%d\n' % lsn.getsockname()[1])
+        self.assertEqual(serve.live_servers(self.project, timeout=0.3), [slow])
+        self.assertTrue(slow.exists())
+
+    def test_the_idle_timer_writes_a_deleted_server_file_again(self):
+        serve.start_had(self.project)
+        marker = serve.mark_server(self.project, self.port)
+        marker.unlink()
+        fake = mock.Mock(last_request=time.monotonic(), RequestHandlerClass=None)
+        serve.stop_when_idle(fake, 0.01, marker, self.port)
+        self.assertEqual(marker.read_text(), '%d\n' % self.port)
+        fake.shutdown.assert_called_once()
+
+    def test_live_servers_drops_a_port_another_server_took(self):
+        # The file's server is gone and its pid came back as another program, while another viewer
+        # took its port: /alive answers with that viewer's pid, not the file's.
+        serve.start_had(self.project)
+        f = self.project / 'notes' / ('.server-%d' % os.getppid())
+        f.write_text('%d\n' % self.port)
+        self.assertEqual(serve.live_servers(self.project, timeout=1), [])
         self.assertFalse(f.exists())
 
     def watching(self, wait=1.0):

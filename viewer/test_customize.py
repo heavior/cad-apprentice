@@ -806,6 +806,37 @@ class Rebuild(unittest.TestCase):
         self.done(limit=20)
         self.assertEqual(len(rebuilt(self.p)), 1)
 
+    def test_the_agent_editing_the_design_during_a_rebuild_builds_once_more(self):
+        # No second Save: the file still moved, so "the parts match the design file" would be false.
+        (self.p / 'rebuild_delay').write_text('1')
+        self.c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: len(rebuilt(self.p)) == 1, 'the first rebuild')
+        (self.p / 'box.scad').write_text('width = 70;')
+        self.done(limit=20)
+        self.assertEqual(len(rebuilt(self.p)), 2, 'the agent\'s edit was not built')
+
+    def test_the_save_note_comes_before_the_rebuild_note(self):
+        # A rebuild that fails at once must not get its note out ahead of the save note.
+        c = self.customizer(rebuilders={'openscad': self.p / 'missing.py', 'fusion': self.p / 'missing.py'})
+        c.save({'width': 55}, {'width': 40})
+        self.done(c)
+        kinds = [json.loads(f.read_text())['kind'] for f in
+                 sorted((self.p / 'notes').glob('*.json'), key=lambda f: (f.stat().st_mtime_ns, f.name))]
+        self.assertEqual(kinds, ['customizer', 'rebuild'])
+
+    def test_the_viewer_stopping_mid_rebuild_tells_the_agent(self):
+        (self.p / 'rebuild_delay').write_text('2')
+        self.c.save({'width': 55}, {'width': 40})
+        wait_for(lambda: len(rebuilt(self.p)) == 1, 'the rebuild to start')
+        self.c.close()
+        n = self.note('rebuild')
+        self.assertTrue(n['interrupted'])
+        self.assertFalse(n['ok'])
+        self.assertIn('Run a normal round', n['what_to_do'])
+        wait_for(lambda: not self.c.rebuilding, 'the build to end', 10)   # its thread writes no second note
+        self.assertEqual(len([f for f in (self.p / 'notes').glob('*.json')
+                              if json.loads(f.read_text()).get('kind') == 'rebuild']), 1)
+
     def test_a_crashing_rebuild_still_ends(self):
         c = self.customizer(rebuilders={'openscad': self.p / 'missing.py', 'fusion': self.p / 'missing.py'})
         c.save({'width': 55}, {'width': 40})

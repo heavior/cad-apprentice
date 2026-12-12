@@ -11,3 +11,4 @@ demos/*/notes/.had
 
 # a running viewer server: its port, for serve.py --watch
 notes/.server-*
+demos/*/notes/.server-*

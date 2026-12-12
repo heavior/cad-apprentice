@@ -185,9 +185,11 @@ parts until the values are back to the built ones.
   change. The file is written whole and read back; a check that fails puts the old text back. Then
   the panel closes and the viewer builds the saved parts again on its own, so they match the file:
   for OpenSCAD the round (`scad_run.py … round --quiet`), for Fusion a run in saved mode and then
-  `collect`, waiting while the runner add-in is busy with another script. The chip says
-  **Rebuilding the parts… 12 s**, then **Saved design**; a failed rebuild shows its error. Previews
-  wait until it ends, and a Save during a rebuild builds once more after it. A `customizer` note
+  `collect`, waiting while the agent's own run of the design holds it. The chip says
+  **Rebuilding the parts… 12 s**, then **Parts rebuilt · 12 s** for a few seconds; a failed rebuild
+  shows its error. Previews wait until it ends, and when the design file changed during a rebuild
+  (a second Save, or the agent) it builds once more after it. If the viewer stops mid-rebuild, a
+  `rebuild` note with `interrupted` tells the agent to run a round. A `customizer` note
   with `saved` (and `not_written`) tells the agent what was saved, and a `rebuild` note says how the
   rebuild went (its log's last lines when it failed). When a value wasn't written, nothing builds:
   the agent changes that value and runs a round.

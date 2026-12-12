@@ -180,7 +180,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     those yourself (each says why the panel couldn't), then run a normal round.
   - A `rebuild` note: `"ok": true` means the saved parts and pictures match the file now; check the
     pictures as after any round. `"ok": false` has the error and the log's last lines (`log_tail`):
-    tell the person what broke, in plain words, and change nothing unasked.
+    tell the person what broke, in plain words, and change nothing unasked. `"interrupted": true`
+    means the viewer stopped mid-rebuild: run a normal round.
   - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
   - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
     the design lacks) and tell the person what you found. Change nothing unasked.

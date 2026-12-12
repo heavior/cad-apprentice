@@ -18,8 +18,8 @@ The project folder is the one the .scad is in. It writes:
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
   check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
   passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs;
-  the viewer's Customizer and a second round of the design wait for it, up to 30 minutes). stl mode leaves the pictures, stl/view and
-  view.json as they were.
+  a second round of the design waits up to 30 minutes for it, the viewer's Customizer as long as
+  it takes). stl mode leaves the pictures, stl/view and view.json as they were.
 -D values are the base the parameter test steps around.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
 only the checks and the parameter test matter.
@@ -446,8 +446,8 @@ def mark_running(out, wait=RUN_WAIT, every=1.0):
             if pid is None:
                 continue
             if time.time() >= end:
-                raise SystemExit('another round of this design (pid %d) has run for %d minutes; try again when '
-                                 'it ends' % (pid, wait // 60))
+                raise SystemExit('waited %d minutes for another round of this design (pid %d); try again when '
+                                 'it ends' % (wait // 60, pid))
             if not told and pid > 0:
                 print('waiting for the round already running (pid %d)' % pid, flush=True)
                 told = True

@@ -330,7 +330,8 @@ class Customizer:
         self.fusion_up = fusion_up or fusion_running
         self.rebuild = None        # the last rebuild after a Save: {state: running|done|failed, seconds, error, ended}
         self.rebuilding = False    # a rebuild thread runs
-        self.rebuild_again = False # a Save came during it: build once more if the file changed
+        self.rebuild_design = None # the design the running rebuild builds
+        self.rebuild_interrupted = False  # close() wrote its note: the thread writes none
         self.cv = threading.Condition()
         self.cache = {}            # (kind, target, stamp) -> the worker's --params answer
         self.stamp = None          # the last design stamp seen
@@ -639,13 +640,17 @@ class Customizer:
                 self.seq += 1
                 # Values left for the agent: its round builds everything, so no second build races it.
                 rebuild = bool(written) and not skipped
-                if rebuild:
-                    self.start_rebuild(d)
+                spawn = self.start_rebuild(d, spawn=False) if rebuild else False
         if changed:
             raise FileChanged(self.save_rows()['rows'])
-        note = self.save_note(d, {k: {'from': d['defaults'].get(k), 'to': v} for k, v in written.items()},
-                              {k: {'from': d['defaults'].get(k), 'to': values[k], 'why': w} for k, w in skipped.items()},
-                              rebuild)
+        try:
+            note = self.save_note(d, {k: {'from': d['defaults'].get(k), 'to': v} for k, v in written.items()},
+                                  {k: {'from': d['defaults'].get(k), 'to': values[k], 'why': w} for k, w in skipped.items()},
+                                  rebuild)
+        finally:
+            # After the save note: a rebuild that fails at once must not get its note out first.
+            if spawn:
+                self.spawn_rebuild(d)
         out = self.status()
         out['saved'] = sorted(written)
         out['agent'] = sorted(skipped)
@@ -700,16 +705,23 @@ class Customizer:
 
     # ---- the rebuild after a Save (#8)
 
-    def start_rebuild(self, d):
+    def start_rebuild(self, d, spawn=True):
         """Under the lock: builds the saved parts again, as the agent's round would, in a thread. A
         rebuild is never stopped (a stopped round leaves stl/ half empty, and Fusion finishes a build
-        it started anyway): a Save during one makes it run once more after, if the file changed."""
+        it started anyway): when the design file changed during one, it runs once more after. With
+        spawn=False the caller starts the thread (spawn_rebuild) once out of the lock; returns whether
+        one is needed."""
         if self.rebuilding:
-            self.rebuild_again = True
-            return
-        self.rebuilding, self.rebuild_again = True, False
+            return False               # the running one sees the file changed and builds again
+        self.rebuilding = True
+        self.rebuild_design = d
         self.rebuild = {'state': 'running', 'seconds': None, 'error': None, 'started': time.time(), 'ended': None}
         self.seq += 1
+        if spawn:
+            self.spawn_rebuild(d)
+        return not spawn
+
+    def spawn_rebuild(self, d):
         threading.Thread(target=self.rebuild_loop, args=(d,), daemon=True, name='rebuild').start()
 
     def rebuild_status(self):
@@ -737,8 +749,11 @@ class Customizer:
             except Exception as e:     # the panel must not say "Rebuilding" forever
                 ok, error, tail = False, 'the rebuild crashed: %s: %s' % (type(e).__name__, e), ''
             with self.cv:
-                again = self.rebuild_again and not self.closed and self.file_text(d) != before
-                self.rebuild_again = False
+                # A Save, or the agent, changed the design during the build: the parts are behind it.
+                again = not self.closed and self.file_text(d) != before
+                if self.closed and self.rebuild_interrupted:
+                    self.rebuilding = False
+                    return             # close() already wrote the note
                 if not again:
                     seconds = round(time.time() - t0)
                     self.rebuild = {'state': 'done' if ok else 'failed', 'seconds': seconds, 'error': error,
@@ -809,6 +824,20 @@ class Customizer:
         print('note saved: %s' % f, flush=True)
         return f
 
+    def rebuild_stopped_note(self, d):
+        r = self.rebuild or {}
+        seconds = round(time.time() - r.get('started', time.time()))
+        note = {'kind': 'rebuild', 'design': d['design'], 'engine': d['kind'], 'ok': False, 'seconds': seconds,
+                'interrupted': True,
+                'text': 'The viewer stopped %d s into its rebuild after the Save; its build may still be '
+                        'running, but no note will say how it ended.' % seconds,
+                'what_to_do': 'Run a normal round so the parts and pictures match the design file. An '
+                              'OpenSCAD round waits for a build still running; a Fusion run that says the design '
+                              'is already running needs a minute more.'}
+        f = write_note(self.project, note)
+        print('note saved: %s' % f, flush=True)
+        return f
+
     # ---- the render thread
 
     def start(self):
@@ -824,6 +853,15 @@ class Customizer:
             self.closed = True
             self.cv.notify_all()
             proc = self.proc
+            interrupted = self.rebuild_design if self.rebuilding else None
+            self.rebuild_interrupted = bool(interrupted)
+        if interrupted:
+            # The rebuild's tool runs on to its end, but no note would come from this server: say so.
+            try:
+                self.rebuild_stopped_note(interrupted)
+            except Exception as e:
+                print('rebuild note not written: %s: %s' % (type(e).__name__, e), flush=True)
+        with self.cv:
             shown = self.files is not None or self.tab_open
             closer = self.closer
         if proc:

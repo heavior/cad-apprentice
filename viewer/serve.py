@@ -23,9 +23,10 @@ preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
 it hasn't had yet, as the note comes ("note notes/NAME.json (KIND): SUMMARY", KIND being picture,
 customizer or rebuild), and runs while a viewer server for PROJECT_DIR runs: each server writes
 notes/.server-<pid> with its port, and --watch asks it /alive every few seconds. When the last one
-stops it prints "stopped: no viewer server runs for this project" and exits with 0; with none up, it waits --wait minutes
-(default 10) for one, then exits with 1. An agent runs it under a tool that turns each output line
-into a message (Claude Code's Monitor), or in the background, read when it wakes the agent.
+stops it prints "stopped: no viewer server runs for this project" and exits with 0; with none up,
+it waits --wait minutes (default 10) for one, then exits with 1. An agent runs it under a tool that turns each output line
+into a message (Claude Code's Monitor). An agent that is only woken by a finished shell uses
+--next-note instead.
 
 --next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
 exits, so an agent that runs it in the background is woken by each new note. The first time, the
@@ -67,6 +68,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import threading
 import time
@@ -563,12 +565,16 @@ def project_key(project):
     return hashlib.sha1(str(Path(project).resolve()).encode()).hexdigest()[:12]
 
 
+# /alive is asked of 127.0.0.1 directly: an http_proxy setting would send it to the proxy.
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def live_servers(project, timeout=2.0):
-    """The viewer servers running for project, as their notes/.server-<pid> files. A file whose
-    process is gone, or whose port doesn't answer /alive for this project, is left behind (a killed
-    server, a reused pid) and deleted."""
+    """The viewer servers running for project, as their notes/.server-<pid> files. A file is left
+    behind, and deleted, when its process is gone, when its port refuses (a killed server whose pid
+    came back as another program) or when another process answers there. A slow or odd answer from
+    a running pid keeps the file: a server mustn't drop out of --watch over one bad check."""
     live = []
-    key = project_key(project)
     for f in server_files(project):
         try:
             pid = int(f.name.rsplit('-', 1)[1])
@@ -578,10 +584,14 @@ def live_servers(project, timeout=2.0):
         ok = False
         if pid and port and customize.alive(pid):
             try:
-                with urllib.request.urlopen('http://127.0.0.1:%d/alive' % port, timeout=timeout) as r:
-                    ok = json.loads(r.read()).get('project') == key
-            except Exception:
+                with LOCAL.open('http://127.0.0.1:%d/alive' % port, timeout=timeout) as r:
+                    ok = json.loads(r.read()).get('pid') == pid
+            except ConnectionRefusedError:
                 ok = False
+            except urllib.error.URLError as e:
+                ok = not isinstance(e.reason, ConnectionRefusedError)
+            except Exception:
+                ok = True              # a timeout or a garbled answer: the pid runs, so count it
         if ok:
             live.append(f)
         else:
@@ -677,7 +687,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/alive':
             # --watch asks it every few seconds: that is no page open, so the idle stop still comes.
             self.server.last_request = self.before
-            return self.send_json(200, {'project': project_key(self.project)})
+            return self.send_json(200, {'project': project_key(self.project), 'pid': os.getpid()})
         if path == '/scene.json':
             try:
                 data = scene(self.project)
@@ -875,11 +885,17 @@ def close_customizer(srv):
         c.close()
 
 
-def stop_when_idle(srv, minutes):
+def stop_when_idle(srv, minutes, marker=None, port=None):
     """Stops the server once no page has asked for anything in that many minutes, so servers
-    left behind don't pile up. An open viewer asks every few seconds."""
+    left behind don't pile up. An open viewer asks every few seconds. With marker, it also writes
+    the server's notes/.server-<pid> again if something deleted it."""
     while time.monotonic() - srv.last_request < minutes * 60:
         time.sleep(min(30, minutes * 60))
+        if marker is not None and not marker.exists():
+            try:
+                marker.write_text('%d\n' % port, encoding='utf-8')
+            except OSError:
+                pass
     print('no page open for %g minutes; stopped' % minutes, flush=True)
     close_customizer(srv)
     srv.shutdown()
@@ -962,7 +978,7 @@ def main():
     hint = mouse_hint(project)
     if hint:
         print(hint, flush=True)
-    threading.Thread(target=stop_when_idle, args=(srv, a.idle), daemon=True).start()
+    threading.Thread(target=stop_when_idle, args=(srv, a.idle, marker, srv.server_address[1]), daemon=True).start()
     # A launcher stops the server with SIGTERM: end the Customizer's worker then too.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
@@ -970,11 +986,12 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        # The Customizer first: its last notes are written before --watch can see the server gone.
+        close_customizer(srv)
         try:
             marker.unlink()
         except OSError:
             pass
-        close_customizer(srv)
 
 
 if __name__ == '__main__':
