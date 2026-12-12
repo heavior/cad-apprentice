@@ -332,6 +332,7 @@ class Customizer:
         self.rebuilding = False    # a rebuild thread runs
         self.rebuild_design = None # the design the running rebuild builds
         self.rebuild_interrupted = False  # close() wrote its note: the thread writes none
+        self.rebuild_thread = None
         self.cv = threading.Condition()
         self.cache = {}            # (kind, target, stamp) -> the worker's --params answer
         self.stamp = None          # the last design stamp seen
@@ -722,7 +723,9 @@ class Customizer:
         return not spawn
 
     def spawn_rebuild(self, d):
-        threading.Thread(target=self.rebuild_loop, args=(d,), daemon=True, name='rebuild').start()
+        # Kept so a caller can wait for its end: the note is written after `rebuilding` goes False.
+        self.rebuild_thread = threading.Thread(target=self.rebuild_loop, args=(d,), daemon=True, name='rebuild')
+        self.rebuild_thread.start()
 
     def rebuild_status(self):
         # Under the lock: what /customize.json says of the rebuild; "ago" is seconds since it ended.

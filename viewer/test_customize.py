@@ -87,6 +87,13 @@ def rebuilt(project):
     return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
 
 
+def closes(test, c):
+    """Close the Customizer when the test ends, after its rebuild: a Save's rebuild thread outlives the
+    test otherwise and writes its note into a folder that's being deleted."""
+    test.addCleanup(c.close)
+    test.addCleanup(lambda: wait_for(lambda: not (c.rebuild_thread and c.rebuild_thread.is_alive()), 'the rebuild to end', 20))
+
+
 def wait_for(test, what, limit=15):
     end = time.time() + limit
     while time.time() < end:
@@ -268,7 +275,7 @@ class Engine(unittest.TestCase):
         self.addCleanup(worker.unlink)
         self.worker = worker
         self.c = customize.Customizer(self.p, lambda: None, workers={'openscad': worker, 'fusion': worker})
-        self.addCleanup(self.c.close)
+        closes(self, self.c)
 
     def idle(self, limit=15):
         wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the render', limit)
@@ -565,7 +572,7 @@ class Engine(unittest.TestCase):
     def test_folder_numbers_go_on(self):
         (self.p / 'out' / 'preview' / '7').mkdir(parents=True)
         c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker})
-        self.addCleanup(c.close)
+        closes(self, c)
         self.assertEqual(c.first_folder(), 7)
         c.set_values({'width': 12})
         wait_for(lambda: c.state == 'idle' and c.handled == c.asked, 'the render')
@@ -693,7 +700,7 @@ class Engine(unittest.TestCase):
         (self.p / 'view.json').write_text(json.dumps({'parts': [], 'customize': {'openscad': 'box.scad'}}))
         c = customize.Customizer(self.p, lambda: json.loads((self.p / 'view.json').read_text()),
                                  workers={'openscad': self.worker, 'fusion': self.worker})
-        self.addCleanup(c.close)
+        closes(self, c)
         c.save({'width': 60}, {'width': 40})
         self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
 
@@ -715,7 +722,7 @@ class Rebuild(unittest.TestCase):
     def customizer(self, **kw):
         c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker}, **kw)
         self.addCleanup(c.close)
-        self.addCleanup(lambda: wait_for(lambda: not c.rebuilding, 'the rebuild to end', 20))
+        self.addCleanup(lambda: wait_for(lambda: not (c.rebuild_thread and c.rebuild_thread.is_alive()), 'the rebuild to end', 20))
         return c
 
     def done(self, c=None, limit=15):
@@ -870,7 +877,7 @@ class FusionRebuild(unittest.TestCase):
         c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker},
                                  fusion_up=lambda: up)
         self.addCleanup(c.close)
-        self.addCleanup(lambda: wait_for(lambda: not c.rebuilding, 'the rebuild to end', 20))
+        self.addCleanup(lambda: wait_for(lambda: not (c.rebuild_thread and c.rebuild_thread.is_alive()), 'the rebuild to end', 20))
         return c
 
     def finish(self, c):

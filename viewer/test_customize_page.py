@@ -176,7 +176,7 @@ class Panel(unittest.TestCase):
         """A fresh page at this size, with the values back at the built ones and no old notes."""
         p = self.project
         end = time.time() + 15
-        while p.c.rebuilding:          # the last test's Save: its rebuild ends first
+        while p.c.rebuild_thread and p.c.rebuild_thread.is_alive():   # the last test's Save: its rebuild ends first
             assert time.time() < end, 'the rebuild never ended'
             time.sleep(0.05)
         with p.c.cv:
