@@ -14,6 +14,9 @@ BANNED = [
     (re.compile(r'open\s+-a\s+["\']?[^\s"\']*bambu', re.I), 'opens Bambu Studio by name: use slicer.py --open'),
     (re.compile(r'killall\s+(-\S+\s+)*["\']?bambu', re.I), 'quits Bambu Studio by name: use slicer.py --quit'),
     (re.compile(r'pgrep\b.*bambu', re.I), 'looks for Bambu Studio only: use slicer.py'),
+    (re.compile(r'pkill\b.*bambu', re.I), 'quits Bambu Studio by name: use slicer.py --quit'),
+    (re.compile(r'open\s+-b\s+["\']?com\.bambulab', re.I), 'opens Bambu Studio by name: use slicer.py --open'),
+    (re.compile(r'tell\s+app(lication)?\s+["\']?bambu', re.I), 'quits Bambu Studio by name: use slicer.py --quit'),
     (re.compile(r'quit\s+app\s+(id\s+)?["\']?(bambu|com\.bambulab)', re.I), 'quits Bambu Studio by name: use slicer.py --quit'),
 ]
 
@@ -41,7 +44,9 @@ class W(unittest.TestCase):
     def test_W2_the_check_catches_the_old_words(self):
         for old in ('`open -a BambuStudio <file>`', "check `pgrep -fl BambuStudio`", '`pgrep -l -i bambu`',
                     """`osascript -e 'quit app "BambuStudio"'`""", 'quit app id "com.bambulab.bambu-studio"',
-                    '`open -a /Applications/BambuStudio.app f.3mf`', '`killall BambuStudio`'):
+                    '`open -a /Applications/BambuStudio.app f.3mf`', '`killall BambuStudio`',
+                    '`pkill -x BambuStudio`', '`open -b com.bambulab.bambu-studio f.3mf`',
+                    """`osascript -e 'tell application "BambuStudio" to quit'`"""):
             with self.subTest(old=old):
                 self.assertTrue(any(rx.search(old) for rx, _ in BANNED))
         for fine in ('`python3 <kit>/3dprinting/slicer.py --open <file>`', '`open -a "<slicer app>" <file>`',

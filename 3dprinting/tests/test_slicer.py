@@ -161,8 +161,9 @@ class SlicerCase(Case):
         p = subprocess.Popen([prog, '60'], executable='/bin/sleep')
         self.procs.append(p)
         end = time.time() + 5
-        while time.time() < end and not any(r.pid == str(p.pid) for r in slicer.running()):
+        while time.time() < end and not any(r.pid == str(p.pid) for r in slicer.running([app])):
             time.sleep(0.1)
+        self.assertTrue(any(r.pid == str(p.pid) for r in slicer.running([app])), 'the stand-in never showed')
         return p
 
     def project(self):
@@ -323,7 +324,7 @@ class S(SlicerCase):
                 with self.assertRaises(slicer.CannotCheck) as e:
                     slicer.running()
                 self.assertIn(why, str(e.exception))
-                self.assertTrue(self.lines(r, 'running')[0].startswith("can't tell (the saved slicer is unreadable"), r.stdout)
+                self.assertTrue(self.lines(r, 'running')[0].startswith("can't tell (the saved slicer is unknown"), r.stdout)
         # A set on a broken file leaves it alone.
         fake_app(self.apps, 'OrcaSlicer', '2.5.3')
         r = self.cli('--use', 'OrcaSlicer')
@@ -338,6 +339,16 @@ class S(SlicerCase):
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('Ask the person to fix or delete %s' % self.prefs, r.stderr)
         self.assertEqual(sha1(proj), sha, 'the file changed')
+        # One that can't be read (as under a sandbox) isn't the file's fault: no "fix or delete".
+        self.save({'slicer': '/Applications/OrcaSlicer.app'})
+        os.chmod(self.prefs, 0)
+        try:
+            with self.assertRaises(slicer.CannotCheck) as e:
+                slicer.running()
+        finally:
+            os.chmod(self.prefs, 0o644)
+        self.assertIn("can't read", str(e.exception))
+        self.assertIn('outside the sandbox', e.exception.fix)
 
     def test_S13_a_data_folder_that_cant_be_written(self):
         orca = fake_app(self.apps, 'Orca Slicer copy', '2.5.3')
@@ -369,6 +380,12 @@ class S(SlicerCase):
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn('Ask the person', r.stdout)
         self.assertEqual(os.listdir(self.log), [], 'open or osascript ran')
+        # The running check needs a Mac: off one it can't tell, so the 3MF tools refuse.
+        slicer.MAC = False
+        with self.assertRaises(slicer.CannotCheck) as e:
+            slicer.running()
+        self.assertIn('Mac only', str(e.exception))
+        self.assertIn('on a Mac', e.exception.fix)
 
     # ---------- the running check ----------
 
@@ -384,6 +401,9 @@ class S(SlicerCase):
         self.assertTrue([r for r in slicer.running([mystery]) if r.app == mystery])
         self.save({'slicer': mystery})
         self.assertIn(slicer.Running(str(q.pid), 'Mystery', mystery), slicer.running())
+        # Saved in another case: a Mac's disk ignores case, so it is the same app.
+        self.save({'slicer': mystery.upper()})
+        self.assertTrue([r for r in slicer.running() if r.app == mystery])
         p.kill(), q.kill(), p.wait(), q.wait()
         self.assertEqual([r for r in slicer.running() if self.tmp in r.app], [])
 

@@ -153,13 +153,11 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 - **U10** A backup is written to `.backups/` next to the project before the file is changed, and
   putting the backup back gives the original byte for byte.
 - **U11** A slicer is running: the update stops, names it and asks the person to save and quit it
-  first. The script checks the process list, not file locks, so the stand-in is a copy of
-  `/bin/sleep` at `run/tmp/BambuStudio.app/Contents/MacOS/BambuStudio`, started for the test and
-  stopped after. OrcaSlicer, a saved app off the list and an unreadable process list are in the S
-  group.
-  *Changed in the run:* macOS kills a copy of `/bin/sleep` at that path as soon as it
-  starts (exit 137). So the test starts `/bin/sleep` itself under that path name instead. Its
-  command line holds the path all the same, which is what the script checks.
+  first. The script checks each program's path in the process list (`ps … comm=`), not file
+  locks, so the stand-in is `/bin/sleep` started with the program name
+  `run/tmp/BambuStudio.app/Contents/MacOS/BambuStudio`, which `ps` shows as its path, and stopped
+  after. (A copy of `/bin/sleep` at that path is killed by macOS as it starts, exit 137.)
+  OrcaSlicer, a saved app off the list and an unreadable process list are in the S group.
 - **U12** The result slices (§ 1), and the update of the update (U1 run twice) changes nothing.
 - **U13** Spacing when a plate prints by object (the template prints by object on
   purpose). It prints one part to the top before the next, so parts on one plate need the
@@ -226,13 +224,16 @@ change the results, and `--quit` only ever reaches the fake `osascript`.
 - **S8–S14** The saved pick: `--use` by name and by path (an app folder only), keeping other keys; an app off the list
   by path; a name not found, a path not there, two copies of one name; a saved path gone; a broken
   `slicer` or a broken file counts as not set, and a set leaves it alone, but the running check
-  can't tell then and the update refuses, asking to fix or delete the file; a data folder that
+  can't tell then and the update refuses, asking to fix or delete the file (an unreadable one asks
+  to run outside the sandbox instead); a data folder that
   can't be written prints the command to run in Terminal; off a Mac.
 - **S15–S19** The running check: names each app, counts an app off the list only when saved or
   asked about; a command line that only mentions a slicer doesn't count; fails closed when `ps`
   and `pgrep` both fail, when `ps` has no `/sbin/launchd` as pid 1 (the list may be partial, or
-  show bare names) and when `pgrep` finds no loginwindow or Dock; `pgrep` when `ps` is refused; `update_3mf.py` and `ranges_3mf.py` refuse
-  and leave the file as it was, with OrcaSlicer running, the saved app running, and no process list.
+  show bare names), when `pgrep` finds no loginwindow or Dock, and off a Mac; `pgrep` when `ps`
+  is refused (it reads whole command lines, so there a command line that names a slicer counts:
+  it refuses more, never less); a saved path in another case still counts; `update_3mf.py` and
+  `ranges_3mf.py` refuse and leave the file as it was, with OrcaSlicer running, the saved app running, and no process list.
 - **S20–S24** `--open`: the saved slicer, `--app` by path or name, never changing the pick; nothing
   saved: none found, one compatible used (also when the saved one is gone), several asked; refuses
   while a slicer runs or when it can't tell; a failed open prints the plain command; a slicer that
@@ -245,8 +246,8 @@ change the results, and `--quit` only ever reaches the fake `osascript`.
   is refused.
 
 ### W. The words of the rules and skills
-- **W1** No rule, skill or README runs Bambu Studio by name: `open -a BambuStudio`, `killall`, `pgrep` on
-  Bambu, `quit app "BambuStudio"`. They go through `slicer.py`.
+- **W1** No rule, skill or README runs Bambu Studio by name: `open -a BambuStudio`, `open -b`, `killall`,
+  `pkill` or `pgrep` on Bambu, `quit app "BambuStudio"`, `tell application "BambuStudio"`. They go through `slicer.py`.
 - **W2** The check catches those words and passes the new ones.
 
 ## 4. Order

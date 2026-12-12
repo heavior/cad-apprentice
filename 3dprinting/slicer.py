@@ -56,9 +56,9 @@ Running = collections.namedtuple('Running', 'pid name app')
 
 class CannotCheck(Exception):
     """The process list can't be read, as under a sandbox, or the saved pick can't. FIX says what to do."""
-    def __init__(self, why, fix='run it outside the sandbox, or ask the person to approve that'):
+    def __init__(self, why, fix=None):
         Exception.__init__(self, why)
-        self.fix = fix
+        self.fix = fix or 'run it outside the sandbox, or ask the person to approve that'
 
 
 def key(name):
@@ -160,8 +160,8 @@ def ps_lines():
         # sees some (a sandbox may hide the others), or shows bare names, could miss a slicer.
         if r.returncode == 0 and ('1', '/sbin/launchd') in lines:
             return lines
-        why.append('ps: %s' % ((r.stderr.strip().splitlines() if r.returncode else [])
-                               or ['printed no /sbin/launchd (pid 1), so the list may be partial'])[-1])
+        why.append('ps: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode]) if r.returncode
+                               else ['printed no /sbin/launchd (pid 1), so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('ps: %s' % e)
     # pgrep reads the list another way; it prints whole command lines, so it is only the fallback.
@@ -172,8 +172,8 @@ def ps_lines():
         lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
         if r.returncode == 0 and any(re.search(r'/(loginwindow|Dock)\.app/Contents/MacOS/', c) for _, c in lines):
             return lines
-        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() if r.returncode > 1 else [])
-                                  or ['found no loginwindow or Dock, so the list may be partial'])[-1])
+        why.append('pgrep: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode]) if r.returncode > 1
+                                  else ['found no loginwindow or Dock, so the list may be partial'])[-1])
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('pgrep: %s' % e)
     raise CannotCheck('; '.join(why))
@@ -183,18 +183,23 @@ def running(extra=()):
     """The known slicers that run now, and any app in EXTRA or the saved pick: a list of Running.
     Matches <Name>.app/Contents/MacOS/ in each program's path, so no program name is needed.
     Raises CannotCheck when the process list can't be read: callers must refuse then."""
+    if not MAC:
+        raise CannotCheck('the check works on a Mac only',
+                          'ask the person to quit their slicer and make this change on a Mac')
     mine, problem = saved()
     if problem:
         # The saved slicer may be one the kit doesn't know; without it the check could miss it.
-        raise CannotCheck('the saved slicer is unreadable: %s' % problem,
-                          'ask the person to fix or delete %s' % preferences.FILE)
-    apps = {os.path.realpath(p).rstrip('/') for p in list(extra) + [mine] if p}
+        raise CannotCheck('the saved slicer is unknown: %s' % problem,
+                          None if problem.startswith(preferences.CANT_READ)
+                          else 'ask the person to fix or delete %s' % preferences.FILE)
+    # A Mac's disk ignores case, so a path saved in another case is the same app.
+    apps = {os.path.realpath(p).rstrip('/').lower() for p in list(extra) + [mine] if p}
     out = []
     for pid, prog in ps_lines():
         for m in re.finditer(r'([^/]+\.app)/Contents/MacOS/', prog, flags=re.I):
             app = prog[:m.end(1)]
             known = KNOWN_BY_KEY.get(key(m.group(1)[:-4]))
-            if known or os.path.realpath(app) in apps:
+            if known or os.path.realpath(app).lower() in apps:
                 out.append(Running(pid, known[0] if known else describe(app).name, app))
                 break
     return out
@@ -289,7 +294,7 @@ def pick_for_open(app):
         return describe(resolve(app, found))
     p, problem = saved()
     if problem:
-        print('note: %s; it counts as not set' % problem)
+        print('note: %s' % problem)
     if p and os.path.exists(p):
         return describe(p)
     if p:

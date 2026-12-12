@@ -485,7 +485,7 @@ your agent uses its own.
 - `python3 3dprinting/slicer.py`, to find your slicers and save which one you chose; with `--open`,
   to open the print project in it (`open -a`); with `--quit`, only on your yes, to quit it before
   the agent changes a project it may have open (`osascript`). It reads the list of running apps
-  (`ps`) to see whether a slicer is open.
+  (`ps`, or `pgrep` when `ps` is refused) to see whether a slicer is open.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
@@ -628,7 +628,8 @@ the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the c
    - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
    - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`
-     removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder (`~/cad-apprentice` unless you
+     removes the skill links, `kit.txt` and `preferences.json` (a `cad.txt` from an older kit
+     stays until step 3). Then delete the kit folder (`~/cad-apprentice` unless you
      picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
      too, if the agent downloaded it.

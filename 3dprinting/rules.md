@@ -27,7 +27,7 @@ Older ones don't open it.
 - **A saved pick:** use it.
 - **One compatible slicer:** use it, and save it with no question:
   `python3 <kit>/3dprinting/slicer.py --use <app path>`.
-- **Several:** ask once which one, then save it the same way.
+- **Several compatible ones:** ask once which one, then save it the same way.
 - **Only a shapes-only one:** say what's lost (plates, a filament per part, the settings) and ask.
 - **Only a likely or unknown one:** say it's not tried with the kit and ask before opening it.
 - **None:** build the `.3mf` anyway, say where it is, and name Bambu Studio and OrcaSlicer (both
@@ -41,6 +41,7 @@ Older ones don't open it.
 - **It can't tell what's running** (the process list can't be read, as under a sandbox): `--open`
   and the scripts that change a `.3mf` refuse. Ask the person to approve the command outside the
   sandbox. When `preferences.json` is broken they refuse too: ask the person to fix or delete it.
+  Off a Mac the check can't run, so they always refuse.
 - **Without the kit's scripts,** ask the person which slicer they use.
 
 ## The job

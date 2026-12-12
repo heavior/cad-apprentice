@@ -6,7 +6,7 @@
     "slicer": "/Applications/OrcaSlicer.app"
   }
 
-Only tools/cad.py and 3dprinting/slicer.py use it, through get() and put(). A write keeps every key
+Only tools/cad.py and 3dprinting/slicer.py use it, through load() and save_or_explain(). A write keeps every key
 it doesn't know, goes to a .tmp file first and then replaces the file, so a crash never leaves half
 a file. A file that isn't a JSON object counts as empty when read, and is never written over: the
 person fixes or deletes it. Plain Python, standard library only.
@@ -15,6 +15,9 @@ import json, os, shlex, sys
 
 DATA = os.path.expanduser('~/Library/Application Support/cad-apprentice')
 FILE = os.path.join(DATA, 'preferences.json')
+
+
+CANT_READ = "can't read "  # how load() starts a problem that isn't the file's fault, as under a sandbox
 
 
 class Broken(Exception):
@@ -47,7 +50,7 @@ def load():
     except Broken as e:
         return {}, str(e)
     except OSError as e:
-        return {}, "can't read %s (%s)" % (FILE, e.strerror or e)
+        return {}, CANT_READ + "%s (%s)" % (FILE, e.strerror or e)
 
 
 def get(key):

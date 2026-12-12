@@ -109,7 +109,7 @@ is needed to build or change it, only to open it. How to use them in a design ro
   folder deep there, and `~/Applications`), says which ones open the `.3mf`, and keeps the one the
   person chose as `slicer` in `preferences.json`. `update_3mf.py` and `ranges_3mf.py` use its
   running check: they refuse while a slicer it knows or the saved one runs, or when it can't tell
-  (the list of running apps can't be read, or `preferences.json` is broken).
+  (the list of running apps can't be read, `preferences.json` is broken, or it's not a Mac).
   `python3 <kit>/3dprinting/slicer.py` lists what it found, the saved pick and what's running.
   `--use APP` saves a pick (a path, or a name from the list). `--open FILE [--app APP]` opens the
   file in the saved slicer, the `--app` one, or the one compatible slicer found; it refuses while a
