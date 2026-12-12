@@ -4,6 +4,7 @@
 export const VIEW_LOCKED = 'Save or discard your marks to move the view';
 
 // While a comment has marks, the parameters can't change: the marks point at the model as it is.
+export const MEASURE_LOCKED = 'Save or discard your comment to measure';
 export const VALUES_LOCKED = 'Save or discard your marks to customize the model';
 
 // Why a request failed, from its HTTP status, for when the server's answer says nothing itself.

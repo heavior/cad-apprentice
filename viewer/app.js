@@ -5,7 +5,7 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate } from './annotate.js';
-import { VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { MEASURE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
 import { KEYS, isKey, keyName, fillTips } from './keys.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
@@ -279,6 +279,10 @@ function openComments() {
   $('t-comment').classList.add('on');
   $('t-comment').setAttribute('aria-pressed', 'true');
   hideTip();
+  // Measure keeps its picks and marks for the picture, but picks nothing more (D13).
+  measure.pause(true);
+  $('t-measure').disabled = true;
+  $('t-measure').title = MEASURE_LOCKED;
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
@@ -297,6 +301,10 @@ function closeComments() {
   $('t-comment').setAttribute('aria-pressed', 'false');
   setBar(0);
   custom.resume();
+  measure.pause(false);
+  const b = $('t-measure');
+  b.disabled = false;
+  b.title = `${b.dataset.tip} (${keyName(KEYS.measure)})`;
 }
 
 // The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the
@@ -349,7 +357,9 @@ function paintPicture(force = false) {
   }
   const img = notes.img, src = view.canvas;
   if (img.width !== src.width || img.height !== src.height) { img.width = src.width; img.height = src.height; }
-  img.getContext('2d').drawImage(src, 0, 0);
+  const g = img.getContext('2d');
+  g.drawImage(src, 0, 0);
+  if (measure.on) measure.draw(g, src.width / src.clientWidth);     // the marks go in the picture too
 }
 
 // The camera and the parts as they are when Save is clicked, before the picture is made.
@@ -364,6 +374,7 @@ function noteState() {
     },
     parts: parts.states(),
     geometry: parts.versions(),
+    measure: measure.state().picks.length ? measure.state() : undefined,
   };
 }
 
@@ -379,6 +390,7 @@ async function saveNote(r, s) {
     customizer_values: shownValues,
     geometry: s.geometry,
     marks: r.marks,
+    measure: s.measure,
     png: r.png,
     svg: r.svg,
   };

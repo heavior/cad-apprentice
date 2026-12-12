@@ -506,5 +506,148 @@ class DrawingTest(Tool):
         self.assertGreater(blue(after), blue(before) + 20, '%s → %s' % (before, after))
 
 
+# ---------------------------------------------------------------------------------------------
+# Beside the comments, the Customizer and parts that change.
+
+COUNT_BLUE = r'''async (data) => {
+  const b = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
+  const c = document.createElement('canvas'); c.width = b.width; c.height = b.height;
+  const g = c.getContext('2d'); g.drawImage(b, 0, 0);
+  const d = g.getImageData(0, 0, b.width, b.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 26) <= 3 && Math.abs(d[i + 1] - 115) <= 3 && Math.abs(d[i + 2] - 232) <= 3) n++;
+  return n;
+}'''
+
+
+class ChangesTest(Tool):
+    """Comments, rebuilt and hidden parts, double-click, the Customizer's Esc."""
+    fresh_project = True
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+
+    def comment(self):
+        """Opens Comment and draws a box on the picture, away from the parts."""
+        self.page.click('#t-comment')
+        self.page.locator('#annotate').wait_for(state='visible')
+        l, t, w, h = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
+        self.page.click('#annotate button.tool[data-tool=box]')
+        self.drag((l + 0.86 * w, t + 0.06 * h), (l + 0.94 * w, t + 0.14 * h))
+
+    def save(self):
+        before = len(self.project.notes())
+        self.page.locator('#annotate button.primary').click()
+        self.page.locator('#toast').wait_for(state='visible')
+        files = self.project.notes()
+        self.assertEqual(len(files), before + 1)
+        return files[-1]
+
+    def blue_in(self, f):
+        import base64
+        return self.ev(COUNT_BLUE, base64.b64encode(f.with_suffix('.png').read_bytes()).decode())
+
+    def test_21_a_note_keeps_the_picks(self):
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.page.mouse.move(640, 790)
+        self.comment()
+        f = self.save()
+        note = json.loads(f.read_text())
+        self.assertEqual(len(note['measure']['picks']), 2)
+        self.assertNear(note['measure']['result']['distance'], 40, 1e-6)
+        self.assertGreaterEqual(self.blue_in(f), 20, "the picture has the tags' blue")
+        self.page.click('#t-measure')
+        self.assertFalse(self.ev('() => viewer.measure.on'))
+        self.comment()
+        f = self.save()
+        self.assertNotIn('measure', json.loads(f.read_text()))
+        self.assertEqual(self.blue_in(f), 0, 'with Measure off the picture has no marks')
+
+    def test_22_paused_while_commenting(self):
+        pg = self.page
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        picks = self.picks()
+        pg.click('#t-comment')
+        pg.locator('#annotate').wait_for(state='visible')
+        self.assertTrue(pg.is_disabled('#t-measure'))
+        self.assertEqual(pg.get_attribute('#t-measure', 'title'), 'Save or discard your comment to measure')
+        pg.keyboard.press('d')
+        self.assertTrue(self.ev('() => viewer.measure.on'))
+        x, y = self.screen([0, 15, 6])
+        self.ev('''([x, y]) => { const r = viewer.view.canvas.getBoundingClientRect(); viewer.measure.pickAt(x - r.left, y - r.top); }''', [x, y])
+        self.assertEqual(self.picks(), picks)
+        self.assertIsNone(self.mstate()['hover'])
+        pg.keyboard.press('Escape')
+        pg.locator('#annotate').wait_for(state='hidden')
+        self.assertTrue(self.ev('() => viewer.measure.on'))
+        self.assertEqual(self.picks(), picks)
+        self.assertTrue(pg.get_attribute('#t-measure', 'title').endswith('(D)'))
+        self.assertFalse(pg.is_disabled('#t-measure'))
+
+    def test_23_a_changed_part_drops_the_picks(self):
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        self.pick([40, -25, 6], PLATE, toward=[0, 0, 6])
+        self.project.touch('stl/plate.stl', (self.project.dir / 'stl' / 'plate.stl').read_bytes())
+        self.until('() => viewer.measure.state().picks.length === 0', timeout=20000)
+        self.assertIsNone(self.panel(0))
+        self.assertIsNone(self.panel(1))
+        self.assertEqual(self.page.inner_text('#m-note'), 'The part changed. Pick again.')
+        self.until('() => T.leaf(%s).obj' % json.dumps(PLATE))
+        self.page.click('#m-clear')
+        self.pick([20, -15, 6], PLATE)
+        self.row(PLATE).locator('.eye').click()
+        self.page.mouse.move(640, 790)
+        self.until('() => viewer.measure.state().picks.length === 0')
+        self.assertEqual(self.page.inner_text('#m-note'), 'The part changed. Pick again.')
+
+    def test_24_double_click_and_hidden_parts(self):
+        pg = self.page
+        self.on()
+        spot = self.screen([20, -15, 6])
+        before = self.ev('() => T.state()')
+        pg.mouse.dblclick(*spot)
+        pg.wait_for_timeout(500)
+        self.assertEqual(self.ev('() => T.state()'), before, 'no fit while measuring')
+        pg.click('#t-measure')
+        pg.mouse.dblclick(*spot)
+        self.wait_look()
+        self.assertNotEqual(self.ev('() => T.state()'), before, 'double-click fits again')
+        self.ev('() => viewer.view.fit(false)')
+        self.on()
+        self.pick([-10, 0, 46], 'Arm / Bar')
+        self.assertNear(self.value(0, 'area'), 500, 1e-6)
+        spot = self.screen([-10, 0, 46])
+        self.page.click('#m-clear')
+        self.row(BAR).locator('.eye').click()
+        pg.mouse.move(640, 790)
+        self.click(spot, POST)
+        self.assertNear(self.value(0, 'radius'), 8, 1e-6)
+
+    def test_25_off_and_on_and_the_customizers_esc(self):
+        pg = self.page
+        self.on()
+        self.pick([20, -15, 6], PLATE)
+        pg.click('#t-measure')
+        self.on()
+        self.assertEqual(self.picks(), [], 'off and on again starts empty')
+        self.pick([20, -15, 6], PLATE)
+        def rendering(route):
+            s = route.fetch().json()
+            s.update({'state': 'rendering'})
+            route.fulfill(status=200, content_type='application/json', body=json.dumps(s))
+        pg.route('**/customize.json*', rendering)
+        self.until('() => viewer.custom.status?.state === "rendering"')
+        pg.mouse.move(640, 790)
+        pg.keyboard.press('Escape')
+        self.assertEqual(len(self.picks()), 1, "Esc stops the render, it doesn't clear the picks")
+        pg.unroute('**/customize.json*')
+
+
 if __name__ == '__main__':
     unittest.main()
