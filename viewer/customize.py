@@ -14,11 +14,15 @@ worker, a program that takes the design, an out folder and the values:
 
 The newest values win: a change while a render runs stops the worker (SIGTERM, then SIGKILL after
 3 s) and the next one starts. Previews go to PROJECT/out/preview/<n>/; the last two are kept. The
-saved parts, view.json and the design are never written. The values live in this process only; the
-notes it writes to notes/ (kind "customizer") keep them for the agent.
+values live in this process only; the notes it writes to notes/ (kind "customizer") keep them for the
+agent. The design is written only by Save, on the person's yes in its dialog (save_values.py): the
+values they tick become the design file's defaults, and OpenSCAD's view.json keeps the values the saved
+parts were built with ("customize.built_with") until the agent's next round builds them again.
 """
 import hashlib, json, math, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
+
+import save_values
 
 KIT = Path(__file__).resolve().parent.parent
 WORKERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_preview.py',
@@ -39,6 +43,13 @@ FUSION_MARK = 'cad_apprentice.preview('
 
 class BadValues(Exception):
     """The values sent can't be used; the message says which and why."""
+
+
+class FileChanged(Exception):
+    """Save: the design file changed since the dialog read it; rows are its values now."""
+    def __init__(self, rows):
+        super().__init__('the design file changed since you opened Save; look at its values again')
+        self.rows = rows
 
 
 def fusion_code(d):
@@ -129,11 +140,11 @@ def number(v):
         return False
 
 
-def check(params, values, base=None):
+def check(params, values, base=None, also=None):
     """The values with each one checked against its parameter; raises BadValues naming the first
     one that's wrong. Only names from the list are taken: OpenSCAD reads a -D name as code. A value
-    equal to its built one (base) passes unchecked: the design's own default is the agent's to fix,
-    and must never stop the person changing another value."""
+    equal to its built one (base) or the design file's (also) passes unchecked: the design's own
+    default is the agent's to fix, and must never stop the person changing another value."""
     if not isinstance(values, dict):
         raise BadValues('expected {"name": value}')
     by = {p['name']: p for p in params}
@@ -144,8 +155,9 @@ def check(params, values, base=None):
             raise BadValues('%s: no such parameter' % k)
         if p['kind'] == 'problem':
             raise BadValues('%s: can\'t be set here: %s' % (p.get('label') or k, p.get('problem') or 'the design must fix it'))
-        if base is not None and k in base and same(v, base[k]) and type(v) is type(base[k]):
-            out[k] = base[k]
+        known = next((b[k] for b in (base, also) if b and k in b and same(v, b[k]) and type(v) is type(b[k])), None)
+        if known is not None:
+            out[k] = known
             continue
         why = wrong(p, v)
         if why:
@@ -332,24 +344,39 @@ class Customizer:
             return {**d, 'why': answer.get('error') or 'the design has no parameters for the Customizer', 'short': answer.get('short')}
         built = d['built_with'] if d['built_with'] is not None else answer.get('built_with') or {}
         # A row the panel shows only to say why it can't be set (kind "problem") has no value to send.
-        base = {p['name']: p['value'] for p in params if p['kind'] != 'problem'}
+        vals = {p['name']: p['value'] for p in params if p['kind'] != 'problem'}
+        # The values the saved parts were built with: the scene shows them at these (D7).
+        base = dict(vals)
         base.update({k: v for k, v in built.items() if k in base})
-        return {**d, 'params': params, 'baseline': base}
+        # The design file's own values: what Reset goes back to and what "changed" means on the page
+        # (D6). They differ from the built ones after a Save, until the agent's next round.
+        defaults = dict(vals)
+        defaults.update({k: v for k, v in (answer.get('file_values') or {}).items() if k in vals and v is not None})
+        return {**d, 'params': params, 'baseline': base, 'defaults': defaults}
 
-    def params(self, d):
-        """The worker's --params answer, read again only when the design file changes."""
-        f = d['code'] if d['kind'] == 'fusion' else d['target']
+    def file_of(self, d):
+        # The file Save writes: the .scad, or the Fusion build code with PARAMS.
+        return d['code'] if d['kind'] == 'fusion' else d['target']
+
+    def key_of(self, d):
+        # The design's stamp: its file, and for Fusion the parameters its last round wrote.
         stamps = []
-        for g in [f] + ([self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []):
+        for g in [self.file_of(d)] + ([self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []):
             try:
                 st = g.stat()
                 stamps.append((st.st_mtime_ns, st.st_size))
             except OSError:
                 stamps.append(None)
-        key = (d['kind'], str(d['target']), tuple(stamps))
-        if key in self.cache:
-            return self.answer(self.cache[key])
+        return (d['kind'], str(d['target']), tuple(stamps))
+
+    def params(self, d):
+        """The worker's --params answer, read again only when the design file changes."""
         with self.cv:
+            # The stamp is read under the lock: a Save writes the file and takes its new stamp under
+            # it too, so its own change never starts a render.
+            key = self.key_of(d)
+            if key in self.cache:
+                return self.answer(self.cache[key])
             # The design changed while the panel was open (D17): render the person's values again on
             # the new design; values back to the new built ones show the saved parts. Once per change,
             # though the page and the render thread both ask.
@@ -388,6 +415,12 @@ class Customizer:
             return RuntimeError("couldn't read the parameters: %s" % err)
         if not isinstance(answer, dict):
             return RuntimeError("couldn't read the parameters: not an object")
+        if d['kind'] == 'fusion' and answer.get('params'):
+            # params.json has the values of the last round; the build script's PARAMS may be newer.
+            try:
+                answer['file_values'] = save_values.file_values('fusion', d['code'], [p['name'] for p in answer['params']])[0]
+            except OSError:
+                pass
         return answer
 
     def status(self):
@@ -396,9 +429,16 @@ class Customizer:
         with self.cv:
             base = d.get('baseline')
             values = self.current(base)
+            if (base is not None and self.files is not None and values == base and self.state == 'idle'
+                    and self.asked == self.handled):
+                # The agent's round built the values on screen (after a Save): the saved parts again.
+                self.asked += 1
+                self.start()
+                self.cv.notify_all()
             out = {'available': 'why' not in d, 'why': d.get('why'), 'short': d.get('short'), 'none': d.get('none', False),
                    'kind': d.get('kind'), 'project': self.key,
                    'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
+                   'defaults': d.get('defaults'),
                    'values': values, 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
                    'last': self.last, 'shown': self.shown if self.files is not None else base,
@@ -435,7 +475,7 @@ class Customizer:
             raise BadValues(d['why'])
         if not isinstance(values, dict):
             raise BadValues('expected {"name": value}')
-        new = check(d['params'], values, d['baseline'])
+        new = check(d['params'], values, d['baseline'], d['defaults'])
         with self.cv:
             merged = self.current(d['baseline'])
             merged.update(new)
@@ -482,6 +522,121 @@ class Customizer:
             values = self.current(d['baseline'])
             self.note_due = None
         f = self.values_note(d, values, asked=True)
+        return f
+
+    # ---- Save (D37)
+
+    def save_rows(self, d=None, values=None):
+        """What Save would change: each value the person set that differs from the design file now,
+        as {name, label, unit, file, yours, why}; why says what stops the panel writing it (the agent
+        does those). Also busy (the agent's round runs) and unbuilt (the values aren't previewed).
+        values: the page's own values, when it holds some not sent yet (Update live off)."""
+        d = d or self.design()
+        if 'why' in d:
+            raise BadValues(d['why'])
+        if values is not None:
+            if not isinstance(values, dict):
+                raise BadValues('expected {"values": {"name": value}}')
+            values = check(d['params'], values, d['baseline'], d['defaults'])
+        names = list(d['defaults'])
+        try:
+            now, why = save_values.file_values(d['kind'], self.file_of(d), names)
+        except OSError as e:
+            raise BadValues("can't read %s: %s" % (d['design'], e))
+        s = self.status()
+        mine = {**s['values'], **(values or {})}
+        rows = []
+        for p in d['params']:
+            k = p['name']
+            if k not in mine:
+                continue
+            file = now.get(k) if now.get(k) is not None else d['defaults'][k]
+            if same(mine[k], file) and type(mine[k]) is type(file):
+                continue
+            rows.append({'name': k, 'label': p.get('label') or k, 'unit': p.get('unit') or '',
+                         'file': file, 'yours': mine[k], 'why': why.get(k)})
+        return {'rows': rows, 'design': d['design'], 'busy': self.busy(d),
+                'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
+                                any(not same(mine[k], s['values'].get(k)) for k in mine) or
+                                (s['last'] and not s['last'].get('ok')))}
+
+    def save(self, values, expect):
+        """Writes the values the person ticked into the design file. expect {name: the file's value
+        the dialog showed}: FileChanged, with the new rows, when the file moved since. Values the panel
+        can't write go to the agent in the save note. Returns the status, with "saved" and "note"."""
+        d = self.design()
+        if 'why' in d:
+            raise BadValues(d['why'])
+        if not isinstance(values, dict) or not values:
+            raise BadValues('expected {"values": {"name": value}} with at least one value')
+        if not isinstance(expect, dict):
+            raise BadValues('expected {"expect": {"name": value}}')
+        values = check(d['params'], values, d['baseline'], d['defaults'])
+        f = self.file_of(d)
+        with self.cv:
+            try:
+                skipped = save_values.write(d['kind'], f, values, {k: v for k, v in expect.items() if k in values})
+            except save_values.Changed:
+                changed = True
+            else:
+                changed = False
+                written = {k: v for k, v in values.items() if k not in skipped}
+                if written and d['kind'] == 'openscad':
+                    self.keep_built(d, written)
+                # The design's new stamp, so the Save's own change starts no render: the screen stays
+                # the preview, now of the design's own values, until the agent's round builds them.
+                self.stamp = self.key_of(d)
+                current = self.current(d['baseline'])
+                self.noted, self.note_due, self.dirty = dict(current), None, False
+                self.seq += 1
+        if changed:
+            raise FileChanged(self.save_rows()['rows'])
+        note = self.save_note(d, {k: {'from': d['defaults'].get(k), 'to': v} for k, v in written.items()},
+                              {k: {'from': d['defaults'].get(k), 'to': values[k], 'why': w} for k, w in skipped.items()})
+        out = self.status()
+        out['saved'] = sorted(written)
+        out['agent'] = sorted(skipped)
+        out['note'] = note.relative_to(self.project).as_posix() if note else None
+        return out
+
+    def keep_built(self, d, written):
+        # OpenSCAD reads its built values from view.json (scad_run writes "customize.built_with" each
+        # round): a saved name keeps the value the parts on screen were built with, until the next round.
+        f = self.project / 'view.json'
+        try:
+            view = json.loads(f.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return
+        if not isinstance(view, dict):
+            return
+        c = view.get('customize')
+        if not isinstance(c, dict):
+            c = view['customize'] = {'openscad': d['design']}
+        built = c.get('built_with')
+        if not isinstance(built, dict):
+            built = c['built_with'] = {}
+        for k in written:
+            built.setdefault(k, d['baseline'][k])
+        save_values.put(f, json.dumps(view, indent=1, ensure_ascii=False))
+
+    def save_note(self, d, saved, agent):
+        words = lambda rows: ', '.join('%s %s -> %s' % (k, json.dumps(r['from']), json.dumps(r['to'])) for k, r in rows.items())
+        note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'], 'asked': True,
+                'saved': saved, **({'not_written': agent} if agent else {}),
+                'text': ('The person saved values from the viewer\'s Customizer into %s: %s.' % (d['design'], words(saved))
+                         if saved else 'The person asked to save values from the viewer\'s Customizer into %s.' % d['design']) +
+                        (' The panel could not write these, so they are yours to change: %s.' % words(agent) if agent else ''),
+                'what_to_do': 'Run a normal round so the saved parts and pictures match the design file, and record '
+                              'the change in decisions.md with the person\'s words. ' +
+                              ('Change the values in not_written in the design yourself first (each says why the panel '
+                               'could not), then run the round.' if agent else '')}
+        note['what_to_do'] = note['what_to_do'].strip()
+        try:
+            f = write_note(self.project, note)
+        except OSError as e:
+            print('customizer note not written: %s' % e, flush=True)
+            return None
+        print('note saved: %s' % f, flush=True)
         return f
 
     # ---- the render thread
@@ -567,7 +722,7 @@ class Customizer:
         # person set it is dropped, a new one gets its built value.
         values = self.current_from(values, d['baseline'])
         try:
-            values = {**values, **check(d['params'], values, d['baseline'])}
+            values = {**values, **check(d['params'], values, d['baseline'], d['defaults'])}
         except BadValues as e:
             # A range or a list of choices changed under a value the person set.
             with self.cv:
@@ -928,7 +1083,8 @@ class Customizer:
     # ---- notes
 
     def changed(self, d, values):
-        return {k: v for k, v in values.items() if d['baseline'].get(k) != v}
+        # Changed from the design file's values (D6).
+        return {k: v for k, v in values.items() if d['defaults'].get(k) != v}
 
     def values_note(self, d, values, asked=False):
         changed = self.changed(d, values)
@@ -939,10 +1095,10 @@ class Customizer:
                 'text': ('The person asked to tell you these values. ' if asked else
                          'The person set these values in the viewer\'s Customizer and left them for %d s. '
                          % NOTE_AFTER) +
-                ('All values are back to the built ones.' if not changed else
-                 'Changed from the built ones: %s.' % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())),
-                'what_to_do': 'See the skill, Show the design in the viewer: offer once to save them as the '
-                              "design's defaults; take later notes quietly until the person speaks."}
+                ("All values are back to the design file's." if not changed else
+                 "Changed from the design file's values: %s." % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())),
+                'what_to_do': 'See the skill, Show the design in the viewer: take these notes quietly until the '
+                              'person speaks. Saving is theirs: the panel has a Save button.'}
         try:
             f = write_note(self.project, note)
         except OSError as e:

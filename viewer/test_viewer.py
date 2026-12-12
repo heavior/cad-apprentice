@@ -1259,7 +1259,7 @@ class NotesTest(Base):
 
     def picture(self, viewport=WIDE):
         self.open(viewport=viewport)
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.page.locator('#annotate').wait_for(state='visible')
         self.box = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
         self.k = self.ev('() => viewer.notes.k')
@@ -1678,33 +1678,55 @@ class NotesTest(Base):
         self.assertNear(self.marks()[-1]['from'], self.pic(a), 1.5 * self.k)
 
     def test_cancel_closes_and_esc_asks(self):
+        # The question is asked on the page (#ask), never with the browser's confirm(): a browser built
+        # into an app answers that one by itself, with Cancel.
         self.picture()
-        asked, answer = [], []
-        self.page.on('dialog', lambda d: (asked.append(d.message), d.accept() if answer else d.dismiss()))
+        native = []
+        self.page.on('dialog', lambda d: (native.append(d.message), d.dismiss()))
+        ask = lambda: self.page.locator('#ask[open] p').text_content() if self.page.locator('#ask[open]').count() else None
         self.tool('line')
         self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
         self.page.click('#annotate button.plain:text-is("Discard")')   # the button never asks
         self.assertFalse(self.page.is_visible('#annotate'))
-        self.assertEqual(asked, [])
-        self.page.click('#shot')
+        self.assertIsNone(ask())
+        self.page.click('#t-comment')
         self.page.keyboard.press('Escape')                   # nothing drawn: Esc closes at once
         self.assertFalse(self.page.is_visible('#annotate'))
-        self.assertEqual(asked, [])
-        self.page.click('#shot')
+        self.assertIsNone(ask())
+        self.page.click('#t-comment')
         self.tool('line')
         self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
         self.page.mouse.click(*self.at(0.3, 0.2))            # picked
         self.page.keyboard.press('Escape')                   # Esc first lets go of it
         self.assertIsNone(self.notes()['sel'])
-        self.page.keyboard.press('Escape')                   # then asks: No keeps the picture
-        self.page.wait_for_timeout(100)                      # the dialog event comes in after the key
-        self.assertEqual(asked, ['Drop this picture and its marks?'])
+        self.page.keyboard.press('Escape')                   # then asks
+        self.assertEqual(ask(), 'Discard your marks?')
+        self.page.keyboard.press('Escape')                   # Esc on the question keeps the picture
+        self.assertIsNone(ask())
         self.assertTrue(self.page.is_visible('#annotate'))
-        answer.append(True)
+        self.assertEqual(self.ev('() => viewer.notes.marks.length'), 1)
         self.page.keyboard.press('Escape')
-        self.assertEqual(len(asked), 2)
+        self.page.click('#ask button:text-is("Keep")')       # Keep keeps it too
+        self.assertTrue(self.page.is_visible('#annotate'))
+        self.page.keyboard.press('Escape')
+        self.page.click('#ask button:text-is("Discard")')
+        self.assertFalse(self.page.is_visible('#annotate'))
+        # The Comment tool turns it off too: at once with nothing drawn, after the same question with marks.
+        self.page.click('#t-comment')
+        self.assertEqual(self.page.get_attribute('#t-comment', 'aria-pressed'), 'true')
+        self.page.click('#t-comment')
+        self.assertFalse(self.page.is_visible('#annotate'))
+        self.assertEqual(self.page.get_attribute('#t-comment', 'aria-pressed'), 'false')
+        self.assertIsNone(ask())
+        self.page.click('#t-comment')
+        self.tool('line')
+        self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
+        self.page.click('#t-comment')
+        self.assertEqual(ask(), 'Discard your marks?')
+        self.page.click('#ask button:text-is("Discard")')
         self.assertFalse(self.page.is_visible('#annotate'))
         self.assertEqual(self.project.notes(), [])
+        self.assertEqual(native, [], 'a native browser dialog')
 
     def test_done_saves_the_note(self):
         self.open()
@@ -1715,7 +1737,7 @@ class NotesTest(Base):
         self.row(BAR).locator('.eye').click()                # hidden
         post = self.ev('() => T.screen([-14.3, -5.66, 30])')
         self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y).path', post), POST)
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.page.locator('#annotate').wait_for(state='visible')
         self.box = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
         self.k = self.ev('() => viewer.notes.k')
@@ -1856,7 +1878,7 @@ class NotesTest(Base):
         self.page.on('request', lambda r: 'scene.json' in r.url and asks.append(r.url))
         self.ev('() => viewer.view.setLook(new T.V(0, -1, 0), false)')
         q = self.state()['q']
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.page.wait_for_timeout(300)
         asks.clear()
         self.page.keyboard.press('i')                        # nothing drawn yet: the keys still turn it
@@ -1867,7 +1889,7 @@ class NotesTest(Base):
         self.page.keyboard.press('Escape')                   # nothing drawn: closes
         self.assertFalse(self.page.is_visible('#annotate'))
         self.assertEqual(self.state()['q'], turned, 'closing leaves the view where it was turned')
-        self.page.click('#shot')                             # a mark locks the view: no more reads
+        self.page.click('#t-comment')                             # a mark locks the view: no more reads
         self.page.wait_for_timeout(300)
         self.tool('line')
         self.box = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')

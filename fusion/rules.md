@@ -436,7 +436,9 @@ TEST-4–5 in [rules/testing.md](../rules/testing.md).
   normal round, which writes `params.json`; `collect` copies it to the project
   ([lib/README.md § The viewer's Customizer](lib/README.md#the-viewers-customizer)). A preview waits
   while your run holds the design, and your `run` waits up to 12 minutes for a preview. Never save,
-  edit or close the preview tab by hand.
+  edit or close the preview tab by hand. The panel's **Save** writes the person's values into the
+  `PARAMS` rows, so keep each favorite's value plain (`'150 mm'`): one set by a formula comes to you
+  to change instead.
 
 ## Gallery pictures
 

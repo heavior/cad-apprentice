@@ -32,7 +32,7 @@ const notes = new Annotate($('annotate'), $('layer'), {
 const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 // The values change while commenting too, until the first mark locks the view: then the parts
 // under the marks must stay as they are.
-const custom = new Customize($('cz'), $('cz-open'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
+const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
 window.viewer = { view, parts, cube, notes, nav, custom };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
@@ -51,7 +51,10 @@ view.canvas.addEventListener('dblclick', (e) => {
   if (h) view.fitTo([h.leaf.obj]);
 });
 $('iso').onclick = () => view.setLook(ISO);
-$('shot').onclick = openComments;
+// The Comment tool turns commenting on and off (D33): off with marks asks first, as Esc does.
+// The parts list ends above the tool bar and the scale, whatever their height.
+new ResizeObserver(() => document.documentElement.style.setProperty('--corner', `${$('corner').offsetHeight}px`)).observe($('corner'));
+$('t-comment').onclick = () => (notes.isOpen ? notes.cancel(true) : openComments());
 $('fold-all').onclick = () => {
   const open = $('parts').hidden;
   $('parts').hidden = !open;
@@ -230,6 +233,8 @@ new ResizeObserver(() => { if (notes.isOpen) setBar($('annotate').offsetHeight);
 function openComments() {
   if (notes.isOpen) return;
   document.body.classList.add('commenting');
+  $('t-comment').classList.add('on');
+  $('t-comment').setAttribute('aria-pressed', 'true');
   hideTip();
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
@@ -242,6 +247,8 @@ function openComments() {
 
 function closeComments() {
   document.body.classList.remove('commenting');
+  $('t-comment').classList.remove('on');
+  $('t-comment').setAttribute('aria-pressed', 'false');
   setBar(0);
   custom.resume();
 }
@@ -271,9 +278,9 @@ $('cubebox').addEventListener('pointerdown', (e) => {
   if (view.locked && !e.target.closest('#mouse')) notes.nudge(false, { x: e.clientX, y: e.clientY });
 }, true);
 // The same for the Customizer's values: they're grey once a mark is down, and a press on them says
-// why. Its head still folds and opens the panel.
+// why: Discard and Save in its head too. The Customize tool still opens and closes the panel.
 $('cz').addEventListener('pointerdown', (e) => {
-  if (view.locked && !e.target.closest('#cz-head') && e.target.closest('#cz-set, #cz-foot'))
+  if (view.locked && e.target.closest('#cz-set, #cz-head .exit'))
     notes.nudge(false, { x: e.clientX, y: e.clientY }, VALUES_LOCKED);
 }, true);
 

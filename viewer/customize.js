@@ -1,6 +1,9 @@
 // The Customizer panel: the design's parameters, set by hand, and a preview of the model built with
 // them (customize.py renders it; the scene then lists the preview's files in place of the saved parts).
 // A right panel 340 px wide on a wide window; a sheet over the bottom on a narrow one (under 700 px).
+// The Customize tool in the tool bar (bottom left) opens and closes it, and shows its state (D32–D34).
+// Its head: Discard and Save, as in the comments bar (D35); Save writes the design file after a
+// dialog where the person ticks the values to save (D37).
 // The values live in the server; this page keeps its own copy while the person edits.
 
 const SLIDE_WAIT = 200;      // ms a slider, a list or a switch rests before the render starts
@@ -59,9 +62,9 @@ export function wrong(p, v) {
 const readNum = (s) => (/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(s) ? Number(s) : NaN);
 
 export class Customize {
-  constructor(box, openButton, { sceneNow, toast, commenting }) {
+  constructor(box, tool, { sceneNow, toast, commenting }) {
     this.box = box;
-    this.openButton = openButton;
+    this.tool = tool;                  // the Customize button in the tool bar
     this.sceneNow = sceneNow;          // reads the scene now, not on its next 2 s look
     this.toast = toast;
     this.commenting = commenting;      // () => true once a mark locks the view: no changes then
@@ -76,6 +79,7 @@ export class Customize {
     this.unsent = false;               // values changed here and not sent yet (live off, or the comments open)
     this.offline = false;              // the server stopped answering
     this.telling = false;
+    this.saving = false;               // the Save dialog is open
     this.live = true;                  // set per project and engine when the first status comes (take())
     this.liveFor = null;
     this.sig = '';                     // the parameters the controls were built for
@@ -87,16 +91,30 @@ export class Customize {
     this.poll();
   }
 
-  // ----- the frame: head, status, fields, foot -----
+  // ----- the frame: head, status, fields -----
   build() {
     const b = this.box;
     this.chip = el('span', { className: 'chip' });
     // The chip says where the preview is; a screen reader hears it change, as it hears the words.
     this.chip.setAttribute('aria-live', 'polite');
     this.chip.setAttribute('aria-atomic', 'true');
-    this.head = el('button', { id: 'cz-head', type: 'button' },
-      el('span', { className: 'cz-name', textContent: 'Customize' }), this.chip, el('span', { className: 'cz-arrow' }));
-    this.head.onclick = () => this.setOpen(!this.open);
+    this.count = el('span', { className: 'cz-changed' });
+    // Reset: ↺ right after "2 changed", shown only while something is (D36).
+    this.resetAll = el('button', { id: 'cz-reset', type: 'button', textContent: '↺', hidden: true,
+      title: 'Every value back to the design file\'s; the panel stays open' });
+    this.resetAll.setAttribute('aria-label', 'Reset every value');
+    this.resetAll.onclick = () => this.change(this.status.defaults, SLIDE_WAIT, true);
+    // The head: the title with Discard and Save, as in the comments bar (D35); under it the status line.
+    this.title = el('h2', { className: 'cz-name', textContent: 'Customize', tabIndex: -1 });
+    this.discard = el('button', { className: 'plain', type: 'button', textContent: 'Discard',
+      title: 'Put every value back to the design file\'s and close the panel' });
+    this.discard.onclick = () => this.discardAll();
+    this.saveButton = el('button', { className: 'primary', type: 'button', textContent: 'Save',
+      title: 'Write your values into the design file: you pick which ones first' });
+    this.saveButton.onclick = () => this.openSave();
+    this.head = el('div', { id: 'cz-head' },
+      el('div', { className: 'cz-titlerow' }, this.title, el('span', { className: 'exit' }, this.discard, this.saveButton)),
+      el('div', { className: 'cz-line' }, this.chip, this.count, this.resetAll));
     this.bar = el('div', { className: 'cz-progress', hidden: true }, el('span'));
     this.say = el('div', { id: 'cz-status', role: 'status' });
     this.say.setAttribute('aria-live', 'polite');
@@ -105,26 +123,21 @@ export class Customize {
     this.liveBox = el('input', { type: 'checkbox', className: 'cz-switch', id: 'cz-live', checked: this.live });
     this.liveBox.setAttribute('role', 'switch');
     this.liveBox.onchange = () => this.setLive(this.liveBox.checked);
-    this.liveRow = el('label', { className: 'cz-liverow', htmlFor: 'cz-live',
-      title: 'On: the model updates a moment after each change. Off: it updates when you press Update.' },
-    this.liveBox, el('span', { textContent: 'Update live' }));
-    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.design);
+    // The live row: the switch, then Update (only while live is off).
     this.update = el('button', { type: 'button', textContent: 'Update', title: 'Render the model with these values (Enter in a box does it too)' });
     this.update.onclick = () => this.send();
-    this.resetAll = el('button', { className: 'plain', type: 'button', textContent: 'Reset all',
-      title: 'Every value back to the one the model was built with' });
-    this.resetAll.onclick = () => this.change(this.status.baseline, SLIDE_WAIT, true);
-    this.tell = el('button', { className: 'plain', type: 'button', textContent: 'Tell my agent',
-      title: 'Send these values to your agent now, as a note' });
-    this.tell.onclick = () => this.tellAgent();
-    this.foot = el('div', { id: 'cz-foot' }, this.update, this.resetAll, this.tell);
+    this.liveRow = el('div', { className: 'cz-liverow' },
+      el('label', { htmlFor: 'cz-live', title: 'On: the model updates a moment after each change. Off: it updates when you press Update.' },
+        this.liveBox, el('span', { textContent: 'Update live' })),
+      el('span', { className: 'grow' }), this.update);
+    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.design);
     this.body = el('div', { id: 'cz-body' }, this.say, this.set);
     this.grip = this.makeGrip();
-    b.append(this.grip, this.head, this.bar, this.body, this.foot);
-    this.openButton.onclick = () => this.setOpen(true);
+    b.append(this.grip, this.head, this.bar, this.body);
+    this.tool.onclick = () => this.setOpen(!this.open);
     addEventListener('keydown', (e) => {
-      // Escape stops a render, unless it's closing something else (the comments, a list).
-      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && ['rendering', 'busy'].includes(this.status?.state)
+      // Escape stops a render, unless it's closing something else (the comments, a list, the dialog).
+      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && !this.saving && ['rendering', 'busy'].includes(this.status?.state)
           && !e.target.closest('select')) this.cancel();
     });
   }
@@ -146,13 +159,26 @@ export class Customize {
   // The browser-store key for one of the person's choices in this project.
   mine(name) { return `cz:${this.status?.project ?? ''}:${name}`; }
 
+  // The Customize tool turns the panel on and off (D33). Off only hides it: the values stay in the model.
   setOpen(open) {
+    const inside = this.box.contains(document.activeElement);
     this.open = open;
     localStorage.setItem('cz-open', open ? '' : 'no');
     this.layout();
-    if (open && WIDE.matches) this.head.focus();
-    // Closed from its head: the panel is gone, so the focus goes to the button that opens it again.
-    else if (!open && WIDE.matches && (this.box.contains(document.activeElement) || document.activeElement === document.body)) this.openButton.focus();
+    if (open && WIDE.matches) this.title.focus();
+    // Closed: the panel is gone, so the focus goes to the tool that opens it again.
+    else if (!open && (inside || document.activeElement === document.body)) this.tool.focus();
+  }
+
+  // Discard: every value back to the design file's, rendered at once (live or not: the panel closes,
+  // so no Update could send them), then the panel closes (D35).
+  discardAll() {
+    const d = this.status?.defaults;
+    if (d && !sameVals(this.vals, d)) {
+      this.change(d, 0, true);
+      if (!this.live) this.send();
+    }
+    this.setOpen(false);
   }
 
   // ----- the size: the person drags the panel's left edge (wide window) or the sheet's top (phone) -----
@@ -222,14 +248,14 @@ export class Customize {
     this.grip.setAttribute('aria-valuenow', Math.round(wide ? this.box.offsetWidth : this.box.offsetHeight));
     this.grip.title = wide ? 'Drag to make the panel wider or narrower. Double-click: the usual width.'
       : 'Drag to make the sheet taller or shorter. Double-click: the usual height.';
-    this.box.hidden = !shown || (wide && !this.open);
-    this.openButton.hidden = !shown || !wide || this.open;
-    this.box.classList.toggle('folded', !this.open);
-    this.head.setAttribute('aria-expanded', String(this.open));
-    this.head.title = this.open ? 'Hide the Customizer' : 'Show the Customizer';
+    this.box.hidden = !shown || !this.open;
+    this.tool.hidden = !shown;
+    this.tool.classList.toggle('on', shown && this.open);
+    this.tool.setAttribute('aria-pressed', String(shown && this.open));
+    this.tool.setAttribute('aria-expanded', String(shown && this.open));
     const root = document.documentElement.style;
     root.setProperty('--cz-side', shown && wide && this.open ? `${this.box.offsetWidth}px` : '0px');
-    root.setProperty('--cz-sheet', shown && !wide ? `${this.box.offsetHeight}px` : '0px');
+    root.setProperty('--cz-sheet', shown && !wide && this.open ? `${this.box.offsetHeight}px` : '0px');
   }
 
   // ----- the server -----
@@ -293,7 +319,9 @@ export class Customize {
       this.live = kept ? kept === 'on' : s.kind !== 'fusion';
     }
     if (old && s.seq !== old.seq) { this.sceneNow(); this.error = ''; }
-    const sig = JSON.stringify([s.params, s.baseline, s.why]);
+    // The design file changed under the open Save dialog: it shows the file's values again (D37).
+    if (this.saving && old && !same(s.defaults, old.defaults)) this.checkSave('The design file changed: these are its values now.');
+    const sig = JSON.stringify([s.params, s.baseline, s.defaults, s.why]);
     if (sig !== this.sig) {
       // New parameters (the design changed): the controls again, with the server's values.
       this.sig = sig;
@@ -318,7 +346,7 @@ export class Customize {
   async post(path, body) {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(answer.error ?? `the server said ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(answer.error ?? `the server said ${r.status}`), { status: r.status, answer });
     return answer;
   }
 
@@ -372,7 +400,7 @@ export class Customize {
 
   async tellAgent() {
     this.telling = true;
-    this.tell.disabled = true;
+    this.show();
     try {
       const a = await this.post('customize/tell', {});
       this.toast(`Sent to your agent: ${a.saved}.`);
@@ -381,13 +409,124 @@ export class Customize {
     } finally { this.telling = false; this.show(); }
   }
 
+  // ----- Save (D37) -----
+  // A dialog lists each value that differs from the design file: the file's value, then yours, each
+  // ticked. The person picks which to write and presses Save N values. Nothing is refused: a build
+  // under way or values not previewed yet are said, and the person decides.
+  openSave() {
+    if (this.saving) return;
+    const g = this.dlg ??= this.makeSave();
+    this.saving = true;
+    g.file.textContent = '';
+    g.warn.replaceChildren();
+    g.list.replaceChildren(el('p', { className: 'cz-soft', textContent: 'Reading the design file…' }));
+    g.go.disabled = true;
+    g.go.textContent = 'Save';
+    g.d.showModal();
+    this.checkSave();
+  }
+
+  makeSave() {
+    const d = el('dialog', { id: 'cz-save' });
+    d.setAttribute('aria-labelledby', 'cz-save-title');
+    const g = { d, file: el('p', { className: 'cz-soft' }), warn: el('div', { className: 'cz-save-warn' }),
+      list: el('div', { className: 'cz-save-list' }),
+      go: el('button', { type: 'button', className: 'primary', textContent: 'Save' }) };
+    const cancel = el('button', { type: 'button', className: 'plain', textContent: 'Cancel' });
+    cancel.onclick = () => this.closeSave();
+    g.go.onclick = () => this.doSave();
+    d.oncancel = (e) => { e.preventDefault(); this.closeSave(); };    // Esc
+    d.append(el('h2', { id: 'cz-save-title', textContent: 'Save to the design file' }), g.file, g.warn, g.list,
+      el('div', { className: 'cz-save-foot' }, cancel, g.go));
+    document.body.append(d);
+    return g;
+  }
+
+  closeSave() {
+    this.saving = false;
+    if (this.dlg?.d.open) this.dlg.d.close();
+    this.show();
+  }
+
+  // Asks the server what Save would write: the panel's values (sent or not) against the file now.
+  async checkSave(news = '') {
+    const g = this.dlg;
+    try {
+      const a = await this.post('customize/save', { check: true, values: this.vals });
+      if (this.saving) this.fillSave(a, news);
+    } catch (e) {
+      if (!this.saving) return;
+      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Can't read the design file: ${e.message}` }));
+      g.list.replaceChildren();
+      g.go.disabled = true;
+    }
+  }
+
+  fillSave(a, news) {
+    const g = this.dlg;
+    g.rows = a.rows;
+    g.file.replaceChildren('Tick the values to write into ', el('strong', { textContent: a.design }), '.');
+    const warn = [news,
+      a.busy ? 'Your agent is running a build now: saving changes the file under it.' : '',
+      a.unbuilt ? 'The model on screen isn\'t built with all of these values yet.' : ''].filter(Boolean);
+    g.warn.replaceChildren(...warn.map((w) => el('p', { textContent: w })));
+    const count = () => {
+      const n = g.list.querySelectorAll('input:checked').length;
+      g.go.textContent = `Save ${n} value${n === 1 ? '' : 's'}`;
+      g.go.disabled = !n;
+    };
+    if (!a.rows.length) {
+      g.list.replaceChildren(el('p', { className: 'cz-soft', textContent: 'Every value is already the design file\'s.' }));
+    } else {
+      g.list.replaceChildren(...a.rows.map((r) => {
+        const box = el('input', { type: 'checkbox', checked: true });
+        box.dataset.name = r.name;
+        box.onchange = count;
+        const unit = r.unit ? ` ${r.unit}` : '';
+        return el('label', { className: 'cz-save-row' }, box,
+          el('span', { className: 'cz-save-name', textContent: r.label, title: r.name }),
+          el('span', { className: 'cz-save-vals' }, el('s', { textContent: this.text(r.file) }), ' → ',
+            el('strong', { textContent: this.text(r.yours) }), unit),
+          r.why ? el('span', { className: 'cz-save-why', textContent: `The panel can't write this one (${r.why}): it goes to your agent.` }) : null);
+      }));
+    }
+    count();
+  }
+
+  async doSave() {
+    const g = this.dlg;
+    const pick = new Set([...g.list.querySelectorAll('input:checked')].map((b) => b.dataset.name));
+    const rows = g.rows.filter((r) => pick.has(r.name));
+    if (!rows.length) return;
+    g.go.disabled = true;
+    g.go.textContent = 'Saving…';
+    this.posts++;
+    try {
+      const a = await this.post('customize/save', {
+        values: Object.fromEntries(rows.map((r) => [r.name, r.yours])),
+        expect: Object.fromEntries(rows.map((r) => [r.name, r.file])) });
+      this.closeSave();
+      this.take(a);
+      const n = a.saved.length, k = a.agent.length;
+      this.toast([n ? `Saved ${n} value${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. Your agent rebuilds the parts next.` : '',
+        k ? `${k} value${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
+      this.setOpen(false);
+    } catch (e) {
+      if (!this.saving) return;
+      if (e.status === 409) { this.checkSave('The design file changed since you opened this: these are its values now.'); return; }
+      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Not saved: ${e.message}` }));
+      g.go.disabled = false;
+      g.go.textContent = `Save ${rows.length} value${rows.length === 1 ? '' : 's'}`;
+    }
+  }
+
   // ----- the controls -----
   fill() {
     const s = this.status;
     this.rows.clear();
     this.fields.replaceChildren();
     this.design.textContent = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}` : '';
-    this.design.title = s.design ? 'The design these values go into. The file itself never changes.' : '';
+    this.design.title = s.design ? 'The design these values go into. Only Save writes them into it.' : '';
     const params = s.params ?? [];
     // One long list: each tab of the design is a block that folds, in file order, then More. A block
     // is open unless its name says optional; the person's own fold or unfold is kept for the next visit.
@@ -417,10 +556,9 @@ export class Customize {
       this.groups.get(groupOf(p)).body.append(row.row);
     }
     this.set.hidden = !params.length;
-    this.foot.hidden = !params.length;
   }
 
-  // A block's head says how many of its values differ from the built ones, so a folded change shows.
+  // A block's head says how many of its values differ from the design file's, so a folded change shows.
   counts() {
     for (const { body, count } of this.groups?.values() ?? []) {
       const n = body.querySelectorAll('.cz-row.changed').length;
@@ -432,21 +570,22 @@ export class Customize {
     const id = `czp-${p.name}`;      // czp-: never one of the panel's own ids (cz-head, cz-set…)
     const label = el('label', { htmlFor: id, textContent: p.label || p.name, title: `${p.name}${p.help ? ` — ${p.help}` : ''}` });
     const reset = el('button', { type: 'button', className: 'cz-reset1', textContent: '↺' });
-    reset.setAttribute('aria-label', `${p.label} back to the built value`);
+    reset.setAttribute('aria-label', `${p.label} back to the design file's value`);
     const err = el('div', { className: 'cz-err', id: `${id}-err`, hidden: true });
     const help = p.help && p.help !== p.label ? el('div', { className: 'cz-help', id: `${id}-help`, textContent: p.help }) : null;
     // A value the person can't set here: a row OpenSCAD leaves out (kind "problem"), or one with no
     // value of its own (a formula in Fusion). It shows, with why, and is never sent.
-    const fixed = p.kind === 'problem' || (p.value == null && this.status.baseline?.[p.name] == null);
-    // The built value outside what the design allows: the design's own, so it doesn't stop a render;
-    // the row says so.
-    const baseWhy = !fixed && this.status.baseline && p.name in this.status.baseline ? wrong(p, this.status.baseline[p.name]) : '';
+    const defs = this.status.defaults ?? this.status.baseline;
+    const fixed = p.kind === 'problem' || (p.value == null && defs?.[p.name] == null);
+    // The design file's value outside what the design allows: the design's own, so it doesn't stop a
+    // render; the row says so.
+    const baseWhy = !fixed && defs && p.name in defs ? wrong(p, defs[p.name]) : '';
     const why = [p.problem || (fixed && p.kind !== 'problem' ? 'Set by the design (a formula): can\'t be changed here.' : ''),
-      baseWhy ? `The built value ${this.text(this.status.baseline[p.name])} isn't ${baseWhy}: your agent may fix the design.` : '']
+      baseWhy ? `The design file's value ${this.text(defs[p.name])} isn't ${baseWhy}: your agent may fix the design.` : '']
       .filter(Boolean).join(' ');
     const problem = why ? el('div', { className: 'cz-problem', id: `${id}-problem`, textContent: why }) : null;
     const ctl = el('div', { className: 'cz-ctl' });
-    const dot = el('span', { className: 'cz-dot', title: 'Changed: not the value the model was built with' });
+    const dot = el('span', { className: 'cz-dot', title: 'Changed: not the design file\'s value' });
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', 'changed');
     const top = el('div', { className: 'cz-top' }, label, dot, reset);
@@ -459,9 +598,9 @@ export class Customize {
       row.classList.toggle('wrong', !!why);
       for (const i of ctl.querySelectorAll('input:not([type=range])')) i.setAttribute('aria-invalid', String(!!why));
     };
-    const base = () => this.status.baseline[p.name];
+    const base = () => (this.status.defaults ?? this.status.baseline)[p.name];
     r.changed = () => { row.classList.toggle('changed', !!this.vals && !same(this.vals[p.name], base())); this.counts(); };
-    reset.title = `Back to ${this.text(base())}, the value the model was built with`;
+    reset.title = `Back to ${this.text(base())}, the design file's value`;
     reset.onclick = () => { r.mark(''); r.set(base()); this.change({ [p.name]: base() }, 0); };
     // Each kind: its inputs, set(v) to show a value, and the events that send one.
     const word = (w) => p.options?.find((o) => String(o.value).toLowerCase() === w);
@@ -591,16 +730,22 @@ export class Customize {
     return typeof v === 'string' ? `"${v}"` : String(v);
   }
 
-  // ----- the status: the chip in the head, the bar, the words under it -----
+  // ----- the status: the chip on the status line, the bar, the words under it, the tool's state -----
   show() {
     const s = this.status;
     if (!s) return;
     const commenting = this.commenting();
     this.set.disabled = commenting;
-    const changed = this.vals && s.baseline ? Object.keys(s.baseline).filter((k) => !same(this.vals[k], s.baseline[k])) : [];
+    const defs = s.defaults ?? s.baseline;
+    const changed = this.vals && defs ? Object.keys(defs).filter((k) => !same(this.vals[k], defs[k])) : [];
     for (const r of this.rows.values()) r.changed();
-    this.resetAll.disabled = commenting || !changed.length;
-    this.tell.disabled = commenting || this.telling;
+    this.count.textContent = changed.length ? `${changed.length} changed` : '';
+    this.resetAll.hidden = !changed.length;
+    this.resetAll.disabled = commenting;
+    this.discard.disabled = commenting;
+    this.saveButton.disabled = commenting || !changed.length || this.bad.size > 0 || this.offline || !s.available;
+    this.saveButton.title = changed.length ? 'Write your values into the design file: you pick which ones first'
+      : 'Nothing to save: every value is the design file\'s';
     this.liveBox.checked = this.live;
     this.update.hidden = this.live;
     this.update.disabled = commenting || !s.available || this.bad.size > 0;
@@ -663,15 +808,24 @@ export class Customize {
       chip = 'Built values'; tone = '';
     }
     if (commenting) words = ['Save or discard your marks to change values.'];
-    const urge = this.unsent && !this.bad.size;
+    // One blue button at a time (D35): Update while values wait for it, else Save.
+    const urge = this.unsent && !this.bad.size && !this.live;
     this.update.classList.toggle('primary', urge);
     this.update.classList.toggle('plain', !urge);
+    this.saveButton.classList.toggle('primary', !urge);
+    this.saveButton.classList.toggle('plain', urge);
     if (this.error || this.readError) { err = this.error || `The panel can't read the Customizer's state: ${this.readError}`; short = ''; agent = false; }
-    for (const c of [this.chip, this.openButton.querySelector('.chip')]) {
-      c.textContent = chip;
-      c.className = `chip ${tone}`;
-      c.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
-    }
+    this.chip.textContent = chip;
+    this.chip.className = `chip ${tone}`;
+    this.chip.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
+    // The tool shows the state with the panel closed too (D34): a dot while values differ from the
+    // design file's, a spinner while a preview builds, a red dot on a problem.
+    const working = rendering || s.state === 'busy' || (!!s.queued && !this.unsent) || this.sending > 0;
+    const broken = !working && (tone === 'bad' || !s.available || !!this.error || this.offline);
+    const state = broken ? 'error' : working ? 'working' : changed.length ? 'changed' : '';
+    this.tool.dataset.state = state;
+    this.tool.title = `${this.open ? 'Hide' : 'Show'} the Customizer: set the design's values and see the model change`
+      + (state === 'error' ? `. ${chip}.` : state === 'working' ? `. ${chip}` : changed.length ? `. ${changed.length} changed.` : '');
     this.bar.hidden = !(rendering || s.state === 'busy');
     this.bar.classList.toggle('waiting', s.state === 'busy');
     const kids = [];

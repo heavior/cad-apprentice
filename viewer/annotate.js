@@ -274,7 +274,7 @@ export class Annotate {
     }, { passive: false });
     // The keys work wherever the focus is, a part's eye button included, but never while typing.
     window.addEventListener('keydown', (e) => {
-      if (!this.isOpen) return;
+      if (!this.isOpen || document.getElementById('ask')?.open) return;    // the dialog answers its own keys
       this.lastPress = null;        // a press after a key is a new start, never the second of a double-click
       if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
       const cmd = e.metaKey || e.ctrlKey;
@@ -388,12 +388,28 @@ export class Annotate {
     this.onLock(locked);
   }
 
-  // The Discard button leaves at once. Esc asks first when there are marks: it also drops a pick, so a
-  // second press too many would lose the work.
+  // The Discard button leaves at once. Esc and the Comment tool ask first when there are marks (Esc also drops a pick, so a
+  // second press too many would lose the work).
   cancel(ask = false) {
     if (this.textInput) return this.commitText(true);
-    if (ask && (this.marks.length || this.crop) && !confirm('Drop this picture and its marks?')) return;
+    if (ask && (this.marks.length || this.crop)) return this.askDiscard();
     this.close();
+  }
+
+  // Asked on the page, never with the browser's confirm(): a browser built into an app answers that
+  // one by itself, with Cancel. Keep has the focus, so Enter or Esc keeps the marks.
+  askDiscard() {
+    let d = document.getElementById('ask');
+    if (!d) {
+      d = el('dialog', { id: 'ask' });
+      const keep = el('button', { type: 'button', className: 'primary', textContent: 'Keep' });
+      const drop = el('button', { type: 'button', className: 'plain', textContent: 'Discard' });
+      keep.onclick = () => d.close();
+      drop.onclick = () => { d.close(); this.close(); };
+      d.append(el('p', { textContent: 'Discard your marks?' }), el('div', { className: 'ask-foot' }, drop, keep));
+      document.body.append(d);
+    }
+    if (!d.open) { d.showModal(); d.querySelector('.primary').focus(); }
   }
 
   // ----- the picture on screen -----

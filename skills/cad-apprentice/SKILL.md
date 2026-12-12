@@ -155,10 +155,13 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.
-  - The first one in a stretch: say in one line what they changed, and offer once to save these as
-    the design's defaults. Save them only on their yes: change the values in the script (OpenSCAD:
-    the variables; Fusion: `PARAMS`), run a round, and put the decision in `decisions.md`. Take later
-    customizer notes quietly, without asking again, until the person speaks.
+  - The first one in a stretch: say in one line what they changed. Saving is theirs: the panel's
+    **Save** writes the values into the design file. Take later customizer notes quietly, without
+    asking again, until the person speaks.
+  - A note with `saved`: the person pressed Save and the panel wrote those values into the design
+    file. Change the values in `not_written` yourself first (each says why the panel couldn't), then
+    run a normal round so the parts and pictures match the file, and put the change in
+    `decisions.md` with their words. Don't change the saved values back.
   - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
   - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
     the design lacks) and tell the person what you found. Change nothing unasked.

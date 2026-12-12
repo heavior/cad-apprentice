@@ -40,7 +40,7 @@ KINDS = DRAWN + ['text']
 HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 NS = '{http://www.w3.org/2000/svg}'
 LOCKED = 'Save or discard your marks to move the view'
-ASK = 'Drop this picture and its marks?'
+ASK = 'Discard your marks?'
 A, B = (400, 150), (520, 250)          # the standard mark: from A to B, middle at (460, 200)
 MID = (460, 200)
 CROP = {'x': 400, 'y': 150, 'w': 160, 'h': 140}
@@ -103,7 +103,7 @@ class Note(Base):
         super().setUpClass()
         cls.ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
         cls.pg = None
-        cls.errs, cls.asked, cls.answer = [], [], [False]
+        cls.errs, cls.native = [], []
 
     @classmethod
     def tearDownClass(cls):
@@ -115,13 +115,13 @@ class Note(Base):
         self.project = self.shared
         self.errors = self.errs
         self.errs.clear()
-        self.asked.clear()
-        self.answer[0] = False
+        self.native.clear()
         if self.pg is None:
             Base.open(self)
             cls = type(self)
             cls.pg = self.page
-            self.page.on('dialog', lambda d: (cls.asked.append(d.message), d.accept() if cls.answer[0] else d.dismiss()))
+            # The browser's own confirm() never shows: a browser built into an app answers it with Cancel.
+            self.page.on('dialog', lambda d: (cls.native.append(d.message), d.dismiss()))
         self.page = self.pg
         self.reset()
         if self.auto:
@@ -135,11 +135,17 @@ class Note(Base):
         except Exception:
             pass
         self.assertEqual(self.errors, [], 'errors in the page')
+        self.assertEqual(self.native, [], 'no confirm(), alert() or prompt() of the browser')
 
     # ----- getting a note -----
+    def question(self):
+        """The question the page asks on itself, or None."""
+        return self.ev("() => { const d = document.getElementById('ask'); return d?.open ? d.querySelector('p').textContent : null; }")
+
     def reset(self, look=(1, -1, 1), viewport=WIDE):
         """Closes any note, shows every part, turns the view to look, sizes the window."""
         self.ev('''(look) => { const n = viewer.notes;
+          document.getElementById('ask')?.close();
           if (n.isOpen) { n.saveButton.disabled = false; n.close(); }
           const off = [...viewer.parts.leaves.values()].filter((l) => l.state !== 'shown');
           if (off.length) viewer.parts.set(off, 'shown');
@@ -152,7 +158,7 @@ class Note(Base):
             self.page.wait_for_timeout(100)
 
     def fresh(self):
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.page.locator('#annotate').wait_for(state='visible')
         self.left, self.top, self.W, self.H, self.k = self.ev('''() => { const n = viewer.notes;
           n.setTool('pen'); n.prevTool = 'pen'; n.setColor('#e03131'); n.setWidth(4); n.lastPress = null;
@@ -636,7 +642,7 @@ class UndoTest(Note):
         self.undo(5)
         self.assertEqual((self.marks(), self.n('history')), ([], []))
         self.assertTrue(self.n('isOpen'))
-        self.assertEqual(self.asked, [])
+        self.assertIsNone(self.question())
         self.assertFalse(self.ev('() => viewer.view.locked'))
         self.stroke((400, 150), (520, 150))
         self.assertEqual(len(self.marks()), 1, 'drawing still works')
@@ -1065,15 +1071,20 @@ class LockTest(Note):
         self.lock()
         self.page.click('#annotate button.plain:text-is("Discard")')
         self.assertFalse(self.n('isOpen'))
-        self.assertEqual(self.asked, [])
+        self.assertIsNone(self.question())
         self.assertEqual(len(self.project.notes()), before, 'nothing saved')
 
     def test_esc_with_only_a_crop_asks_and_no_keeps_it(self):
         self.tool('crop')
         self.stroke((400, 150), (560, 290))
         self.key('Escape')
-        self.page.wait_for_timeout(100)
-        self.assertEqual(self.asked, [ASK])
+        self.assertEqual(self.question(), ASK)
+        self.key('Escape')
+        self.assertIsNone(self.question(), 'Esc on the question keeps the marks')
+        self.assertTrue(self.n('isOpen'))
+        self.assertEqual(self.n('crop'), CROP)
+        self.key('Escape')
+        self.page.click('#ask button:text-is("Keep")')
         self.assertTrue(self.n('isOpen'))
         self.assertEqual(self.n('crop'), CROP)
 
@@ -1084,7 +1095,7 @@ class LockTest(Note):
         self.assertEqual(self.marks(), [])
         self.key('Escape')
         self.assertFalse(self.n('isOpen'))
-        self.assertEqual(self.asked, [], 'nothing to lose: no question')
+        self.assertIsNone(self.question(), 'nothing to lose: no question')
 
     def test_esc_with_a_pick_only_drops_the_pick(self):
         self.draw('box')
@@ -1092,7 +1103,7 @@ class LockTest(Note):
         self.click(MID)
         self.key('Escape')
         self.page.wait_for_timeout(100)
-        self.assertEqual((self.n('sel'), self.asked, self.n('isOpen')), (None, [], True))
+        self.assertEqual((self.n('sel'), self.question(), self.n('isOpen')), (None, None, True))
 
     def test_discard_while_typing_saves_nothing(self):
         before = len(self.project.notes())
@@ -1106,7 +1117,7 @@ class LockTest(Note):
         self.tool('crop')
         self.stroke((300, 100), (700, 450))
         self.page.click('#annotate button.plain:text-is("Discard")')
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.assertEqual([self.marks(), self.n('crop'), self.n('history'), self.n('zoom'), self.n('sel')], [[], None, [], 1, None])
         self.assertEqual(self.live('*'), [])
         self.assertTrue(self.done().is_enabled())
@@ -1120,10 +1131,10 @@ def leave_case(how):
         elif how == 'save':
             self.save()
         else:
-            self.answer[0] = True
             self.key('Escape')
+            self.assertEqual(self.question(), ASK)
+            self.page.click('#ask button:text-is("Discard")')
             self.until('() => !viewer.notes.isOpen')
-            self.assertEqual(self.asked, [ASK])
         self.assertFalse(self.n('isOpen'))
         self.assertEqual(self.ev('() => [viewer.view.locked, document.getElementById("cubebox").classList.contains("locked")]'), [False, False])
         half = self.camera()['half']

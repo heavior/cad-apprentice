@@ -1421,6 +1421,19 @@ class HttpCustomizeTest(HttpBase):
         self.c.tell.return_value = None
         self.assertEqual(self.post('/customize/tell', {})[0], 500)
 
+    def test_save(self):
+        self.c.save_rows.return_value = {'rows': [], 'design': 'd.scad', 'busy': '', 'unbuilt': False}
+        self.assertEqual(self.answer(self.post('/customize/save', {'check': True, 'values': {'width': 50}}))[0], 200)
+        self.c.save_rows.assert_called_once_with(values={'width': 50})
+        self.c.save.return_value = {'saved': ['width'], 'agent': [], 'note': 'notes/a.json'}
+        self.assertEqual(self.answer(self.post('/customize/save', {'values': {'width': 50}, 'expect': {'width': 40}})),
+                         (200, {'saved': ['width'], 'agent': [], 'note': 'notes/a.json'}))
+        self.c.save.assert_called_once_with({'width': 50}, {'width': 40})
+        # The file moved since the dialog read it: 409 with its values now, nothing written.
+        self.c.save.side_effect = serve.customize.FileChanged([{'name': 'width', 'file': 45}])
+        code, body = self.answer(self.post('/customize/save', {'values': {'width': 50}, 'expect': {'width': 40}}))
+        self.assertEqual((code, body['rows']), (409, [{'name': 'width', 'file': 45}]))
+
     def test_scene_swaps_in_the_preview(self):
         self.assertEqual(self.get('/scene.json')[0], 200)
         self.assertEqual(self.c.swap.call_count, 1)
@@ -1559,5 +1572,19 @@ for _name, _case in SERVED_PATHS.items():
     setattr(HttpServedPathsTest, 'test_served_' + _name, _served_test(*_case))
 
 
+class NoBrowserDialogsTest(unittest.TestCase):
+    """The page never uses the browser's confirm(), alert() or prompt(): a browser built into an app
+    answers them by itself, with Cancel, and the person never sees the question."""
+
+    def test_no_native_dialogs(self):
+        here = Path(__file__).parent
+        for f in sorted(here.glob('*.js')) + [here / 'index.html']:
+            for n, line in enumerate(f.read_text(encoding='utf-8').splitlines(), 1):
+                line = line.split('//')[0]          # a comment may name them
+                self.assertNotRegex(line, r'(?<![\w.])(confirm|alert|prompt)\s*\(|window\.(confirm|alert|prompt)\b',
+                                    '%s:%d' % (f.name, n))
+
+
 if __name__ == '__main__':
     unittest.main()
+

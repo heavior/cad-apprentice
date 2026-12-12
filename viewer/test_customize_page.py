@@ -250,34 +250,32 @@ class Panel(unittest.TestCase):
                     self.assertLessEqual(box["height"], min(vh * 0.58, vh - 300) + 1)
                     self.assertGreaterEqual(stage["height"], 299, "the model has room")
                     self.assertAlmostEqual(stage['y'] + stage['height'], box['y'], delta=1, msg='the model is not under the sheet')
-                    # Fold it: only the head stays, and the model gets the room back.
-                    pg.click('#cz-head')
-                    pg.wait_for_function('() => document.getElementById("cz").classList.contains("folded")')
-                    folded = pg.locator('#cz').bounding_box()
-                    self.assertLess(folded['height'], 60)
-                    self.assertFalse(pg.is_visible('#cz-body'))
-                    pg.wait_for_function('() => getComputedStyle(document.getElementById("stage")).bottom === document.getElementById("cz").offsetHeight + "px"')
-                    self.assertTrue(self.chip().startswith('Built values'), 'the chip shows while folded')
-                    pg.click('#cz-head')
-                    pg.wait_for_selector('#cz-body', state='visible')
                 else:
                     self.assertTrue(self.ev('() => document.body.classList.contains("cz-wide")'))
                     self.assertEqual(box['width'], 340)
                     self.assertAlmostEqual(box['x'] + box['width'], vw, delta=1)
                     self.assertAlmostEqual(stage['width'], vw - 340, delta=1, msg='the model is not under the panel')
-                    # Hide it: a "Customize" button with the chip takes its place, and the model gets the room.
-                    pg.click('#cz-head')
-                    pg.wait_for_selector('#cz-open', state='visible')
-                    self.assertFalse(pg.is_visible('#cz'))
-                    self.assertIn('Built values', pg.inner_text('#cz-open'))
-                    pg.wait_for_function('(w) => document.getElementById("stage").getBoundingClientRect().width === w', arg=vw)
-                    # It stays hidden across a reload, since the person hid it.
-                    pg.reload()
-                    pg.wait_for_function(LOADED, timeout=30000)
-                    pg.wait_for_selector('#cz-open', state='visible')
-                    self.assertFalse(pg.is_visible('#cz'))
-                    pg.click('#cz-open')
-                    pg.wait_for_selector('#cz', state='visible')
+                # The tool bar: bottom left over the scale, in the model's room (D32); no Section until it's built.
+                tools, scale = pg.locator('#tools').bounding_box(), pg.locator('#scale').bounding_box()
+                self.assertLessEqual(tools['y'] + tools['height'], scale['y'] + 1)
+                self.assertLessEqual(tools['y'] + tools['height'], stage['y'] + stage['height'])
+                self.assertLess(tools['x'], 40)
+                self.assertEqual(pg.locator('#t-section').count(), 0)
+                self.assertEqual((pg.get_attribute('#t-custom', 'aria-pressed'), pg.get_attribute('#t-custom', 'class')),
+                                 ('true', 'tb on'))
+                # The Customize tool closes it, the whole of it (no folded sheet, D19): the model gets the room.
+                pg.click('#t-custom')
+                pg.wait_for_selector('#cz', state='hidden')
+                self.assertEqual(pg.get_attribute('#t-custom', 'aria-pressed'), 'false')
+                pg.wait_for_function('([w, h]) => { const r = document.getElementById("stage").getBoundingClientRect(); return r.width === w && r.height === h; }',
+                                     arg=[vw, vh])
+                # It stays closed across a reload, since the person closed it.
+                pg.reload()
+                pg.wait_for_function(LOADED, timeout=30000)
+                pg.wait_for_selector('#t-custom', state='visible')
+                self.assertFalse(pg.is_visible('#cz'))
+                pg.click('#t-custom')
+                pg.wait_for_selector('#cz', state='visible')
                 # Every control is big enough to hit with a finger on the phone.
                 if self.narrow:
                     small = self.ev('''() => [...document.querySelectorAll('#cz input:not([type=range]), #cz select, #cz button')]
@@ -390,7 +388,7 @@ class Panel(unittest.TestCase):
                 self.assertTrue(pg.is_visible('#title .preview-tag'))
                 self.assertIn('changed', self.row('width').get_attribute('class'))
                 self.assertTrue(self.row('width').locator('.cz-reset1').is_visible())
-                self.assertFalse(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                self.assertTrue(pg.is_visible('.cz-line #cz-reset'), 'Reset sits after "1 changed"')
                 # The slider moved with the box.
                 self.assertEqual(self.row('width').locator('input[type=range]').input_value(), '60')
                 # ↺ puts it back, and the saved parts come back with no render.
@@ -399,7 +397,7 @@ class Panel(unittest.TestCase):
                 self.chip_is('Built values')
                 self.wait_body(40)
                 self.assertFalse(pg.is_visible('#title .preview-tag'))
-                self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                self.assertFalse(pg.is_visible('#cz-reset'), 'nothing changed: no Reset')
                 self.project.idle()
                 self.assertEqual(self.project.c.status()['last'], None)
                 self.assertEqual(len(self.project.renders()), renders, 'going back rendered again')
@@ -490,7 +488,7 @@ class Panel(unittest.TestCase):
                 shown = self.project.c.status()['shown']
                 self.assertEqual((shown['shape'], shown['holes'], shown['label']), ('square', 'yes', 'hey'))
                 self.assertEqual(pg.locator('.cz-row.changed').count(), 3, 'a dot on each changed value')
-                pg.click('#cz-foot button:text-is("Reset all")')
+                pg.click('#cz-reset')
                 self.chip_is('Built values')
                 self.assertEqual(pg.input_value('#czp-label'), 'hi')
                 self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'Off')
@@ -500,19 +498,19 @@ class Panel(unittest.TestCase):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                self.assertTrue(pg.is_hidden('#cz-foot button:text-is("Update")'))
-                pg.click('label.cz-liverow')
+                self.assertTrue(pg.is_hidden('.cz-liverow button:text-is("Update")'))
+                pg.click('.cz-liverow label')
                 self.assertFalse(pg.is_checked('#cz-live'))
-                self.assertTrue(pg.is_visible('#cz-foot button:text-is("Update")'))
+                self.assertTrue(pg.is_visible('.cz-liverow button:text-is("Update")'))
                 before = len(self.project.renders())
                 self.set_number('width', '70', enter=False)
                 pg.locator('#czp-width').blur()
                 self.chip_is('Not updated yet')
                 self.assertIn('Press Update to render these values.', self.says())
-                self.assertIn('primary', pg.get_attribute('#cz-foot button:text-is("Update")', 'class'))
+                self.assertIn('primary', pg.get_attribute('.cz-liverow button:text-is("Update")', 'class'))
                 time.sleep(1.2)
                 self.assertEqual(len(self.project.renders()), before, 'rendered with live off')
-                pg.click('#cz-foot button:text-is("Update")')
+                pg.click('.cz-liverow button:text-is("Update")')
                 self.chip_is('Preview')
                 self.wait_body(70)
                 # Enter in a box still renders at once; the choice stays after a reload.
@@ -527,10 +525,10 @@ class Panel(unittest.TestCase):
                 self.set_number('width', '74', enter=False)
                 pg.locator('#czp-width').blur()
                 self.chip_is('Not updated yet')
-                pg.click('label.cz-liverow')
+                pg.click('.cz-liverow label')
                 self.chip_is('Preview')
                 self.wait_body(74)
-                self.assertTrue(pg.is_hidden('#cz-foot button:text-is("Update")'))
+                self.assertTrue(pg.is_hidden('.cz-liverow button:text-is("Update")'))
 
     def test_update_live_starts_by_engine_and_is_kept_per_project(self):
         # On for OpenSCAD, off for Fusion (each build holds Fusion for seconds); the person's choice is
@@ -548,13 +546,13 @@ class Panel(unittest.TestCase):
         pg.route('**/customize.json*', as_fusion)
         load()
         self.assertFalse(pg.is_checked('#cz-live'))
-        self.assertTrue(pg.is_visible('#cz-foot button:text-is("Update")'))
-        pg.click('label.cz-liverow')
+        self.assertTrue(pg.is_visible('.cz-liverow button:text-is("Update")'))
+        pg.click('.cz-liverow label')
         self.assertEqual(self.ev('() => localStorage.getItem("cz:another:live")'), 'on')
         pg.unroute('**/customize.json*')
         load()
         self.assertTrue(pg.is_checked('#cz-live'))
-        pg.click('label.cz-liverow')                       # off here; the other project keeps its on
+        pg.click('.cz-liverow label')                       # off here; the other project keeps its on
         self.assertFalse(pg.is_checked('#cz-live'))
         pg.route('**/customize.json*', as_fusion)
         load()
@@ -562,7 +560,7 @@ class Panel(unittest.TestCase):
         pg.unroute('**/customize.json*')
         load()
         self.assertFalse(pg.is_checked('#cz-live'))
-        pg.click('label.cz-liverow')
+        pg.click('.cz-liverow label')
 
     def test_fusion_render_says_where_it_is(self):
         # A Fusion render shows the stage the server reads: in the runner's queue (and, after a while,
@@ -730,20 +728,90 @@ class Panel(unittest.TestCase):
                 pg.locator('#czp-fail').uncheck()
                 self.chip_is('Preview')
 
-    def test_tell_my_agent(self):
-        for size in WIDTHS:
+    def test_save_writes_the_design_file(self):
+        """Save (D37): a dialog lists each changed value, the file's then yours, ticked; the ticked ones
+        go into the design file, one the panel can't write goes to the agent, and nothing renders again."""
+        scad, view = self.project.dir / 'box.scad', self.project.dir / 'view.json'
+        keep = scad.read_text(), view.read_text()
+        self.addCleanup(lambda: (scad.write_text(keep[0]), view.write_text(keep[1])))
+        for size in ('wide', 'narrow'):
             with self.at(size):
                 pg = self.page
+                scad.write_text(keep[0])
+                view.write_text(keep[1])
+                self.assertTrue(pg.is_disabled('#cz-head .exit button:text-is("Save")'), 'nothing to save yet')
+                self.assertEqual(pg.locator('#cz button:text-is("Tell my agent")').count(), 0, 'only in the error box')
                 self.set_number('width', '45')
                 self.chip_is('Preview')
-                pg.click('#cz-foot button:text-is("Tell my agent")')
+                pg.fill('#czp-label', 'hey')
+                pg.press('#czp-label', 'Enter')
+                self.chip_is('Preview')
+                self.project.idle()
+                self.assertEqual(pg.inner_text('.cz-changed'), '2 changed')
+                self.assertEqual(pg.get_attribute('#t-custom', 'data-state'), 'changed')
+                self.assertIn('primary', pg.get_attribute('#cz-head .exit button:text-is("Save")', 'class'))
+                renders = len(self.project.renders())
+                pg.click('#cz-head .exit button:text-is("Save")')
+                pg.wait_for_selector('.cz-save-row')
+                rows = self.ev('''() => [...document.querySelectorAll('.cz-save-row')].map((r) => [
+                  r.querySelector('.cz-save-name').textContent, r.querySelector('.cz-save-vals').textContent,
+                  r.querySelector('input').checked, !!r.querySelector('.cz-save-why')])''')
+                self.assertEqual(rows, [['Width', '40 → 45 mm', True, False], ['Label', '"hi" → "hey"', True, True]])
+                self.assertIn("can't write this one", pg.inner_text('.cz-save-why'))
+                self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 2 values')
+                if self.narrow:          # the person keeps the label out
+                    pg.locator('.cz-save-row input[data-name=label]').uncheck()
+                    self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 1 value')
+                pg.click('.cz-save-foot .primary')
+                pg.wait_for_selector('#cz-save', state='hidden')
                 pg.wait_for_selector('#toast', state='visible')
-                self.assertIn('Sent to your agent: notes/', pg.inner_text('#toast'))
-                notes = self.project.notes()
-                self.assertEqual(len(notes), 1)
-                n = notes[0]
-                self.assertEqual((n['kind'], n['asked'], n['values'], n['rendered']), ('customizer', True, {'width': 45}, True))
-                self.assertIn('width = 45', n['text'])
+                toast = pg.inner_text('#toast')
+                self.assertIn('Saved 1 value to box.scad.', toast)
+                self.assertEqual('went to your agent' in toast, not self.narrow)
+                self.assertIn('width = 45;', scad.read_text())
+                self.assertNotIn('label', scad.read_text())
+                pg.wait_for_selector('#cz', state='hidden')          # done, like the comments' Save
+                notes = [n for n in self.project.notes() if n.get('kind') == 'save' or 'saved' in n]
+                self.assertEqual(len(notes), 1, self.project.notes())
+                time.sleep(0.8)
+                self.assertEqual(len(self.project.renders()), renders, 'the Save rendered again')
+
+    def test_save_when_the_file_changed(self):
+        """The file moves while the dialog is open: Save shows its values now instead of writing."""
+        scad, view = self.project.dir / 'box.scad', self.project.dir / 'view.json'
+        keep = scad.read_text(), view.read_text()
+        self.addCleanup(lambda: (scad.write_text(keep[0]), view.write_text(keep[1])))
+        with self.at('wide'):
+            pg = self.page
+            self.set_number('width', '45')
+            self.chip_is('Preview')
+            pg.click('#cz-head .exit button:text-is("Save")')
+            pg.wait_for_selector('.cz-save-row')
+            scad.write_text('width = 50;\n')
+            pg.click('.cz-save-foot .primary')
+            pg.wait_for_function("() => document.querySelector('.cz-save-vals')?.textContent === '50 → 45 mm'")
+            self.assertIn('changed since you opened this', pg.inner_text('.cz-save-warn'))
+            self.assertEqual(scad.read_text(), 'width = 50;\n', 'wrote over the new file')
+            pg.click('.cz-save-foot .primary')
+            pg.wait_for_selector('#cz-save', state='hidden')
+            self.assertIn('width = 45;', scad.read_text())
+
+    def test_discard_and_reset(self):
+        """Reset puts the values back and leaves the panel open; Discard does that and closes it (D35, D36)."""
+        with self.at('wide'):
+            pg = self.page
+            self.set_number('width', '45')
+            self.chip_is('Preview')
+            pg.click('#cz-reset')
+            self.chip_is('Built values')
+            self.assertTrue(pg.is_visible('#cz'))
+            self.assertEqual(pg.get_attribute('#t-custom', 'data-state') or '', '')
+            self.set_number('width', '46')
+            self.chip_is('Preview')
+            pg.click('#cz-head .exit button:text-is("Discard")')
+            pg.wait_for_selector('#cz', state='hidden')
+            self.chip_is('Built values')
+            self.assertEqual(pg.input_value('#czp-width'), '40')
 
     def test_a_problem_only_the_agent_can_fix(self):
         # The person isn't sent to fix files by hand: the box says what to tell the agent, and its
@@ -810,19 +878,15 @@ class Panel(unittest.TestCase):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                if self.narrow:
-                    pg.click('#cz-head')       # fold the sheet: the comment button sits behind it otherwise
-                pg.click('#shot')
+                pg.click('#t-comment')
                 pg.wait_for_selector('#annotate', state='visible')
-                if self.narrow:
-                    pg.click('#cz-head')
                 # Until the first mark the values still change and render, like the view still moves.
                 self.assertFalse(self.ev('() => document.getElementById("cz-set").disabled'))
                 self.set_number('width', '65')
                 self.chip_is('Preview')
                 self.wait_body(65)
                 if self.narrow:
-                    pg.click('#cz-head')
+                    pg.click('#t-custom')      # close the sheet to draw on the model
                 # A mark locks them: grey, and a press says why, by the pointer and under the bar.
                 pg.click('#annotate button.tool[data-tool=arrow]')
                 box = pg.locator('.astage').bounding_box()
@@ -832,10 +896,10 @@ class Panel(unittest.TestCase):
                 pg.mouse.move(x + 50, y + 30, steps=4)
                 pg.mouse.up()
                 if self.narrow:
-                    pg.click('#cz-head')
+                    pg.click('#t-custom')
                 self.assertTrue(self.ev('() => document.getElementById("cz-set").disabled'))
                 self.assertTrue(pg.is_disabled('#czp-width'))
-                self.assertTrue(pg.is_disabled('#cz-foot button:text-is("Reset all")'))
+                self.assertTrue(pg.is_disabled('#cz-reset'))
                 if not self.narrow:
                     self.assertEqual(self.says(), 'Save or discard your marks to change values.')
                 r = pg.locator('#czp-width').bounding_box()
@@ -844,12 +908,11 @@ class Panel(unittest.TestCase):
                 self.assertEqual(pg.inner_text('.abubble'), 'Save or discard your marks to change values')
                 self.assertEqual(pg.inner_text('#annotate .amsg'), 'Save or discard your marks to change values')
                 self.assertIn('glow', pg.get_attribute('#annotate .exit', 'class'))
-                if self.narrow:
-                    pg.click('#cz-head')
+                # The panel's own Discard and Save wait too.
+                self.assertTrue(pg.is_disabled('#cz-head .exit button:text-is("Discard")'))
+                self.assertTrue(pg.is_disabled('#cz-head .exit button:text-is("Save")'))
                 pg.click('#annotate button.plain:text-is("Discard")')
                 pg.wait_for_selector('#annotate', state='hidden')
-                if self.narrow:
-                    pg.click('#cz-head')
                 self.assertFalse(pg.is_disabled('#czp-width'))
 
     def test_reload_keeps_the_values(self):
@@ -920,7 +983,7 @@ class NoDesign(unittest.TestCase):
         pg.wait_for_function(LOADED, timeout=30000)
         pg.wait_for_timeout(500)
         self.assertFalse(pg.is_visible('#cz'))
-        self.assertFalse(pg.is_visible('#cz-open'))
+        self.assertFalse(pg.is_visible('#t-custom'))
         self.assertEqual(pg.locator('#stage').bounding_box()['width'], 1400)
 
 

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'fusion' / 'tools'))
 import customize
+import save_values
 import fusion_outputs as fo
 import fusion_preview as fp
 
@@ -540,6 +541,109 @@ class Engine(unittest.TestCase):
         self.assertTrue(s['last']['ok'])
 
 
+    # ---- Save (D37)
+
+    def test_save_rows_list_what_differs_from_the_file(self):
+        self.c.set_values({'width': 55, 'text': 'hey'})
+        self.idle()
+        a = self.c.save_rows()
+        self.assertEqual([(r['name'], r['file'], r['yours'], r['why']) for r in a['rows']],
+                         [('width', 40, 55, None), ('text', 'hi', 'hey', 'not set at the top of the file')])
+        self.assertEqual((a['design'], a['busy'], a['unbuilt']), ('box.scad', '', False))
+        # The page's values not sent yet (Update live off) count too, and aren't built.
+        a = self.c.save_rows(values={'width': 60})
+        self.assertEqual(a['rows'][0]['yours'], 60)
+        self.assertTrue(a['unbuilt'])
+        with self.assertRaises(customize.BadValues):
+            self.c.save_rows(values={'width': 5})
+
+    def test_save_writes_the_file_and_renders_nothing(self):
+        self.c.set_values({'width': 55, 'text': 'hey'})
+        self.idle()
+        asked = self.c.asked
+        a = self.c.save({'width': 55, 'text': 'hey'}, {'width': 40, 'text': 'hi'})
+        self.assertEqual((a['saved'], a['agent']), (['width'], ['text']))
+        self.assertEqual((self.p / 'box.scad').read_text(), 'width = 55;')
+        n = json.loads((self.p / a['note']).read_text())
+        self.assertEqual(n['saved'], {'width': {'from': 40, 'to': 55}})
+        self.assertEqual(n['not_written']['text']['why'], 'not set at the top of the file')
+        self.assertIn('yours to change', n['text'])
+        time.sleep(0.6)
+        self.assertEqual(self.c.asked, asked, 'the Save started a render')
+        self.assertEqual(len(self.notes()), 1, 'a note besides the save note')
+
+    def test_save_into_a_file_that_moved(self):
+        self.c.set_values({'width': 55})
+        self.idle()
+        (self.p / 'box.scad').write_text('width = 50;')
+        with self.assertRaises(customize.FileChanged) as e:
+            self.c.save({'width': 55}, {'width': 40})
+        self.assertEqual([(r['name'], r['file']) for r in e.exception.rows], [('width', 50)])
+        self.assertEqual((self.p / 'box.scad').read_text(), 'width = 50;')
+
+    def test_save_keeps_what_the_parts_were_built_with(self):
+        # OpenSCAD reads the built values from view.json: the saved name keeps the old one until the next round.
+        (self.p / 'view.json').write_text(json.dumps({'parts': [], 'customize': {'openscad': 'box.scad'}}))
+        c = customize.Customizer(self.p, lambda: json.loads((self.p / 'view.json').read_text()),
+                                 workers={'openscad': self.worker, 'fusion': self.worker})
+        self.addCleanup(c.close)
+        c.save({'width': 60}, {'width': 40})
+        self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
+
+
+class SaveValues(unittest.TestCase):
+    """save_values: the plain value on a parameter's own line, written in place; the rest goes to the agent."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.f = Path(self.tmp.name) / 'd.scad'
+
+    def put(self, text):
+        self.f.write_text(text)
+        return self.f
+
+    def test_openscad_kinds(self):
+        self.put('a = 150; // [133:1:781]\nb = false;\nc = "hi";\nd = [1, 2, 3];\ne = 0.5;\n')
+        skipped = save_values.write('openscad', self.f, {'a': 160, 'b': True, 'c': 'say "yo"', 'd': [4, 5.5, 6], 'e': 0.25})
+        self.assertEqual(skipped, {})
+        self.assertEqual(self.f.read_text(),
+                         'a = 160; // [133:1:781]\nb = true;\nc = "say \\"yo\\"";\nd = [4, 5.5, 6];\ne = 0.25;\n')
+
+    def test_openscad_reasons(self):
+        self.put('a = 2 * 3;\nb = 1;\nb = 2;\nc = [1,\n 2];\n')
+        _, why = save_values.file_values('openscad', self.f, ['a', 'b', 'c', 'z'])
+        self.assertIn('formula', why['a'])
+        self.assertEqual(why['b'], 'set more than once in the file')
+        self.assertEqual(why['c'], 'written over more than one line')
+        self.assertEqual(why['z'], 'not set at the top of the file')
+        before = self.f.read_text()
+        self.assertEqual(set(save_values.write('openscad', self.f, {'a': 7, 'z': 1})), {'a', 'z'})
+        self.assertEqual(self.f.read_text(), before, 'nothing to write: the file is as it was')
+
+    def test_changed(self):
+        self.put('a = 150;\n')
+        with self.assertRaises(save_values.Changed):
+            save_values.write('openscad', self.f, {'a': 160}, {'a': 140})
+        self.assertEqual(self.f.read_text(), 'a = 150;\n')
+        # One it can't write has no value in the file to compare: it goes to the agent, no Changed.
+        self.assertEqual(save_values.write('openscad', self.f, {'a': 160, 'z': 1}, {'a': 150, 'z': 1}),
+                         {'z': 'not set at the top of the file'})
+        self.assertEqual(self.f.read_text(), 'a = 160;\n')
+
+    def test_fusion_params_rows(self):
+        f = Path(self.tmp.name) / 'build.py'
+        f.write_text("PARAMS = [\n    ('tower_height', '150 mm', 'mm', 'Tower'),\n    ('count', '3', '', 'n'),\n"
+                     "    ('gap', 'tower_height / 2', 'mm', 'x'),\n]\n")
+        skipped = save_values.write('fusion', f, {'tower_height': 160.5, 'count': 4, 'gap': 9, 'gone': 1, })
+        self.assertEqual(set(skipped), {'gap', 'gone'})
+        self.assertIn('formula', skipped['gap'])
+        self.assertEqual(skipped['gone'], 'no PARAMS row in the build script')
+        self.assertIn("('tower_height', '160.5 mm', 'mm', 'Tower')", f.read_text())
+        self.assertIn("('count', '4', '', 'n')", f.read_text())
+        self.assertEqual(set(save_values.write('fusion', f, {'count': 'many'})), {'count'}, 'a word in a number row')
+
+
 class FusionTab(unittest.TestCase):
     """The Fusion preview tab closes when the values are back at the built ones, and when the viewer
     stops (D12); it stays while a preview shows."""
@@ -579,6 +683,29 @@ class FusionTab(unittest.TestCase):
         self.c.close()
         time.sleep(0.5)
         self.assertEqual(self.closed(), 1, 'nothing left to close when the viewer stops')
+
+    def test_save_writes_the_params_rows(self):
+        # Save on a Fusion design: the PARAMS rows of build.py, units kept, no render, a note for the agent.
+        f = self.p / 'scripts' / 'fusion' / 'block' / 'build.py'
+        f.write_text("PARAMS = [\n    ('width', '40 mm', 'mm', 'Width'),\n    ('shape', 'round', '', 'Shape'),\n]\n"
+                     "cad_apprentice.preview(VALUES)\n")
+        self.c.set_values({'width': 55, 'delay': 2})
+        self.idle()
+        rows = self.c.save_rows()['rows']
+        self.assertEqual([(r['name'], r['file'], r['yours'], r['why'] is None) for r in rows],
+                         [('width', 40, 55, True), ('delay', 0, 2, False)])
+        asked = self.c.asked
+        a = self.c.save({'width': 55, 'delay': 2}, {'width': 40, 'delay': 0})
+        self.assertEqual((a['saved'], a['agent']), (['width'], ['delay']))
+        self.assertIn("('width', '55 mm', 'mm', 'Width')", f.read_text())
+        self.assertIn("('shape', 'round', '', 'Shape')", f.read_text())
+        time.sleep(0.6)
+        self.assertEqual(self.c.asked, asked, 'the Save started a render')
+        # The file moved under the dialog: nothing written, its values sent back.
+        f.write_text(f.read_text().replace("'55 mm'", "'50 mm'"))
+        with self.assertRaises(customize.FileChanged):
+            self.c.save({'width': 60}, {'width': 55})
+        self.assertIn("'50 mm'", f.read_text())
 
     def test_viewer_stopping_closes_the_tab(self):
         self.c.set_values({'width': 55})

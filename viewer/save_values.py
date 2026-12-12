@@ -1,0 +1,188 @@
+"""Save in the viewer's Customizer: the person's values written into the design file as its new
+defaults (viewer/README.md, Customize; rule D37 of the plan).
+
+  OpenSCAD: the literal on the parameter's own line, `name = 150; // [133:1:781]` -> `name = 160; ...`
+  Fusion:   the value in the build script's PARAMS row, `('name', '150 mm', ...)` -> `('name', '160 mm', ...)`
+
+Only a plain value is written: a number (with its unit, in Fusion), true or false, text, or a list of
+numbers, on one line, named once. Anything else (an expression, a value over several lines) is the
+agent's to change; the row says why. The file is written whole under another name and renamed, so a
+reader never sees half of it, and read again to check; a check that fails puts the old text back.
+"""
+import json, math, os, re, sys, tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'openscad' / 'tools'))
+
+FUSION_EXPR = re.compile(r'^\s*(-?\d+(?:\.\d+)?)\s*([A-Za-z°]*)\s*$')
+
+
+class Changed(Exception):
+    """The design file changed since the person's dialog read it."""
+
+
+def text_of(f):
+    with open(f, encoding='utf-8', newline='') as h:
+        return h.read()
+
+
+def whole(v):
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def num_text(v):
+    return str(v) if isinstance(v, int) else format(v, '.15g')
+
+
+def scad_text(v):
+    """A value as an OpenSCAD literal, or None when it isn't a plain one."""
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if number(v):
+        return num_text(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, list) and all(number(x) for x in v):
+        return '[' + ', '.join(num_text(x) for x in v) + ']'
+    return None
+
+
+# ---- OpenSCAD
+
+def scad_places(text, names):
+    """{name: (start, end, value) of its literal in text, or the reason it can't be written}."""
+    import scad_params
+    found = {}
+    for a in scad_params.top_level(text):
+        if a['name'] in names:
+            found.setdefault(a['name'], []).append(a)
+    lines = text.splitlines(keepends=True)
+    starts = [0]
+    for ln in lines:
+        starts.append(starts[-1] + len(ln))
+    out = {}
+    for name in names:
+        hits = found.get(name, [])
+        if not hits:
+            out[name] = 'not set at the top of the file'
+            continue
+        if len(hits) > 1:
+            out[name] = 'set more than once in the file'
+            continue
+        a = hits[0]
+        try:
+            value = scad_params.literal(a['expr'])
+        except ValueError:
+            out[name] = 'set by a formula (%s), not a plain value' % a['expr']
+            continue
+        line = lines[a['line'] - 1]
+        m = re.match(r'\s*%s\s*=\s*' % re.escape(name), line)
+        if not m or not line[m.end():].startswith(a['expr']) or not line[m.end() + len(a['expr']):].lstrip().startswith(';'):
+            out[name] = 'written over more than one line'
+            continue
+        at = starts[a['line'] - 1] + m.end()
+        out[name] = (at, at + len(a['expr']), whole(value))
+    return out
+
+
+# ---- Fusion
+
+def fusion_places(text, names):
+    """{name: (start, end, value, unit) of the value in its PARAMS row, or the reason it can't be written}."""
+    out = {}
+    for name in names:
+        hits = list(re.finditer(r'''\(\s*(['"])%s\1\s*,\s*(['"])(.*?)\2''' % re.escape(name), text))
+        if not hits:
+            out[name] = 'no PARAMS row in the build script'
+            continue
+        if len(hits) > 1:
+            out[name] = 'more than one PARAMS row in the build script'
+            continue
+        m = hits[0]
+        e = FUSION_EXPR.match(m.group(3))
+        if not e:
+            out[name] = 'set by a formula (%s), not a plain value' % m.group(3)
+            continue
+        out[name] = (m.start(3), m.end(3), whole(float(e.group(1))), e.group(2))
+    return out
+
+
+def places(kind, text, names):
+    return (scad_places if kind == 'openscad' else fusion_places)(text, names)
+
+
+def file_values(kind, f, names):
+    """{name: the file's value now, or None} and {name: why it can't be written}, for names."""
+    p = places(kind, text_of(f), list(names))
+    return ({k: (v[2] if isinstance(v, tuple) else None) for k, v in p.items()},
+            {k: v for k, v in p.items() if isinstance(v, str)})
+
+
+def new_text(kind, place, v):
+    if kind == 'openscad':
+        return scad_text(v)
+    if not number(v):
+        return None
+    unit = place[3]
+    return num_text(whole(v)) + (' ' + unit if unit else '')
+
+
+def write(kind, f, values, expect=None):
+    """Writes values {name: value} into the design file f. expect {name: the value the person saw in
+    the file}: Changed when one differs now. Returns {name: why} for the values it couldn't write;
+    the rest are written, all at once."""
+    f = Path(f)
+    text = text_of(f)
+    p = places(kind, text, list(values))
+    for k, want in (expect or {}).items():
+        now = p.get(k)
+        if k in values and isinstance(now, tuple) and now[2] != want:   # one it can't write goes to the agent
+            raise Changed(k)
+    skipped, edits = {}, []
+    for k, v in values.items():
+        place = p[k]
+        if isinstance(place, str):
+            skipped[k] = place
+            continue
+        t = new_text(kind, place, v)
+        if t is None:
+            skipped[k] = 'this kind of value (%s) can\'t be written here' % type(v).__name__
+            continue
+        edits.append((place[0], place[1], t))
+    if not edits:
+        return skipped
+    out = text
+    for a, b, t in sorted(edits, reverse=True):
+        out = out[:a] + t + out[b:]
+    put(f, out)
+    # Read it back: each written value must read as the one sent, and nothing else may move.
+    check = places(kind, out, list(values))
+    bad = [k for k in values if k not in skipped and
+           (not isinstance(check.get(k), tuple) or check[k][2] != whole(values[k]))]
+    if bad:
+        put(f, text)
+        raise OSError('the file did not read back right after the save (%s); it is as it was' % ', '.join(bad))
+    return skipped
+
+
+def put(f, text):
+    # The whole file under another name in the same folder, then renamed over it, mode kept.
+    fd, tmp = tempfile.mkstemp(prefix='.' + f.name + '.', suffix='.part', dir=str(f.parent))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as h:
+            h.write(text)
+        try:
+            os.chmod(tmp, os.stat(f).st_mode & 0o7777)
+        except OSError:
+            pass
+        os.replace(tmp, f)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise

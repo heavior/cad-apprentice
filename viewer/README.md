@@ -73,7 +73,9 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
-- **Add comments:** the pencil above the scale. Opens the drawing tools in a bar over the top; the
+- **Tools:** a column of buttons above the scale, at the bottom left: **Comment** and **Customize**
+  (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
+- **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z / Ctrl+Z.
   - Any tool changes marks already drawn, as in the Mac's own Markup: press on a mark to pick it,
@@ -97,15 +99,15 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
     page use the clipboard (the Claude desktop app's pane) gets the note saved anyway, and the page
     says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
     saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
-    something is drawn or cropped.
+    something is drawn or cropped. A second click on the Comment tool does the same as Esc.
 
 ## Customize: change the parameters and see the model
 
 When the project has a design the viewer can build, a **Customize** panel shows its parameters,
 like MakerWorld's and Thingiverse's Customizer. The person changes a value; the model on screen is
-built again with it. The design file, the saved STLs and `view.json` never change: a preview is
-built into `out/preview/` and shown in place of the saved parts until the values are back to the
-built ones.
+built again with it. Until the person presses **Save**, the design file, the saved STLs and
+`view.json` never change: a preview is built into `out/preview/` and shown in place of the saved
+parts until the values are back to the built ones.
 
 - **Which design.** One `.scad` file in the project folder, or one Fusion script in
   `scripts/fusion/NAME/` whose build code (`build.py`, or any other `.py` beside the entry file) has
@@ -113,10 +115,16 @@ built ones.
   in `view.json`: `"customize": {"openscad": "box.scad"}` or `"customize": {"fusion": "box"}`.
   `"built_with"` there lists values the saved STLs were built with, when they differ from the file's.
   No design: no panel.
-- **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; it folds to a
-  button with its state on it. Narrower, a sheet over the bottom of the view that folds to its head.
-  Drag the panel's left edge, or the handle on top of the sheet, to give the model more room;
-  a double-click on it brings back the usual size.
+- **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; narrower, a
+  sheet over the bottom of the view. The Customize tool opens and closes it; closed, the model gets
+  the whole window, and the tool shows the state: a dot when values are changed, a spinner while it
+  builds, a red dot on an error. Open or closed is kept for the next visit. Drag the panel's left
+  edge, or the handle on top of the sheet, to give the model more room; a double-click on it brings
+  back the usual size.
+- **The head.** The title with **Discard** and **Save** on its right, as in the comments bar, and
+  under it the state chip, how many values are changed ("2 changed") and ↺ **Reset** right after
+  it. Save is the only blue button. Under the head, the **Update live** switch, then **Update**
+  (only while it's off); the row stays on top while the values scroll.
 - **The values.** One long list of groups that fold. OpenSCAD: a group per Customizer tab, in file
   order, then the Hidden values that have a range under **More**. Fusion: the favorites in
   **Parameters**, the rest in **More**. A group starts open unless it is More or its name says
@@ -136,8 +144,20 @@ built ones.
   groups (every project is served on the same port, so the browser store is shared).
 - **Wrong values.** A value out of its range, or a box that isn't a number, turns red with what it
   must be. Nothing is changed for the person and nothing builds until it's fixed.
-- **Back.** ↺ beside a changed value puts it back; **Reset all** puts all of them back. Values back
-  at the built ones show the saved parts again, with no build.
+- **Back.** ↺ beside a changed value puts it back; ↺ **Reset** after "2 changed" puts all of them back and leaves the
+  panel open; **Discard** puts them all back and closes it. Values back at the built ones show the
+  saved parts again, with no build.
+- **Save** writes the person's values into the design file as its new defaults. A dialog first lists
+  each value that differs from the file, the file's value then theirs (`150 → 160 mm`), each ticked;
+  they untick the ones to leave and press **Save N values**. It warns, but never refuses, when the
+  agent is building now or the model on screen isn't built with these values yet. If the file
+  changed since the dialog read it, nothing is written: the dialog shows the file's values now and
+  they save again. Only a plain value on its own line is written (a number, true or false, text, a
+  list of numbers; for Fusion the value in its `PARAMS` row, unit kept, `viewer/save_values.py`); a
+  formula, a value over several lines or one set twice says why on its row and goes to the agent to
+  change. The file is written whole and read back; a check that fails puts the old text back. Then
+  the panel closes, a `customizer` note with `saved` (and `not_written`) wakes the agent, and nothing
+  builds: the agent runs a normal round so the saved parts match the file.
 - **The state** is a chip in the head: **Built values**, **Not updated yet**, **Rendering… 4 s** (with
   a bar), **Waiting** (the agent's own round holds the design; it starts when that ends),
   **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. An error's chip
@@ -145,7 +165,7 @@ built ones.
   values that built. When the person can fix it (other values, open Fusion, try again), the box
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
   doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box "Tell your agent: <what to
-  do>", with a **Tell my agent** button that writes a `customizer` note holding the fix and the full
+  do>", with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix and the full
   error at once. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
   box says "Tell your agent: A step is slow in Fusion.", whose note names the slow steps and the
   values that made them slow. Stopping a Fusion build says
@@ -158,7 +178,8 @@ built ones.
 - **While commenting,** the values are locked. A note saved over a preview says so and lists the
   values (`customizer_values` in its `.json`).
 - **The agent hears of it.** 30 s after a preview builds and the values rest, the viewer writes a
-  note of kind `customizer` with the changed values to `notes/`; **Tell my agent** writes it at once.
+  note of kind `customizer` with the changed values to `notes/`; **Tell my agent** writes it at once,
+  and Save writes one with what it saved.
   A failed build writes one with the error. The agent gets them from `--next-note` like any note
   (skill, "Show the design in the viewer").
 
@@ -356,3 +377,8 @@ last 300 moves the library asked for.
 | `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |
 | `occt/` | occt-import-js 0.0.23, LGPL-2.1, shipped unchanged; its README says where its source is and how to swap in your own build |
 | `make_sample.py` | Builds `sample/`; also writes a small STEP board for the tests |
+
+**The page asks its own questions.** Never the browser's `confirm()`, `alert()` or `prompt()`: a browser
+built into an agent app answers them by itself, with Cancel, and the person never sees them. Ask in a
+`<dialog>` on the page, as "Discard your marks?" does (`annotate.js`, `askDiscard`). A test in
+`test_serve_more.py` fails if any of the three is called.

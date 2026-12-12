@@ -14,7 +14,8 @@ itself in notes/.told.json (/told.json, POST /told), so each opens once per proj
 
 The Customizer (customize.py): /customize.json lists the design's parameters and the state of the
 preview; POST /customize sends the person's values, /customize/cancel stops a render, /customize/tell
-writes the values note now. While the values differ from the built ones, /scene.json lists the
+writes the values note now, /customize/save writes values into the design file (with {"check": true},
+what it would write: 409 when the file moved since). While the values differ from the built ones, /scene.json lists the
 preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
 
 --next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
@@ -32,9 +33,10 @@ computer's folder for it (--lib-folder). Run it only on the person's yes: it com
 3Dconnexion's license. When a 3D mouse is plugged in and the library is missing, the server says so
 when it starts, once per project, for the agent to ask.
 
-Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes only
-into notes/, and the Customizer's previews into out/preview/; the design, view.json and the saved
-parts are never written.
+Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes into
+notes/, and the Customizer's previews into out/preview/; the saved parts are never written. The
+design file (and, for OpenSCAD, view.json's "customize.built_with") is written only by the
+Customizer's Save, on the person's yes in its dialog (save_values.py).
 Stops after an hour with no request (--idle). Python's standard library only.
 """
 import argparse
@@ -533,7 +535,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.ours():
             return
         path = urlsplit(self.path).path
-        if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell'):
+        if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
             return self.send_error(404)
         if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
             return self.send_error(403, 'Only pages on this server may send notes')
@@ -559,6 +561,8 @@ class Handler(SimpleHTTPRequestHandler):
             f = save_note(self.project, body, self.customizer.shown_values() if self.customizer else None)
         except (BadInput, customize.BadValues) as e:
             return self.send_json(400, {'error': str(e)})
+        except customize.FileChanged as e:   # Save: the design moved under the dialog; here it is now
+            return self.send_json(409, {'error': str(e), 'rows': e.rows})
         except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
             return self.send_json(500, {'error': str(e)})
         rel = f.relative_to(self.project).as_posix()
@@ -581,6 +585,11 @@ class Handler(SimpleHTTPRequestHandler):
             if f is None:
                 raise OSError("couldn't write the note to notes/")
             return {'saved': f.relative_to(self.project).as_posix()}
+        if path == '/customize/save':
+            # {"check": true, "values"}: what Save would write, for its dialog; {"values", "expect"}: write them.
+            if data.get('check'):
+                return self.customizer.save_rows(values=data.get('values'))
+            return self.customizer.save(data.get('values'), data.get('expect', {}))
         if 'values' not in data:
             raise BadInput('expected {"values": {"name": value}}')
         return self.customizer.set_values(data['values'])

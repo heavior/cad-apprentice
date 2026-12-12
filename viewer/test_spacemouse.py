@@ -726,7 +726,7 @@ class LockedTest(Base):
 
     def locked(self):
         self.open()
-        self.page.click('#shot')
+        self.page.click('#t-comment')
         self.page.locator('#annotate').wait_for(state='visible')
         l, t, w, h = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
         self.drag((l + 0.45 * w, t + 0.45 * h), (l + 0.5 * w, t + 0.47 * h))
