@@ -6,6 +6,7 @@
 // (degrees, about the origin), then moved by at (mm).
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { httpWhy } from './words.js';
 
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
 const EDGE = 0x1d232a;
@@ -39,14 +40,14 @@ let stepQueue = Promise.resolve();
 function readStep(url) {
   const job = stepQueue.then(async () => {
     const r = await fetch(url);
-    if (!r.ok) throw new Error(`the server said ${r.status}`);
+    if (!r.ok) throw new Error(httpWhy(r.status));
     const buf = await r.arrayBuffer();
     if (!buf.byteLength) throw new Error('the file is empty');
     const w = new Worker('step-worker.js');
     try {
       return await new Promise((ok, fail) => {
         w.onmessage = (e) => (e.data.error ? fail(new Error(e.data.error)) : ok(e.data));
-        w.onerror = (e) => { e.preventDefault(); fail(new Error(e.message || 'the STEP reader stopped')); };
+        w.onerror = (e) => { e.preventDefault(); fail(new Error(e.message || 'the STEP reader crashed')); };
         w.postMessage(buf, [buf]);
       });
     } finally { w.terminate(); }
@@ -209,7 +210,7 @@ export class Parts {
       f.v = v;
       f.error = null;
     } catch (e) {
-      f.error = `Could not read ${rel}: ${e.message}${f.tree ? '. Showing the last good one.' : ''}`;
+      f.error = `Can't open ${rel}: ${e.message}${f.tree ? '. Showing the last version.' : ''}`;
     }
     f.busy = false;
     if (this.files.get(path) === f && this.data) this.apply(this.data);
@@ -240,13 +241,13 @@ export class Parts {
     this.draw();
     try {
       const r = await fetch(`project/${leaf.stl.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`);
-      if (!r.ok) throw new Error(`the server said ${r.status}`);
+      if (!r.ok) throw new Error(httpWhy(r.status));
       const data = await r.arrayBuffer();
       if (!data.byteLength) throw new Error('the file is empty');
       let geom;
-      try { geom = loader.parse(data); } catch (e) { throw new Error(`not a readable STL (${e.message})`); }
+      try { geom = loader.parse(data); } catch (e) { throw new Error(`not a valid STL file (${e.message})`); }
       if (this.leaves.get(leaf.path) !== leaf) { geom.dispose(); return; }   // the part left the list meanwhile
-      if (!geom.attributes.position?.count) { geom.dispose(); throw new Error('no triangles in the file'); }
+      if (!geom.attributes.position?.count) { geom.dispose(); throw new Error('no shapes in the file'); }
       this.drop(leaf);
       leaf.obj = this.dress(geom, leaf);
       this.put(leaf);
@@ -254,7 +255,7 @@ export class Parts {
       leaf.loadedV = leaf.meshV = v;
       leaf.error = null;
     } catch (e) {
-      leaf.error = `Could not load ${leaf.stl}: ${e.message}${leaf.obj ? '. Showing the last good one.' : ''}`;
+      leaf.error = `Can't open ${leaf.stl}: ${e.message}${leaf.obj ? '. Showing the last version.' : ''}`;
       leaf.loadedV = v;                // don't try this version again; a new one will be
     }
     leaf.loading = false;
@@ -413,7 +414,7 @@ export class Parts {
       if (node.loading) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: typeof node.loading === 'string' ? node.loading : 'loading…' }));
       if (node.error) el.append(Object.assign(document.createElement('span'), { className: 'bad', textContent: '!', title: node.error }));
       if (!node.children && node.state === 'hidden' && node.size > BIG && !node.obj)
-        el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `${Math.round(node.size / 1e6)} MB` }));
+        el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `${Math.round(node.size / 1e6)} MB`, title: `Big file (${Math.round(node.size / 1e6)} MB): click to show` }));
       el.dataset.path = node.path;
       el.onmouseenter = () => { this.hotRow = node.path; this.hover(leaves, true); };
       el.onmouseleave = () => { this.hotRow = null; this.hover(leaves, false); };

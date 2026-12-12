@@ -72,6 +72,7 @@ from urllib.parse import unquote, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import customize                      # noqa: E402  (beside this file)
+import save_values                    # noqa: E402
 
 
 def data_folder(system=None, env=None):
@@ -103,6 +104,7 @@ BIG_STL = 50 * 1024 * 1024           # in the stl/ fallback, a file this big sta
 MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp': ('step', 'model/step')}
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
+    'keys.js', 'words.js',
     'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'occt/occt-import-js.js', 'occt/occt-import-js.wasm')}}
 
@@ -318,11 +320,11 @@ def save_note(project, body, shown=None):
             if note.get('png', '').startswith(PNG_START) else None
         svg = note.pop('svg', '')
     except (ValueError, binascii.Error, AttributeError, RecursionError) as e:   # RecursionError: nested too deep
-        raise BadInput('the note is not readable: %s' % e)
+        raise BadInput('the picture data was broken (%s). Try again.' % e)
     if not png or not png.startswith(b'\x89PNG'):
-        raise BadInput('the note has no PNG picture')
+        raise BadInput('the picture was missing. Try again.')
     if not isinstance(svg, str) or not svg.lstrip().startswith('<svg'):
-        raise BadInput('the note has no SVG of the marks')
+        raise BadInput('the marks were missing. Try again.')
     folder = project / 'notes'
     name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
     try:
@@ -339,7 +341,7 @@ def save_note(project, body, shown=None):
     if 'customizer_values' in note:
         shown = note.pop('customizer_values')
         if shown is not None and not isinstance(shown, dict):
-            raise BadInput('customizer_values must be an object or null')
+            raise BadInput('the note was broken. Tell your agent.')
     if shown is not None:
         note['customizer_values'] = shown
         note['customizer_text'] = ('The model in this picture is a Customizer preview, built with '
@@ -447,7 +449,7 @@ class Handler(SimpleHTTPRequestHandler):
         mine = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
         origin = self.headers.get('Origin')
         if self.headers.get('Host') not in mine or (origin and urlsplit(origin).netloc not in mine):
-            self.send_error(403, 'Only pages on this server may use it')
+            self.send_json(403, {'error': 'only pages on this server may use it'})
             return False
         return True
 
@@ -467,6 +469,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
+        if code >= 400:            # as send_error does: a body we didn't read may still be coming
+            self.send_header('Connection', 'close')
+            self.close_connection = True
         self.end_headers()
         self.wfile.write(body)
 
@@ -477,15 +482,18 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/scene.json':
             try:
                 data = scene(self.project)
-            except (BadInput, OSError) as e:
+            except BadInput as e:
                 return self.send_json(500, {'error': str(e)})
+            except OSError as e:         # the path is for the log; the page gets the words
+                print("can't read the project: %s" % e, file=sys.stderr, flush=True)
+                return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"})
             if self.customizer:
                 self.customizer.swap(data)
             return self.send_json(200, data)
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.
             if self.headers.get('Sec-Fetch-Site', 'same-origin') not in ('same-origin', 'none'):
-                return self.send_error(403, 'Only pages on this server may read the Customizer')
+                return self.send_json(403, {'error': "only this viewer's own pages may do that"})
             if not self.customizer:
                 return self.send_json(200, {'available': False, 'why': 'no Customizer on this server'})
             return self.send_json(200, self.customizer.status())
@@ -538,21 +546,22 @@ class Handler(SimpleHTTPRequestHandler):
         if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
             return self.send_error(404)
         if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
-            return self.send_error(403, 'Only pages on this server may send notes')
+            return self.send_json(403, {'error': "only this viewer's own pages may do that"})
         # A plain form from another site can't send JSON without asking first, and this server
         # never answers that question.
         if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
-            return self.send_error(415, 'Notes are sent as JSON')
+            return self.send_json(415, {'error': 'the page sent the wrong kind of data'})
         try:
             size = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             size = 0
         if not 0 < size <= {'/notes': MAX_NOTE, '/told': MAX_TOLD}.get(path, MAX_VALUES):
-            return self.send_error(413)
+            return self.send_json(413, {'error': 'the note is too big to save (the picture, most likely)' if path == '/notes' else 'too big to send'})
         try:
             body = self.rfile.read(size)
         except OSError as e:             # the body stopped coming (TimeoutError after self.timeout)
-            return self.send_json(408, {'error': 'the body stopped coming: %s' % e})
+            print('%s: the upload stopped partway (%s)' % (path, e), file=sys.stderr, flush=True)
+            return self.send_json(408, {'error': 'the upload stopped partway. Try again'})
         try:
             if path == '/told':
                 return self.send_json(200, add_told(self.project, body))
@@ -563,8 +572,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(400, {'error': str(e)})
         except customize.FileChanged as e:   # Save: the design moved under the dialog; here it is now
             return self.send_json(409, {'error': str(e), 'rows': e.rows})
-        except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
+        except save_values.SaveFailed as e:   # the file is back as it was; the words are the person's
+            print('could not save: %s' % e, file=sys.stderr, flush=True)
             return self.send_json(500, {'error': str(e)})
+        except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
+            what = "can't write the design file" if path == '/customize/save' else "can't write to the notes folder"
+            print('%s: %s' % (what, e), file=sys.stderr, flush=True)
+            return self.send_json(500, {'error': what})
         rel = f.relative_to(self.project).as_posix()
         print('note saved: %s' % f, flush=True)
         self.send_json(200, {'saved': rel})
@@ -592,7 +606,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.customizer.save(data.get('values'), data.get('expect', {}))
         if 'values' not in data:
             raise BadInput('expected {"values": {"name": value}}')
-        return self.customizer.set_values(data['values'])
+        return self.customizer.set_values(data['values'], data.get('outside', []))
 
     def log_message(self, fmt, *args):
         pass             # the page asks for the scene every 2 s; logging each would bury the notes

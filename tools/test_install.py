@@ -218,12 +218,36 @@ class Release(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.strip())
 
+    def test_the_newest_changelog_version_is_the_manifests(self):
+        # A bump without its notes, or notes under a number nobody bumped to, fails here.
+        heads = re.findall(r'^## (\d+\.\d+\.\d+)\b', (KIT / 'CHANGELOG.md').read_text(), re.M)
+        self.assertEqual(heads[0], ci.version(KIT))
+        self.assertIn('## Unreleased', (KIT / 'CHANGELOG.md').read_text().split('## ' + heads[0])[0],
+                      'CHANGELOG.md keeps "## Unreleased" above the newest version')
+
     def test_the_notes_script_takes_only_its_own_section(self):
         log = '# Changes\n\n## 1.1.0 - 2027-01-05\n\n- new\n\n## 1.0.0\n\n- old\n'
         self.assertEqual(self.notes('1.1.0', log).stdout.strip(), '- new')
         self.assertEqual(self.notes('1.0.0', log).stdout.strip(), '- old')
         self.assertNotEqual(self.notes('1.0', log).returncode, 0)
         self.assertNotEqual(self.notes('1.2.0', log).returncode, 0)
+
+    def previous(self, version, tags):
+        """Run the release workflow's own pick of the release before this one on a list of tags."""
+        yml = (KIT / '.github/workflows/release.yml').read_text()
+        script = re.search(r'python3 -c "(.+?)" "\$version"\)', yml).group(1)
+        r = subprocess.run([sys.executable, '-c', script, version], input='\n'.join(tags) + '\n',
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def test_the_previous_release_is_the_highest_below(self):
+        tags = ['v1.2.0', 'v1.10.0', 'v2.0.0', 'v1.3.0-rc', 'junk', 'v1.9.9']
+        self.assertEqual(self.previous('1.10.1', tags), 'v1.10.0')     # by number, not by text
+        self.assertEqual(self.previous('1.3.0', tags), 'v1.2.0')       # an old line's fix skips the newer line
+        self.assertEqual(self.previous('3.0.0', tags), 'v2.0.0')
+        self.assertEqual(self.previous('1.2.0', tags), '')             # nothing below: no compare link
+        self.assertEqual(self.previous('0.6.1', []), '')
 
     def test_every_skill_reads_as_strict_yaml(self):
         # A ': ' inside an unquoted value is a nested mapping to a strict YAML reader, which then skips

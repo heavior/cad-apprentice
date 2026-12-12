@@ -161,12 +161,12 @@ export function startSpaceMouse(view, dot, pop) {
     return 'wait';
   }
 
-  const get = link(DRIVERS_PAGE, 'Download it');
+  const get = link(DRIVERS_PAGE, 'Download the latest');
   const SAY = {   // state: dot colour, its tip, the popup's line
     ok: ['ok', '3D mouse: ready', ['ok', '<b>Ready.</b> Push or twist the 3D mouse to move the view.']],
-    library: ['warn', '3D mouse: needs setup', ['fix', '<b>Ask your agent to turn on 3D mouse support in this viewer.</b> It installs 3Dconnexion\'s library for it, once; then this note goes away by itself.']],
-    driver: ['warn', '3D mouse: install its driver', ['fix', `<b>Install the latest 3Dconnexion driver.</b> ${get}. Your 3D mouse is plugged in, but its driver isn't running or is out of date.`]],
-    old: ['warn', '3D mouse: update its driver', ['fix', `<b>Update the 3Dconnexion driver.</b> ${get}. Yours is out of date.`]],
+    library: ['warn', '3D mouse: needs setup', ['fix', '<b>Ask your agent to install the 3D mouse library.</b> This note then goes away.']],
+    driver: ['warn', '3D mouse: driver not running', ['fix', `<b>Your 3D mouse is plugged in, but its driver isn't running.</b> Install the latest 3Dconnexion driver: ${get}.`]],
+    old: ['warn', '3D mouse: update its driver', ['fix', `<b>Your 3Dconnexion driver is out of date.</b> ${get}.`]],
     stuck: ['warn', '3D mouse: driver not responding', ['fix', '<b>Restart your computer.</b> The 3Dconnexion driver is on but not responding.']],
     wait: ['wait', '3D mouse: connecting…', ['', 'Connecting to your 3D mouse…']],
   };

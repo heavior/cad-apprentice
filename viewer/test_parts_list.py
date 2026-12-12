@@ -756,22 +756,22 @@ class MarksTest(ListBase):
         return r['bad']
 
     def test_server_error(self):
-        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=500, body='x')), 'Could not load stl/plate.stl: the server said 500')
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=500, body='x')), "Can't open stl/plate.stl: error 500")
 
     def test_not_found(self):
-        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=404, body='x')), 'Could not load stl/plate.stl: the server said 404')
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=404, body='x')), "Can't open stl/plate.stl: not found")
 
     def test_empty_file(self):
-        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=200, body=b'')), 'Could not load stl/plate.stl: the file is empty')
+        self.assertEqual(self.mark_for(lambda r: r.fulfill(status=200, body=b'')), "Can't open stl/plate.stl: the file is empty")
 
     def test_no_triangles(self):
         bad = self.mark_for(lambda r: r.fulfill(status=200, body=b'x' * 80 + b'\0\0\0\0'))
-        self.assertEqual(bad, 'Could not load stl/plate.stl: no triangles in the file')
+        self.assertEqual(bad, "Can't open stl/plate.stl: no shapes in the file")
 
     def test_not_an_stl(self):
         bad = self.mark_for(lambda r: r.fulfill(status=200, body=b'solid x\nendsolid x\n'))
-        self.assertTrue(bad.startswith('Could not load stl/plate.stl: '), bad)
-        self.assertNotIn('Showing the last good one', bad, 'there was no good one')
+        self.assertTrue(bad.startswith("Can't open stl/plate.stl: "), bad)
+        self.assertNotIn('Showing the last version', bad, 'there was no good one')
 
     def test_loading_note_while_the_file_comes(self):
         held = []
@@ -807,7 +807,7 @@ def tweak(change):
 
 
 THREE = 'must be three numbers, such as [0, 0, 5]'
-# (test name, view.json text, what the banner says after "The project can't be shown: ")
+# (test name, view.json text, what the banner says after "Can't load the project: ")
 BANNERS = [
     ('top_is_a_list', '[]', 'view.json needs a "parts" list with at least one part'),
     ('no_parts', '{"title": "x"}', 'view.json needs a "parts" list with at least one part'),
@@ -862,8 +862,8 @@ class BannerTest(SharedPage):
 
     def test_invalid_json(self):
         said = self.broken('{"parts": [')
-        self.assertTrue(said.startswith("The project can't be shown: view.json is not valid JSON: Expecting value: line 1"), said)
-        self.assertTrue(said.endswith('. Showing the last good one.'), said)
+        self.assertTrue(said.startswith("Can't load the project: view.json is not valid JSON: Expecting value: line 1"), said)
+        self.assertTrue(said.endswith('. Showing the last version.'), said)
 
     def test_link_out_of_the_project(self):
         outside = self.project.dir.parent / 'outside.stl'
@@ -872,8 +872,8 @@ class BannerTest(SharedPage):
         os.symlink(outside, link)
         self.addCleanup(link.unlink)
         said = self.broken(plus({'name': 'Lid', 'stl': 'stl/link.stl'}))
-        self.assertEqual(said, 'The project can\'t be shown: parts[3] ("Lid"): "stl/link.stl" is not an .stl inside the project. '
-                               'Showing the last good one.')
+        self.assertEqual(said, 'Can\'t load the project: parts[3] ("Lid"): "stl/link.stl" is not an .stl inside the project. '
+                               'Showing the last version.')
 
     def test_states_and_folds_kept_through_a_bad_view_json(self):
         self.set_states({PLATE: 'ghost', 'Arm / Hook': 'hidden'})
@@ -893,7 +893,7 @@ class BannerTest(SharedPage):
 def _banner_test(text, why):
     def test(self):
         said = self.broken(text)
-        self.assertEqual(said, "The project can't be shown: %s. Showing the last good one." % why)
+        self.assertEqual(said, "Can't load the project: %s. Showing the last version." % why)
         self.assertEqual(self.names(), [PLATE, POST, 'Arm (2)', BAR, HOOK], 'the last good list stays')
         self.assertEqual(self.ev('() => viewer.view.model.children.length'), 4)
     return test

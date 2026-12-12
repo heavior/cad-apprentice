@@ -6,6 +6,9 @@
 // dialog where the person ticks the values to save (D37).
 // The values live in the server; this page keeps its own copy while the person edits.
 
+import { KEYS, isKey, tip } from './keys.js';
+import { VALUES_LOCKED, httpWhy } from './words.js';
+
 const SLIDE_WAIT = 200;      // ms a slider, a list or a switch rests before the render starts
 const TYPE_WAIT = 700;       // ms a typed box rests before the render starts (Enter or leaving it: at once)
 const FAST = 300;            // ms between looks at the render while one runs
@@ -30,8 +33,9 @@ const sameVals = (a, b) => !!a && !!b && Object.keys(b).length === Object.keys(a
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // Why v can't be p's value, or ''. The same words as customize.py's wrong().
-export function wrong(p, v) {
-  const lo = p.low, hi = p.high;
+// ranges false: only the kind of value counts, not the design's limits.
+export function wrong(p, v, ranges = true) {
+  const lo = ranges ? p.low : null, hi = ranges ? p.high : null;
   switch (p.kind) {
     case 'number':
       if (!isNum(v)) return 'a number';
@@ -54,9 +58,13 @@ export function wrong(p, v) {
       if (isNum(hi) && v.some((x) => x > hi)) return `each at most ${say(hi)}`;
       return '';
     }
-    default: return `this kind of value (${p.kind}) is not supported`;
+    default: return 'the panel can\'t change this kind of parameter. Ask your agent to change it';
   }
 }
+
+// The design's limit v breaks ('at most 200'), or '': a value of the right kind outside its range.
+// The panel builds with it once the person says yes (customize.py's outside()).
+export const outside = (p, v) => (wrong(p, v, false) ? '' : wrong(p, v));
 
 // A typed number: '' and '-' and '1e' are not numbers yet.
 const readNum = (s) => (/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(s) ? Number(s) : NaN);
@@ -72,6 +80,8 @@ export class Customize {
     this.at = 0;                       // when it came (ms), to count the render's seconds
     this.vals = null;                  // the values the panel shows
     this.bad = new Map();              // name → why its typed value can't be used
+    this.out = new Map();              // name → the limit its value breaks: built only after a yes
+    this.okd = new Map();              // name → the value outside its limits the person said yes to
     this.rows = new Map();             // name → { p, row, set(v), reset, err }
     this.timer = null;                 // a render waiting for the values to rest
     this.sending = 0;                  // POSTs on their way
@@ -101,16 +111,16 @@ export class Customize {
     this.count = el('span', { className: 'cz-changed' });
     // Reset: ↺ right after "2 changed", shown only while something is (D36).
     this.resetAll = el('button', { id: 'cz-reset', type: 'button', textContent: '↺', hidden: true,
-      title: 'Every value back to the design file\'s; the panel stays open' });
-    this.resetAll.setAttribute('aria-label', 'Reset every value');
+      title: 'Reset all parameters' });
+    this.resetAll.setAttribute('aria-label', 'Reset all parameters');
     this.resetAll.onclick = () => this.change(this.status.defaults, SLIDE_WAIT, true);
     // The head: the title with Discard and Save, as in the comments bar (D35); under it the status line.
     this.title = el('h2', { className: 'cz-name', textContent: 'Customize', tabIndex: -1 });
     this.discard = el('button', { className: 'plain', type: 'button', textContent: 'Discard',
-      title: 'Put every value back to the design file\'s and close the panel' });
+      title: 'Reset all parameters and close' });
     this.discard.onclick = () => this.discardAll();
     this.saveButton = el('button', { className: 'primary', type: 'button', textContent: 'Save',
-      title: 'Write your values into the design file: you pick which ones first' });
+      title: 'Save parameters to the design file' });
     this.saveButton.onclick = () => this.openSave();
     this.head = el('div', { id: 'cz-head' },
       el('div', { className: 'cz-titlerow' }, this.title, el('span', { className: 'exit' }, this.discard, this.saveButton)),
@@ -124,7 +134,7 @@ export class Customize {
     this.liveBox.setAttribute('role', 'switch');
     this.liveBox.onchange = () => this.setLive(this.liveBox.checked);
     // The live row: the switch, then Update (only while live is off).
-    this.update = el('button', { type: 'button', textContent: 'Update', title: 'Render the model with these values (Enter in a box does it too)' });
+    this.update = el('button', { type: 'button', textContent: 'Update' });
     this.update.onclick = () => this.send();
     this.liveRow = el('div', { className: 'cz-liverow' },
       el('label', { htmlFor: 'cz-live', title: 'On: the model updates a moment after each change. Off: it updates when you press Update.' },
@@ -136,15 +146,21 @@ export class Customize {
     b.append(this.grip, this.head, this.bar, this.body);
     this.tool.onclick = () => this.setOpen(!this.open);
     addEventListener('keydown', (e) => {
+      // F5 updates the view, as OpenSCAD's Preview, while the panel is open (else the browser reloads).
+      if (isKey(e, KEYS.update) && this.open && this.status && !this.box.hidden) {
+        e.preventDefault();         // with a dialog open too: a reload would lose it and the values
+        if (!document.querySelector('dialog[open]') && !this.update.disabled) this.send();
+        return;
+      }
       // Escape stops a render, unless it's closing something else (the comments, a list, the dialog).
-      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && !this.saving && ['rendering', 'busy'].includes(this.status?.state)
+      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && !this.saving && !this.asking && ['rendering', 'busy'].includes(this.status?.state)
           && !e.target.closest('select')) this.cancel();
     });
   }
 
   // The marks were saved, discarded or undone: values held back by them go out now.
   resume() {
-    if (this.unsent && this.live) this.send(); else this.show();
+    if (this.unsent && this.live && !this.asks().length) this.send(); else this.show();
   }
 
   setLive(on) {
@@ -152,7 +168,7 @@ export class Customize {
     localStorage.setItem(this.mine('live'), on ? 'on' : 'off');
     // A change still resting goes out now (on) or waits for Update (off), never on its own timer.
     if (this.timer) { clearTimeout(this.timer); this.timer = null; this.unsent = true; }
-    if (on && this.unsent) this.send();
+    if (on && this.unsent && !this.asks().length) this.send();
     this.show();
   }
 
@@ -246,8 +262,7 @@ export class Customize {
     this.grip.setAttribute('aria-valuemin', lo);
     this.grip.setAttribute('aria-valuemax', hi);
     this.grip.setAttribute('aria-valuenow', Math.round(wide ? this.box.offsetWidth : this.box.offsetHeight));
-    this.grip.title = wide ? 'Drag to make the panel wider or narrower. Double-click: the usual width.'
-      : 'Drag to make the sheet taller or shorter. Double-click: the usual height.';
+    this.grip.title = 'Drag to resize. Double-click to reset.';
     this.box.hidden = !shown || !this.open;
     this.tool.hidden = !shown;
     this.tool.classList.toggle('on', shown && this.open);
@@ -268,7 +283,7 @@ export class Customize {
       let s = null;
       try {
         const r = await fetch('customize.json', { cache: 'no-store' });
-        if (!r.ok) throw new Error(`the server said ${r.status}`);
+        if (!r.ok) throw new Error(httpWhy(r.status));
         s = await r.json();
         if (this.readError) { this.readError = ''; this.show(); }
       } catch (e) {
@@ -284,7 +299,9 @@ export class Customize {
       }
       // Asked before a change went out: its values are older than that change's answer.
       if (s && mark === this.posts) this.take(s);
-      if (s && this.unsent && this.live && !this.sending && !this.timer && !this.error && !this.commenting()) this.send();
+      // A value outside its limits waits for Enter, Update or F5: the question never pops up on its own.
+      if (s && this.unsent && this.live && !this.sending && !this.timer && !this.error && !this.commenting()
+          && !this.asks().length) this.send();
       if (s && this.status) {
         if (['rendering', 'busy', 'stopping'].includes(this.status.state) || this.sending || this.timer) next = FAST;
       }
@@ -320,7 +337,7 @@ export class Customize {
     }
     if (old && s.seq !== old.seq) { this.sceneNow(); this.error = ''; }
     // The design file changed under the open Save dialog: it shows the file's values again (D37).
-    if (this.saving && old && !same(s.defaults, old.defaults)) this.checkSave('The design file changed: these are its values now.');
+    if (this.saving && old && !same(s.defaults, old.defaults)) this.checkSave('The design file changed. These are its new parameters.');
     const sig = JSON.stringify([s.params, s.baseline, s.defaults, s.why]);
     if (sig !== this.sig) {
       // New parameters (the design changed): the controls again, with the server's values.
@@ -329,15 +346,17 @@ export class Customize {
       this.vals = s.values ? { ...s.values } : null;
       if (mine && this.vals) {
         // Edits not sent yet (live off) stay, where the parameter still takes them.
-        for (const p of s.params ?? []) if (p.name in mine && !wrong(p, mine[p.name])) this.vals[p.name] = mine[p.name];
+        for (const p of s.params ?? []) if (p.name in mine && !wrong(p, mine[p.name], false)) this.vals[p.name] = mine[p.name];
         this.unsent = !sameVals(this.vals, s.values);
       } else this.unsent = false;
       this.bad.clear();
+      this.out.clear();
+      this.okd.clear();
       this.fill();
     } else if (!this.timer && !this.sending && !this.unsent && !this.bad.size && s.values && !sameVals(s.values, this.vals)) {
       // Another page changed them, or the server kept them across a reload of this one.
       this.vals = { ...s.values };
-      for (const [k, r] of this.rows) r.set(this.vals[k]);
+      for (const [k, r] of this.rows) { r.set(this.vals[k]); if (r.edits) this.held(r); }
     }
     this.show();
     this.layout();
@@ -346,7 +365,7 @@ export class Customize {
   async post(path, body) {
     const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(answer.error ?? `the server said ${r.status}`), { status: r.status, answer });
+    if (!r.ok) throw Object.assign(new Error(answer.error ?? httpWhy(r.status)), { status: r.status, answer });
     return answer;
   }
 
@@ -354,19 +373,44 @@ export class Customize {
   change(values, wait, all = false) {
     this.vals = all ? { ...values } : { ...this.vals, ...values };
     this.error = '';
-    if (all) { this.bad.clear(); for (const [k, r] of this.rows) { r.set(this.vals[k]); r.mark(''); } }
+    if (all) { this.bad.clear(); this.out.clear(); for (const [k, r] of this.rows) { r.set(this.vals[k]); if (r.edits) r.mark(); } }
     clearTimeout(this.timer);
     this.timer = null;
     if (this.bad.size) { this.show(); return; }       // a box says what's wrong; nothing renders (D4)
-    if (!this.live) { this.unsent = true; this.show(); return; }    // waits for Update (D8)
+    // Waits for Update (D8); a value outside its limits waits for Enter or Update, which ask first.
+    if (!this.live || this.asks().length) { this.unsent = true; this.show(); return; }
     this.timer = setTimeout(() => this.send(), wait);
     this.show();
+  }
+
+  // A row shows a value it didn't type (a reload, another page): marked, and one the server holds
+  // already had its yes.
+  held(r) {
+    const k = r.p.name, v = this.vals[k];
+    r.mark(v);
+    if (this.out.has(k) && same(v, this.status.values?.[k]) && this.status.allow?.includes(k)) this.okd.set(k, v);
+  }
+
+  // The values outside their limits the person hasn't said yes to yet: [name, limit].
+  asks() {
+    return [...this.out].filter(([k]) => !this.okd.has(k) || !same(this.okd.get(k), this.vals?.[k]));
+  }
+
+  // The values outside their limits the person said yes to, as they are now: only these may build.
+  approved() {
+    return [...this.out.keys()].filter((k) => this.okd.has(k) && same(this.okd.get(k), this.vals?.[k]));
   }
 
   async send() {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.bad.size || this.commenting()) { this.unsent = !this.bad.size; this.show(); return; }
+    const ask = this.asks();
+    if (ask.length) {
+      this.unsent = true;
+      if (!await this.askOutside(ask)) { this.show(); return; }
+      for (const [k] of ask) this.okd.set(k, this.vals[k]);
+    }
     this.sending++;
     this.posts++;
     this.unsent = false;
@@ -375,13 +419,13 @@ export class Customize {
     // the server gets is the newest.
     const go = async () => {
       try {
-        this.take(await this.post('customize', { values: this.vals }));
+        this.take(await this.post('customize', { values: this.vals, outside: this.approved() }));
         this.error = '';
       } catch (e) {
         // Not taken: the values still wait to go out (the next change, or Update, sends them).
         this.unsent = true;
         if (e instanceof TypeError) { this.offline = true; this.error = ''; }   // no answer at all
-        else this.error = `The values were not sent: ${e.message}`;
+        else this.error = `Not sent: ${e.message.replace(/\.$/, '')}.`;
       } finally {
         this.sending--;
         this.show();
@@ -403,10 +447,44 @@ export class Customize {
     this.show();
     try {
       const a = await this.post('customize/tell', {});
-      this.toast(`Sent to your agent: ${a.saved}.`);
+      this.toast('Sent to your agent.');
     } catch (e) {
       this.toast(`Not sent: ${e.message}`);
     } finally { this.telling = false; this.show(); }
+  }
+
+  // ----- a yes to values outside the design's limits (33) -----
+  // A dialog in the page, never the browser's own: the values, their limits, and the choice.
+  askOutside(ask) {
+    if (this.asking) return this.asking;
+    const d = this.askDlg ??= (() => {
+      const box = el('dialog', { id: 'cz-outside' });
+      box.setAttribute('aria-labelledby', 'cz-outside-title');
+      const list = el('ul', { className: 'cz-outside-list' });
+      const back = el('button', { type: 'button', className: 'plain', textContent: 'Go back' });
+      const go = el('button', { type: 'button', className: 'primary', textContent: 'Build anyway' });
+      box.append(el('h2', { id: 'cz-outside-title', textContent: 'Build outside the design\'s limits?' }), list,
+        el('p', { className: 'cz-soft', textContent: 'The design may break or come out wrong. Your agent sees these parameters in its note.' }),
+        el('div', { className: 'cz-save-foot' }, back, go));
+      document.body.append(box);
+      return { box, list, back, go };
+    })();
+    d.list.replaceChildren(...ask.map(([k, why]) => {
+      const p = this.rows.get(k)?.p;
+      const unit = p?.unit ? ` ${p.unit}` : '';
+      return el('li', {}, el('strong', { textContent: p?.label || k }), `: ${this.text(this.vals[k])}${unit} (the design wants ${why})`);
+    }));
+    this.asking = new Promise((done) => {
+      let over = false;
+      const end = (yes) => { if (over) return; over = true; this.asking = null; d.box.close(); done(yes); };
+      d.back.onclick = () => end(false);
+      d.go.onclick = () => end(true);
+      d.box.oncancel = (e) => { e.preventDefault(); end(false); };    // Esc
+      d.box.onclose = () => end(false);    // Esc can close it with no cancel event (Chrome's close watcher)
+      d.box.showModal();
+      d.go.focus();
+    });
+    return this.asking;
   }
 
   // ----- Save (D37) -----
@@ -422,6 +500,7 @@ export class Customize {
     g.list.replaceChildren(el('p', { className: 'cz-soft', textContent: 'Reading the design file…' }));
     g.go.disabled = true;
     g.go.textContent = 'Save';
+    g.go.title = 'Reading the design file…';
     g.d.showModal();
     this.checkSave();
   }
@@ -456,27 +535,29 @@ export class Customize {
       if (this.saving) this.fillSave(a, news);
     } catch (e) {
       if (!this.saving) return;
-      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Can't read the design file: ${e.message}` }));
+      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Can't read the design file (${e.message})` }));
       g.list.replaceChildren();
       g.go.disabled = true;
+      g.go.title = 'Can\'t read the design file';
     }
   }
 
   fillSave(a, news) {
     const g = this.dlg;
     g.rows = a.rows;
-    g.file.replaceChildren('Tick the values to write into ', el('strong', { textContent: a.design }), '.');
+    g.file.replaceChildren('Pick the parameters to save to ', el('strong', { textContent: a.design }), '.');
     const warn = [news,
-      a.busy ? 'Your agent is running a build now: saving changes the file under it.' : '',
-      a.unbuilt ? 'The model on screen isn\'t built with all of these values yet.' : ''].filter(Boolean);
+      a.busy ? 'Your agent is building right now. Saving changes the file mid-build.' : '',
+      a.unbuilt ? 'The view is not updated with new parameters yet.' : ''].filter(Boolean);
     g.warn.replaceChildren(...warn.map((w) => el('p', { textContent: w })));
     const count = () => {
       const n = g.list.querySelectorAll('input:checked').length;
-      g.go.textContent = `Save ${n} value${n === 1 ? '' : 's'}`;
+      g.go.textContent = `Save ${n} parameter${n === 1 ? '' : 's'}`;
       g.go.disabled = !n;
+      g.go.title = n ? '' : 'Pick at least one parameter to save';
     };
     if (!a.rows.length) {
-      g.list.replaceChildren(el('p', { className: 'cz-soft', textContent: 'Every value is already the design file\'s.' }));
+      g.list.replaceChildren(el('p', { className: 'cz-soft', textContent: 'All parameters match the design file.' }));
     } else {
       g.list.replaceChildren(...a.rows.map((r) => {
         const box = el('input', { type: 'checkbox', checked: true });
@@ -487,7 +568,8 @@ export class Customize {
           el('span', { className: 'cz-save-name', textContent: r.label, title: r.name }),
           el('span', { className: 'cz-save-vals' }, el('s', { textContent: this.text(r.file) }), ' → ',
             el('strong', { textContent: this.text(r.yours) }), unit),
-          r.why ? el('span', { className: 'cz-save-why', textContent: `The panel can't write this one (${r.why}): it goes to your agent.` }) : null);
+          r.outside ? el('span', { className: 'cz-save-why', textContent: `Outside its limits: the design wants ${r.outside}.` }) : null,
+          r.why ? el('span', { className: 'cz-save-why', textContent: `Can't save here: ${r.why}. Saving sends it to your agent as a note.` }) : null);
       }));
     }
     count();
@@ -500,6 +582,7 @@ export class Customize {
     if (!rows.length) return;
     g.go.disabled = true;
     g.go.textContent = 'Saving…';
+    g.go.title = 'Saving…';
     this.posts++;
     try {
       const a = await this.post('customize/save', {
@@ -508,15 +591,16 @@ export class Customize {
       this.closeSave();
       this.take(a);
       const n = a.saved.length, k = a.agent.length;
-      this.toast([n ? `Saved ${n} value${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. Your agent rebuilds the parts next.` : '',
-        k ? `${k} value${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
+      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. Your agent rebuilds the parts next.` : '',
+        k ? `${k} parameter${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
       this.setOpen(false);
     } catch (e) {
       if (!this.saving) return;
-      if (e.status === 409) { this.checkSave('The design file changed since you opened this: these are its values now.'); return; }
-      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Not saved: ${e.message}` }));
+      if (e.status === 409) { this.checkSave('The design file changed. These are its new parameters.'); return; }
+      g.warn.replaceChildren(el('p', { className: 'cz-save-bad', textContent: `Couldn't save: ${e.message}.` }));
       g.go.disabled = false;
-      g.go.textContent = `Save ${rows.length} value${rows.length === 1 ? '' : 's'}`;
+      g.go.title = '';
+      g.go.textContent = `Save ${rows.length} parameter${rows.length === 1 ? '' : 's'}`;
     }
   }
 
@@ -526,7 +610,6 @@ export class Customize {
     this.rows.clear();
     this.fields.replaceChildren();
     this.design.textContent = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}` : '';
-    this.design.title = s.design ? 'The design these values go into. Only Save writes them into it.' : '';
     const params = s.params ?? [];
     // One long list: each tab of the design is a block that folds, in file order, then More. A block
     // is open unless its name says optional; the person's own fold or unfold is kept for the next visit.
@@ -568,9 +651,11 @@ export class Customize {
 
   row(p) {
     const id = `czp-${p.name}`;      // czp-: never one of the panel's own ids (cz-head, cz-set…)
-    const label = el('label', { htmlFor: id, textContent: p.label || p.name, title: `${p.name}${p.help ? ` — ${p.help}` : ''}` });
+    // The file's own name in grey after the label, when the label says it another way (31).
+    const label = el('label', { htmlFor: id, textContent: p.label || p.name },
+      p.label && p.label !== p.name ? el('span', { className: 'cz-pname', textContent: ` (${p.name})` }) : '');
     const reset = el('button', { type: 'button', className: 'cz-reset1', textContent: '↺' });
-    reset.setAttribute('aria-label', `${p.label} back to the design file's value`);
+    reset.setAttribute('aria-label', `Reset ${p.label || p.name}`);
     const err = el('div', { className: 'cz-err', id: `${id}-err`, hidden: true });
     const help = p.help && p.help !== p.label ? el('div', { className: 'cz-help', id: `${id}-help`, textContent: p.help }) : null;
     // A value the person can't set here: a row OpenSCAD leaves out (kind "problem"), or one with no
@@ -580,33 +665,42 @@ export class Customize {
     // The design file's value outside what the design allows: the design's own, so it doesn't stop a
     // render; the row says so.
     const baseWhy = !fixed && defs && p.name in defs ? wrong(p, defs[p.name]) : '';
-    const why = [p.problem || (fixed && p.kind !== 'problem' ? 'Set by the design (a formula): can\'t be changed here.' : ''),
-      baseWhy ? `The design file's value ${this.text(defs[p.name])} isn't ${baseWhy}: your agent may fix the design.` : '']
+    const why = [p.problem || (fixed && p.kind !== 'problem' ? 'Set by a formula in the design.' : ''),
+      baseWhy ? `The design file's own value, ${this.text(defs[p.name])}, is outside its limits: the design wants ${baseWhy}.` : '']
       .filter(Boolean).join(' ');
     const problem = why ? el('div', { className: 'cz-problem', id: `${id}-problem`, textContent: why }) : null;
     const ctl = el('div', { className: 'cz-ctl' });
-    const dot = el('span', { className: 'cz-dot', title: 'Changed: not the design file\'s value' });
+    const dot = el('span', { className: 'cz-dot' });
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', 'changed');
     const top = el('div', { className: 'cz-top' }, label, dot, reset);
     const row = el('div', { className: 'cz-row' }, top, ctl, help, problem, err);
     const r = { p, row, err };
-    r.mark = (why) => {
+    // A value of the wrong kind is red and never sent. One outside the design's limits is amber: it
+    // can be built, after the person says yes (the design file's own values need no yes).
+    r.mark = (v) => {
+      const ours = v === undefined || same(v, this.status.baseline?.[p.name]) || same(v, this.status.defaults?.[p.name]);
+      const why = ours ? '' : wrong(p, v, false);
+      const out = ours || why ? '' : outside(p, v);
       if (why) this.bad.set(p.name, why); else this.bad.delete(p.name);
-      err.textContent = why ? `Needs ${why}. Not rendered.` : '';
-      err.hidden = !why;
+      if (out) this.out.set(p.name, out); else this.out.delete(p.name);
+      err.textContent = why ? `Must be ${why}.` : out ? `Outside its limits: the design wants ${out}.` : '';
+      err.hidden = !why && !out;
+      err.classList.toggle('soft', !why && !!out);
       row.classList.toggle('wrong', !!why);
+      row.classList.toggle('outside', !why && !!out);
       for (const i of ctl.querySelectorAll('input:not([type=range])')) i.setAttribute('aria-invalid', String(!!why));
     };
     const base = () => (this.status.defaults ?? this.status.baseline)[p.name];
     r.changed = () => { row.classList.toggle('changed', !!this.vals && !same(this.vals[p.name], base())); this.counts(); };
-    reset.title = `Back to ${this.text(base())}, the design file's value`;
-    reset.onclick = () => { r.mark(''); r.set(base()); this.change({ [p.name]: base() }, 0); };
+    reset.title = `Reset to ${this.text(base())}`;
+    dot.title = `Changed from original value (${this.text(base())})`;
+    reset.onclick = () => { r.mark(); r.set(base()); this.change({ [p.name]: base() }, 0); };
     // Each kind: its inputs, set(v) to show a value, and the events that send one.
     const word = (w) => p.options?.find((o) => String(o.value).toLowerCase() === w);
     const kind = fixed ? 'fixed' : p.kind === 'choice' && p.switch && word('yes') && word('no') ? 'switch' : p.kind;
     if (fixed) reset.hidden = true;
-    const edit = (v, wait) => { r.mark(wrong(p, v)); this.change({ [p.name]: v }, wait); };
+    const edit = (v, wait) => { r.mark(v); this.change({ [p.name]: v }, wait); };
     if (kind === 'number') {
       const box = el('input', { id, type: 'text', inputMode: 'decimal', className: 'cz-num', autocomplete: 'off' });
       const ranged = isNum(p.low) && isNum(p.high) && p.high > p.low;
@@ -638,7 +732,8 @@ export class Customize {
       if (slider) slider.oninput = () => { const v = Number(slider.value); box.value = say(v); edit(v, SLIDE_WAIT); };
       box.oninput = () => { const v = readNum(box.value); if (slider && isNum(v)) slider.value = v; edit(v, TYPE_WAIT); };
       box.onkeydown = (e) => {
-        if (e.key === 'Enter') { const v = readNum(box.value); r.mark(wrong(p, v)); if (!this.bad.size) this.send(); }
+        // preventDefault: the same key's press would land on the question's focused Build anyway.
+        if (e.key === 'Enter') { e.preventDefault(); r.mark(readNum(box.value)); if (!this.bad.size) this.send(); }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && isNum(readNum(box.value))) {
           e.preventDefault();
           nudge(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
@@ -646,7 +741,7 @@ export class Customize {
       };
       box.onblur = () => {
         const v = readNum(box.value);
-        if (!wrong(p, v)) { box.value = say(v); if (this.timer) this.send(); }
+        if (!wrong(p, v, false)) { box.value = say(v); if (this.timer) this.send(); }
       };
     } else if (kind === 'switch' || kind === 'bool') {
       const yes = kind === 'bool' ? true : word('yes').value;
@@ -679,8 +774,8 @@ export class Customize {
       r.set = (v) => { boxes.forEach((b, i) => { if (document.activeElement !== b) b.value = Array.isArray(v) ? say(v[i]) : ''; }); r.changed(); };
       for (const b of boxes) {
         b.oninput = () => edit(read(), TYPE_WAIT);
-        b.onkeydown = (e) => { if (e.key === 'Enter') { r.mark(wrong(p, read())); if (!this.bad.size) this.send(); } };
-        b.onblur = () => { if (!wrong(p, read()) && this.timer) this.send(); };
+        b.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); r.mark(read()); if (!this.bad.size) this.send(); } };
+        b.onblur = () => { if (!wrong(p, read(), false) && this.timer) this.send(); };
       }
     } else if (['text', 'font', 'color'].includes(kind)) {
       const box = el('input', { id, type: 'text', className: 'cz-text', autocomplete: 'off', spellcheck: false });
@@ -703,13 +798,13 @@ export class Customize {
       const paint = (v) => { if (swatch) { const h = hex(v); swatch.value = h ?? '#000000'; swatch.classList.toggle('none', !h); } };
       r.set = (v) => { if (document.activeElement !== box) box.value = v ?? ''; paint(v); r.changed(); };
       box.oninput = () => { paint(box.value); edit(box.value, TYPE_WAIT); };
-      box.onkeydown = (e) => { if (e.key === 'Enter' && !this.bad.size) this.send(); };
+      box.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!this.bad.size) this.send(); } };
       box.onblur = () => { if (this.timer && !this.bad.size) this.send(); };
     } else if (kind === 'fixed') {
       ctl.append(el('span', { className: 'cz-fixed', textContent: p.value == null ? '—' : this.text(p.value) }));
       r.set = () => {};
     } else {
-      ctl.append(el('span', { className: 'cz-help', textContent: `Can't be set here (${p.kind}).` }));
+      ctl.append(el('span', { className: 'cz-help', textContent: 'This panel can\'t change this kind of parameter. Ask your agent to change it.' }));
       r.set = () => {};
     }
     // The unit sits right of the box, in a column every row keeps, so the boxes line up (D23).
@@ -720,6 +815,9 @@ export class Customize {
       if (!i.id) i.setAttribute('aria-label', p.label || p.name);
     }
     r.set(this.vals?.[p.name] ?? p.value);
+    // Only a row the person can edit gets marks: a fixed one, or one of a kind the panel can't edit, never.
+    r.edits = ['number', 'switch', 'bool', 'choice', 'vector', 'text', 'font', 'color'].includes(kind);
+    if (r.edits && this.vals) this.held(r);
     this.rows.set(p.name, r);
     return r;
   }
@@ -736,6 +834,14 @@ export class Customize {
     if (!s) return;
     const commenting = this.commenting();
     this.set.disabled = commenting;
+    this.set.title = commenting ? VALUES_LOCKED : '';
+    // Each control inside the greyed-out fieldset says why too, and gets its own words back after.
+    // Update is left out: show() sets its title each time.
+    for (const c of this.set.querySelectorAll('input, select, button, label')) {
+      if (c === this.update) continue;
+      if (commenting) { if (!('was' in c.dataset)) c.dataset.was = c.title; c.title = VALUES_LOCKED; }
+      else if ('was' in c.dataset) { c.title = c.dataset.was; delete c.dataset.was; }
+    }
     const defs = s.defaults ?? s.baseline;
     const changed = this.vals && defs ? Object.keys(defs).filter((k) => !same(this.vals[k], defs[k])) : [];
     for (const r of this.rows.values()) r.changed();
@@ -744,11 +850,18 @@ export class Customize {
     this.resetAll.disabled = commenting;
     this.discard.disabled = commenting;
     this.saveButton.disabled = commenting || !changed.length || this.bad.size > 0 || this.offline || !s.available;
-    this.saveButton.title = changed.length ? 'Write your values into the design file: you pick which ones first'
-      : 'Nothing to save: every value is the design file\'s';
+    // A greyed-out button always says why.
+    const offWhy = commenting ? VALUES_LOCKED : this.offline ? 'Can\'t save: the viewer stopped'
+      : !s.available ? 'Can\'t save: the Customizer can\'t start' : '';
+    this.saveButton.title = offWhy || (!changed.length ? 'No changes to save'
+      : this.bad.size ? 'Fix incorrect parameters (red) to save' : 'Save parameters to the design file');
+    this.resetAll.title = commenting ? VALUES_LOCKED : 'Reset all parameters';
+    this.discard.title = commenting ? VALUES_LOCKED : 'Reset all parameters and close';
     this.liveBox.checked = this.live;
     this.update.hidden = this.live;
     this.update.disabled = commenting || !s.available || this.bad.size > 0;
+    this.update.title = commenting ? VALUES_LOCKED : !s.available ? 'Can\'t update: the Customizer can\'t start'
+      : this.bad.size ? 'Fix incorrect parameters (red) to update the view' : tip('Update the view', KEYS.update);
     const rendering = ['rendering', 'stopping'].includes(s.state);
     const waiting = !!this.timer || this.sending > 0 || this.unsent;
     const stale = waiting || this.bad.size > 0 || (s.values && s.shown && !sameVals(this.vals, s.shown));
@@ -757,11 +870,11 @@ export class Customize {
     // fix from here (files, scripts, a crash) is the agent's: the box says so, with a button to send it.
     let chip, tone, words = [], err = '', short = '', detail = '', agent = false;
     if (this.offline) {
-      chip = 'Server stopped'; tone = 'warn';
-      words.push(`The viewer's server has stopped, and with it ${s.kind === 'fusion' ? 'any preview in Fusion' : 'any render'}. Start it again and this panel picks up where it was${this.unsent ? (this.live ? ': your values go out then' : ': press Update then to render your values') : ''}.`);
+      chip = 'Viewer stopped'; tone = 'warn';
+      if (this.unsent) words.push(this.live ? 'Your changes go out once it\'s back.' : 'Press Update once it\'s back.');
     } else if (!s.available) {
       chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
-      short = s.short || 'Fix the Customizer';
+      short = s.short || 'Customizer can\'t start';
     } else if (s.state === 'busy') {
       chip = 'Waiting'; tone = 'busy';
       words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
@@ -775,25 +888,28 @@ export class Customize {
         : s.kind === 'fusion' ? `Sending to Fusion… ${secs} s` : `Rendering… ${secs} s`;
       tone = stuck ? 'warn' : 'busy';
       if (s.state === 'stopping' && s.busy_why) words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
-      if (stuck) words.push(`Fusion hasn't taken this preview after ${Math.round(st.for)} s. Is Fusion open with the CadApprenticeRunner add-in running (Utilities > Add-Ins)?`);
+      if (stuck) words.push(`Fusion hasn't started the preview after ${Math.round(st.for)} s. Is Fusion open, with the CadApprenticeRunner add-in on (Utilities > Add-Ins)?`);
       else if (st?.step === 'building' && st.now) words.push(`Now: ${st.now}`);
     } else if (s.queued && !this.unsent) {
       chip = 'Sending…'; tone = 'busy';
     } else if (this.bad.size) {
       chip = 'Not updated yet'; tone = 'warn';
-      words.push(`Fix the value${this.bad.size > 1 ? 's' : ''} marked in red: nothing renders until then.`);
+      words.push('Fix incorrect parameters (red) to update the view.');
+    } else if (this.live && !this.sending && this.asks().length) {
+      chip = 'Not updated yet'; tone = 'warn';
+      words.push('A parameter is outside the design\'s limits. Press Enter in its box to build with it.');
     } else if (waiting) {
       chip = 'Not updated yet'; tone = 'warn';
-      if (this.unsent && !this.sending) words.push(this.live ? 'These values render once the marks are saved or discarded.' : 'Press Update to render these values.');
+      if (this.unsent && !this.sending) words.push(this.live ? 'Your changes go out with the next change.' : 'Press Update to update the view.');
     } else if (s.last && !s.last.ok && stale) {
       agent = !s.last.cancelled && !s.last.you;
       chip = s.last.cancelled ? 'Stopped' : agent ? 'Needs your agent' : s.last.short || 'Render failed';
       tone = s.last.cancelled ? 'warn' : 'bad';
       err = s.last.cancelled ? '' : s.last.error;
-      short = s.last.cancelled ? '' : s.last.short || (agent ? 'Fix the preview' : '');
+      short = s.last.cancelled ? '' : s.last.short || (agent ? 'Preview failed' : '');
       detail = err;
-      words.push(s.last.cancelled ? 'Stopped. The model on screen is from the last values that rendered.'
-        : `The model on screen is from the last values that rendered.${agent ? '' : ' Change a value to try again.'}`);
+      words.push(s.last.cancelled ? 'Rendering stopped. The model shows the last parameters that worked.'
+        : `The model shows the last parameters that worked.${agent || s.last.short === 'Design changed' ? '' : ' Change a parameter to try again.'}`);
     } else if (stale) {
       chip = 'Not updated yet'; tone = 'warn';
     } else if (s.previewing) {
@@ -805,16 +921,16 @@ export class Customize {
         detail = err = `the preview built, but ${slow.length === 1 ? 'a step' : `${slow.length} steps`} took longer than ${slow.length === 1 ? 'its' : 'their'} time limit: ${slow.join('; ')}`;
       }
     } else {
-      chip = 'Built values'; tone = '';
+      chip = 'Saved design'; tone = '';
     }
-    if (commenting) words = ['Save or discard your marks to change values.'];
+    if (commenting) words = [`${VALUES_LOCKED}.`];
     // One blue button at a time (D35): Update while values wait for it, else Save.
     const urge = this.unsent && !this.bad.size && !this.live;
     this.update.classList.toggle('primary', urge);
     this.update.classList.toggle('plain', !urge);
     this.saveButton.classList.toggle('primary', !urge);
     this.saveButton.classList.toggle('plain', urge);
-    if (this.error || this.readError) { err = this.error || `The panel can't read the Customizer's state: ${this.readError}`; short = ''; agent = false; }
+    if (this.error || this.readError) { err = this.error || `Can't reach the Customizer (${this.readError}).`; short = ''; agent = false; }
     this.chip.textContent = chip;
     this.chip.className = `chip ${tone}`;
     this.chip.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
@@ -824,7 +940,7 @@ export class Customize {
     const broken = !working && (tone === 'bad' || !s.available || !!this.error || this.offline);
     const state = broken ? 'error' : working ? 'working' : changed.length ? 'changed' : '';
     this.tool.dataset.state = state;
-    this.tool.title = `${this.open ? 'Hide' : 'Show'} the Customizer: set the design's values and see the model change`
+    this.tool.title = `${this.open ? 'Close the Customizer' : 'Customize design parameters'}`
       + (state === 'error' ? `. ${chip}.` : state === 'working' ? `. ${chip}` : changed.length ? `. ${changed.length} changed.` : '');
     this.bar.hidden = !(rendering || s.state === 'busy');
     this.bar.classList.toggle('waiting', s.state === 'busy');
@@ -832,17 +948,18 @@ export class Customize {
     const full = err ? `${err[0].toUpperCase()}${err.slice(1)}` : '';
     if (err && agent) {
       const send = el('button', { type: 'button', className: 'plain', textContent: 'Tell my agent',
-        title: 'Leave this for your agent as a note in the project' });
+        title: this.telling ? 'Sending…' : commenting ? VALUES_LOCKED : 'Send this to your agent' });
       send.onclick = () => this.tellAgent();
       send.disabled = this.telling || commenting;
       kids.push(el('div', { className: 'cz-error agent', title: full },
-        el('span', {}, el('strong', { textContent: 'Tell your agent: ' }), `${short}.`), send));
+        el('span', {}, ...(short ? [el('strong', { textContent: `${short}. ` })] : []), full), send));
     } else if (err) {
       kids.push(el('div', { className: 'cz-error', title: full }, ...(short ? [el('strong', { textContent: `${short}. ` })] : []), full));
     }
     if (words.length) kids.push(el('p', { textContent: words.join(' ') }));
     if (rendering || s.state === 'busy') {
-      const stop = el('button', { type: 'button', className: 'plain', textContent: 'Cancel', title: 'Stop this render (Esc)' });
+      const stop = el('button', { type: 'button', className: 'plain', textContent: 'Stop',
+        title: s.state === 'stopping' ? 'Already stopping' : tip('Stop rendering', KEYS.stop) });
       stop.onclick = () => this.cancel();
       stop.disabled = s.state === 'stopping';
       kids.push(el('div', { className: 'cz-act' }, stop));

@@ -58,7 +58,12 @@ BASE = {p['name']: p['value'] for p in PARAMS}
 WORKER = textwrap.dedent('''
     import json, os, struct, sys, time
     if sys.argv[2] == '--params':
-        print(json.dumps({'params': %s}))
+        params = %s
+        mine = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'file_values.json')
+        if os.path.exists(mine):                       # the design file's own values, for a test
+            have = json.load(open(mine))
+            params = [dict(p, value=have.get(p['name'], p['value'])) for p in params]
+        print(json.dumps({'params': params}))
         sys.exit(0)
     out, values = sys.argv[2], json.loads(sys.argv[4])
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'renders.log'), 'a') as f:
@@ -181,7 +186,7 @@ class Panel(unittest.TestCase):
         page.goto(p.url)
         page.wait_for_function(LOADED, timeout=30000)
         page.evaluate(HELPERS)
-        self.chip_is('Built values')
+        self.chip_is('Saved design')
         return page
 
     @contextlib.contextmanager
@@ -202,6 +207,13 @@ class Panel(unittest.TestCase):
     def chip_is(self, text, timeout=15000):
         self.page.wait_for_function('(t) => document.querySelector("#cz-head .chip").textContent.startsWith(t)',
                                     arg=text, timeout=timeout)
+
+    def until(self, ok, msg, timeout=10):
+        end = time.time() + timeout
+        while not ok():
+            if time.time() > end:
+                self.fail(msg)
+            time.sleep(0.05)
 
     def says(self):
         return self.page.inner_text('#cz-status') if self.page.is_visible('#cz-status') else ''
@@ -359,8 +371,10 @@ class Panel(unittest.TestCase):
                 self.assertEqual(pg.inner_text('#cz .cz-design'), 'OpenSCAD · box.scad')
                 # The label's tooltip has the name and help; the unit is shown.
                 self.tab('Size')
-                self.assertEqual(pg.get_attribute('label[for="czp-width"]', 'title'), 'width — how wide the body is')
-                self.assertEqual(self.row('width').locator('.cz-top').inner_text().strip(), 'Width')
+                # No tooltip on the label: the name in the design file sits grey after it (31).
+                self.assertIsNone(pg.get_attribute('label[for="czp-width"]', 'title'))
+                self.assertEqual(self.row('width').locator('.cz-top').inner_text().strip(), 'Width (width)')
+                self.assertEqual(pg.inner_text('label[for="czp-width"] .cz-pname'), ' (width)')
                 # The unit sits right of the box, and the boxes line up whether a row has a unit or not.
                 edge = lambda sel: self.ev('(s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; }', sel)
                 box, unit = edge('#czp-width'), edge('#czp-width ~ .cz-unit')
@@ -394,7 +408,7 @@ class Panel(unittest.TestCase):
                 # ↺ puts it back, and the saved parts come back with no render.
                 renders = len(self.project.renders())
                 self.row('width').locator('.cz-reset1').click()
-                self.chip_is('Built values')
+                self.chip_is('Saved design')
                 self.wait_body(40)
                 self.assertFalse(pg.is_visible('#title .preview-tag'))
                 self.assertFalse(pg.is_visible('#cz-reset'), 'nothing changed: no Reset')
@@ -447,31 +461,218 @@ class Panel(unittest.TestCase):
             with self.at(size):
                 pg = self.page
                 asked = self.project.c.asked
-                self.set_number('width', '5')
+                self.set_number('width', '12abc')
                 row = self.row('width')
                 self.assertIn('wrong', row.get_attribute('class'))
-                self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs at least 10. Not rendered.')
+                self.assertEqual(row.locator('.cz-err').inner_text(), 'Must be a number.')
+                self.assertNotIn('soft', row.locator('.cz-err').get_attribute('class'))
+                self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'true')
                 self.assertTrue(self.chip().startswith('Not updated yet'))
-                self.assertIn('marked in red', self.says())
-                self.assertEqual(pg.input_value('#czp-width'), '5', 'the value was changed for the person')
-                self.set_number('width', '12abc')
-                self.assertEqual(row.locator('.cz-err').inner_text(), 'Needs a number. Not rendered.')
-                # A second wrong value: both red, and the words say values.
+                self.assertIn('Fix incorrect parameters (red) to update the view.', self.says())
+                self.assertEqual(pg.input_value('#czp-width'), '12abc', 'the value was changed for the person')
+                # A second wrong value, and Enter in it: a wrong kind is never asked about. (Text over its
+                # length can't be typed: the box stops at it.)
+                self.set_number('depth', 'deep')
+                self.assertEqual(self.row('depth').locator('.cz-err').inner_text(), 'Must be a number.')
+                self.assertFalse(pg.is_visible('#cz-outside'), 'a wrong value is never asked about')
                 self.tab('Look')
-                pg.fill('#czp-size-1', '20')
-                pg.press('#czp-size-1', 'Enter')
-                self.assertEqual(self.row('size').locator('.cz-err').inner_text(), 'Needs each at most 10. Not rendered.')
-                self.assertIn('values marked in red', self.says())
+                pg.fill('#czp-label', 'toolong')
+                self.assertEqual(pg.input_value('#czp-label'), 'toolo')
+                self.tab('Size')
+                self.set_number('depth', '20')
                 pg.wait_for_timeout(1000)
                 self.assertEqual(self.project.c.asked, asked, 'a wrong value was sent')
                 # Fixed, it renders.
-                pg.fill('#czp-size-1', '4')
-                pg.press('#czp-size-1', 'Enter')
+                self.tab('Look')
+                pg.fill('#czp-label', 'hi')
+                pg.press('#czp-label', 'Enter')
                 self.tab('Size')
                 self.set_number('width', '30')
                 self.chip_is('Preview')
                 self.wait_body(30)
-                self.assertEqual(self.project.c.status()['shown']['size'], [1, 4, 3])
+                self.assertEqual(self.project.c.status()['shown']['label'], 'hi')
+
+    def test_outside_values_build_after_a_yes(self):
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                asked = self.project.c.asked
+                w = 5 + list(WIDTHS).index(size)          # under the design's 10
+                self.set_number('width', str(w))
+                row = self.row('width')
+                self.assertIn('outside', row.get_attribute('class'))
+                self.assertNotIn('wrong', row.get_attribute('class'))
+                err = row.locator('.cz-err')
+                self.assertEqual(err.inner_text(), 'Outside its limits: the design wants at least 10.')
+                self.assertIn('soft', err.get_attribute('class'))
+                self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'false')
+                # Enter asks first. Go back: nothing is sent, and the head says how to build it.
+                pg.wait_for_selector('#cz-outside', state='visible')
+                self.assertEqual(pg.inner_text('#cz-outside h2'), "Build outside the design's limits?")
+                self.assertEqual(pg.inner_text('#cz-outside li'), 'Width: %d mm (the design wants at least 10)' % w)
+                self.assertEqual(self.ev('() => document.activeElement.textContent'), 'Build anyway')
+                pg.click('#cz-outside button:text-is("Go back")')
+                pg.wait_for_selector('#cz-outside', state='hidden')
+                self.assertTrue(self.chip().startswith('Not updated yet'))
+                self.assertIn("A parameter is outside the design's limits. Press Enter in its box to build with it.",
+                              self.says())
+                # Live on: the question never comes back by itself (the panel looks every 2 s).
+                pg.locator('#czp-width').blur()
+                pg.wait_for_timeout(4500)
+                self.assertFalse(pg.is_visible('#cz-outside'), 'the question came back on its own')
+                self.assertEqual(self.project.c.asked, asked, 'sent without a yes')
+                # Typing a value outside, with no Enter, doesn't ask either.
+                self.set_number('width', str(w), enter=False)
+                pg.wait_for_timeout(2500)
+                self.assertFalse(pg.is_visible('#cz-outside'), 'asked while typing')
+                # Esc is a no too.
+                pg.press('#czp-width', 'Enter')
+                pg.wait_for_selector('#cz-outside', state='visible')
+                pg.keyboard.press('Escape')
+                pg.wait_for_selector('#cz-outside', state='hidden')
+                pg.wait_for_timeout(500)
+                self.assertEqual(self.project.c.asked, asked, 'sent after Esc')
+                self.assertIn("A parameter is outside the design's limits.", self.says())
+                # Build anyway: it builds with the value.
+                pg.press('#czp-width', 'Enter')
+                pg.click('#cz-outside button:text-is("Build anyway")')
+                self.chip_is('Preview')
+                self.wait_body(w)
+                self.assertEqual(self.project.renders()[-1]['width'], w)
+                # The yes holds for that value: another change builds without asking.
+                before = self.project.c.asked
+                self.set_number('depth', '25')
+                self.until(lambda: self.project.c.asked > before, 'the change never went out')
+                self.project.idle()
+                self.assertFalse(pg.is_visible('#cz-outside'))
+                self.assertEqual(self.project.c.status()['shown']['depth'], 25)
+                # So does a reload: the server holds the yes.
+                pg.reload()
+                pg.wait_for_function(LOADED, timeout=30000)
+                self.chip_is('Preview')
+                self.assertIn('outside', row.get_attribute('class'))
+                self.assertEqual(pg.input_value('#czp-width'), str(w))
+                self.assertEqual(row.locator('.cz-err').inner_text(), 'Outside its limits: the design wants at least 10.')
+                before = self.project.c.asked
+                self.set_number('depth', '30')
+                self.until(lambda: self.project.c.asked > before, 'the change never went out')
+                self.project.idle()
+                self.assertFalse(pg.is_visible('#cz-outside'))
+                self.assertEqual(self.project.c.status()['shown']['depth'], 30)
+                # A new value outside asks again.
+                self.set_number('width', '200')
+                pg.wait_for_selector('#cz-outside', state='visible')
+                self.assertEqual(pg.inner_text('#cz-outside li'), 'Width: 200 mm (the design wants at most 100)')
+                pg.click('#cz-outside button:text-is("Go back")')
+                # Reset goes back to the design file's value with no question.
+                row.locator('.cz-reset1').click()
+                self.assertNotIn('outside', row.get_attribute('class'))
+                self.assertFalse(pg.is_visible('#cz-outside'))
+                pg.click('#cz-reset')
+                self.chip_is('Saved design')
+
+    def test_f5_updates_when_it_may(self):
+        # OpenSCAD's Preview key: it sends what waits, never a red value or past an open question, and
+        # with the panel closed it's the browser's own reload.
+        pg = self.open('wide')
+        # A headless browser never reloads on F5: kept() says whether the page took the key from it.
+        self.ev('() => addEventListener("keydown", (e) => { if (e.key === "F5") window.f5Kept = e.defaultPrevented; })')
+        def kept():
+            k = self.ev('() => window.f5Kept')
+            self.ev('() => { window.f5Kept = null; }')
+            return k
+        pg.click('.cz-liverow label')                       # Update live off: changes wait for F5
+        self.set_number('width', '70', enter=False)
+        pg.locator('#czp-width').blur()
+        self.chip_is('Not updated yet')
+        pg.keyboard.press('F5')
+        self.chip_is('Preview')
+        self.wait_body(70)
+        self.assertIs(kept(), True, 'F5 would reload the page')
+        # Still typing in the box: F5 takes what's there.
+        self.set_number('width', '76', enter=False)
+        pg.press('#czp-width', 'F5')
+        self.wait_body(76)
+        self.assertIs(kept(), True)
+        # A red value: nothing goes out.
+        asked = self.project.c.asked
+        self.set_number('width', '12abc', enter=False)
+        pg.locator('#czp-width').blur()
+        self.assertTrue(pg.is_disabled('.cz-liverow button:text-is("Update")'))
+        self.assertEqual(pg.get_attribute('.cz-liverow button:text-is("Update")', 'title'),
+                         'Fix incorrect parameters (red) to update the view')
+        pg.keyboard.press('F5')
+        pg.wait_for_timeout(800)
+        self.assertEqual(self.project.c.asked, asked, 'F5 sent a red value')
+        self.assertIs(kept(), True)
+        # A value outside the limits: F5 asks first, and with the question open F5 doesn't answer it
+        # (nor reload the page under it).
+        self.set_number('width', '5', enter=False)
+        pg.locator('#czp-width').blur()
+        pg.keyboard.press('F5')
+        pg.wait_for_selector('#cz-outside', state='visible')
+        self.assertIs(kept(), True)
+        pg.keyboard.press('F5')
+        pg.wait_for_timeout(800)
+        self.assertEqual(self.project.c.asked, asked, 'F5 went past the question')
+        self.assertTrue(pg.is_visible('#cz-outside'))
+        self.assertIs(kept(), True, 'F5 with the question open would reload the page')
+        pg.click('#cz-outside button:text-is("Go back")')
+        # Update asks too.
+        pg.click('.cz-liverow button:text-is("Update")')
+        pg.wait_for_selector('#cz-outside', state='visible')
+        pg.click('#cz-outside button:text-is("Go back")')
+        self.assertEqual(self.project.c.asked, asked, 'Update went past the question')
+        self.set_number('width', '40', enter=False)
+        # The panel closed: the browser has F5 back. (A headless browser never reloads on F5, so this
+        # checks the page leaves the key alone.)
+        pg.click('#t-custom')
+        self.assertTrue(pg.is_hidden('#cz'))
+        asked = self.project.c.asked
+        pg.keyboard.press('F5')
+        pg.wait_for_timeout(800)
+        self.assertIs(kept(), False, 'the closed panel kept F5 from the browser')
+        self.assertEqual(self.project.c.asked, asked, 'F5 with the panel closed sent the values')
+
+    def test_esc_on_the_question_leaves_the_render_running(self):
+        pg = self.open('wide')
+        self.tab('Test')
+        self.set_number('delay', '20')
+        self.chip_is('Rendering')
+        self.tab('Size')
+        self.set_number('width', '5')
+        pg.wait_for_selector('#cz-outside', state='visible')
+        pg.keyboard.press('Escape')
+        pg.wait_for_selector('#cz-outside', state='hidden')
+        pg.wait_for_timeout(600)
+        self.assertEqual(self.project.c.state, 'rendering', 'Esc on the question stopped the render')
+        self.assertTrue(self.chip().startswith('Rendering'))
+        # The next Esc, with no question open, stops it. The chip then says the held width waits.
+        pg.locator('#czp-width').blur()
+        pg.keyboard.press('Escape')
+        self.chip_is('Not updated yet', 5000)
+        self.assertNotEqual(self.project.c.state, 'rendering')
+        self.assertIn("A parameter is outside the design's limits.", self.says())
+
+    def test_a_pc_reads_its_own_keys(self):
+        pc = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
+        pc.route(DRIVER, lambda r: r.abort())
+        pc.add_init_script('''Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
+          Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });''')
+        self.ctx = pc                                       # open() makes its page here
+        self.addCleanup(pc.close)
+        pg = self.open('wide')
+        pg.click('.cz-liverow label')
+        self.assertEqual(pg.get_attribute('.cz-liverow button:text-is("Update")', 'title'), 'Update the view (F5)')
+        self.assertEqual(pg.get_attribute('#fit', 'title'), 'Fit all visible parts in view (Ctrl+Shift+V)')
+        self.tab('Test')
+        self.set_number('delay', '20')
+        self.chip_is('Rendering')
+        self.assertEqual(pg.get_attribute('#cz-status button:text-is("Stop")', 'title'), 'Stop rendering (Esc)')
+        pg.press('#czp-delay', 'Escape')                    # from inside its box, as F5
+        self.chip_is('Stopped', 5000)
+        self.page.close()
+        self.page = None
 
     def test_choice_switch_text_and_reset_all(self):
         for size in WIDTHS:
@@ -489,7 +690,7 @@ class Panel(unittest.TestCase):
                 self.assertEqual((shown['shape'], shown['holes'], shown['label']), ('square', 'yes', 'hey'))
                 self.assertEqual(pg.locator('.cz-row.changed').count(), 3, 'a dot on each changed value')
                 pg.click('#cz-reset')
-                self.chip_is('Built values')
+                self.chip_is('Saved design')
                 self.assertEqual(pg.input_value('#czp-label'), 'hi')
                 self.assertEqual(self.row('holes').locator('.cz-onoff').inner_text(), 'Off')
                 self.assertEqual(self.ev('() => document.querySelectorAll(".cz-row.changed").length'), 0)
@@ -506,7 +707,7 @@ class Panel(unittest.TestCase):
                 self.set_number('width', '70', enter=False)
                 pg.locator('#czp-width').blur()
                 self.chip_is('Not updated yet')
-                self.assertIn('Press Update to render these values.', self.says())
+                self.assertIn('Press Update to update the view.', self.says())
                 self.assertIn('primary', pg.get_attribute('.cz-liverow button:text-is("Update")', 'class'))
                 time.sleep(1.2)
                 self.assertEqual(len(self.project.renders()), before, 'rendered with live off')
@@ -584,12 +785,12 @@ class Panel(unittest.TestCase):
         self.assertNotIn('CadApprenticeRunner', pg.inner_text('#cz-status'))
         # A newer value while Fusion builds: it can't stop halfway, so the panel says it finishes first,
         # still with the step Fusion is on.
-        extra.update(state='stopping', busy_why='finishing the last Fusion run first')
+        extra.update(state='stopping', busy_why='finishing the last Fusion build first')
         stage.update(now='export tower_1.stl')
         self.chip_is('Stopping', 5000)
-        pg.wait_for_function('() => /Finishing the last Fusion run first[.] Now: export tower_1[.]stl/.test(document.querySelector("#cz-status").textContent)', timeout=5000)
+        pg.wait_for_function('() => /Finishing the last Fusion build first[.] Now: export tower_1[.]stl/.test(document.querySelector("#cz-status").textContent)', timeout=5000)
         pg.unroute('**/customize.json*')
-        self.chip_is('Built values', 5000)
+        self.chip_is('Saved design', 5000)
 
     def test_server_stopped_and_back(self):
         # The server stops: the panel says so instead of the browser's "Failed to fetch", keeps the
@@ -598,12 +799,12 @@ class Panel(unittest.TestCase):
         asked = self.project.c.asked
         for path in ('**/customize.json*', '**/customize', '**/scene.json*'):
             pg.route(path, lambda r: r.abort())
-        self.chip_is('Server stopped', 10000)
+        self.chip_is('Viewer stopped', 10000)
         pg.fill('#czp-width', '52')
         pg.focus('#czp-depth')
-        pg.wait_for_function('() => document.querySelector("#cz-status").textContent.includes("your values go out then")', timeout=5000)
+        pg.wait_for_function("() => document.querySelector('#cz-status').textContent.includes(\"Your changes go out once it's back.\")", timeout=5000)
         self.assertNotIn('Failed to fetch', self.says())
-        self.assertEqual(self.chip(), 'Server stopped')
+        self.assertEqual(self.chip(), 'Viewer stopped')
         self.assertEqual(self.project.c.asked, asked, 'a value reached the server while it was down')
         for path in ('**/customize.json*', '**/customize', '**/scene.json*'):
             pg.unroute(path)
@@ -647,9 +848,13 @@ class Panel(unittest.TestCase):
                 self.assertEqual(about, ["czp-width-help", "czp-width-err"])
                 self.assertEqual(pg.inner_text('#czp-width-help'), 'how wide the body is')
                 self.assertFalse(self.row('width').locator('.cz-dot').is_visible())
-                self.set_number('width', '5')
+                self.set_number('width', '5x')
                 self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'true')
-                self.assertEqual(pg.inner_text('#czp-width-err'), 'Needs at least 10. Not rendered.')
+                self.assertEqual(pg.inner_text('#czp-width-err'), 'Must be a number.')
+                # Outside the limits isn't invalid: it may build, after a yes.
+                self.set_number('width', '5', enter=False)
+                self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'false')
+                self.assertEqual(pg.inner_text('#czp-width-err'), 'Outside its limits: the design wants at least 10.')
                 self.set_number('width', '50')
                 self.assertEqual(pg.get_attribute('#czp-width', 'aria-invalid'), 'false')
                 dot = self.row('width').locator('.cz-dot')
@@ -671,9 +876,9 @@ class Panel(unittest.TestCase):
                 self.chip_is('Rendering')
                 self.assertLess(time.time() - t0, 1.5, 'the chip lagged behind the render')
                 self.assertTrue(pg.is_visible('#cz .cz-progress'))
-                pg.click('#cz-status button:text-is("Cancel")')
+                pg.click('#cz-status button:text-is("Stop")')
                 self.chip_is('Stopped', 5000)
-                self.assertIn('Stopped. The model on screen is from the last values that rendered.', self.says())
+                self.assertIn('Rendering stopped. The model shows the last parameters that worked.', self.says())
                 self.assertFalse(pg.is_visible('#cz .cz-progress'))
                 # Esc does the same.
                 self.set_number('delay', '19')
@@ -715,7 +920,7 @@ class Panel(unittest.TestCase):
                 self.assertIn('the body broke at width %d' % w, pg.get_attribute('#cz-head .chip', 'title'))
                 self.assertEqual(pg.inner_text('#cz-status .cz-error strong').strip(), 'Body failed with these values.')
                 self.assertIn('the body broke at width %d' % w, pg.inner_text('#cz-status .cz-error'))
-                self.assertIn('The model on screen is from the last values that rendered', self.says())
+                self.assertIn('The model shows the last parameters that worked.', self.says())
                 self.wait_body(w)
                 notes = [n for n in self.project.notes() if n.get('error')]
                 self.assertEqual(len(notes), 1)
@@ -757,16 +962,17 @@ class Panel(unittest.TestCase):
                   r.querySelector('.cz-save-name').textContent, r.querySelector('.cz-save-vals').textContent,
                   r.querySelector('input').checked, !!r.querySelector('.cz-save-why')])''')
                 self.assertEqual(rows, [['Width', '40 → 45 mm', True, False], ['Label', '"hi" → "hey"', True, True]])
-                self.assertIn("can't write this one", pg.inner_text('.cz-save-why'))
-                self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 2 values')
+                self.assertTrue(pg.inner_text('.cz-save-why').startswith("Can't save here: "), pg.inner_text('.cz-save-why'))
+                self.assertTrue(pg.inner_text('.cz-save-why').endswith('. Saving sends it to your agent as a note.'))
+                self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 2 parameters')
                 if self.narrow:          # the person keeps the label out
                     pg.locator('.cz-save-row input[data-name=label]').uncheck()
-                    self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 1 value')
+                    self.assertEqual(pg.inner_text('.cz-save-foot .primary'), 'Save 1 parameter')
                 pg.click('.cz-save-foot .primary')
                 pg.wait_for_selector('#cz-save', state='hidden')
                 pg.wait_for_selector('#toast', state='visible')
                 toast = pg.inner_text('#toast')
-                self.assertIn('Saved 1 value to box.scad.', toast)
+                self.assertIn('Saved 1 parameter to box.scad. Your agent rebuilds the parts next.', toast)
                 self.assertEqual('went to your agent' in toast, not self.narrow)
                 self.assertIn('width = 45;', scad.read_text())
                 self.assertNotIn('label', scad.read_text())
@@ -790,11 +996,86 @@ class Panel(unittest.TestCase):
             scad.write_text('width = 50;\n')
             pg.click('.cz-save-foot .primary')
             pg.wait_for_function("() => document.querySelector('.cz-save-vals')?.textContent === '50 → 45 mm'")
-            self.assertIn('changed since you opened this', pg.inner_text('.cz-save-warn'))
+            self.assertIn('The design file changed. These are its new parameters.', pg.inner_text('.cz-save-warn'))
             self.assertEqual(scad.read_text(), 'width = 50;\n', 'wrote over the new file')
             pg.click('.cz-save-foot .primary')
             pg.wait_for_selector('#cz-save', state='hidden')
             self.assertIn('width = 45;', scad.read_text())
+
+    def test_the_design_files_own_values_never_ask(self):
+        """A value outside its limits that the design file itself holds: the row says so, nothing asks."""
+        scad, view = self.project.dir / 'box.scad', self.project.dir / 'view.json'
+        keep = scad.read_text(), view.read_text()
+        mine = self.project.worker.parent / 'file_values.json'
+        def file_width(w):
+            self.until(lambda: (self.project.c.status().get('baseline') or {}).get('width') == w,
+                       f"the server never read the file's width {w}")
+        self.addCleanup(lambda: (mine.unlink(missing_ok=True), scad.write_text(keep[0]), view.write_text(keep[1]),
+                                 file_width(40)))
+        with self.at('wide'):
+            pg = self.page
+            row = self.row('width')
+            mine.write_text(json.dumps({'width': 5}))
+            scad.write_text('width = 5;\n')
+            file_width(5)
+            pg.wait_for_function("() => document.querySelector('#czp-width-problem')?.textContent.length > 0", timeout=10000)
+            if row.locator('.cz-reset1').is_visible():
+                row.locator('.cz-reset1').click()         # ↺ brings the file's 5 back, as it is
+            pg.wait_for_function("() => document.querySelector('#czp-width').value === '5'")
+            self.project.idle()
+            self.assertEqual(pg.inner_text('#czp-width-problem'),
+                             "The design file's own value, 5, is outside its limits: the design wants at least 10.")
+            self.assertNotIn('outside', row.get_attribute('class'))
+            before = self.project.c.asked
+            self.set_number('depth', '25')
+            self.until(lambda: self.project.c.asked > before, 'the change never went out')
+            self.assertFalse(pg.is_visible('#cz-outside'), "asked about the design file's own value")
+            self.project.idle()
+            self.assertEqual(self.project.c.status()['shown']['width'], 5)
+
+    def test_save_a_value_outside_its_limits(self):
+        """Save writes a value the person built outside the limits, and the dialog says it's outside."""
+        scad, view = self.project.dir / 'box.scad', self.project.dir / 'view.json'
+        keep = scad.read_text(), view.read_text()
+        self.addCleanup(lambda: (scad.write_text(keep[0]), view.write_text(keep[1])))
+        with self.at('wide'):
+            pg = self.page
+            self.set_number('width', '7')
+            pg.click('#cz-outside button:text-is("Build anyway")')
+            self.chip_is('Preview')
+            save = '#cz-head .exit button:text-is("Save")'
+            self.assertTrue(pg.is_enabled(save), 'amber values can be saved')
+            self.assertEqual(pg.get_attribute(save, 'title'), 'Save parameters to the design file')
+            pg.click(save)
+            pg.wait_for_selector('.cz-save-row')
+            self.assertEqual(pg.inner_text('.cz-save-row:has(input[data-name=width]) .cz-save-why'), 'Outside its limits: the design wants at least 10.')
+            self.assertTrue(pg.is_enabled('#cz-save .cz-save-foot .primary'))
+            for b in pg.locator('.cz-save-row input').all():
+                b.uncheck()
+            self.assertTrue(pg.is_disabled('#cz-save .cz-save-foot .primary'))
+            self.assertEqual(pg.get_attribute('#cz-save .cz-save-foot .primary', 'title'), 'Pick at least one parameter to save')
+            pg.locator('.cz-save-row input[data-name=width]').check()
+            pg.click('#cz-save .cz-save-foot .primary')
+            pg.wait_for_selector('#cz-save', state='hidden')
+            self.assertIn('width = 7;', scad.read_text())
+
+    def test_greyed_out_save_says_why(self):
+        with self.at('wide'):
+            pg = self.page
+            save = '#cz-head .exit button:text-is("Save")'
+            self.assertTrue(pg.is_disabled(save))
+            self.assertEqual(pg.get_attribute(save, 'title'), 'No changes to save')
+            self.set_number('width', '45')
+            self.chip_is('Preview')
+            self.set_number('depth', 'x')
+            self.assertTrue(pg.is_disabled(save))
+            self.assertEqual(pg.get_attribute(save, 'title'), 'Fix incorrect parameters (red) to save')
+            self.set_number('depth', '20')
+            pg.route('**/customize.json*', lambda r: r.abort())
+            self.chip_is('Viewer stopped', 10000)
+            self.assertTrue(pg.is_disabled(save))
+            self.assertEqual(pg.get_attribute(save, 'title'), "Can't save: the viewer stopped")
+            pg.unroute('**/customize.json*')
 
     def test_discard_and_reset(self):
         """Reset puts the values back and leaves the panel open; Discard does that and closes it (D35, D36)."""
@@ -803,14 +1084,14 @@ class Panel(unittest.TestCase):
             self.set_number('width', '45')
             self.chip_is('Preview')
             pg.click('#cz-reset')
-            self.chip_is('Built values')
+            self.chip_is('Saved design')
             self.assertTrue(pg.is_visible('#cz'))
             self.assertEqual(pg.get_attribute('#t-custom', 'data-state') or '', '')
             self.set_number('width', '46')
             self.chip_is('Preview')
             pg.click('#cz-head .exit button:text-is("Discard")')
             pg.wait_for_selector('#cz', state='hidden')
-            self.chip_is('Built values')
+            self.chip_is('Saved design')
             self.assertEqual(pg.input_value('#czp-width'), '40')
 
     def test_a_problem_only_the_agent_can_fix(self):
@@ -822,13 +1103,13 @@ class Panel(unittest.TestCase):
                 self.set_number('width', '77')
                 self.chip_is('Needs your agent')
                 box = '#cz-status .cz-error.agent'
-                self.assertEqual(pg.inner_text(box + ' span').strip(), 'Tell your agent: Add a preview mode.')
+                self.assertTrue(pg.inner_text(box + ' span').strip().startswith('Add a preview mode. '))
                 self.assertIn('never calls cad_apprentice.preview()', pg.get_attribute(box, 'title'))
                 self.assertIn('never calls cad_apprentice.preview()', pg.get_attribute('#cz-head .chip', 'title'))
-                self.assertNotIn('Change a value', self.says())
+                self.assertNotIn('Change a parameter', self.says())
                 pg.click(box + ' button')
                 pg.wait_for_selector('#toast', state='visible')
-                self.assertIn('Sent to your agent: notes/', pg.inner_text('#toast'))
+                self.assertEqual(pg.inner_text('#toast'), 'Sent to your agent.')
                 fixes = [n for n in self.project.notes() if n.get('fix')]
                 self.assertEqual(len(fixes), 1)
                 self.assertEqual((fixes[0]['fix'], fixes[0]['asked']), ('Add a preview mode', True))
@@ -844,9 +1125,9 @@ class Panel(unittest.TestCase):
                 self.chip_is('Preview')
                 box = '#cz-status .cz-error.agent'
                 pg.wait_for_selector(box)
-                self.assertEqual(pg.inner_text(box + ' span').strip(), 'Tell your agent: A step is slow in Fusion.')
+                self.assertTrue(pg.inner_text(box + ' span').strip().startswith('A step is slow in Fusion. '))
                 self.assertIn('Hanger web: took 9.0 s', pg.get_attribute(box, 'title'))
-                self.assertNotIn('Change a value', self.says())
+                self.assertNotIn('Change a parameter', self.says())
                 pg.click(box + ' button')
                 pg.wait_for_selector('#toast', state='visible')
                 fixes = [n for n in self.project.notes() if n.get('fix')]
@@ -878,6 +1159,11 @@ class Panel(unittest.TestCase):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
+                titles = lambda: self.ev('''() => Object.fromEntries(['#czp-width', 'label[for=czp-width]', '#cz-live',
+                  '#cz-reset', '#fit', '#iso', '#cube'].map((q) => [q, document.querySelector(q).title]))''')
+                before = titles()
+                self.assertEqual(before['#fit'], 'Fit all visible parts in view (⇧⌘V)')
+                self.assertEqual(before['#iso'], 'Corner view: front, right, top (⌘0)')
                 pg.click('#t-comment')
                 pg.wait_for_selector('#annotate', state='visible')
                 # Until the first mark the values still change and render, like the view still moves.
@@ -901,19 +1187,29 @@ class Panel(unittest.TestCase):
                 self.assertTrue(pg.is_disabled('#czp-width'))
                 self.assertTrue(pg.is_disabled('#cz-reset'))
                 if not self.narrow:
-                    self.assertEqual(self.says(), 'Save or discard your marks to change values.')
+                    self.assertEqual(self.says(), 'Save or discard your marks to customize the model.')
                 r = pg.locator('#czp-width').bounding_box()
                 pg.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
                 self.assertTrue(pg.is_visible('.abubble'))
-                self.assertEqual(pg.inner_text('.abubble'), 'Save or discard your marks to change values')
-                self.assertEqual(pg.inner_text('#annotate .amsg'), 'Save or discard your marks to change values')
+                self.assertEqual(pg.inner_text('.abubble'), 'Save or discard your marks to customize the model')
+                self.assertEqual(pg.inner_text('#annotate .amsg'), 'Save or discard your marks to customize the model')
                 self.assertIn('glow', pg.get_attribute('#annotate .exit', 'class'))
                 # The panel's own Discard and Save wait too.
                 self.assertTrue(pg.is_disabled('#cz-head .exit button:text-is("Discard")'))
                 self.assertTrue(pg.is_disabled('#cz-head .exit button:text-is("Save")'))
+                # Each greyed-out control says why, the fieldset's own boxes and labels too, and the view's.
+                locked = titles()
+                for q in ('#czp-width', 'label[for=czp-width]', '#cz-live', '#cz-reset'):
+                    self.assertEqual(locked[q], 'Save or discard your marks to customize the model', q)
+                for q in ('#fit', '#iso', '#cube'):
+                    self.assertEqual(locked[q], 'Save or discard your marks to move the view', q)
+                for b in ('Discard', 'Save'):
+                    self.assertEqual(pg.get_attribute('#cz-head .exit button:text-is("%s")' % b, 'title'),
+                                     'Save or discard your marks to customize the model', b)
                 pg.click('#annotate button.plain:text-is("Discard")')
                 pg.wait_for_selector('#annotate', state='hidden')
                 self.assertFalse(pg.is_disabled('#czp-width'))
+                self.assertEqual(titles(), before, 'the titles came back after the marks went')
 
     def test_reload_keeps_the_values(self):
         for size in WIDTHS:
@@ -938,8 +1234,8 @@ class Panel(unittest.TestCase):
                 self.addCleanup(running.unlink, missing_ok=True)
                 self.set_number('width', '44')
                 self.chip_is('Waiting')
-                self.assertIn("The agent's OpenSCAD round is running; the preview starts when it ends.", self.says())
-                self.assertTrue(pg.is_visible('#cz-status button:text-is("Cancel")'))
+                self.assertIn("Waiting for your agent's build to finish. Then the preview starts.", self.says())
+                self.assertTrue(pg.is_visible('#cz-status button:text-is("Stop")'))
                 running.unlink()
                 self.chip_is('Preview', 10000)
                 self.wait_body(44)
@@ -953,11 +1249,11 @@ class Panel(unittest.TestCase):
                 pg = self.page
                 view.write_text(json.dumps({**json.loads(good), 'customize': {'openscad': 'nope.scad'}}))
                 self.chip_is('Needs your agent', 10000)
-                self.assertIn('Tell your agent: Fix view.json.', self.says())
+                self.assertIn('Fix view.json. ', self.says())
                 self.assertIn('nope.scad', pg.get_attribute('#cz-status .cz-error', 'title'))
                 self.assertFalse(pg.is_visible('#cz-set'))
                 view.write_text(good)
-                self.chip_is('Built values', 10000)
+                self.chip_is('Saved design', 10000)
                 self.assertTrue(pg.is_visible('#czp-width'))
 
 

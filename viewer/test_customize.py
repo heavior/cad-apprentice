@@ -92,7 +92,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(customize.wrong(self.by('text'), 5), 'text')
         self.assertEqual(customize.wrong(self.by('size'), 5), '3 numbers')
         self.assertEqual(customize.wrong(self.by('size'), [1, '2', 3]), '3 numbers')
-        self.assertIn('not supported', customize.wrong(dict(self.by('width'), kind='slider'), 1))
+        self.assertEqual(customize.wrong(dict(self.by('width'), kind='slider'), 1),
+                         "the panel can't change this kind of parameter. Ask your agent to change it")
 
     def test_number_choices(self):
         # the page sends 1.0 as 1 (JSON can't tell them apart), so 1 picks the 1.0 option;
@@ -110,7 +111,7 @@ class Checks(unittest.TestCase):
     def test_check_takes_only_known_names(self):
         with self.assertRaisesRegex(customize.BadValues, 'no such parameter'):
             customize.check(PARAMS, {'width); import("x': 1})
-        with self.assertRaisesRegex(customize.BadValues, 'Width: at most 100'):
+        with self.assertRaisesRegex(customize.BadValues, 'Width must be at most 100'):
             customize.check(PARAMS, {'width': 1000})
         self.assertEqual(customize.check(PARAMS, {'width': 50}), {'width': 50})
 
@@ -128,6 +129,33 @@ class Checks(unittest.TestCase):
             customize.check(PARAMS, {'width': 6}, base)
         with self.assertRaisesRegex(customize.BadValues, 'at least 10'):
             customize.check(PARAMS, {'width': 5})
+
+    def test_allow_lets_a_value_past_its_limits(self):
+        # The person said yes to these names: their range is not checked, their kind still is.
+        self.assertEqual(customize.check(PARAMS, {'width': 500}, allow={'width'}), {'width': 500})
+        self.assertEqual(customize.check(PARAMS, {'size': [1, 2, 99]}, allow=True), {'size': [1, 2, 99]})
+        with self.assertRaisesRegex(customize.BadValues, 'Delay must be at most 30'):
+            customize.check(PARAMS, {'width': 500, 'delay': 31}, allow={'width'})
+        with self.assertRaisesRegex(customize.BadValues, 'Width must be a number'):
+            customize.check(PARAMS, {'width': 'wide'}, allow=True)
+        with self.assertRaisesRegex(customize.BadValues, 'at most 5 characters'):
+            customize.check(PARAMS, {'text': 'toolong'}, allow=True)
+
+    def test_outside_names_only_a_broken_limit(self):
+        self.assertEqual(customize.outside(self.by('width'), 5), 'at least 10')
+        self.assertEqual(customize.outside(self.by('width'), 101), 'at most 100')
+        self.assertIsNone(customize.outside(self.by('width'), 50))
+        self.assertIsNone(customize.outside(self.by('width'), 'wide'), 'the wrong kind is not a limit')
+        self.assertEqual(customize.outside(self.by('size'), [1, 2, 11]), 'each at most 10')
+        self.assertIsNone(customize.outside(self.by('text'), 'toolong'), 'a length is not a limit to push')
+
+    def test_an_unknown_kind_is_refused(self):
+        rows = [dict(self.by('width'), kind='slider')]
+        with self.assertRaisesRegex(customize.BadValues,
+                                    "^Width: the panel can't change this kind of parameter. Ask your agent to change it$"):
+            customize.check(rows, {'width': 3})
+        # Its built value still passes: one row the panel can't change never blocks the others.
+        self.assertEqual(customize.check(rows, {'width': 40}, {'width': 40}), {'width': 40})
 
     def test_a_problem_row_takes_no_value(self):
         rows = PARAMS + [{'name': 'gap', 'label': 'Gap', 'kind': 'problem', 'value': None, 'problem': 'its range is wrong'}]
@@ -289,6 +317,42 @@ class Engine(unittest.TestCase):
             self.c.set_values({'width': 5})
         self.assertEqual(self.c.asked, 0)
 
+    def test_outside_values_need_the_persons_yes(self):
+        with self.assertRaisesRegex(customize.BadValues, 'at most 100'):
+            self.c.set_values({'width': 150})
+        with self.assertRaisesRegex(customize.BadValues, 'expected'):
+            self.c.set_values({'width': 150}, 'width')
+        with self.assertRaisesRegex(customize.BadValues, 'expected'):
+            self.c.set_values({'width': 150}, [3])
+        self.assertEqual(self.c.asked, 0)
+        with mock.patch.object(customize, 'NOTE_AFTER', 0.3):
+            self.c.set_values({'width': 150}, ['width'])
+            s = self.idle()
+            self.assertEqual(s['shown']['width'], 150)
+            wait_for(lambda: self.notes(), 'the values note', 5)
+        n = json.loads(self.notes()[-1].read_text())
+        self.assertEqual((n['values'], n['outside']), ({'width': 150}, {'width': 'at most 100'}))
+        self.assertTrue(n['text'].endswith(" Outside the design's limits, by the person's choice: "
+                                           "width (the design wants at most 100)."), n['text'])
+        # The page sends the yes with each POST: another change still builds with it, and a name with
+        # no yes is checked as before.
+        self.c.set_values({'width': 150, 'shape': 'square'}, ['width'])
+        shown = self.idle()['shown']
+        self.assertEqual((shown['width'], shown['shape']), (150, 'square'))
+        with self.assertRaisesRegex(customize.BadValues, 'Delay must be at most 30'):
+            self.c.set_values({'width': 150, 'delay': 99}, ['width'])
+        # The page reads which values had their yes (a reload asks again only for the others).
+        self.assertEqual(self.c.status()['allow'], ['width'])
+        # A POST with only the changed names keeps the yes for a held value it doesn't touch.
+        self.c.set_values({'shape': 'round'}, [])
+        s = self.idle()
+        self.assertEqual((s['allow'], s['shown']['width']), (['width'], 150))
+        # A build checks with the yes it was asked with, not one a later request brought.
+        self.c.handle(self.c.asked, {'width': 150}, set())
+        self.assertEqual(self.c.status()['last']['short'], 'Design changed')
+        self.c.set_values({'width': 50})
+        self.assertEqual(self.idle()['allow'], [])
+
     def test_tell_writes_a_note_now(self):
         self.c.set_values({'width': 45, 'shape': 'square'})
         self.idle()
@@ -393,7 +457,7 @@ class Engine(unittest.TestCase):
         self.touch_design()
         self.c.status()
         s = self.idle()
-        self.assertIn('the design changed: Width: at most 50', s['last']['error'])
+        self.assertIn('the design changed: Width must be at most 50', s['last']['error'])
 
     def test_cancel_does_not_stick(self):
         self.c.stop_render()                                     # nothing to stop: no effect
@@ -534,7 +598,7 @@ class Engine(unittest.TestCase):
         with mock.patch.object(customize, 'BUSY_EVERY', 0.1):
             self.c.set_values({'width': 66})
             wait_for(lambda: self.c.state == 'busy', 'the busy state')
-            self.assertIn('OpenSCAD round', self.c.status()['busy_why'])
+            self.assertEqual(self.c.status()['busy_why'], customize.WAIT_AGENT)
             sleeper.kill()
             sleeper.wait()
             s = self.idle()
@@ -548,14 +612,18 @@ class Engine(unittest.TestCase):
         self.idle()
         a = self.c.save_rows()
         self.assertEqual([(r['name'], r['file'], r['yours'], r['why']) for r in a['rows']],
-                         [('width', 40, 55, None), ('text', 'hi', 'hey', 'not set at the top of the file')])
+                         [('width', 40, 55, None), ('text', 'hi', 'hey', "it's set inside the code, not in the list at the top")])
         self.assertEqual((a['design'], a['busy'], a['unbuilt']), ('box.scad', '', False))
         # The page's values not sent yet (Update live off) count too, and aren't built.
         a = self.c.save_rows(values={'width': 60})
         self.assertEqual(a['rows'][0]['yours'], 60)
         self.assertTrue(a['unbuilt'])
+        # Out of range is the person's choice to save; the row says so. The wrong kind is still refused.
+        a = self.c.save_rows(values={'width': 5})
+        self.assertEqual((a['rows'][0]['yours'], a['rows'][0]['outside']), (5, 'at least 10'))
+        self.assertIsNone(self.c.save_rows()['rows'][0]['outside'])
         with self.assertRaises(customize.BadValues):
-            self.c.save_rows(values={'width': 5})
+            self.c.save_rows(values={'width': 'wide'})
 
     def test_save_writes_the_file_and_renders_nothing(self):
         self.c.set_values({'width': 55, 'text': 'hey'})
@@ -566,11 +634,19 @@ class Engine(unittest.TestCase):
         self.assertEqual((self.p / 'box.scad').read_text(), 'width = 55;')
         n = json.loads((self.p / a['note']).read_text())
         self.assertEqual(n['saved'], {'width': {'from': 40, 'to': 55}})
-        self.assertEqual(n['not_written']['text']['why'], 'not set at the top of the file')
+        self.assertEqual(n['not_written']['text']['why'], "it's set inside the code, not in the list at the top")
         self.assertIn('yours to change', n['text'])
         time.sleep(0.6)
         self.assertEqual(self.c.asked, asked, 'the Save started a render')
         self.assertEqual(len(self.notes()), 1, 'a note besides the save note')
+
+    def test_save_writes_a_value_past_its_limits(self):
+        a = self.c.save({'width': 150}, {'width': 40})
+        self.assertEqual(a['saved'], ['width'])
+        self.assertEqual((self.p / 'box.scad').read_text(), 'width = 150;')
+        with self.assertRaises(customize.BadValues):
+            self.c.save({'width': 'wide'}, {'width': 150})
+        self.assertEqual((self.p / 'box.scad').read_text(), 'width = 150;')
 
     def test_save_into_a_file_that_moved(self):
         self.c.set_values({'width': 55})
@@ -613,13 +689,33 @@ class SaveValues(unittest.TestCase):
     def test_openscad_reasons(self):
         self.put('a = 2 * 3;\nb = 1;\nb = 2;\nc = [1,\n 2];\n')
         _, why = save_values.file_values('openscad', self.f, ['a', 'b', 'c', 'z'])
-        self.assertIn('formula', why['a'])
-        self.assertEqual(why['b'], 'set more than once in the file')
-        self.assertEqual(why['c'], 'written over more than one line')
-        self.assertEqual(why['z'], 'not set at the top of the file')
+        self.assertEqual(why['a'], "it's worked out from other parameters (2 * 3)")
+        self.assertEqual(why['b'], "it's set in two places in the file")
+        self.assertEqual(why['c'], 'its value runs over several lines')
+        self.assertEqual(why['z'], "it's set inside the code, not in the list at the top")
         before = self.f.read_text()
         self.assertEqual(set(save_values.write('openscad', self.f, {'a': 7, 'z': 1})), {'a', 'z'})
         self.assertEqual(self.f.read_text(), before, 'nothing to write: the file is as it was')
+
+    def test_a_bad_read_back_restores_the_file(self):
+        self.put('a = 150;\n')
+        real = save_values.places
+        calls = []
+        def wrong_after_write(kind, text, names):
+            calls.append(1)
+            got = real(kind, text, names)
+            return got if len(calls) == 1 else {k: (0, 0, 'not it') for k in names}
+        with mock.patch.object(save_values, 'places', wrong_after_write):
+            with self.assertRaises(save_values.SaveFailed) as e:
+                save_values.write('openscad', self.f, {'a': 160})
+        self.assertEqual(str(e.exception), 'the file came out wrong, so the old one was restored (a)')
+        self.assertIsInstance(e.exception, OSError)
+        self.assertEqual(self.f.read_text(), 'a = 150;\n')
+
+    def test_a_value_the_panel_cannot_write(self):
+        self.put('a = 150;\n')
+        self.assertEqual(save_values.write('openscad', self.f, {'a': {'x': 1}}), {'a': "the panel can't write this kind of value"})
+        self.assertEqual(self.f.read_text(), 'a = 150;\n')
 
     def test_changed(self):
         self.put('a = 150;\n')
@@ -628,7 +724,7 @@ class SaveValues(unittest.TestCase):
         self.assertEqual(self.f.read_text(), 'a = 150;\n')
         # One it can't write has no value in the file to compare: it goes to the agent, no Changed.
         self.assertEqual(save_values.write('openscad', self.f, {'a': 160, 'z': 1}, {'a': 150, 'z': 1}),
-                         {'z': 'not set at the top of the file'})
+                         {'z': "it's set inside the code, not in the list at the top"})
         self.assertEqual(self.f.read_text(), 'a = 160;\n')
 
     def test_fusion_params_rows(self):
@@ -637,8 +733,8 @@ class SaveValues(unittest.TestCase):
                      "    ('gap', 'tower_height / 2', 'mm', 'x'),\n]\n")
         skipped = save_values.write('fusion', f, {'tower_height': 160.5, 'count': 4, 'gap': 9, 'gone': 1, })
         self.assertEqual(set(skipped), {'gap', 'gone'})
-        self.assertIn('formula', skipped['gap'])
-        self.assertEqual(skipped['gone'], 'no PARAMS row in the build script')
+        self.assertEqual(skipped['gap'], "it's worked out from other parameters (tower_height / 2)")
+        self.assertEqual(skipped['gone'], "it's not in the build script's parameter list")
         self.assertIn("('tower_height', '160.5 mm', 'mm', 'Tower')", f.read_text())
         self.assertIn("('count', '4', '', 'n')", f.read_text())
         self.assertEqual(set(save_values.write('fusion', f, {'count': 'many'})), {'count'}, 'a word in a number row')
@@ -742,11 +838,11 @@ class FusionBusy(unittest.TestCase):
                 (scripts / 'block' / 'run.lock').write_text('%d preview.block-1' % os.getpid())
                 self.assertEqual(c.busy(d), '')                  # the panel's own preview
                 (scripts / 'block' / 'run.lock').write_text('%d block-20261210-1' % os.getpid())
-                self.assertIn('the agent is building the design in Fusion', c.busy(d))
+                self.assertEqual(c.busy(d), customize.WAIT_AGENT)
                 (scripts / 'block' / 'run.lock').write_text('999999 block-1')
                 self.assertEqual(c.busy(d), '')                  # left by a dead run
                 (scripts / 'block' / 'run.waiting').write_text('%d block-2' % os.getpid())
-                self.assertIn("the agent's Fusion build is about to start", c.busy(d))
+                self.assertEqual(c.busy(d), customize.WAIT_AGENT)
 
 
 class FusionWorker(unittest.TestCase):

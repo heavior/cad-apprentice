@@ -41,6 +41,10 @@ SCRIPT = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 FUSION_MARK = 'cad_apprentice.preview('
 
 
+# Why a preview waits while the agent's own build runs (the panel adds the period).
+WAIT_AGENT = "waiting for your agent's build to finish. Then the preview starts"
+
+
 class BadValues(Exception):
     """The values sent can't be used; the message says which and why."""
 
@@ -140,11 +144,13 @@ def number(v):
         return False
 
 
-def check(params, values, base=None, also=None):
+def check(params, values, base=None, also=None, allow=()):
     """The values with each one checked against its parameter; raises BadValues naming the first
     one that's wrong. Only names from the list are taken: OpenSCAD reads a -D name as code. A value
     equal to its built one (base) or the design file's (also) passes unchecked: the design's own
-    default is the agent's to fix, and must never stop the person changing another value."""
+    default is the agent's to fix, and must never stop the person changing another value.
+    allow: the names whose value may sit outside the design's limits, because the person said yes
+    to that in the panel (True: every name; the Save dialog is that yes). The kind is still checked."""
     if not isinstance(values, dict):
         raise BadValues('expected {"name": value}')
     by = {p['name']: p for p in params}
@@ -159,22 +165,29 @@ def check(params, values, base=None, also=None):
         if known is not None:
             out[k] = known
             continue
-        why = wrong(p, v)
+        # A kind the panel doesn't know (a newer worker): its built value passes above, a change doesn't.
+        if p['kind'] not in KINDS:
+            raise BadValues("%s: the panel can't change this kind of parameter. Ask your agent to change it" % (p.get('label') or k))
+        why = wrong(p, v, ranges=not (allow is True or k in allow))
         if why:
-            raise BadValues('%s: %s' % (p['label'], why))
+            raise BadValues('%s must be %s' % (p['label'], why))
         if p['kind'] == 'choice':           # the option's own value: 1.0, not the page's 1
             v = next(o['value'] for o in p['options'] if same(v, o['value']))
         out[k] = v
     return out
 
 
-def wrong(p, v):
-    """Why v can't be p's value, or None. The page shows the same words under the box."""
+KINDS = ('number', 'bool', 'choice', 'text', 'font', 'color', 'vector', 'problem')   # the panel's kinds
+
+
+def wrong(p, v, ranges=True):
+    """Why v can't be p's value, or None. The page shows the same words under the box.
+    ranges=False: only the kind of value counts, not the design's limits."""
     kind = p['kind']
     if kind == 'number':
         if not number(v):
             return 'a number'
-        lo, hi = p.get('low'), p.get('high')
+        lo, hi = (p.get('low'), p.get('high')) if ranges else (None, None)
         if number(lo) and v < lo:
             return 'at least %s' % show(lo)
         if number(hi) and v > hi:
@@ -197,14 +210,20 @@ def wrong(p, v):
         n = len(p['value']) if isinstance(p.get('value'), list) else 0
         if not isinstance(v, list) or len(v) != n or not all(number(x) for x in v):
             return '%s numbers' % n
-        lo, hi = p.get('low'), p.get('high')
+        lo, hi = (p.get('low'), p.get('high')) if ranges else (None, None)
         for x in v:
             if number(lo) and x < lo:
                 return 'each at least %s' % show(lo)
             if number(hi) and x > hi:
                 return 'each at most %s' % show(hi)
         return None
-    return 'this kind of value (%s) is not supported' % kind
+    return "the panel can't change this kind of parameter. Ask your agent to change it"
+
+
+def outside(p, v):
+    """The design's limit v breaks ('at most 200'), or None: a value of the right kind outside its
+    range, which the panel lets the person build with once they say yes."""
+    return None if wrong(p, v, ranges=False) else wrong(p, v)
 
 
 def same(a, b):
@@ -298,6 +317,7 @@ class Customizer:
         self.stamp = None          # the last design stamp seen
         self.want = None           # the person's values that differ from the built ones, None until the
                                    # first change; the rest follow the design, so a new default shows (D17)
+        self.allow = set()         # names whose value may break the design's limits: the person said yes
         self.asked = 0             # goes up with each change the page sends
         self.handled = 0           # the last change the thread finished with
         self.state = 'idle'        # idle, rendering, stopping, busy
@@ -439,7 +459,7 @@ class Customizer:
                    'kind': d.get('kind'), 'project': self.key,
                    'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
                    'defaults': d.get('defaults'),
-                   'values': values, 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
+                   'values': values, 'allow': sorted(self.allow), 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
                    'last': self.last, 'shown': self.shown if self.files is not None else base,
                    # A change taken but not started yet: the page says it is on its way.
@@ -468,15 +488,20 @@ class Customizer:
 
     # ---- what the page sends
 
-    def set_values(self, values):
-        """Takes the person's values (all of them, or only the changed ones) and starts a render."""
+    def set_values(self, values, allow=()):
+        """Takes the person's values (all of them, or only the changed ones) and starts a render.
+        allow: the names the person said yes to building outside the design's limits."""
         d = self.design()
         if 'why' in d:
             raise BadValues(d['why'])
         if not isinstance(values, dict):
             raise BadValues('expected {"name": value}')
-        new = check(d['params'], values, d['baseline'], d['defaults'])
+        if not isinstance(allow, (list, tuple)) or not all(isinstance(k, str) for k in allow):
+            raise BadValues('expected {"outside": ["name", ...]}')
+        new = check(d['params'], values, d['baseline'], d['defaults'], set(allow))
         with self.cv:
+            # A POST of only the changed names keeps the yes for a held value it doesn't touch.
+            self.allow = set(allow) | {k for k in self.allow if k not in values}
             merged = self.current(d['baseline'])
             merged.update(new)
             self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
@@ -499,10 +524,10 @@ class Customizer:
     def problem(self, d):
         # What stops the Customizer that only the agent can fix, as (what to do, the detail), or None.
         if 'why' in d and not d.get('none'):
-            return d.get('short') or 'Fix the Customizer', d['why']
+            return d.get('short') or 'Customizer can\'t start', d['why']
         last = self.last
         if last and not last.get('ok') and not last.get('you') and not last.get('cancelled') and last.get('error'):
-            return last.get('short') or 'Fix the preview', last['error']
+            return last.get('short') or 'Preview failed', last['error']
         if last and last.get('ok') and last.get('slow'):
             return SLOW_SHORT, slow_detail(last['slow'])
         return None
@@ -537,7 +562,7 @@ class Customizer:
         if values is not None:
             if not isinstance(values, dict):
                 raise BadValues('expected {"values": {"name": value}}')
-            values = check(d['params'], values, d['baseline'], d['defaults'])
+            values = check(d['params'], values, d['baseline'], d['defaults'], True)
         names = list(d['defaults'])
         try:
             now, why = save_values.file_values(d['kind'], self.file_of(d), names)
@@ -554,7 +579,7 @@ class Customizer:
             if same(mine[k], file) and type(mine[k]) is type(file):
                 continue
             rows.append({'name': k, 'label': p.get('label') or k, 'unit': p.get('unit') or '',
-                         'file': file, 'yours': mine[k], 'why': why.get(k)})
+                         'file': file, 'yours': mine[k], 'why': why.get(k), 'outside': outside(p, mine[k])})
         return {'rows': rows, 'design': d['design'], 'busy': self.busy(d),
                 'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
@@ -571,7 +596,7 @@ class Customizer:
             raise BadValues('expected {"values": {"name": value}} with at least one value')
         if not isinstance(expect, dict):
             raise BadValues('expected {"expect": {"name": value}}')
-        values = check(d['params'], values, d['baseline'], d['defaults'])
+        values = check(d['params'], values, d['baseline'], d['defaults'], True)
         f = self.file_of(d)
         with self.cv:
             try:
@@ -690,7 +715,7 @@ class Customizer:
                     values = None
                 else:
                     due = None
-                    n, values = self.asked, dict(self.want)
+                    n, values, allow = self.asked, dict(self.want), set(self.allow)
             if due:
                 try:
                     d = self.design()
@@ -700,10 +725,10 @@ class Customizer:
                     print('customizer note not written: %s: %s' % (type(e).__name__, e), flush=True)
                 continue
             try:
-                self.handle(n, values)
+                self.handle(n, values, allow)
             except Exception as e:     # never let the thread die: the panel would wait forever
                 with self.cv:
-                    self.last = {'ok': False, 'short': 'Customizer crashed', 'error': 'the Customizer failed: %s: %s' % (type(e).__name__, e)}
+                    self.last = {'ok': False, 'short': 'Preview crashed', 'error': 'the Customizer failed: %s: %s' % (type(e).__name__, e)}
                     self.state, self.started = 'idle', None
                     self.handled = max(self.handled, n)
                     self.seq += 1
@@ -711,7 +736,8 @@ class Customizer:
     def newer(self, n):
         return self.asked != n or self.closed or self.cancel >= n
 
-    def handle(self, n, values):
+    def handle(self, n, values, allow=frozenset()):
+        """Builds request n. allow: the names said yes to with it, copied under the lock with its values."""
         d = self.design()
         if 'why' in d:
             with self.cv:
@@ -722,11 +748,11 @@ class Customizer:
         # person set it is dropped, a new one gets its built value.
         values = self.current_from(values, d['baseline'])
         try:
-            values = {**values, **check(d['params'], values, d['baseline'], d['defaults'])}
+            values = {**values, **check(d['params'], values, d['baseline'], d['defaults'], allow)}
         except BadValues as e:
             # A range or a list of choices changed under a value the person set.
             with self.cv:
-                self.last = {'ok': False, 'short': 'Design changed: reload', 'you': True, 'error': 'the design changed: %s' % e}
+                self.last = {'ok': False, 'short': 'Design changed', 'you': True, 'error': 'the design changed: %s. Change it to try again.' % e}
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
             return
@@ -812,7 +838,7 @@ class Customizer:
                     self.state = 'stopping'
                     # Fusion can't stop a build halfway: one it started finishes first (D11).
                     patient = d['kind'] == 'fusion' and not self.closed
-                    self.busy_why = 'finishing the last Fusion run first' if patient else ''
+                    self.busy_why = 'finishing the last Fusion build first' if patient else ''
                     self.seq += 1
                 elif time.time() > give_up:
                     # Fusion may still build it: the worker lets go of run.lock only once Fusion is
@@ -877,8 +903,8 @@ class Customizer:
             trash.append(out)
             return None
         if stopped == 'slow':
-            r = {'ok': False, 'short': 'Fusion took too long', 'error': 'Fusion has not finished after %d minutes, so the viewer stopped '
-                 'waiting. Fusion may still be busy with it.' % (FUSION_GIVE_UP // 60)}
+            r = {'ok': False, 'short': 'Fusion took too long', 'error': 'Fusion hasn\'t finished after %d minutes. The viewer stopped waiting; '
+                 'Fusion may still be working on it.' % (FUSION_GIVE_UP // 60)}
         else:
             r = self.result(out, proc.returncode, b''.join(x or b'' for x in err))
         seconds = round(time.time() - self.started, 1)
@@ -886,7 +912,7 @@ class Customizer:
         if r.get('ok'):
             files = self.check_files(r.get('files'), out)
             if files is None:
-                r = {'ok': False, 'short': 'Renderer misbehaved', 'error': 'the worker named files outside its folder'}
+                r = {'ok': False, 'short': 'Preview failed', 'error': 'the worker named files outside its folder'}
         if r.get('ok'):
             self.files, self.shown = files, dict(values)
             self.last = {'ok': True, 'seconds': r.get('seconds', seconds)}
@@ -921,18 +947,17 @@ class Customizer:
                 pid = int(f.read_text().split()[0])
             except (OSError, ValueError, IndexError):
                 return ''
-            return "the agent's OpenSCAD round is running; the preview starts when it ends" if alive(pid) else ''
+            return WAIT_AGENT if alive(pid) else ''
         # Fusion: the worker waits for run.lock itself; this only tells the panel why it waits.
         d_run = fusion_scripts() / d['target'].name
-        for f, what in (('run.lock', "the agent is building the design in Fusion"),
-                        ('run.waiting', "the agent's Fusion build is about to start")):
+        for f in ('run.lock', 'run.waiting'):        # building now, or about to
             try:
                 text = (d_run / f).read_text().split()
                 pid, rid = int(text[0]), (text[1] if len(text) > 1 else '')
             except (OSError, ValueError, IndexError):
                 continue
             if alive(pid) and not rid.startswith(PREVIEW_ID):
-                return '%s; the preview starts when it ends' % what
+                return WAIT_AGENT
         return ''
 
     def result(self, out, code, err):
@@ -943,7 +968,7 @@ class Customizer:
         except (OSError, ValueError):
             pass
         lines = err.decode('utf-8', 'replace').strip().splitlines()
-        return {'ok': False, 'short': 'Renderer crashed', 'error': 'the worker stopped (exit %s) without a result%s'
+        return {'ok': False, 'short': 'Preview crashed', 'error': 'the worker stopped (exit %s) without a result%s'
                 % (code, ': ' + lines[-1] if lines else '')}
 
     def check_files(self, files, out):
@@ -1088,15 +1113,20 @@ class Customizer:
 
     def values_note(self, d, values, asked=False):
         changed = self.changed(d, values)
+        by = {p['name']: p for p in d['params']}
+        # Values the person chose to try outside the design's limits: the agent may widen them.
+        out = {k: outside(by[k], v) for k, v in changed.items() if k in by and outside(by[k], v)}
         note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'],
-                'values': changed, 'all_values': values,
+                'values': changed, 'all_values': values, 'outside': out,
                 'rendered': self.shown_values() == values,
                 'asked': asked,
                 'text': ('The person asked to tell you these values. ' if asked else
                          'The person set these values in the viewer\'s Customizer and left them for %d s. '
                          % NOTE_AFTER) +
                 ("All values are back to the design file's." if not changed else
-                 "Changed from the design file's values: %s." % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())),
+                 "Changed from the design file's values: %s." % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())) +
+                ('' if not out else " Outside the design's limits, by the person's choice: %s." %
+                 ', '.join('%s (the design wants %s)' % (k, w) for k, w in out.items())),
                 'what_to_do': 'See the skill, Show the design in the viewer: take these notes quietly until the '
                               'person speaks. Saving is theirs: the panel has a Save button.'}
         try:

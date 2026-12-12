@@ -6,10 +6,29 @@ before 0.6.0 are in the git history.
 
 ## Unreleased
 
+- **A Customizer in the viewer**, for OpenSCAD and Fusion designs. Customize opens the design's
+  parameters beside the model (a sheet on a phone). A changed value renders a preview after a short
+  pause; a newer change or Esc stops the running one. A value of the wrong kind turns red and never
+  renders; one outside the design's limits turns amber and builds after you say yes. Save writes the parameters you pick into the design file (OpenSCAD's top-level
+  assignments, Fusion's `PARAMS` rows); any it can't write go to your agent as a note. The panel
+  can be resized.
+- **Notes name the parts each mark points at:** an arrow's from and to part, the parts a line
+  touches, the parts inside a box or ellipse. Your agent no longer guesses from the picture.
+- **Viewer keys follow OpenSCAD:** ⇧⌘V fit, ⌘0 corner view, ⌘4–⌘9 top, bottom, left, right,
+  front, back, F5 update in the Customizer, Esc stop; Ctrl instead of ⌘ on a PC. Each tooltip ends
+  with its key, and a greyed-out button says why. The bare F, I and 0 keys are gone. New viewer
+  features copy OpenSCAD first, then Fusion.
+- **Viewer colors:** `view-style.json` gives each part a fixed view color, or makes it see-through or
+  hidden; `"see_through"` in `view.json` does the same for one part. Imported parts keep their own
+  STEP. Comment and Customize sit in one tool bar; the viewer asks its questions on the page, never
+  in a browser pop-up.
+- **Plainer words** in the viewer's hints, tooltips and errors.
 - **Fusion runs clean up after themselves.** When a run ends, pass or fail, the runner closes,
   unsaved, every tab it opened and never saved (a failed build, a crashed script, a probe), and
   `fusion_outputs.py run` lists them. `--keep-tabs` keeps them. Test tabs left open had piled up
   until Fusion ran low on memory (FUSION-13).
+- **Fixes:** a moved or turned copy of a Fusion part exports its STL where it sits; the view cube's
+  lit face follows the cube as it turns.
 
 ## 0.6.0
 

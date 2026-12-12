@@ -399,14 +399,19 @@ EYES = {  # name: ({part: state}, box the fit should frame)
 ISO_FROM = {'top_by_button': ((0, 0, 1), 'button'), 'bottom_by_key': ((0, 0, -1), 'key'),
             'front_by_button': ((0, -1, 0), 'button'), 'back_left_below_by_key': ((-1, 1, -0.5), 'key'),
             'iso_itself_by_key': ((1, -1, 1), 'key')}
-KEY_BLOCKED = {  # name: (key, html of the focused element or None, modifier)
-    'f_in_a_text_field': ('f', '<input type="text">', None),
-    'i_in_a_number_field': ('i', '<input type="number">', None),
-    'f_in_a_text_area': ('f', '<textarea></textarea>', None),
-    'i_in_an_editable_box': ('i', '<div contenteditable="true" tabindex="0">x</div>', None),
-    'f_with_cmd': ('f', None, 'Meta'),
-    'i_with_ctrl': ('i', None, 'Control'),
-    'shift_f_in_a_search_field': ('Shift+F', '<input type="search">', None),
+KEY_BLOCKED = {  # name: (key, html of the focused element or None, modifier); the tests run as a Mac
+    'fit_in_a_text_field': ('Shift+V', '<input type="text">', 'Meta'),        # ⇧⌘V pastes there
+    'iso_in_a_number_field': ('0', '<input type="number">', 'Meta'),
+    'top_in_a_text_area': ('4', '<textarea></textarea>', 'Meta'),
+    'iso_in_an_editable_box': ('0', '<div contenteditable="true" tabindex="0">x</div>', 'Meta'),
+    'fit_in_a_search_field': ('Shift+V', '<input type="search">', 'Meta'),
+    'front_in_a_list': ('8', '<select><option>a</option></select>', 'Meta'),
+    'iso_with_a_dialog_open': ('0', '<dialog open><button>x</button></dialog>', 'Meta'),
+    'iso_with_ctrl_on_a_mac': ('0', None, 'Control'),
+    'fit_with_ctrl_on_a_mac': ('Shift+V', None, 'Control'),
+    'fit_with_alt_too': ('Alt+Shift+V', None, 'Meta'),
+    'plain_v': ('v', None, None),
+    'plain_0': ('0', None, None),
 }
 
 
@@ -442,7 +447,7 @@ class FitTest(Shared):
         if how == 'button':
             self.page.click('#fit')
         else:
-            self.page.keyboard.press('f')
+            self.page.keyboard.press('Meta+Shift+V')
         self.wait_look()
         st = self.state()
         self.assertNear(st['q'], q, 1e-9, 'fit keeps the turn')
@@ -450,7 +455,7 @@ class FitTest(Shared):
 
     def check_iso(self, frm, how):
         self.look_from(frm)
-        self.page.click('#iso') if how == 'button' else self.page.keyboard.press('i')
+        self.page.click('#iso') if how == 'button' else self.page.keyboard.press('Meta+0')
         self.wait_look()
         st = self.state()
         self.assertView(st, ISO, ALL)
@@ -462,7 +467,7 @@ class FitTest(Shared):
         if html:
             self.ev('(h) => { const d = document.createElement("div"); d.className = "tst"; d.innerHTML = h;'
                     ' d.style.cssText = "position:fixed;left:400px;top:20px;z-index:99"; document.body.append(d);'
-                    ' d.firstChild.focus(); }', html)
+                    ' (d.querySelector("button") || d.firstChild).focus(); }', html)
         self.page.keyboard.press('%s+%s' % (mod, key) if mod else key)
         self.assertIsNone(self.ev('() => viewer.view.look'))
         self.page.wait_for_timeout(100)
@@ -554,27 +559,24 @@ class FitTest(Shared):
         self.assertNotEqual(st['q'], before['q'], 'the drag turned the view')
 
     # ----- Fit and ISO, buttons and keys -----
-    def test_shift_f_fits(self):
+    def test_the_old_f_and_i_keys_do_nothing(self):
         self.scramble()
-        self.page.keyboard.press('Shift+F')
-        self.wait_look()
-        self.assertView(self.state(), START, ALL)
-
-    def test_shift_i_looks_iso(self):
-        self.page.keyboard.press('Shift+I')
-        self.wait_look()
-        self.assertView(self.state(), ISO, ALL)
+        before = self.state()
+        for k in ('f', 'i', 'Shift+F', 'Shift+I', '0'):
+            self.page.keyboard.press(k)
+        self.page.wait_for_timeout(400)
+        self.assertEqual(self.state()['q'], before['q'])
 
     def test_keys_work_with_a_button_focused(self):
         self.page.focus('#iso')
         self.scramble()
-        self.page.keyboard.press('f')
+        self.page.keyboard.press('Meta+Shift+V')
         self.wait_look()
         self.assertView(self.state(), START, ALL)
 
     def test_keys_work_with_the_checkbox_focused(self):
         self.page.click('#zup')
-        self.page.keyboard.press('i')
+        self.page.keyboard.press('Meta+0')
         self.wait_look()
         self.assertView(self.state(), ISO, ALL)
 
@@ -824,9 +826,9 @@ LOCKED = {
     'right_drag_move': _right_drag,
     'wheel': lambda self: (self.page.mouse.move(640, 400), self.page.mouse.wheel(0, -300)),
     'fit_button': lambda self: self.page.click('#fit'),
-    'f_key': lambda self: self.page.keyboard.press('f'),
+    'fit_key': lambda self: self.page.keyboard.press('Meta+Shift+V'),
     'iso_button': lambda self: self.page.click('#iso'),
-    'i_key': lambda self: self.page.keyboard.press('i'),
+    'iso_key': lambda self: self.page.keyboard.press('Meta+0'),
     'cube_click': _cube_click,
     'fit_to': lambda self: self.ev('(n) => T.fitTo(n)', [POST]),
     'keep_z_up_box': _zup,

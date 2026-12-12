@@ -744,9 +744,11 @@ class UndoTest(Note):
         self.undo(2)
         self.assertEqual((self.marks(), self.n('history')), ([], []))
 
-    def test_ctrl_z_undoes_too(self):
+    def test_ctrl_z_is_not_undo_on_a_mac(self):
         self.draw('line')
-        self.key('Control+z')
+        self.key('Control+z')                     # a Mac undoes with ⌘Z only; a PC with Ctrl+Z
+        self.assertEqual(len(self.marks()), 1)
+        self.key('Meta+z')
         self.assertEqual(self.marks(), [])
 
     def test_a_click_on_a_mark_adds_no_undo_step(self):
@@ -984,11 +986,11 @@ class ZoomTest(Note):
         self.assertEqual([self.n('zoom'), self.n('ox'), self.n('oy')], [1, 0, 0])
         self.assertFalse(self.page.is_visible('.afit'))
 
-    def test_0_key_fits_the_picture(self):
+    def test_fit_key_fits_the_picture(self):
         self.page.mouse.move(*self.s(600, 225))
         self.page.mouse.wheel(0, -300)
         self.stroke((600, 225), (650, 245), button='right')
-        self.key('0')
+        self.key('Meta+Shift+V')
         self.assertEqual([self.n('zoom'), self.n('ox'), self.n('oy')], [1, 0, 0])
         self.assertEqual(len(self.marks()), 1)
 
@@ -1041,9 +1043,17 @@ class LockTest(Note):
         self.until('() => viewer.notes.zoom > 1')
         self.assertEqual(self.camera(), cam)
 
+    def test_fit_before_the_first_mark_fits_the_view_once(self):
+        # Unlocked, ⇧⌘V is the view's Fit; the note's own key handler leaves it alone.
+        self.ev('() => { const v = viewer.view, f = v.fit.bind(v); window.fits = 0; v.fit = (...a) => { window.fits++; return f(...a); }; }')
+        self.key('Meta+Shift+V')
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.ev('() => window.fits'), 1)
+        self.assertFalse(self.ev('() => viewer.view.locked'))
+
     def test_keys_leave_the_view(self):
         cam = self.lock()
-        for k in ('f', 'i', 'F', 'I'):
+        for k in ('Meta+0', 'Meta+4', 'Meta+8'):          # ⇧⌘V is the picture's Fit here
             self.key(k)
         self.assertEqual(self.camera(), cam)
         self.assertTrue(self.ev(GLOWS))
@@ -1159,11 +1169,11 @@ class SaveTest(Note):
 
     def test_500_without_words_says_the_status(self):
         self.page.route('**/notes', lambda r: r.fulfill(status=500, content_type='text/html', body='<h1>oops</h1>'))
-        self.assertEqual(self.fail_save(), 'Not saved: the server said 500')
+        self.assertEqual(self.fail_save(), 'Not saved: error 500')
 
     def test_503_without_an_error_field_says_the_status(self):
         self.page.route('**/notes', lambda r: r.fulfill(status=503, content_type='application/json', body='{"why": "busy"}'))
-        self.assertEqual(self.fail_save(), 'Not saved: the server said 503')
+        self.assertEqual(self.fail_save(), 'Not saved: error 503')
 
     def test_network_down_keeps_the_picture(self):
         self.page.route('**/notes', lambda r: r.abort())
@@ -1195,7 +1205,7 @@ class SaveTest(Note):
         self.page.unroute('**/notes')
         f, note, root = self.save()
         self.assertEqual([m['type'] for m in note['marks']], ['line'])
-        self.assertRegex(self.page.inner_text('#toast'), r'^Note saved: notes/%s\.json\.' % re.escape(f.stem))
+        self.assertRegex(self.page.inner_text('#toast'), r'^Note saved for your agent\.')
 
     def test_server_refuses_a_note_without_its_png(self):
         def strip(r):
@@ -1203,7 +1213,7 @@ class SaveTest(Note):
             del body['png']
             r.continue_(post_data=json.dumps(body))
         self.page.route('**/notes', strip)
-        self.assertEqual(self.fail_save(), 'Not saved: the note has no PNG picture')
+        self.assertEqual(self.fail_save(), 'Not saved: the picture was missing. Try again.')
 
     def test_server_refuses_a_note_without_its_svg(self):
         def strip(r):
@@ -1212,7 +1222,7 @@ class SaveTest(Note):
             r.continue_(post_data=json.dumps(body))
         self.page.route('**/notes', strip)
         before = len(self.project.notes())
-        self.assertEqual(self.fail_save(), 'Not saved: the note has no SVG of the marks')
+        self.assertEqual(self.fail_save(), 'Not saved: the marks were missing. Try again.')
         self.assertEqual(len(self.project.notes()), before)
 
     def test_two_notes_in_a_row_get_their_own_files(self):

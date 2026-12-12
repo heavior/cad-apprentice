@@ -433,22 +433,22 @@ class ProjectFileTest(Base):
 
 # Notes that must be refused, and the start of the exact error.
 BAD_NOTES = {
-    'not_json': (b'nope', 'the note is not readable: '),
-    'json_list': (b'[1, 2]', 'the note is not readable: '),
-    'json_null': (b'null', 'the note is not readable: '),
-    'not_utf8': (b'{"png": "\xff"}', 'the note is not readable: '),
-    'png_is_a_number': (b'{"png": 5, "svg": "<svg/>"}', 'the note is not readable: '),
-    'png_bad_base64': (json.dumps({'png': serve.PNG_START + '@@@@', 'svg': '<svg/>'}).encode(), 'the note is not readable: '),
-    'empty_object': (b'{}', 'the note has no PNG picture'),
-    'png_missing': (json.dumps({'svg': '<svg/>'}).encode(), 'the note has no PNG picture'),
+    'not_json': (b'nope', 'the picture data was broken ('),
+    'json_list': (b'[1, 2]', 'the picture data was broken ('),
+    'json_null': (b'null', 'the picture data was broken ('),
+    'not_utf8': (b'{"png": "\xff"}', 'the picture data was broken ('),
+    'png_is_a_number': (b'{"png": 5, "svg": "<svg/>"}', 'the picture data was broken ('),
+    'png_bad_base64': (json.dumps({'png': serve.PNG_START + '@@@@', 'svg': '<svg/>'}).encode(), 'the picture data was broken ('),
+    'empty_object': (b'{}', 'the picture was missing. Try again.'),
+    'png_missing': (json.dumps({'svg': '<svg/>'}).encode(), 'the picture was missing. Try again.'),
     'png_is_a_jpeg': (json.dumps({'png': 'data:image/jpeg;base64,' + base64.b64encode(b'\xff\xd8\xff').decode(),
-                                  'svg': '<svg/>'}).encode(), 'the note has no PNG picture'),
+                                  'svg': '<svg/>'}).encode(), 'the picture was missing. Try again.'),
     'png_bytes_not_png': (json.dumps({'png': serve.PNG_START + base64.b64encode(b'GIF89a....').decode(),
-                                      'svg': '<svg/>'}).encode(), 'the note has no PNG picture'),
-    'png_empty': (json.dumps({'png': serve.PNG_START, 'svg': '<svg/>'}).encode(), 'the note has no PNG picture'),
-    'svg_missing': (json.dumps({'png': PNG}).encode(), 'the note has no SVG of the marks'),
-    'svg_is_a_number': (json.dumps({'png': PNG, 'svg': 3}).encode(), 'the note has no SVG of the marks'),
-    'svg_is_html': (json.dumps({'png': PNG, 'svg': '<html><svg/></html>'}).encode(), 'the note has no SVG of the marks'),
+                                      'svg': '<svg/>'}).encode(), 'the picture was missing. Try again.'),
+    'png_empty': (json.dumps({'png': serve.PNG_START, 'svg': '<svg/>'}).encode(), 'the picture was missing. Try again.'),
+    'svg_missing': (json.dumps({'png': PNG}).encode(), 'the marks were missing. Try again.'),
+    'svg_is_a_number': (json.dumps({'png': PNG, 'svg': 3}).encode(), 'the marks were missing. Try again.'),
+    'svg_is_html': (json.dumps({'png': PNG, 'svg': '<html><svg/></html>'}).encode(), 'the marks were missing. Try again.'),
 }
 
 
@@ -473,7 +473,7 @@ class SaveNoteTest(Base):
         self.assertNotIn('customizer_values', json.loads(f.read_text()))
         f = serve.save_note(self.project, json.dumps(GOOD_NOTE).encode(), {'width': 60})
         self.assertEqual(json.loads(f.read_text())['customizer_values'], {'width': 60})
-        with self.assertRaisesRegex(serve.BadInput, 'customizer_values must be an object'):
+        with self.assertRaisesRegex(serve.BadInput, 'the note was broken'):
             serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'customizer_values': [1]}).encode())
 
     def test_json_layout(self):
@@ -1195,7 +1195,7 @@ class HttpRoutesTest(HttpBase):
         (self.project / 'view.json').mkdir()
         code, h, body = self.get('/scene.json')
         self.assertEqual((code, h['content-type']), (500, 'application/json'))
-        self.assertIn('Is a directory', json.loads(body)['error'])
+        self.assertEqual(json.loads(body)['error'], "a project file can't be read (the viewer's log says which)")
 
     def test_scene_json_bad_view_exact_error(self):
         self.view('{"parts": [{"name": "a"}]}')
@@ -1285,6 +1285,37 @@ class HttpHostsTest(HttpBase):
             self.assertEqual(self.post('/notes', GOOD_NOTE, {'Sec-Fetch-Site': 'same-origin'})[0], 200)
 
 
+    def test_refusals_say_why_in_json_and_close(self):
+        # Each refusal is JSON the page can show, and closes: a body the server didn't read may follow.
+        cases = (
+            (self.get('/scene.json', headers={'Host': 'evil.example:%d' % self.port}),
+             403, 'only pages on this server may use it'),
+            (self.post('/told', b'{"a": "b"}', {'Origin': 'http://evil.example'}),
+             403, 'only pages on this server may use it'),
+            (self.post('/notes', GOOD_NOTE, {'Sec-Fetch-Site': 'cross-site'}),
+             403, "only this viewer's own pages may do that"),
+            (self.get('/customize.json', headers={'Sec-Fetch-Site': 'cross-site'}),
+             403, "only this viewer's own pages may do that"),
+            (self.post('/notes', GOOD_NOTE, {'Content-Type': 'text/plain'}),
+             415, 'the page sent the wrong kind of data'),
+            (self.post('/told', b'{"a": "%s"}' % (b'x' * (serve.MAX_TOLD + 10))), 413, 'too big to send'),
+        )
+        for (code, h, body), want, words in cases:
+            self.assertEqual((code, h['content-type'], json.loads(body)), (want, 'application/json', {'error': words}), words)
+            self.assertEqual(h['connection'], 'close', words)
+
+    def test_a_note_too_big_says_so(self):
+        s = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        s.sendall(b'POST /notes HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n'
+                  b'Content-Length: %d\r\n\r\n' % (self.port, serve.MAX_NOTE + 1))
+        data = b''
+        while chunk := s.recv(4096):
+            data += chunk
+        s.close()
+        self.assertEqual(json.loads(data.split(b'\r\n\r\n', 1)[1]),
+                         {'error': 'the note is too big to save (the picture, most likely)'})
+
+
 class HttpPostTest(HttpBase):
     def test_note_saved_answer_and_log_line(self):
         out = io.StringIO()
@@ -1303,13 +1334,13 @@ class HttpPostTest(HttpBase):
 
     def test_bad_note_exact_error(self):
         code, h, body = self.post('/notes', {'png': PNG})
-        self.assertEqual((code, json.loads(body)), (400, {'error': 'the note has no SVG of the marks'}))
+        self.assertEqual((code, json.loads(body)), (400, {'error': 'the marks were missing. Try again.'}))
 
     def test_notes_folder_is_a_file_note_500_told_500(self):
         self.notes().write_text('x')
         code, _, body = self.post('/notes', GOOD_NOTE)
         self.assertEqual(code, 500)
-        self.assertIn('File exists', json.loads(body)['error'])
+        self.assertEqual(json.loads(body)['error'], "can't write to the notes folder")   # the detail goes to the log
         self.assertEqual(self.post('/told', b'{"a": "b"}')[0], 500)
 
     def test_told_errors_exact(self):
@@ -1395,7 +1426,10 @@ class HttpCustomizeTest(HttpBase):
     def test_values_reach_the_customizer(self):
         self.assertEqual(self.answer(self.post('/customize', {'values': {'width': 50}})),
                          (200, {'available': True, 'state': 'waiting'}))
-        self.c.set_values.assert_called_once_with({'width': 50})
+        self.c.set_values.assert_called_once_with({'width': 50}, [])
+        self.c.set_values.reset_mock()
+        self.post('/customize', {'values': {'width': 500}, 'outside': ['width']})
+        self.c.set_values.assert_called_once_with({'width': 500}, ['width'])
 
     def test_bad_bodies(self):
         for body, words in ((b'{x', 'not JSON'), (b'[1]', 'expected an object'),
@@ -1433,6 +1467,14 @@ class HttpCustomizeTest(HttpBase):
         self.c.save.side_effect = serve.customize.FileChanged([{'name': 'width', 'file': 45}])
         code, body = self.answer(self.post('/customize/save', {'values': {'width': 50}, 'expect': {'width': 40}}))
         self.assertEqual((code, body['rows']), (409, [{'name': 'width', 'file': 45}]))
+        # The save went wrong and the old file is back: its own words, 500. Another write error is plain.
+        self.c.save.side_effect = serve.save_values.SaveFailed('the file came out wrong, so the old one was restored (width)')
+        code, body = self.answer(self.post('/customize/save', {'values': {'width': 50}, 'expect': {'width': 40}}))
+        self.assertEqual((code, body), (500, {'error': 'the file came out wrong, so the old one was restored (width)'}))
+        self.c.save.side_effect = PermissionError(13, 'Permission denied')
+        with contextlib.redirect_stdout(io.StringIO()):
+            code, body = self.answer(self.post('/customize/save', {'values': {'width': 50}, 'expect': {'width': 40}}))
+        self.assertEqual((code, body), (500, {'error': "can't write the design file"}))
 
     def test_scene_swaps_in_the_preview(self):
         self.assertEqual(self.get('/scene.json')[0], 200)
@@ -1469,7 +1511,7 @@ class HttpStalledTest(HttpBase):
         t0 = datetime.now()
         rest = s.recv(4096)          # the server gives up: a 408 answer, then it closes
         self.assertTrue(rest.startswith(b'HTTP/1.0 408'), rest[:40])
-        self.assertIn(b'the body stopped coming', rest)
+        self.assertIn(b'the upload stopped partway', rest)
         self.assertLess((datetime.now() - t0).total_seconds(), 3)
 
     def test_a_note_that_stops_sending_gets_408_too(self):
@@ -1484,7 +1526,7 @@ class HttpStalledTest(HttpBase):
         for body in (b'[' * 20000, b'[' * 20000 + b']' * 20000):
             code, _, data = self.post('/notes', body)
             self.assertEqual(code, 400)
-            self.assertIn('the note is not readable', json.loads(data)['error'])
+            self.assertIn('the picture data was broken', json.loads(data)['error'])
 
     def test_the_read_timeout_is_30_seconds(self):
         self.assertEqual(serve.Handler.timeout, 30)

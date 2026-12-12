@@ -36,12 +36,8 @@ private about your design.
 4. Run the tests that cover what you changed (below).
 5. Open a pull request. Say what the change does and which design needed it.
 
-**Releases.** Each version that reaches `main` is a GitHub Release, made by
-[.github/workflows/release.yml](.github/workflows/release.yml) when the version in
-`.claude-plugin/plugin.json` is new. Bump the version in `.claude-plugin/plugin.json` (the release
-and the installer read it there) and in the root `plugin.json`. Add the version's notes under a
-heading `## <version>` in [CHANGELOG.md](CHANGELOG.md), with nothing after it on the line but,
-if you like, a space and a date. The tests in `tools/` check both.
+Add your change's line to [CHANGELOG.md](CHANGELOG.md) under `## Unreleased`, as
+[Releases](#releases) says.
 
 ## Run the tests
 
@@ -68,6 +64,43 @@ follows Adding a step type in [fusion/lib/README.md](fusion/lib/README.md). This
 Read CONTRIBUTING.md and the cad-apprentice skill. Make the change, run the tests that cover it,
 and open a pull request that says what the change does and which design needed it.
 ```
+
+## Releases
+
+Each version that reaches `main` is a [GitHub Release](https://github.com/heavior/cad-apprentice/releases).
+[.github/workflows/release.yml](.github/workflows/release.yml) makes it on the push that brings a new
+version in `.claude-plugin/plugin.json`. It tags the commit `v<version>` and uses that version's
+section of [CHANGELOG.md](CHANGELOG.md) as the notes, plus a link to every change since the last
+release. Nobody tags or publishes by hand.
+
+**Between releases, every change logs itself.** A change that reaches `main` adds its line under
+`## Unreleased` in CHANGELOG.md, in the same pull request or merge. Write it for the person using the
+kit: what they can do now, or what no longer goes wrong. Start it with a few bold words, and name the
+rule IDs it adds or changes. Leave out tests-only changes, refactors and typo fixes. Several commits
+on one feature make one line.
+
+**The version number.** `0.MINOR.PATCH` until 1.0.
+
+- **PATCH** (0.6.0 → 0.6.1): fixes, and new things inside what's already there: a new viewer panel,
+  a new rule, a better tool.
+- **MINOR** (0.6.x → 0.7.0): a new skill, a new CAD program, a new install path, or anything that
+  makes an old design, setup or note need work. Say what needs work in its line.
+- **1.0** is the maintainer's call.
+
+**Cutting a release** is the maintainer's job. A contributor's part ends with the pull request and its
+`## Unreleased` line.
+
+1. Merge into `main` everything meant for it, and run the tests in [Run the tests](#run-the-tests).
+2. In one commit, `Release <version>`:
+   - rename `## Unreleased` to `## <version> <YYYY-MM-DD>` and read its lines once more as a person
+     using the kit would; add a new, empty `## Unreleased` above it;
+   - set the version in `.claude-plugin/plugin.json` and in the root `plugin.json`;
+   - in the root `plugin.json`, write `release_notes` new: one sentence on this release, then the
+     plugin's standing description.
+3. Run `python3 -m unittest discover tools`. It checks the two manifests agree, that the newest
+   version in CHANGELOG.md is the manifests' version, and that its section has notes.
+4. Push `main`. Check the release appeared: `gh release view v<version>`. If the workflow failed,
+   fix it and push again; it releases only a version that has no release yet.
 
 ## License
 

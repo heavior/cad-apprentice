@@ -1,6 +1,7 @@
 # Every version that reaches main is a GitHub Release. When .claude-plugin/plugin.json names a
 # version that has no tag yet, this tags the commit v<version> and publishes the release, with that
-# version's section of CHANGELOG.md as its notes. A push that doesn't change the version does nothing.
+# version's section of CHANGELOG.md as its notes, and a link to every change since the last release.
+# A push that doesn't change the version does nothing.
 name: release
 on:
   push:
@@ -29,4 +30,11 @@ jobs:
               sys.exit('CHANGELOG.md has no notes under "## %s"' % v)
           print(m.group(1).strip())
           PY
+          # The release before this one: the highest published vX.Y.Z below it (not a draft, not a
+          # pre-release, and not a newer line's, when an old line gets a fix).
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
+            | python3 -c "import re, sys; v = tuple(map(int, sys.argv[1].split('.'))); t = [tuple(map(int, m.groups())) for m in (re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', l.strip()) for l in sys.stdin) if m]; t = [x for x in t if x < v]; print('v%d.%d.%d' % max(t) if t else '')" "$version")
+          if [ -n "$prev" ]; then
+            printf '\n**Every change since %s:** https://github.com/%s/compare/%s...v%s\n' "$prev" "$GITHUB_REPOSITORY" "$prev" "$version" >> notes.md
+          fi
           gh release create "v$version" --target "$GITHUB_SHA" --title "cad-apprentice $version" --notes-file notes.md

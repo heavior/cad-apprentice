@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
-import { Annotate, VALUES_LOCKED } from './annotate.js';
+import { Annotate } from './annotate.js';
+import { VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { KEYS, isKey, keyName, fillTips } from './keys.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
 
@@ -36,6 +38,11 @@ const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene
 window.viewer = { view, parts, cube, notes, nav, custom };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
+// OpenSCAD's view keys (Z up, the front seen from -Y): ⌘4 top … ⌘9 back.
+const VIEWS = { top: [0, 0, 1], bottom: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], front: [0, -1, 0], back: [0, 1, 0] };
+fillTips();
+$('cube').title = `Click a face, an edge or a corner to look from there. Keys: ${
+  Object.keys(VIEWS).map((v) => `${v} ${keyName(KEYS[v])}`).join(', ')}`;
 $('zup').onchange = (e) => {
   if (view.locked) { e.target.checked = view.keepZUp; view.onBlocked(); return; }   // it would turn the view
   view.keepZUp = e.target.checked;
@@ -61,12 +68,20 @@ $('fold-all').onclick = () => {
   $('fold-all').textContent = open ? '▾' : '▸';
   $('fold-all').title = open ? 'Fold the list' : 'Open the list';
 };
+// The view keys, OpenSCAD's (README § Keys). Each does what its button does, so a view locked by a
+// comment's marks says so as it does for the button. Not while typing (⇧⌘V pastes there); a ticked
+// checkbox keeps the focus, and the keys still work then. Once a comment locks the view, the
+// comment tool takes Fit for its picture.
 addEventListener('keydown', (e) => {
-  // Not while typing; a ticked checkbox keeps the focus, and the keys still work then. While
-  // commenting too, until the first mark locks the view.
-  if (e.metaKey || e.ctrlKey || e.target.closest('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
-  if (e.key === 'f' || e.key === 'F') view.fit();
-  if (e.key === 'i' || e.key === 'I') view.setLook(ISO);
+  if (e.target.closest('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
+  if (document.getElementById('ask')?.open || document.querySelector('dialog[open]')) return;
+  let go = null;
+  if (isKey(e, KEYS.fit)) go = notes.isOpen && view.locked ? null : () => view.fit();
+  else if (isKey(e, KEYS.iso)) go = () => view.setLook(ISO);
+  else for (const [v, d] of Object.entries(VIEWS)) if (isKey(e, KEYS[v])) go = () => view.setLook(new THREE.Vector3(...d));
+  if (!go) return;
+  e.preventDefault();         // ⌘0 would reset the page zoom, ⌘4… switch tabs
+  go();
 });
 
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
@@ -100,9 +115,9 @@ async function readScene(now) {
     const text = await r.text();
     if (view.locked) { /* a mark came meanwhile: take it next time */ }
     else if (!r.ok) {
-      let why = r.status;
+      let why = httpWhy(r.status);
       try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
-      banner(`The project can't be shown: ${why}. Showing the last good one.`);
+      banner(`Can't load the project: ${why}. Showing the last version.`);
     } else {
       banner('');
       if (text === applied) pending = null;
@@ -110,7 +125,7 @@ async function readScene(now) {
       else pending = text;
     }
   } catch {
-    banner('The viewer\'s server has stopped. Start it again and this page picks up where it was.');
+    banner('The viewer stopped. Ask your agent to restart it; this tab picks up where it left off.');
   }
 }
 
@@ -124,7 +139,7 @@ function apply(text) {
   document.title = `${title} · viewer`;
   $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
     className: 'preview-tag', textContent: 'preview',
-    title: 'The model shows the Customizer\'s values, not the saved parts' }) : '');
+    title: 'The view shows customized unsaved parameters' }) : '');
   $('title').title = title;
   parts.apply(data);
 }
@@ -270,6 +285,11 @@ function lockView(locked) {
   view.stopLook();             // a turn from the cube stops where the first mark found it
   view.letGo();
   $('cubebox').classList.toggle('locked', locked);
+  // Greyed out, each says why (his rule: anything greyed out has a hint saying why).
+  for (const e of [$('cube'), $('fit'), $('iso'), $('zup').parentElement]) {
+    e.dataset.title ??= e.title;
+    e.title = locked ? VIEW_LOCKED : e.dataset.title;
+  }
   if (!locked) { view.resize(); setBar($('annotate').offsetHeight); }    // the window may have changed meanwhile
   $('cz').classList.toggle('locked', locked);
   if (locked) custom.show(); else custom.resume();     // values held back by the marks go out now
@@ -336,9 +356,8 @@ async function saveNote(r, s) {
   };
   const res = await fetch('notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const answer = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(answer.error ?? `the server said ${res.status}`);
-  toast(`Note saved: ${answer.saved}. Your agent will pick it up. `
-    + (r.copied ? 'The picture is on the clipboard too.' : 'The picture could not go on the clipboard.'));
+  if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));
+  toast(r.copied ? 'Note saved for your agent. The picture is on the clipboard too.' : 'Note saved for your agent.');
 }
 
 // The camera as a string, to tell when the free view moved while commenting.

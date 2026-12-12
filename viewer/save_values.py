@@ -17,6 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'openscad' / 'to
 FUSION_EXPR = re.compile(r'^\s*(-?\d+(?:\.\d+)?)\s*([A-Za-z°]*)\s*$')
 
 
+class SaveFailed(OSError):
+    """The save went wrong and the old file is back. Its words are for the person."""
+
+
 class Changed(Exception):
     """The design file changed since the person's dialog read it."""
 
@@ -68,21 +72,21 @@ def scad_places(text, names):
     for name in names:
         hits = found.get(name, [])
         if not hits:
-            out[name] = 'not set at the top of the file'
+            out[name] = "it's set inside the code, not in the list at the top"
             continue
         if len(hits) > 1:
-            out[name] = 'set more than once in the file'
+            out[name] = "it's set in two places in the file"
             continue
         a = hits[0]
         try:
             value = scad_params.literal(a['expr'])
         except ValueError:
-            out[name] = 'set by a formula (%s), not a plain value' % a['expr']
+            out[name] = "it's worked out from other parameters (%s)" % a['expr']
             continue
         line = lines[a['line'] - 1]
         m = re.match(r'\s*%s\s*=\s*' % re.escape(name), line)
         if not m or not line[m.end():].startswith(a['expr']) or not line[m.end() + len(a['expr']):].lstrip().startswith(';'):
-            out[name] = 'written over more than one line'
+            out[name] = 'its value runs over several lines'
             continue
         at = starts[a['line'] - 1] + m.end()
         out[name] = (at, at + len(a['expr']), whole(value))
@@ -97,15 +101,15 @@ def fusion_places(text, names):
     for name in names:
         hits = list(re.finditer(r'''\(\s*(['"])%s\1\s*,\s*(['"])(.*?)\2''' % re.escape(name), text))
         if not hits:
-            out[name] = 'no PARAMS row in the build script'
+            out[name] = "it's not in the build script's parameter list"
             continue
         if len(hits) > 1:
-            out[name] = 'more than one PARAMS row in the build script'
+            out[name] = "it's in the build script's parameter list twice"
             continue
         m = hits[0]
         e = FUSION_EXPR.match(m.group(3))
         if not e:
-            out[name] = 'set by a formula (%s), not a plain value' % m.group(3)
+            out[name] = "it's worked out from other parameters (%s)" % m.group(3)
             continue
         out[name] = (m.start(3), m.end(3), whole(float(e.group(1))), e.group(2))
     return out
@@ -150,7 +154,7 @@ def write(kind, f, values, expect=None):
             continue
         t = new_text(kind, place, v)
         if t is None:
-            skipped[k] = 'this kind of value (%s) can\'t be written here' % type(v).__name__
+            skipped[k] = "the panel can't write this kind of value"
             continue
         edits.append((place[0], place[1], t))
     if not edits:
@@ -165,7 +169,7 @@ def write(kind, f, values, expect=None):
            (not isinstance(check.get(k), tuple) or check[k][2] != whole(values[k]))]
     if bad:
         put(f, text)
-        raise OSError('the file did not read back right after the save (%s); it is as it was' % ', '.join(bad))
+        raise SaveFailed('the file came out wrong, so the old one was restored (%s)' % ', '.join(bad))
     return skipped
 
 

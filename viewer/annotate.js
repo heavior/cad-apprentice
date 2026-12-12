@@ -19,25 +19,29 @@
 // picture, and a `nav` that moves the view; this file knows nothing about three.js.
 
 const COLORS = ['#e03131', '#f08c00', '#1971c2', '#2f9e44', '#212529'];
+const COLOR_NAMES = ['Red', 'Orange', 'Blue', 'Green', 'Black'];
+const WIDTH_NAMES = ['Thin', 'Medium', 'Thick'];
 const WIDTHS = [2, 4, 8];                  // screen px; text sizes go with them
 const TEXT = { 2: 14, 4: 18, 8: 24 };
 const SMOOTH = 0.4;                         // how far the pen's tip moves toward the pointer each step
+import { KEYS, isKey, keyName, tip } from './keys.js';
+import { VIEW_LOCKED } from './words.js';
+
 const ACCENT = '#1971c2';
 const GLOW = 1800;                          // ms Discard and Save glow after a try to move a locked view
 const PUSHED = 300;                         // ms of 3D mouse push before they glow
-const UNDO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
-const LOCKED = 'Save or discard your marks to move the view';
-export const VALUES_LOCKED = 'Save or discard your marks to change values';
+const UNDO = keyName(KEYS.undo);
+const LOCKED = VIEW_LOCKED;
 const MAX_ZOOM = 10;
 const TOOLS = [
-  ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to pick it, then drag it or its handles'],
+  ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to select it, then drag it or its handles'],
   ['pen', 'Pen', 'M3 17c3-1 4-6 7-9s5-4 7-5', 'Draw freehand'],
   ['line', 'Line', 'M3 17L17 3', 'Drag to draw a line'],
-  ['arrow', 'Arrow', 'M3 17L16 4M9 4h7v7', 'Drag from the words toward the spot'],
+  ['arrow', 'Arrow', 'M3 17L16 4M9 4h7v7', 'Draw an arrow'],
   ['box', 'Box', 'M3 5h14v10H3z', 'Drag to draw a box'],
   ['ellipse', 'Ellipse', 'M10 4c4.4 0 8 2.7 8 6s-3.6 6-8 6-8-2.7-8-6 3.6-6 8-6z', 'Drag to draw an ellipse'],
-  ['text', 'Text', 'M4 5h12M10 5v11', 'Click to write; click a text to change it'],
-  ['crop', 'Crop', 'M5 1v14h14M1 5h14v14', 'Drag to draw the crop; drag the box or its corners to change it'],
+  ['text', 'Text', 'M4 5h12M10 5v11', 'Click to type. Click a text to edit it.'],
+  ['crop', 'Crop', 'M5 1v14h14M1 5h14v14', 'Draw to crop. Drag the frame or corners to adjust'],
 ];
 const RECT_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', from: 'move', to: 'move' };
@@ -306,9 +310,9 @@ export class Annotate {
       return b;
     });
     this.msg = el('span', { className: 'amsg' });
-    const cancel = el('button', { className: 'plain', textContent: 'Discard', title: 'Leave without saving the picture or its marks (Esc)' });
+    const cancel = el('button', { className: 'plain', textContent: 'Discard', title: tip('Close without saving', KEYS.stop) });
     cancel.onclick = () => this.cancel();
-    this.saveButton = el('button', { className: 'primary', textContent: 'Save', title: 'Save the picture and its marks for the agent' });
+    this.saveButton = el('button', { className: 'primary', textContent: 'Save', title: 'Save the picture and notes for your agent' });
     this.saveButton.onclick = () => this.save();
     this.exit = el('span', { className: 'exit' }, cancel, this.saveButton);
     this.bubble = el('div', { className: 'abubble', textContent: LOCKED, hidden: true });
@@ -316,8 +320,8 @@ export class Annotate {
     const row1 = el('div', { className: 'arow' }, el('div', { className: 'group' }, ...this.toolButtons),
       el('div', { className: 'grow' }), this.exit);
 
-    this.colorButtons = COLORS.map((c) => {
-      const b = el('button', { className: 'color', title: c });
+    this.colorButtons = COLORS.map((c, i) => {
+      const b = el('button', { className: 'color', title: COLOR_NAMES[i] });
       b.style.background = c;
       b.onclick = () => this.setColor(c);
       b.dataset.color = c;
@@ -325,10 +329,10 @@ export class Annotate {
     });
     this.picker = el('input', { type: 'color', value: '#7048e8', tabIndex: -1 });
     this.picker.onchange = () => this.setColor(this.picker.value);
-    this.custom = el('button', { className: 'color custom', title: 'Any color' });
+    this.custom = el('button', { className: 'color custom', title: 'Other color' });
     this.custom.onclick = () => (this.picker.showPicker ? this.picker.showPicker() : this.picker.click());
-    this.widthButtons = WIDTHS.map((w) => {
-      const b = el('button', { className: 'width', title: `Width ${w}`, innerHTML: `<span style="height:${w}px"></span>` });
+    this.widthButtons = WIDTHS.map((w, i) => {
+      const b = el('button', { className: 'width', title: WIDTH_NAMES[i], innerHTML: `<span style="height:${w}px"></span>` });
       b.onclick = () => this.setWidth(w);
       b.dataset.width = w;
       return b;
@@ -340,7 +344,7 @@ export class Annotate {
     this.img = el('canvas');               // the picture itself
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.paper = el('div', { className: 'paper' }, this.img, this.svg);
-    this.fitButton = el('button', { className: 'plain afit', textContent: 'Fit', title: 'Show the whole picture (0)' });
+    this.fitButton = el('button', { className: 'plain afit', textContent: 'Fit', title: tip('Show the whole picture', KEYS.fit) });
     this.fitButton.onclick = () => { this.fitPaper(); this.draw(); };
     this.stage.className = 'astage';
     this.stage.hidden = true;
@@ -372,14 +376,14 @@ export class Annotate {
     }, { passive: false });
     // The keys work wherever the focus is, a part's eye button included, but never while typing.
     window.addEventListener('keydown', (e) => {
-      if (!this.isOpen || document.getElementById('ask')?.open) return;    // the dialog answers its own keys
+      if (!this.isOpen || document.querySelector('dialog[open]')) return;    // a dialog answers its own keys (ours, the Customizer's)
       this.lastPress = null;        // a press after a key is a new start, never the second of a double-click
       if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
-      const cmd = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') { e.preventDefault(); if (this.sel != null) this.select(null); else this.cancel(true); }
-      else if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!e.shiftKey) this.undo(); }   // shift: redo, which there isn't
-      else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove(); }
-      else if (e.key === '0' && !cmd) { this.fitPaper(); this.draw(); }
+      else if (isKey(e, KEYS.undo)) { e.preventDefault(); this.undo(); }
+      else if (isKey(e, `Shift+${KEYS.undo}`.replace('Shift+Mod', 'Mod+Shift'))) e.preventDefault();   // redo, which there isn't
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.remove(); }
+      else if (isKey(e, KEYS.fit) && this.locked) { e.preventDefault(); this.fitPaper(); this.draw(); }   // unlocked, the view's Fit
     });
   }
 
@@ -393,6 +397,7 @@ export class Annotate {
     this.msg.textContent = '';
     this.msg.className = 'amsg';
     this.saveButton.disabled = false;
+    this.saveButton.title = 'Save the picture and notes for your agent';
     this.root.hidden = false;
     this.stage.hidden = false;
     this.paintBar();
@@ -902,6 +907,7 @@ export class Annotate {
   async save() {
     if (this.saveButton.disabled) return;
     this.saveButton.disabled = true;      // first thing, so a double click saves one note
+    this.saveButton.title = 'Saving…';
     this.unglow();                        // so the glow's timer can't wipe what the save says
     this.msg.className = 'amsg';
     this.msg.textContent = 'Saving…';
@@ -917,6 +923,7 @@ export class Annotate {
       this.msg.className = 'amsg bad';
       this.msg.textContent = `Not saved: ${e.message}`;
       this.saveButton.disabled = false;
+      this.saveButton.title = 'Save the picture and notes for your agent';
     }
   }
 

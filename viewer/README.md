@@ -56,8 +56,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 - **Pan:** right drag, middle drag or shift drag.
 - **Zoom:** the wheel or a trackpad pinch, toward the mouse.
 - **Views:** the box at the bottom right. Click a face, edge or corner of the cube; the face, edge
-  or corner under the mouse lights up first. **Fit** (or F) fits the shown parts, **ISO** (or I) looks from the
-  front right corner, above. Double-click a shown part, or a row in the parts list, to fill the
+  or corner under the mouse lights up first. **Fit** fits the shown parts, **ISO** looks from the
+  front right corner, above. Keys for these and the six faces are under **Keys** below. Double-click a shown part, or a row in the parts list, to fill the
   view with it; a group's row fits all its parts.
 - **Keep Z up:** a checkbox in the same box, off at the start. When on, Z points up on the screen at
   every moment, while dragging and with the 3D mouse.
@@ -77,7 +77,7 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
-  box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z / Ctrl+Z.
+  box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
   - Any tool changes marks already drawn, as in the Mac's own Markup: press on a mark to pick it,
     drag it, pull its handles. With a drawing tool a box or ellipse is grabbed by its line, so you
     can still draw inside it. Double-click a text to retype it; Delete removes the picked mark. A
@@ -85,14 +85,14 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   - **Crop** draws a box, or drags the one already there by its body or corners; a 3 × 3 grid shows
     while it changes. Double-click when done: it goes back to the tool you had.
   - Until the first mark the view still moves: the wheel, a right drag, a drag on empty space with
-    Select, the cube, Fit, ISO, F, I and the 3D mouse. A crop doesn't count. The first mark locks
+    Select, the cube, Fit, ISO, their keys and the 3D mouse. A crop doesn't count. The first mark locks
     the view from the moment it starts, and so does a text being typed: the cube and its buttons
     grey out, and trying to move the view makes Discard and Save glow while a note under them says
     "Save or discard your marks to move the view". A click on the grey box, or a click or drag on
     empty space with Select, shows the same words next to the pointer. Undo every mark and it moves again; once it has moved, undo no longer
     brings back marks drawn before, since they would point at the wrong spot. Parts can be hidden
     and shown all along.
-  - Once locked, the wheel zooms the picture, right drag pans it, **Fit** (or 0) shows it whole.
+  - Once locked, the wheel zooms the picture, right drag pans it, **Fit** (⇧⌘V) shows it whole.
   - The note keeps the camera, the parts shown and the marks as they are at the click on Save, and
     the picture as it was when the view locked. A window resized after that changes nothing in it.
   - **Save** saves the note and copies its picture to the clipboard. A panel that doesn't let the
@@ -100,6 +100,27 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
     says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
     saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
     something is drawn or cropped. A second click on the Comment tool does the same as Esc.
+
+## Keys
+
+New features follow OpenSCAD's keys and words; where OpenSCAD has nothing, Fusion's. ⌘ is Ctrl on a
+PC, and each button's tooltip ends with its key the way that computer writes it (⇧⌘V on a Mac,
+Ctrl+Shift+V on a PC). The keys don't work while typing in a box or with a dialog open, except the Customizer's F5
+and Esc, which work in its boxes too. A letter key
+is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any layout.
+
+| Key | Does | From |
+|---|---|---|
+| ⇧⌘V | Fit: all shown parts; once a comment is locked, its whole picture | OpenSCAD View All |
+| ⌘0 | ISO, the corner view | OpenSCAD Diagonal |
+| ⌘4 … ⌘9 | Top, bottom, left, right, front, back | OpenSCAD |
+| F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
+| Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
+| ⌘Z | Undo a mark | both |
+
+Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) and F6 (there is no
+separate full render). A browser may keep some keys for itself, as Chrome's ⌘1–⌘9 switch tabs: the
+page asks for them first, and the buttons always work.
 
 ## Customize: change the parameters and see the model
 
@@ -138,12 +159,18 @@ parts until the values are back to the built ones.
   value that isn't the built one.
 - **When it builds.** 200 ms after a slider, list or switch stops moving; 700 ms after typing stops,
   or at once on Enter or leaving the box. A change while a build runs stops it and starts the new
-  one: the newest values always win. Esc or **Cancel** stops a build. **Update live** starts on for
+  one: the newest values always win. Esc or **Stop** stops a build. **Update live** starts on for
   OpenSCAD and off for Fusion, where each build takes seconds and holds Fusion; with it off, nothing
-  builds until **Update** or Enter in a box. The person's choice is kept per project, like the folded
+  builds until **Update**, F5 or Enter in a box. The person's choice is kept per project, like the folded
   groups (every project is served on the same port, so the browser store is shared).
-- **Wrong values.** A value out of its range, or a box that isn't a number, turns red with what it
+- **Wrong values.** A box that isn't a number, or a value of the wrong kind, turns red with what it
   must be. Nothing is changed for the person and nothing builds until it's fixed.
+- **Outside the limits.** A value past its range is allowed, to test how far the design holds: the
+  row turns amber and says what the design wants. Before it builds, a dialog lists those values
+  and asks **Build anyway** or **Go back**; a value said yes to isn't asked again. With Update live
+  on, an out-of-range value waits for Enter in its box or F5 (off, for Update or F5, as any change). The design file's own value never asks,
+  even when it is out of range: ↺ brings that one back as it is. Save writes them too, with a note
+  on each row, and the agent's note lists them under `outside`.
 - **Back.** ↺ beside a changed value puts it back; ↺ **Reset** after "2 changed" puts all of them back and leaves the
   panel open; **Discard** puts them all back and closes it. Values back at the built ones show the
   saved parts again, with no build.
@@ -158,18 +185,18 @@ parts until the values are back to the built ones.
   change. The file is written whole and read back; a check that fails puts the old text back. Then
   the panel closes, a `customizer` note with `saved` (and `not_written`) wakes the agent, and nothing
   builds: the agent runs a normal round so the saved parts match the file.
-- **The state** is a chip in the head: **Built values**, **Not updated yet**, **Rendering… 4 s** (with
+- **The state** is a chip in the head: **Saved design**, **Not updated yet**, **Rendering… 4 s** (with
   a bar), **Waiting** (the agent's own round holds the design; it starts when that ends),
-  **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. An error's chip
+  **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. **Viewer stopped** when its
+  server is gone. An error's chip
   says what to do in a few words; hovering it shows the whole message. The model stays at the last
   values that built. When the person can fix it (other values, open Fusion, try again), the box
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
-  doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box "Tell your agent: <what to
-  do>", with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix and the full
+  doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box says what to do, with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix and the full
   error at once. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
-  box says "Tell your agent: A step is slow in Fusion.", whose note names the slow steps and the
+  box says "A step is slow in Fusion.", whose note names the slow steps and the
   values that made them slow. Stopping a Fusion build says
-  "Finishing the last Fusion run first": Fusion can't stop mid-build, so the next one waits for it.
+  "Finishing the last Fusion build first": Fusion can't stop mid-build, so the next one waits for it.
 - **A Fusion build shows where it is.** The chip says **Waiting for Fusion… 3 s** until the runner
   add-in takes the request, then **Building in Fusion… 12 s**, and the box under it the step Fusion
   is on now (the last line of the build's log). Waiting over 15 s turns it yellow and asks whether
@@ -371,6 +398,7 @@ last 300 moves the library asked for.
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
+| `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The 3D mouse tests skip when its library isn't there |

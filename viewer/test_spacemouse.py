@@ -234,7 +234,7 @@ class DriftTest(Shared):
         self.page.mouse.dblclick(*spot)
 
     def do_key(self, change):
-        self.page.keyboard.press(change[4])
+        self.page.keyboard.press({'fit': 'ControlOrMeta+Shift+V', 'iso': 'ControlOrMeta+0'}[change[4:]])
 
     def do_button(self, change):
         self.page.click('#' + change[7:])
@@ -260,9 +260,9 @@ class DriftTest(Shared):
             self.assertNear(end['target'], ROWS[change[4:]][1], 1e-4, 'the fit filled the view with the row')
         elif change.startswith('canvas'):
             self.assertNear(end['target'], [0, 0, 3], 1e-4, 'the plate double-clicked fills the view')
-        elif change in ('key_f', 'button_fit'):
+        elif change in ('key_fit', 'button_fit'):
             self.assertNear(end['target'], MIDDLE, 1e-4)
-        elif change in ('key_i', 'button_iso'):
+        elif change in ('key_iso', 'button_iso'):
             self.assertNear(end['back'], ISO, 1e-5)
             self.assertNear(end['target'], MIDDLE, 1e-4)
         elif change.startswith('cube_'):
@@ -279,7 +279,7 @@ class DriftTest(Shared):
             self.assertGreaterEqual(r['now']['up'][2], 0)
 
 
-CHANGES = (['row_' + k for k in ROWS] + ['canvas_double_click', 'key_f', 'key_i', 'button_fit', 'button_iso']
+CHANGES = (['row_' + k for k in ROWS] + ['canvas_double_click', 'key_fit', 'key_iso', 'button_fit', 'button_iso']
            + ['cube_%s_face' % f for f in FACES] + ['wheel_zoom', 'drag_turn', 'zup_tick'])
 for _kind in ('pan', 'turn', 'zoom'):
     for _change in CHANGES:
@@ -1019,8 +1019,7 @@ class StatusTest(Base):
         self.until_title('3D mouse: needs setup')
         self.assertEqual(self.ev(DOT), 'dot warn')
         self.until('() => !document.getElementById("mouse-pop").hidden')
-        self.assertEqual(self.pop_html(), '<p class="fix"><b>Ask your agent to turn on 3D mouse support in this viewer.</b> '
-                         "It installs 3Dconnexion's library for it, once; then this note goes away by itself.</p>")
+        self.assertEqual(self.pop_html(), '<p class="fix"><b>Ask your agent to install the 3D mouse library.</b> This note then goes away.</p>')
         self.wait_for(lambda: self.told_now() == {'3dmouse-library': 'yes'})
 
     def test_library_installed_while_open_connects(self):
@@ -1034,11 +1033,11 @@ class StatusTest(Base):
 
     def test_no_driver(self):
         self.open_status()
-        self.until_title('3D mouse: install its driver')
+        self.until_title('3D mouse: driver not running')
         self.until('() => !document.getElementById("mouse-pop").hidden')
         self.assertEqual(self.ev('() => document.getElementById("mouse-pop").textContent'),
-                         "Install the latest 3Dconnexion driver. Download it. Your 3D mouse is plugged in, "
-                         "but its driver isn't running or is out of date.")
+                         "Your 3D mouse is plugged in, but its driver isn't running. Install the latest 3Dconnexion "
+                         "driver: Download the latest.")
         a = self.ev('() => { const a = document.querySelector("#mouse-pop a"); return [a.href, a.target, a.rel]; }')
         self.assertEqual(a, ['https://3dconnexion.com/us/drivers/', '_blank', 'noopener'])
         self.wait_for(lambda: self.told_now() == {'3dmouse-driver': 'yes'})
@@ -1049,7 +1048,7 @@ class StatusTest(Base):
         self.until_title('3D mouse: update its driver')
         self.until('() => !document.getElementById("mouse-pop").hidden')
         self.assertEqual(self.ev('() => document.getElementById("mouse-pop").textContent'),
-                         'Update the 3Dconnexion driver. Download it. Yours is out of date.')
+                         'Your 3Dconnexion driver is out of date. Download the latest.')
         self.assertEqual(self.ev('() => document.querySelector("#mouse-pop a").href'), 'https://3dconnexion.com/us/drivers/')
         self.wait_for(lambda: self.told_now() == {'3dmouse-old': '1.4.4.19984'})
 
@@ -1065,7 +1064,7 @@ class StatusTest(Base):
 
     def test_nothing_opens_unasked_when_told_json_fails(self):
         self.open_status(told_status=500)
-        self.until_title('3D mouse: install its driver')
+        self.until_title('3D mouse: driver not running')
         self.page.wait_for_timeout(400)
         self.assertFalse(self.pop_open())
         self.assertEqual(self.asked['told'], [])
@@ -1079,7 +1078,7 @@ class StatusTest(Base):
 
     def test_told_already_opens_nothing(self):
         self.open_status(told={'3dmouse-driver': 'yes'})
-        self.until_title('3D mouse: install its driver')
+        self.until_title('3D mouse: driver not running')
         self.page.wait_for_timeout(400)
         self.assertFalse(self.pop_open())
         self.assertEqual(self.asked['told'], [])
@@ -1102,7 +1101,7 @@ class StatusTest(Base):
     # ----- how often it looks -----
     def test_looks_every_5_s_in_the_first_minute_then_every_30_s(self):
         self.open_status()
-        self.until_title('3D mouse: install its driver')
+        self.until_title('3D mouse: driver not running')
         self.wait_for(lambda: self.ev('() => DELAYS.filter((d) => d === 5000).length') >= 3)
         self.assertNotIn(30000, self.ev('() => DELAYS'))
         self.ev('() => { window.SKEW = 61000; DELAYS.length = 0; }')

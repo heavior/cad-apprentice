@@ -22,6 +22,14 @@ STL = b'solid t\nendsolid t\n'
 STEP = b'ISO-10303-21;\nEND-ISO-10303-21;\n'
 
 
+class PageFilesTest(unittest.TestCase):
+    def test_every_page_script_is_served(self):
+        # A module the page imports but the server won't send stops the whole page loading.
+        here = Path(serve.__file__).resolve().parent
+        served = set(serve.PAGE.values())
+        self.assertEqual(sorted(f.name for f in here.glob('*.js') if f.name not in served), [])
+
+
 class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

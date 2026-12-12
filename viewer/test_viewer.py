@@ -520,7 +520,7 @@ class ViewTest(Base):
             if how == 'button':
                 self.page.click('#fit')
             else:
-                self.page.keyboard.press('f')
+                self.page.keyboard.press('Meta+Shift+V')
             self.wait_look()
             s = self.state()
             self.assertNear(s['target'], start['target'], 0.01, how)
@@ -530,21 +530,61 @@ class ViewTest(Base):
         self.open()
         for how in ('button', 'key'):
             self.ev('() => viewer.view.setLook(new T.V(0, -1, 0), false)')
-            self.page.click('#iso') if how == 'button' else self.page.keyboard.press('i')
+            self.page.click('#iso') if how == 'button' else self.page.keyboard.press('Meta+0')
             self.wait_look()
             self.assertNear(self.state()['back'], ISO, 1e-4, how)
             self.assertNear(self.state()['right'][2], 0, 1e-6)
 
-    def test_keys_skipped_with_cmd_or_ctrl_but_not_after_ticking_keep_z_up(self):
+    def test_keys_need_their_exact_modifiers_and_work_after_ticking_keep_z_up(self):
         self.open()
         self.ev('() => viewer.view.setLook(new T.V(0, -1, 0), false)')
         before = self.state()
-        self.page.keyboard.press('Meta+i')
-        self.page.keyboard.press('Control+f')
+        for k in ('i', 'f', '0', 'Control+0', 'Meta+Alt+0', 'Shift+V', 'Meta+V'):   # a Mac: Ctrl isn't ⌘
+            self.page.keyboard.press(k)
         self.page.wait_for_timeout(400)
         self.assertEqual(self.state()['q'], before['q'])
         self.page.click('#zup')                             # the checkbox keeps the focus
-        self.page.keyboard.press('i')
+        self.page.keyboard.press('Meta+0')
+        self.wait_look()
+        self.assertNear(self.state()['back'], ISO, 1e-4)
+
+    def test_openscad_view_keys(self):
+        # OpenSCAD's: ⌘4 top, ⌘5 bottom, ⌘6 left, ⌘7 right, ⌘8 front, ⌘9 back (Z up, the front from -Y).
+        self.open()
+        for key, back in (('Meta+4', (0, 0, 1)), ('Meta+5', (0, 0, -1)), ('Meta+6', (-1, 0, 0)),
+                          ('Meta+7', (1, 0, 0)), ('Meta+8', (0, -1, 0)), ('Meta+Numpad9', (0, 1, 0))):
+            self.ev('() => viewer.view.setLook(new T.V(1, -1, 1), false)')
+            self.page.keyboard.press(key)
+            self.wait_look()
+            self.assertNear(self.state()['back'], back, 1e-4, key)
+        self.ev('() => viewer.view.setLook(new T.V(0, 0, 1), false)')
+        self.page.locator('#parts').evaluate('(e) => e.focus()')
+        self.page.keyboard.press('Meta+8')
+        self.wait_look()
+        self.assertNear(self.state()['back'], (0, -1, 0), 1e-4, 'from anywhere but a box')
+
+    def test_tooltips_end_with_the_key_as_a_mac_writes_it(self):
+        self.open()
+        titles = self.ev('() => ["fit", "iso", "cube"].map((i) => document.getElementById(i).title)')
+        self.assertEqual(titles[:2], ['Fit all visible parts in view (⇧⌘V)', 'Corner view: front, right, top (⌘0)'])
+        self.assertIn('top ⌘4, bottom ⌘5, left ⌘6, right ⌘7, front ⌘8, back ⌘9', titles[2])
+
+    def test_a_pc_gets_ctrl_keys_and_ctrl_tooltips(self):
+        pc = BROWSER.new_context(viewport=WIDE)            # its own context: the fake platform stays in it
+        pc.route(DRIVER, lambda r: r.abort())
+        pc.add_init_script('''Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
+          Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });''')
+        self.ctx = pc
+        self.addCleanup(pc.close)
+        self.open()
+        self.assertEqual(self.page.get_attribute('#fit', 'title'), 'Fit all visible parts in view (Ctrl+Shift+V)')
+        self.assertIn('front Ctrl+8', self.page.get_attribute('#cube', 'title'))
+        self.ev('() => viewer.view.setLook(new T.V(0, -1, 0), false)')
+        before = self.state()
+        self.page.keyboard.press('Meta+0')                  # the Windows key isn't Ctrl
+        self.page.wait_for_timeout(400)
+        self.assertEqual(self.state()['q'], before['q'])
+        self.page.keyboard.press('Control+0')
         self.wait_look()
         self.assertNear(self.state()['back'], ISO, 1e-4)
 
@@ -680,7 +720,7 @@ class SpaceMouseTest(Base):
         self.open(mouse=True)
         self.until('() => !document.getElementById("mouse-pop").hidden')   # the first time, unasked
         self.assertEqual(self.ev(self.DOT), 'dot warn')
-        self.assertEqual(self.page.get_attribute('#mouse', 'title'), '3D mouse: install its driver')
+        self.assertEqual(self.page.get_attribute('#mouse', 'title'), '3D mouse: driver not running')
         self.until('(f) => fetch("told.json").then((r) => r.json()).then((t) => t["3dmouse-driver"] === "yes")')
         self.page.mouse.click(640, 60)
         self.page.close()
@@ -691,7 +731,7 @@ class SpaceMouseTest(Base):
         self.page.click('#mouse', position={'x': 40, 'y': 8})   # the label opens it too
         self.assertTrue(self.page.is_visible('#mouse-pop'))
         pop = self.page.inner_text('#mouse-pop')
-        self.assertTrue(pop.startswith('Install the latest 3Dconnexion driver.'), pop)
+        self.assertTrue(pop.startswith("Your 3D mouse is plugged in, but its driver isn't running. Install the latest 3Dconnexion driver"), pop)
         self.assertNotIn('1992', pop, "3Dconnexion's credit is in the kit's README, not the page")
         self.page.click('#mouse-pop')                       # a click inside keeps it open
         self.assertTrue(self.page.is_visible('#mouse-pop'))
@@ -707,7 +747,7 @@ class SpaceMouseTest(Base):
         self.until('() => !document.getElementById("mouse-pop").hidden')   # the first time, unasked
         self.assertEqual(self.ev(self.DOT), 'dot warn')
         self.assertEqual(self.page.get_attribute('#mouse', 'title'), '3D mouse: needs setup')
-        self.assertIn('Ask your agent to turn on 3D mouse support in this viewer.', self.page.inner_text('#mouse-pop'))
+        self.assertIn('Ask your agent to install the 3D mouse library.', self.page.inner_text('#mouse-pop'))
         self.until('() => fetch("told.json").then((r) => r.json()).then((t) => t["3dmouse-library"] === "yes")')
         self.assertEqual(len(self.rows()), 5, 'the rest of the page works')
         self.page.close()
@@ -728,7 +768,7 @@ class SpaceMouseTest(Base):
                                                              body=json.dumps({'found': True, 'lib': True})))
         # No reload: the next look loads it, and the dot moves on to the next step, the driver
         # (these tests never let the page reach a real one).
-        self.until('() => document.getElementById("mouse").title === "3D mouse: install its driver"', timeout=15000)
+        self.until('() => document.getElementById("mouse").title === "3D mouse: driver not running"', timeout=15000)
 
     def test_no_connection_stays_on_show(self):
         # The driver answers, but its WebSocket never does. The 10 s give-up and the 5 s re-check used to
@@ -749,7 +789,7 @@ class SpaceMouseTest(Base):
         self.open(mouse=True, **self.driver('1.4.4.19984'))
         self.until('() => !document.getElementById("mouse-pop").hidden', timeout=20000)
         self.assertEqual(self.ev(self.DOT), 'dot warn')
-        self.assertTrue(self.page.inner_text('#mouse-pop').startswith('Update the 3Dconnexion driver.'))
+        self.assertTrue(self.page.inner_text('#mouse-pop').startswith('Your 3Dconnexion driver is out of date.'))
         self.page.mouse.click(640, 60)
         self.page.close()
         self.open(mouse=True, **self.driver('1.4.4.19984'))   # the next time it waits to be asked
@@ -860,7 +900,7 @@ class SpaceMouseTest(Base):
         self.assertNear(after['q'], fitted['q'], 1e-6)
 
     def test_a_fit_from_a_key_or_button_stays_while_the_3d_mouse_moves(self):
-        for fit in (lambda: self.page.keyboard.press('i'), lambda: self.page.click('#fit'),
+        for fit in (lambda: self.page.keyboard.press('Meta+0'), lambda: self.page.click('#fit'),
                     lambda: self.row(POST).locator('.name').dblclick()):
             fitted, after = self.fit_while_drifting(fit)
             self.assertNear(after['half'], fitted['half'], 1e-6)
@@ -936,7 +976,7 @@ class ProjectChangesTest(Base):
         good = (self.project.dir / 'view.json').read_text()
         self.project.touch('view.json', '{"parts": [')
         self.until('() => !document.getElementById("banner").hidden')
-        self.assertIn("The project can't be shown: view.json is not valid JSON", self.page.inner_text('#banner'))
+        self.assertIn("Can't load the project: view.json is not valid JSON", self.page.inner_text('#banner'))
         self.assertEqual(len(self.rows()), 5)
         self.project.touch('view.json', good)
         self.until('() => document.getElementById("banner").hidden')
@@ -944,21 +984,21 @@ class ProjectChangesTest(Base):
     def test_stopped_server_shows_a_banner(self):
         self.open()
         self.project.stop()
-        self.until('() => document.getElementById("banner").textContent.includes("server has stopped")')
+        self.until('() => document.getElementById("banner").textContent.includes("The viewer stopped")')
         self.project.start()
         self.until('() => document.getElementById("banner").hidden')
 
     def test_part_that_wont_load_gets_a_mark(self):
         self.open()
         mesh = self.ev('() => T.leaf("%s").obj.uuid' % PLATE)
-        cases = ((b'', 'the file is empty'), (b'solid empty\nendsolid empty\n', 'not a readable STL'),
-                 (b'x' * 80 + struct.pack('<I', 0), 'no triangles in the file'))
+        cases = ((b'', 'the file is empty'), (b'solid empty\nendsolid empty\n', 'not a valid STL file'),
+                 (b'x' * 80 + struct.pack('<I', 0), 'no shapes in the file'))
         for data, why in cases:
             self.project.touch('stl/plate.stl', data)
             self.until('(w) => (T.rows()[0].bad ?? "").includes(w)', why)
             bad = self.rows()[0]['bad']
-            self.assertTrue(bad.startswith('Could not load stl/plate.stl: ' + why), bad)
-            self.assertTrue(bad.endswith('Showing the last good one.'), bad)
+            self.assertTrue(bad.startswith("Can't open stl/plate.stl: " + why), bad)
+            self.assertTrue(bad.endswith('Showing the last version.'), bad)
             self.assertEqual(self.ev('() => T.leaf("%s").obj.uuid' % PLATE), mesh, 'the old mesh stays')
         self.project.touch('stl/plate.stl', stl_box(-40, -25, 0, 40, 25, 6))
         self.until('() => T.rows()[0].bad === null')
@@ -1072,9 +1112,9 @@ class StepTest(Base):
         self.assertIsNone(self.ev('() => viewer.parts.files.get("Red board")'))
 
     def test_read_errors_say_why(self):
-        for status, why in ((500, 'the server said 500'), (200, 'the file is empty')):
+        for status, why in ((500, 'error 500'), (200, 'the file is empty')):
             self.open(routes=[('**/board.step*', functools.partial(lambda s, r: r.fulfill(status=s, body=b''), status))])
-            self.assertEqual([r['bad'] for r in self.rows() if r['name'] == 'Board'], ['Could not read board.step: ' + why])
+            self.assertEqual([r['bad'] for r in self.rows() if r['name'] == 'Board'], ["Can't open board.step: " + why])
             self.page.close()
             self.page = None
 
@@ -1089,7 +1129,7 @@ class StepTest(Base):
                 r.continue_()
         self.open(routes=[('**/step-worker.js', worker)])
         bad = [r['bad'] for r in self.rows() if r['name'] == 'Board'][0]
-        self.assertTrue(bad.startswith('Could not read board.step: ') and 'out of memory' in bad, bad)
+        self.assertTrue(bad.startswith("Can't open board.step: ") and 'out of memory' in bad, bad)
         self.row('Red board').hover()
         self.until('() => viewer.parts.leaves.get("Red board / PCB")?.obj?.visible === true', timeout=30000)
 
@@ -1242,9 +1282,9 @@ class StepChangesTest(Base):
         self.open()
         mesh = self.ev('() => viewer.parts.leaves.get("Board / PCB").obj.uuid')
         self.project.touch('board.step', 'not a step file')
-        self.until('() => (T.rows().find((r) => r.name.startsWith("Board")).bad ?? "").includes("Could not read")')
+        self.until('() => (T.rows().find((r) => r.name.startsWith("Board")).bad ?? "").includes("t open board.step")')
         bad = [r for r in self.rows() if r['name'].startswith('Board')][0]['bad']
-        self.assertEqual(bad, 'Could not read board.step: not a readable STEP file. Showing the last good one.')
+        self.assertEqual(bad, "Can't open board.step: not a readable STEP file. Showing the last version.")
         self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board / PCB").obj.uuid'), mesh)
         self.project.touch('board.step', BOARD)
         self.until('() => T.rows().find((r) => r.name.startsWith("Board")).bad === null')
@@ -1253,7 +1293,7 @@ class StepChangesTest(Base):
         (self.project.dir / 'board.step').write_text('not a step file')
         self.open()
         self.assertEqual([r['bad'] for r in self.rows() if r['name'] == 'Board'],
-                         ['Could not read board.step: not a readable STEP file'])
+                         ["Can't open board.step: not a readable STEP file"])
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1329,7 +1369,7 @@ class NotesTest(Base):
         h, zoom, q = half(), self.notes()['zoom'], self.state()['q']
         self.page.mouse.move(*mid); self.page.mouse.wheel(0, -300)
         self.until('() => viewer.notes.zoom > %r' % zoom)
-        self.page.keyboard.press('i')
+        self.page.keyboard.press('Meta+0')
         self.assertTrue(self.ev('() => document.querySelector("#annotate .exit").classList.contains("glow")'))
         self.assertEqual(self.page.inner_text('#annotate .amsg'), 'Save or discard your marks to move the view')
         msg = self.ev('''() => { const m = document.querySelector("#annotate .amsg"), b = document.querySelector("#annotate .abar").getBoundingClientRect(),
@@ -1338,7 +1378,7 @@ class NotesTest(Base):
         self.assertTrue(self.ev('() => viewer.notes.bubble.hidden'), 'a key has no spot for a bubble')
         self.page.click('#fit')
         self.assertFalse(self.ev('() => viewer.notes.bubble.hidden'), 'Fit, in the grey box, gets one')
-        self.assertEqual(half(), h, 'the wheel, Fit and I leave the view put')
+        self.assertEqual(half(), h, 'the wheel, Fit and ⌘0 leave the view put')
         self.assertEqual(self.state()['q'], q, 'and its turn')
         shown = self.ev('() => viewer.parts.states()')
         self.page.locator('#parts .eye').nth(1).click()
@@ -1354,10 +1394,10 @@ class NotesTest(Base):
         self.page.mouse.down()
         self.page.mouse.move(*self.at(0.45, 0.42))
         self.assertTrue(self.ev('() => viewer.view.locked'), 'locked from the press, before the mark is done')
-        self.page.keyboard.press('i')
+        self.page.keyboard.press('Meta+0')
         self.page.mouse.move(*self.at(0.5, 0.45))
         self.page.mouse.up()
-        self.assertEqual(self.state()['q'], q, 'I mid-stroke left the view put')
+        self.assertEqual(self.state()['q'], q, '⌘0 mid-stroke left the view put')
         self.assertEqual(len(self.marks()), 1)
         self.page.keyboard.press('Meta+z')
         self.page.mouse.click(*self.at(0.4, 0.4))             # a pen click draws nothing
@@ -1575,7 +1615,7 @@ class NotesTest(Base):
         self.assertEqual(self.marks()[0]['color'], '#123456')
         self.assertTrue(self.ev('() => viewer.notes.custom.classList.contains("on")'))
         self.assertFalse(self.ev('() => [...document.querySelectorAll("#annotate .color:not(.custom)")].some((b) => b.classList.contains("on"))'))
-        self.assertIn('Any color', self.page.get_attribute('#annotate .color.custom', 'title'))
+        self.assertIn('Other color', self.page.get_attribute('#annotate .color.custom', 'title'))
 
     def test_text_write_edit_drop(self):
         self.picture()
@@ -1663,7 +1703,7 @@ class NotesTest(Base):
         self.page.mouse.wheel(0, -300)
         self.until('() => viewer.notes.zoom > 1')
         self.assertTrue(self.page.is_visible('.afit'))
-        self.page.keyboard.press('0')
+        self.page.keyboard.press('Meta+Shift+V')
         self.assertEqual(self.notes()['zoom'], 1)
         self.assertFalse(self.page.is_visible('.afit'))
         ox = self.notes()['ox']
@@ -1765,7 +1805,7 @@ class NotesTest(Base):
         self.assertEqual(len(files), before + 1)
         f = files[-1]
         self.assertRegex(self.page.inner_text('#toast'),
-                         r'^Note saved: notes/%s\.json\. Your agent will pick it up\. The picture is on the clipboard too\.$' % f.stem)
+                         r'^Note saved for your agent\. The picture is on the clipboard too\.$')
         clip = self.ev('''async () => { const [item] = await navigator.clipboard.read();
             const b = await createImageBitmap(await item.getType('image/png')); return [item.types, b.width, b.height]; }''')
         self.assertEqual(clip, [['image/png'], *png_size(f.with_suffix('.png'))], 'the saved picture is on the clipboard')
@@ -1821,7 +1861,7 @@ class NotesTest(Base):
         before = len(self.project.notes())
         self.done().dblclick()
         self.page.locator('#toast').wait_for(state='visible')
-        self.assertTrue(self.page.inner_text('#toast').endswith('The picture could not go on the clipboard.'), 'no clipboard rights: saved anyway')
+        self.assertEqual(self.page.inner_text('#toast'), 'Note saved for your agent.', 'no clipboard rights: saved anyway, and it says nothing of the picture')
         self.page.wait_for_timeout(500)
         self.assertEqual(len(self.project.notes()), before + 1)
 
@@ -1867,12 +1907,12 @@ class NotesTest(Base):
         self.picture()
         self.page.route('**/notes', lambda r: r.fulfill(status=500, content_type='application/json', body='{"error": "disk full"}'))
         self.drag(self.at(0.2, 0.2), self.at(0.4, 0.2))
-        self.page.keyboard.press('i')                        # glows, with its own words in the bar
+        self.page.keyboard.press('Meta+0')                        # glows, with its own words in the bar
         self.done().click()
         self.until('() => document.querySelector("#annotate .amsg").textContent.startsWith("Not saved")')
         self.page.wait_for_timeout(2200)                     # past the glow's own end
         self.assertEqual(self.page.inner_text('#annotate .amsg'), 'Not saved: disk full')
-        self.page.keyboard.press('i')
+        self.page.keyboard.press('Meta+0')
         self.assertEqual(self.page.inner_text('#annotate .amsg'), 'Not saved: disk full', 'a new glow leaves it too')
 
     def test_view_waits_while_the_picture_is_open(self):
@@ -1884,7 +1924,7 @@ class NotesTest(Base):
         self.page.click('#t-comment')
         self.page.wait_for_timeout(300)
         asks.clear()
-        self.page.keyboard.press('i')                        # nothing drawn yet: the keys still turn it
+        self.page.keyboard.press('Meta+0')                        # nothing drawn yet: the keys still turn it
         self.page.wait_for_timeout(4500)
         self.assertGreater(len(asks), 0, 'until the first mark the model can still change, so it is still read')
         turned = self.state()['q']

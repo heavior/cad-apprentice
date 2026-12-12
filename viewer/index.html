@@ -231,6 +231,8 @@
   .cz-vec { flex: 1; min-width: 0; width: auto; }
   .cz-text, .cz-ctl select { flex: 1; min-width: 0; }
   .cz-row.wrong .cz-num, .cz-row.wrong .cz-text { border-color: #e03131; box-shadow: 0 0 0 1px #e03131; }
+  .cz-row.outside { border-left-color: #f08c00; }
+  .cz-row.outside .cz-num { border-color: #f08c00; box-shadow: 0 0 0 1px #f08c00; }
   .cz-num:focus, .cz-text:focus, .cz-ctl select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .cz-switchbox { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 32px; }
   .cz-switch { appearance: none; width: 36px; height: 20px; border-radius: 10px; background: #ced4da; position: relative; margin: 0; cursor: pointer; transition: background .15s; }
@@ -242,13 +244,16 @@
   .cz-problem { color: #8a5a00; font-size: 12px; margin-top: 3px; }
   .cz-fixed { color: var(--soft); font-size: 13px; padding: 4px 0; }
   .cz-err { color: #c92a2a; font-size: 12px; margin-top: 3px; font-weight: 600; }
+  .cz-err.soft { color: #8a5a00; }
+  .cz-pname { color: var(--soft); font-weight: normal; }
   .cz-design { color: var(--soft); font-size: 11px; margin-top: 10px; overflow-wrap: anywhere; }
   #cz-body { padding-bottom: env(safe-area-inset-bottom, 0px); }
   /* Save's dialog: each changed value, the file's then yours, ticked (D37) */
-  #cz-save { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 14px; width: min(440px, calc(100% - 24px)); max-height: calc(100% - 48px); box-shadow: 0 10px 34px rgba(0,0,0,.22); color: var(--ink); }
-  #cz-save::backdrop { background: rgba(33,37,41,.35); }
-  #cz-save h2 { font-size: 15px; margin: 0 0 4px; }
-  #cz-save p { margin: 4px 0; }
+  #cz-save, #cz-outside { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 14px; width: min(440px, calc(100% - 24px)); max-height: calc(100% - 48px); box-shadow: 0 10px 34px rgba(0,0,0,.22); color: var(--ink); }
+  #cz-save::backdrop, #cz-outside::backdrop { background: rgba(33,37,41,.35); }
+  #cz-save h2, #cz-outside h2 { font-size: 15px; margin: 0 0 4px; }
+  .cz-outside-list { margin: 8px 0; padding-left: 18px; }
+  #cz-save p, #cz-outside p { margin: 4px 0; }
   .cz-soft { color: var(--soft); }
   .cz-save-warn p { margin: 8px 0; padding: 6px 10px; border-radius: 6px; background: #fff3bf; color: #8a5a00; }
   .cz-save-warn p.cz-save-bad, .cz-save-bad { background: #fff5f5; color: #c92a2a; }
@@ -289,17 +294,17 @@
   <div id="cubebox" class="card">
     <canvas id="cube" title="Click a face, an edge or a corner to look from there"></canvas>
     <div class="views">
-      <button id="fit" title="Fit the shown parts in the view (F)">Fit</button>
-      <button id="iso" title="Look from the front, the right and above (I)">ISO</button>
+      <button id="fit" data-tip="Fit all visible parts in view" data-key="fit">Fit</button>
+      <button id="iso" data-tip="Corner view: front, right, top" data-key="iso">ISO</button>
     </div>
-    <label title="Keep the model's Z axis pointing up while turning, with the 3D mouse too"><input type="checkbox" id="zup"> Keep Z up</label>
+    <label title="Keep the model's Z axis pointing up while turning"><input type="checkbox" id="zup"> Keep Z up</label>
     <span id="mouse" hidden><button id="mouse-dot" class="dot"></button>3D mouse
       <div id="mouse-pop" class="card" hidden></div></span>
   </div>
   <div id="corner">
     <div id="tools" class="card" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-      <button id="t-comment" class="tb" type="button" aria-pressed="false" title="Comment: take a picture of the view and draw on it"><svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment</button>
-      <button id="t-custom" class="tb" type="button" aria-pressed="false" aria-controls="cz" hidden title="Show the Customizer: set the design's values and see the model change"><svg viewBox="0 0 20 20"><path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h6M13 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Customize</button>
+      <button id="t-comment" class="tb" type="button" aria-pressed="false" title="Draw and comment on the snapshot of the view"><svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment</button>
+      <button id="t-custom" class="tb" type="button" aria-pressed="false" aria-controls="cz" hidden title="Customize design parameters"><svg viewBox="0 0 20 20"><path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h6M13 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Customize</button>
     </div>
     <div id="scale" class="card">
       <div id="bar-len"></div>
