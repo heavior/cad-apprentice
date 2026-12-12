@@ -10,7 +10,7 @@ demo's sources allow; the Golden Gate is the inspiration only, and its name is n
 file or the part names. It is a model for looks, not a print.
 <!-- /hand -->
 
-![suspension_bridge](pictures/gallery/suspension_bridge.png)
+![The bridge from several sides, drawn in the viewer](pictures/gallery/suspension_bridge.png)
 
 *Overall 29.1 × 1377.8 × 159.9 mm (from the last render).*
 

@@ -125,27 +125,27 @@ page asks for them first, and the buttons always work.
 
 ## Measure: sizes and distances
 
-A copy of Fusion's Measure, in Fusion's words. The **Measure** tool (or D) opens its panel at the
+Works like Fusion's Measure and uses its names, such as Precision and Clear Selection. The **Measure** tool (or D) opens its panel at the
 top right; click the tool again, D, or × to close it. Closing drops the picks.
 
 - **Pick:** click a face of a shown part. Near one of its corners (8 px) the click picks the
   corner; near one of its border edges (6 px), the edge. What a click would pick lights up under
-  the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't fit.
+  the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't zoom to the part here; it counts as two picks.
 - **One pick** shows its sizes: a corner its X, Y and Z; an edge its length, and for an arc or
   circle its radius, diameter and center; a face its area and loop length (the length of its
   border), and for a round wall or ball its radius and diameter. The tag 1 marks it on the model.
-- **Two picks** show the distance between them, shortest, and the line it's measured along; the
+- **Two picks** show the shortest distance between them and the line it runs along; the
   angle between two flat faces or straight edges; the distance between two parallel planes; between
   two round things the center distance with the least and the most; between two corners the X, Y
   and Z deltas. A third click replaces the second pick.
-- **≈** in front of a value: the part's triangles only come near the true shape there (a ball's
-  area, the distance to a round wall made of flat strips).
-- **Precision** sets the decimals, 0 to 8, kept by the browser. Click a value to copy it.
+- **≈** before a value means it's close, not exact: the part is made of flat triangles there (a
+  ball's area, the distance to a round wall made of flat strips).
+- **Precision** sets the decimals, 0 to 8; the browser remembers it. Click a value to copy it.
   **Clear Selection** or Esc drops the picks; Esc again closes the tool.
 - A part that changes on disk, moves, or is hidden or made see-through drops the picks: "The part
   changed. Pick again." A scaled part can't be measured.
-- While commenting the picks stay and go into the picture and the note (its `measure` entry: each
-  pick's part, kind and sizes, and the result), but nothing new can be picked.
+- While you comment, the picks stay and go into the picture and the note (its `measure` entry: each
+  pick's part, kind and sizes, and the result), but you can't pick new ones.
 
 ## Customize: change the parameters and see the model
 
@@ -212,8 +212,8 @@ parts until the values are back to the built ones.
   for OpenSCAD the round (`scad_run.py … round --quiet`), for Fusion a run in saved mode and then
   `collect`, waiting while the agent's own run of the design holds it. The chip says
   **Rebuilding the parts… 12 s**, then **Parts rebuilt · 12 s** for a few seconds; a failed rebuild
-  shows its error. Previews wait until it ends, and when the design file changed during a rebuild
-  (a second Save, or the agent) it builds once more after it. If the viewer stops mid-rebuild, a
+  shows its error. Previews wait for the rebuild. If the design file changed while it ran
+  (a second Save, or the agent), the viewer builds once more. If the viewer stops mid-rebuild, a
   `rebuild` note with `interrupted` tells the agent to run a round. A `customizer` note
   with `saved` (and `not_written`) tells the agent what was saved, and a `rebuild` note says how the
   rebuild went (its log's last lines when it failed). When a value wasn't written, nothing builds:
@@ -386,7 +386,8 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     seen in the picture: a part hidden behind another isn't listed. The parts are read off the
     whole view, so with a crop a mark's parts can include some outside the crop. (An arrow or
     line's own `from` and `to` are its ends in pixels);
-  - each mark's `marks`, the other marks of the note it meets, with the same keys as `parts`, so
+  - each mark's `marks`, the other marks of the note it meets, under the same keys as `parts` (`from` and `to`,
+    `touching`, `inside`), so
     an arrow from a text to a part, or a box round a text, tells you which words go with which
     part. Each is `{"index": 2, "type": "text", "text": "too thin"}`: its place in the note's
     list of marks, counting from 0, its type, and for a text its words. An arrow names only the
@@ -413,7 +414,7 @@ where the summary is the note's text or what it says happened, cut at 200 charac
 running while a viewer server for the project is running. When the last one stops, it prints
 `stopped: no viewer server runs for this project` and exits. Run it where each printed line reaches the agent at once (Claude Code's Monitor
 tool). Each server leaves `notes/.server-<pid>` with its port while it runs, and the watch asks it
-`/alive` every 5 s; a page that's open keeps the server from stopping, the watch doesn't. When no
+`/alive` every 5 s; the server stops by itself when no page is open; the watch's checks don't keep it running. When no
 server is running yet, the watch waits for one for 10 minutes (`--wait MINUTES`), then exits with 1.
 
 Where nothing can stream lines to the agent, wait for one batch of notes instead:
@@ -428,8 +429,8 @@ time; the notes already there when the server first started count as already rea
 is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
 within an hour (`--wait MINUTES`): run it again then too. The server also prints each new note.
 
-Some agents, Codex for one, are woken neither by a printed line nor by a finished background
-shell. They take the notes when they next look:
+Some agents, such as Codex, can't be woken by a printed line or a finished background shell.
+They check for notes at the start of each turn:
 
 ```bash
 python3 viewer/serve.py PROJECT_DIR --unread
@@ -443,8 +444,8 @@ start of each of its turns while the viewer is open.
 Any agent also sees notes in two other places:
 
 - Each OpenSCAD round's log, and `fusion_outputs.py collect` after a Fusion build, ends with the
-  notes no agent has read and the `--unread` command that takes them. They only list the notes;
-  the agent still runs the command.
+  notes no agent has read and the `--unread` command that takes them. They list the notes but don't mark
+  them read; the agent still runs the command.
 - A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
   hasn't seen". Clicking it shows the `--unread` command with this project's full paths and a
   Copy button, for the person to paste into the agent's chat. When an agent takes them, the badge
@@ -512,9 +513,9 @@ last 300 moves the library asked for.
 
 ## Pictures without a person: pictures.py
 
-`pictures.py` takes pictures of a project as the viewer draws it, in a headless Chromium, for the
-agent's own use: the OpenSCAD rounds and project document call it, and the
-cad-apprentice-pictures skill takes gallery shots with it. The page's panels, cube, buttons and grid
+`pictures.py` draws a project the way the viewer does, in a headless Chromium, and saves PNGs.
+OpenSCAD rounds and the project document call it, and the cad-apprentice-pictures skill uses it
+for gallery shots. The page's panels, cube, buttons and grid
 are hidden; the background is white.
 
 ```bash
@@ -528,8 +529,8 @@ uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJE
 - **A close-up** looks from an eye point at a target point, in mm, in perspective.
 - **A shots file** lists many shots for one browser: each picks its parts (`show`, `hide`), its
   size, its edges and its crop. The format is at the top of `pictures.py`.
-- It reads the project as `serve.py` does and writes only the PNGs: notes, `told.json` and the
-  Customizer's files are not touched.
+- It reads the project as `serve.py` does and writes only the PNGs. It doesn't touch `notes/` (with
+  `.told.json`) or the Customizer's files.
 - The first time, Chromium needs installing:
   `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`. Without it, or
   without uv, the tool says so, and an OpenSCAD round goes on without pictures.
@@ -541,6 +542,8 @@ uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJE
 | `serve.py` | The server: page, parts list, part files, notes |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
 | `pictures.py` | Pictures of a project in a headless browser (above). `test_pictures.py` tests it, run like `test_viewer` |
+| `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
+| `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the 3D mouse library install (with a fake download) and the command line |

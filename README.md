@@ -450,8 +450,8 @@ only for the design you asked for.
 
 **Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
 it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, only to crop pictures
-(`python3 -m pip install Pillow`). [uv](https://docs.astral.sh/uv/), only for OpenSCAD pictures: the
-viewer takes them in a headless Chromium through playwright, which uv fetches. Bambu Studio, only to open and print the 3D print project (the kit writes the `.3mf` itself). What the agent
+(`python3 -m pip install Pillow`). [uv](https://docs.astral.sh/uv/), only for OpenSCAD pictures. The
+viewer takes them in a headless Chromium. uv fetches playwright, and Chromium downloads once, on your yes. Bambu Studio, only to open and print the 3D print project (the kit writes the `.3mf` itself). What the agent
 sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
@@ -492,8 +492,8 @@ when the runner add-in doesn't answer, and keeping the laptop awake during runs.
 | `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `cad.txt`, the program you chose (Fusion, OpenSCAD or both); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
-| your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks, `.had` and `.told.json`, what the agent and you were already shown, and `.server-<pid>` while a viewer runs; keep the dot files out of git) |
-| `~/.cache/uv/` and `~/Library/Caches/ms-playwright/` (on Linux `~/.cache/ms-playwright/`) | playwright and its Chromium, for OpenSCAD pictures, only if uv fetched them and you said yes to Chromium |
+| your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
+| `~/.cache/uv/` and `~/Library/Caches/ms-playwright/` (on Linux `~/.cache/ms-playwright/`) | playwright (uv's cache) and Chromium, for OpenSCAD pictures; Chromium only after your yes |
 | `~/Library/Application Support/cad-apprentice/viewer/` (on Linux `~/.local/share/cad-apprentice/viewer/`) | 3Dconnexion's 3D mouse library, only if you asked for it |
 | `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
 | the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |

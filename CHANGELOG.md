@@ -6,21 +6,23 @@ the git history.
 
 ## Unreleased
 
-- **Live notes to the agent:** your agent gets each note the moment you save it, with a one-line
-  summary, and hears when the viewer stops.
+- **Live notes to the agent:** in Claude Code, your agent gets each note as one line the moment
+  you save it, and hears when the viewer stops.
 - **Save rebuilds the parts:** after Save in the parameters customizer, the viewer builds the parts
-  from the saved values itself. The status line shows how long it has run, and your agent gets a
-  note when it's done or failed.
+  from the saved values itself. The status line counts the seconds while it builds. Your agent gets
+  a note when the build ends, with the error if it failed.
 - **Measure:** click faces, edges or corners of the model in the viewer to see their sizes, and the
   distance or angle between two of them, as in Fusion. A note you draw keeps the picks, so your
   agent gets the numbers.
-- **OpenSCAD pictures from the viewer:** the pictures of each round are taken in the 3D viewer, not
-  OpenSCAD's renderer, so they look like what you see in the viewer. They need uv, which fetches
-  playwright and a headless Chromium on your yes. The Golden Gate demo has a new gallery of views.
-- **Notes for any agent:** agents that a background command can't wake, such as Codex, get your
-  notes with `serve.py --unread`. Each OpenSCAD round, and `fusion_outputs.py collect`, ends with
-  the notes your agent hasn't read yet. A note left unread shows a badge in the viewer, with a command to paste
-  into your agent's chat.
+- **OpenSCAD pictures from the viewer:** the viewer now takes the pictures after each OpenSCAD
+  build, so they look like what you see in it. They need uv, which fetches playwright. The headless
+  Chromium they run in downloads once, when you say yes. Without them, the build still passes and
+  the log says why there are no pictures. The Golden Gate demo has a new gallery of views.
+- **Notes for any agent:** agents that can't wait in the background for a note, such as Codex,
+  take your notes with `serve.py --unread` at the start of each turn. Each OpenSCAD build, and
+  `fusion_outputs.py collect`, ends with a list of the notes your agent hasn't read and the command
+  that takes them. When your agent hasn't taken a note after 8 seconds, a badge shows in the
+  viewer. Click it for a command to paste into your agent's chat.
 - **Marks that meet:** a note now says which of your marks touch. Draw an arrow from your words to
   a part, or a box around both, and the agent knows which words go with which part.
 

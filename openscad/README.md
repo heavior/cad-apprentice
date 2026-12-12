@@ -22,8 +22,8 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and
   Thingiverse both have it.
 - **[uv](https://docs.astral.sh/uv/)** for the pictures. The viewer takes them
-  (`viewer/pictures.py`), in a headless Chromium through playwright, which uv fetches. Chromium
-  itself is installed once: `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`.
+  (`viewer/pictures.py`), in a headless Chromium through playwright, which uv fetches. Install
+  Chromium once: `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`.
   Without them a round still passes and its log says why there are no pictures.
 
 ## How a design is laid out
@@ -178,8 +178,8 @@ when the tool finishes.
 
 Run it after a round (and after a test, so Tests shows it). `--check` exits 1 when the footer's
 hash doesn't match the script or a section is missing; `--no-pictures` skips the renders. The
-pictures are taken in the viewer, all in one go, like a round's. A collage in
-`pictures/gallery/<design>.png` (the cad-apprentice-pictures skill) is the main picture when there is one.
+viewer takes the pictures in one go, as in a round. When `pictures/gallery/<design>.png` exists (a
+collage the cad-apprentice-pictures skill makes), it is the main picture.
 
 ## Printing
 
