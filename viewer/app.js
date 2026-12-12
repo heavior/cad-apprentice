@@ -239,6 +239,9 @@ function openComments() {
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
+  }, (w, h) => {
+    const m = view.partMap(w, h);
+    return { w, h, id: m.id, names: m.leaves.map((l) => l.path) };
   });
   setBar($('annotate').offsetHeight);
   paintPicture(true);

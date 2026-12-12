@@ -97,6 +97,54 @@ export class View3D {
     return h ? { point: h.point, leaf: h.object.parent.userData.leaf } : null;
   }
 
+  // Which shown part is seen at each pixel of a w × h picture of the view: one draw with each part in
+  // a color of its own, read back. id[y * w + x] is an index into leaves, or -1 for empty space;
+  // rows run top down, as on screen.
+  partMap(w, h, camera = this.camera, solids = this.solids()) {
+    if (this.renderer.getContext().isContextLost()) throw new Error('the WebGL context is lost');
+    const scene = new THREE.Scene();
+    const leaves = [], made = [];
+    for (const s of solids) {
+      const leaf = s.parent.userData.leaf;
+      let i = leaves.indexOf(leaf);
+      if (i < 0) i = leaves.push(leaf) - 1;
+      const n = i + 1;                       // 0 is empty space
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { id: { value: new THREE.Vector3((n & 255) / 255, ((n >> 8) & 255) / 255, ((n >> 16) & 255) / 255) } },
+        vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }',
+        side: s.material.side,              // as on screen
+      });
+      const mesh = new THREE.Mesh(s.geometry, mat);
+      mesh.matrixAutoUpdate = false;
+      s.updateWorldMatrix(true, false);      // a part that loaded since the last frame
+      mesh.matrix.copy(s.matrixWorld);
+      scene.add(mesh);
+      made.push(mat);
+    }
+    const target = new THREE.WebGLRenderTarget(w, h);
+    const r = this.renderer, was = r.getRenderTarget(), clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+    r.setRenderTarget(target);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(scene, camera);
+    const px = new Uint8Array(w * h * 4);
+    r.readRenderTargetPixels(target, 0, 0, w, h, px);
+    r.setRenderTarget(was);
+    r.setClearColor(clear, alpha);
+    target.dispose();
+    for (const m of made) m.dispose();
+    const id = new Int32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const row = (h - 1 - y) * w;           // the target's rows run bottom up
+      for (let x = 0; x < w; x++) {
+        const k = (row + x) * 4;
+        id[y * w + x] = (px[k] | (px[k + 1] << 8) | (px[k + 2] << 16)) - 1;
+      }
+    }
+    return { w, h, id, leaves };
+  }
+
   // The bounding box of the parts that are shown or see-through, or of all of them if none are.
   visibleBox() {
     const box = new THREE.Box3();

@@ -70,11 +70,14 @@ export class Cube {
       const dir = this.pick(e);
       if (dir) view.setLook(dir);
     });
-    canvas.addEventListener('pointermove', (e) => this.hover(this.pick(e)));
-    canvas.addEventListener('pointerleave', () => this.hover(null));
+    // The mouse's last spot over the cube: when the cube turns under a still mouse, the lit patch
+    // follows what's under it now.
+    canvas.addEventListener('pointermove', (e) => { this.mouse = { clientX: e.clientX, clientY: e.clientY }; this.hover(this.pick(e)); });
+    canvas.addEventListener('pointerleave', () => { this.mouse = null; this.hover(null); });
   }
 
-  hover(dir) {
+  // draw: false when frame() is about to draw anyway.
+  hover(dir, draw = true) {
     this.canvas.style.cursor = dir ? 'pointer' : 'default';
     const key = dir ? dir.toArray().join() : '';
     if (key === this.lit) return;
@@ -87,7 +90,7 @@ export class Cube {
       this.glow.scale.fromArray(size);
       this.glow.position.fromArray(dir.toArray().map((v) => v * 0.81));
     }
-    this.frame(true);
+    if (draw) this.frame(true);
   }
 
   // The look direction for a click: each of x, y, z is -1, 0 or 1 by where on the cube it landed.
@@ -110,6 +113,7 @@ export class Cube {
     this.camera.quaternion.copy(this.view.camera.quaternion);
     this.camera.position.copy(this.view.back()).multiplyScalar(8);
     this.camera.updateMatrixWorld();
+    if (this.mouse) this.hover(this.pick(this.mouse), false);
     this.renderer.render(this.scene, this.camera);
   }
 }

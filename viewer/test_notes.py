@@ -32,6 +32,7 @@ def tearDownModule():
     tv.tearDownModule()
 
 
+ARM_BAR, ARM_HOOK = 'Arm / ' + BAR, 'Arm / ' + HOOK
 COLORS = {'red': '#e03131', 'orange': '#f08c00', 'blue': '#1971c2', 'green': '#2f9e44', 'black': '#212529'}
 CUSTOM = '#7048e8'
 TEXT = {2: 14, 4: 18, 8: 24}           # text size for each width button
@@ -1260,6 +1261,237 @@ class SaveTest(Note):
         f, note, _ = self.save()
         on = note['marks'][1]['on']
         self.assertTrue(on is None or on['part'] != POST, on)
+
+
+class MarkPartsTest(Note):
+    """Each mark names the parts it meets (`parts` in the note), checked against the view's own
+    raycast at the same spots: an arrow's two ends, the parts under a line or a pen stroke, and the
+    parts inside a box or an ellipse and the ones its outline crosses. The view is zoomed out so the
+    whole model fits with room round it."""
+    auto = False
+
+    def setUp(self):
+        super().setUp()
+        self.ev('() => { viewer.view.half *= 2.5; viewer.view.dirty = true; T.draw(); }')
+        self.fresh()
+
+    def pic(self, screen):
+        """The picture point under a screen spot."""
+        return ((screen[0] - self.left) * self.k, (screen[1] - self.top) * self.k)
+
+    def at(self, world):
+        """The picture point of a world point."""
+        return self.pic(self.ev('(p) => T.screen(p)', list(world)))
+
+    def hits(self, pts):
+        """The part the view's raycast finds at each picture point, or None."""
+        return self.ev('(ps) => ps.map(([x, y]) => { const h = T.hitAt(x, y); return h && h.path; })',
+                       [list(self.s(*p)) for p in pts])
+
+    def hit(self, p):
+        return self.hits([p])[0]
+
+    def model_box(self, pad):
+        """The picture box round every shown part, pad px wider on each side."""
+        pts = self.ev('''() => { const b = viewer.view.visibleBox(), out = [];
+          for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) out.push(T.screen([x, y, z]));
+          return out; }''')
+        x0, y0, x1, y1 = self.bbox([self.pic(q) for q in pts])
+        return (x0 - pad, y0 - pad), (x1 + pad, y1 + pad)
+
+    def seen(self, step=5):
+        """Every part the raycast finds on a grid over the whole picture."""
+        pts = [(x, y) for y in range(step // 2, int(self.H), step) for x in range(step // 2, int(self.W), step)]
+        return {h for h in self.hits(pts) if h}
+
+    def along(self, a, b, step=1.0):
+        """The parts the raycast finds every step px along the line from a to b."""
+        n = max(1, int(math.dist(a, b) / step))
+        return {h for h in self.hits([(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]) if h}
+
+    def only(self, kind, a, b=None):
+        self.draw(kind, a, b)
+        f, note, _ = self.save()
+        self.assertEqual(len(note['marks']), 1)
+        return note['marks'][0]
+
+    # ----- the map of parts -----
+    def test_the_part_map_agrees_with_the_raycast(self):
+        names = self.ev('() => viewer.view.partMap(viewer.notes.W, viewer.notes.H).leaves.map((l) => l.path)')
+        self.assertEqual(set(names), {PLATE, POST, ARM_BAR, ARM_HOOK})
+        spots = [(x, y) for y in range(10, int(self.H), 9) for x in range(10, int(self.W), 11)]
+        got = self.ev('''(ps) => { const n = viewer.notes, m = viewer.view.partMap(n.W, n.H);
+          return ps.map(([x, y]) => { const i = m.id[Math.floor(y) * m.w + Math.floor(x)]; return i < 0 ? null : m.leaves[i].path; }); }''', spots)
+        want = self.hits([(x + 0.5, y + 0.5) for x, y in spots])
+        wrong = [(s, g, w) for s, g, w in zip(spots, got, want) if g != w]
+        self.assertGreater(sum(w is not None for w in want), 100, 'enough of the grid lands on parts')
+        self.assertEqual(len({w for w in want if w}), 4, 'and on each part')
+        self.assertLessEqual(len(wrong), len(spots) * 0.01, wrong[:10])
+
+    def test_the_part_map_leaves_the_renderer_as_it_was(self):
+        state = '''() => { const r = viewer.view.renderer, c = [...viewer.parts.leaves.values()].find((l) => l.obj).obj.children[0].material.color.clone();
+          return [r.getRenderTarget(), r.getClearColor(c).getHex(), r.getClearAlpha()]; }'''
+        before = self.ev(state)
+        self.ev('() => { viewer.view.partMap(100, 60); }')
+        self.assertEqual(self.ev(state), before)
+
+    # ----- each kind of mark -----
+    def test_an_arrow_names_the_part_at_each_end(self):
+        plate, post = self.at([30, 15, 6]), self.at([-14.3, -5.66, 30])
+        self.assertEqual(self.hits([plate, post]), [PLATE, POST])
+        mark = self.only('arrow', plate, post)
+        self.assertEqual(mark['parts'], {'from': PLATE, 'to': POST})
+        self.assertNear(mark['from'], plate, 1.5, 'the pixel ends keep their names')
+
+    def test_an_arrow_from_empty_space(self):
+        (x0, y0), _ = self.model_box(40)
+        self.assertIsNone(self.hit((x0, y0)))
+        mark = self.only('arrow', (x0, y0), self.at([-14.3, -5.66, 30]))
+        self.assertEqual(mark['parts'], {'from': None, 'to': POST})
+
+    def test_an_arrow_that_stops_just_short_of_a_part_points_at_it(self):
+        # Out from the plate's middle past its corner, to the first spot off it, and 1 px more.
+        mid, corner = self.at([0, 0, 3]), self.at([40, -25, 0])
+        n = math.dist(mid, corner)
+        d = ((corner[0] - mid[0]) / n, (corner[1] - mid[1]) / n)
+        p = corner
+        while self.hit(p):
+            p = (p[0] + d[0], p[1] + d[1])
+        p = (p[0] + d[0], p[1] + d[1])
+        far = (p[0] + 40 * d[0], p[1] + 40 * d[1])
+        self.assertEqual(self.along(p, far), set())
+        self.tool('arrow')
+        self.stroke(far, p)
+        self.stroke((far[0], far[1] + 30), far)
+        f, note, _ = self.save()
+        short, off = note['marks']
+        self.assertEqual(short['parts']['to'], PLATE)
+        self.assertIsNone(off['parts']['to'])
+
+    def test_a_line_names_every_part_it_crosses(self):
+        a, b = self.at([-60, -5.66, 30]), self.at([60, -5.66, 3])
+        want = self.along(a, b)
+        self.assertGreaterEqual(len(want), 2, 'the line crosses more than one part')
+        mark = self.only('line', a, b)
+        self.assertEqual(set(mark['parts']), {'touching'})
+        self.assertEqual(set(mark['parts']['touching']), want)
+
+    def test_a_pen_stroke_on_one_part(self):
+        a, b = self.at([20, 10, 6]), self.at([35, 18, 6])
+        self.assertEqual(self.along(a, b), {PLATE})
+        self.assertEqual(self.only('pen', a, b)['parts'], {'touching': [PLATE]})
+
+    def test_a_pen_stroke_with_turns(self):
+        pts = [self.at(p) for p in ([30, 15, 6], [-14.3, -5.66, 30], [-30, 15, 6])]
+        self.tool('pen')
+        self.fresh_press(self.s(*pts[0]))
+        self.page.mouse.move(*self.s(*pts[0]))
+        self.page.mouse.down()
+        for q in pts[1:]:
+            self.page.mouse.move(*self.s(*q), steps=12)
+        self.page.mouse.up()
+        f, note, _ = self.save()
+        want = self.along(pts[0], pts[1]) | self.along(pts[1], pts[2])
+        self.assertIn(POST, want)
+        self.assertEqual(set(note['marks'][0]['parts']['touching']), want)
+
+    def test_a_box_round_everything_has_it_all_inside(self):
+        a, b = self.model_box(20)
+        mark = self.only('box', a, b)
+        self.assertEqual(mark['parts']['touching'], [])
+        self.assertEqual(set(mark['parts']['inside']), self.seen())
+        self.assertEqual(mark['parts']['inside'][0], PLATE, 'the part it covers most comes first')
+
+    def test_an_ellipse_round_everything_has_it_all_inside(self):
+        (x0, y0), (x1, y1) = self.model_box(20)
+        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+        mark = self.only('ellipse', (cx - rx * 1.5, cy - ry * 1.5), (cx + rx * 1.5, cy + ry * 1.5))
+        self.assertEqual((mark['parts']['touching'], set(mark['parts']['inside'])), ([], self.seen()))
+
+    def test_a_box_on_one_face_touches_that_part_only(self):
+        c = self.at([25, 12, 6])
+        a, b = (c[0] - 10, c[1] - 8), (c[0] + 10, c[1] + 8)
+        rim = self.along(a, (b[0], a[1])) | self.along(a, (a[0], b[1])) | self.along(b, (b[0], a[1])) | self.along(b, (a[0], b[1]))
+        self.assertEqual(rim, {PLATE})
+        self.assertEqual(self.only('box', a, b)['parts'], {'touching': [PLATE], 'inside': []})
+
+    def test_a_box_round_the_post_top_crosses_the_post(self):
+        # The post goes on down past the box, so the box's outline crosses it: touching, not inside.
+        top = [self.at([-14.3 + 8 * math.cos(t / 8 * math.tau), -5.66 + 8 * math.sin(t / 8 * math.tau), 44]) for t in range(8)]
+        x0, y0, x1, y1 = self.bbox(top)
+        mark = self.only('box', (x0 - 6, y0 - 6), (x1 + 6, y1 + 6))
+        self.assertIn(POST, mark['parts']['touching'])
+        self.assertNotIn(POST, mark['parts']['inside'])
+
+    def test_a_box_drawn_tight_still_has_the_parts_inside(self):
+        # Its stroke lies over the model's outer edge: the parts are still inside.
+        everything = self.seen()
+        (x0, y0), (x1, y1) = self.model_box(-1)
+        self.assertEqual(self.only('box', (x0, y0), (x1, y1))['parts'], {'touching': [], 'inside': self.sorted_by_size(everything)})
+
+    def sorted_by_size(self, names):
+        """names, the part with the most pixels in the picture first."""
+        counts = self.ev('''() => { const n = viewer.notes, m = viewer.view.partMap(n.W, n.H), c = {};
+          for (const i of m.id) if (i >= 0) c[m.leaves[i].path] = (c[m.leaves[i].path] ?? 0) + 1; return c; }''')
+        return sorted(names, key=lambda p: -counts[p])
+
+    def synthetic(self, mark, w, h, stripe):
+        """markParts on a w × h map of upright stripes, stripe px wide, each a part of its own."""
+        return self.ev('''async ([mark, w, h, stripe]) => {
+          const { markParts } = await import(new URL('annotate.js', location.href));
+          const id = new Int32Array(w * h), n = Math.ceil(w / stripe);
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) id[y * w + x] = Math.floor(x / stripe);
+          return markParts(mark, { w, h, id, names: Array.from({ length: n }, (_, i) => 'c' + i) }); }''', [mark, w, h, stripe])
+
+    def test_a_long_thin_ellipse_meets_the_parts_at_its_tips(self):
+        # 1400 × 6 px across 100 px stripes, its ends on the borders of c0 | c1 and c14 | c15: only
+        # the round tips of its 4 px stroke reach 2 px into c0 and c15.
+        got = self.synthetic({'type': 'ellipse', 'from': [100, 297], 'to': [1500, 303], 'width': 4}, 1600, 600, 100)
+        self.assertEqual(sorted(got['touching'], key=lambda c: int(c[1:])), ['c%d' % i for i in range(16)])
+        self.assertEqual(got['inside'], [])
+
+    def test_a_flat_box_or_ellipse_meets_what_its_line_crosses(self):
+        for kind in ('box', 'ellipse'):
+            got = self.synthetic({'type': kind, 'from': [150, 300], 'to': [450, 300], 'width': 4}, 600, 600, 100)
+            self.assertEqual(sorted(got['touching']), ['c1', 'c2', 'c3', 'c4'], kind)
+            self.assertEqual(got['inside'], [], kind)
+
+    def test_a_part_map_that_fails_still_saves_the_note(self):
+        self.ev("() => { viewer.notes.partMap = () => { throw new Error('no map'); }; }")
+        mark = self.only('line', self.at([20, 10, 6]), self.at([35, 18, 6]))
+        self.assertNotIn('parts', mark)
+        self.assertEqual(mark['on']['part'], PLATE)
+
+    def test_a_box_on_empty_space(self):
+        (x0, y0), _ = self.model_box(80)
+        self.assertEqual(self.only('box', (x0, y0), (x0 + 30, y0 + 20))['parts'], {'touching': [], 'inside': []})
+
+    def test_text_has_no_parts(self):
+        self.assertNotIn('parts', self.only('text', self.at([30, 15, 6])))
+
+    # ----- what counts -----
+    def test_hidden_and_see_through_parts_are_left_out(self):
+        self.row(POST).locator('.eye').click()
+        self.row(POST).locator('.eye').click()               # hidden
+        self.row(HOOK).locator('.eye').click()               # see-through
+        a, b = self.model_box(20)
+        mark = self.only('box', a, b)
+        self.assertEqual(mark['parts']['touching'], [])
+        self.assertEqual(set(mark['parts']['inside']), {PLATE, ARM_BAR})
+
+    def test_one_map_for_all_marks_at_the_pictures_size(self):
+        self.ev('''() => { const n = viewer.notes, f = n.partMap; window.maps = [];
+          n.partMap = (w, h) => { window.maps.push([w, h]); return f(w, h); }; }''')
+        self.draw('line', self.at([20, 10, 6]), self.at([35, 18, 6]))
+        self.draw('box', self.at([20, 10, 6]), self.at([35, 18, 6]))
+        self.save()
+        self.assertEqual(self.ev('() => window.maps'), [[self.W, self.H]])
+
+    def test_no_map_for_words_alone(self):
+        self.ev('''() => { const n = viewer.notes, f = n.partMap; window.maps = [];
+          n.partMap = (w, h) => { window.maps.push([w, h]); return f(w, h); }; }''')
+        self.only('text', self.at([30, 15, 6]))
+        self.assertEqual(self.ev('() => window.maps'), [])
 
 
 def look_case(v, words):

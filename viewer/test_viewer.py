@@ -559,6 +559,9 @@ class ViewTest(Base):
             self.page.mouse.click(*spot)
             self.wait_look()
             self.assertNear(self.state()['back'], want, 1e-3, 'cube at %s' % at)
+            lit, under = self.ev('''(p) => { const d = viewer.cube.pick({ clientX: p[0], clientY: p[1] });
+              return [viewer.cube.lit, d ? d.toArray().join() : '']; }''', spot)
+            self.assertEqual(lit, under, 'the cube turned under the mouse at %s: what is lit is what is under it' % at)
         r = self.page.locator('#cube').bounding_box()
         self.page.mouse.move(r['x'] + 3, r['y'] + 3)
         self.assertEqual(self.ev('() => viewer.cube.canvas.style.cursor'), 'default')

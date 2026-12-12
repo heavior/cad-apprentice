@@ -129,6 +129,104 @@ function onMark(m, p, tol, outline = false) {
   return inside(reach) && !(b.w > 2 * reach && b.h > 2 * reach && inside(-reach));
 }
 
+// The pixels of a w × h picture a stroke width px wide covers along pts, as a mask (1 = covered),
+// walked half a pixel at a time.
+function stroke(pts, width, w, h) {
+  const r = Math.max(0.5, width / 2), R = Math.ceil(r);
+  const seen = new Uint8Array(w * h);
+  const disc = (cx, cy) => {
+    for (let Y = Math.max(0, Math.floor(cy - R)); Y <= Math.min(h - 1, cy + R); Y++)
+      for (let X = Math.max(0, Math.floor(cx - R)); X <= Math.min(w - 1, cx + R); X++)
+        if ((X + 0.5 - cx) ** 2 + (Y + 0.5 - cy) ** 2 <= r * r) seen[Y * w + X] = 1;
+  };
+  disc(...pts[0]);
+  for (let n = 1; n < pts.length; n++) {
+    const [ax, ay] = pts[n - 1], [bx, by] = pts[n], steps = Math.ceil(Math.hypot(bx - ax, by - ay) * 2);
+    for (let s = 1; s <= steps; s++) disc(ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps);
+  }
+  return seen;
+}
+
+// The parts a mark meets, read off `map`: the part seen at each pixel of the picture (the page's
+// partMap). Its paths go in the note so the agent can tell what the mark is
+// about without looking at the picture:
+// - an arrow: `from`, the part at its tail, and `to`, the part at its tip (null for empty space;
+//   a part a few px off the point counts, as the end of a stroke often stops just short);
+// - a line or a pen stroke: `touching`, every part under the stroke;
+// - a box or an ellipse: `inside`, the parts seen wholly inside it (its stroke may lie over their
+//   edge), and `touching`, the parts its outline crosses or that reach out of it.
+// Lists start with the part the mark covers most. Only parts shown count, as seen from the camera:
+// one hidden behind another isn't there.
+export function markParts(m, map) {
+  const { w, h, id, names } = map;
+  const ok = (i) => i >= 0 && i < names.length;
+  const sorted = (count, keep = () => true) => [...count].filter(([i]) => keep(i)).sort((a, b) => b[1] - a[1]).map(([i]) => names[i]);
+  if (m.type === 'arrow') {
+    const R = Math.ceil(Math.max(4, m.width));
+    const near = ([x, y]) => {
+      const cx = Math.floor(x), cy = Math.floor(y);
+      let best = -1, bd = Infinity;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const d = dx * dx + dy * dy, X = cx + dx, Y = cy + dy;
+        if (d > R * R || d >= bd || X < 0 || Y < 0 || X >= w || Y >= h) continue;
+        const i = id[Y * w + X];
+        if (ok(i)) { best = i; bd = d; }
+      }
+      return ok(best) ? names[best] : null;
+    };
+    return { from: near(m.from), to: near(m.to) };
+  }
+  const count = new Map();
+  const add = (i) => { if (ok(i)) count.set(i, (count.get(i) ?? 0) + 1); };
+  if (m.type === 'line' || m.type === 'pen') {
+    // Every pixel the stroke covers, walked half a pixel at a time.
+    const seen = stroke(m.type === 'pen' ? m.points : [m.from, m.to], m.width, w, h);
+    for (let k = 0; k < seen.length; k++) if (seen[k]) add(id[k]);
+    return { touching: sorted(count) };
+  }
+  if (m.type !== 'box' && m.type !== 'ellipse') return null;
+  // A pixel is within the shape when it's inside the stroke's outer edge, and past the outline
+  // when it's also inside the inner edge. A part is inside when all of it that shows is within the
+  // shape and some of it is past the outline: a box drawn tight round a part, its stroke over the
+  // part's edge, still has it inside. Every other part within the shape is touching.
+  const b = bbox(m), reach = m.width / 2, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const pad = Math.max(0.5, reach) + 1;
+  const x0 = Math.max(0, Math.floor(b.x - pad)), x1 = Math.min(w - 1, Math.ceil(b.x + b.w + pad));
+  const y0 = Math.max(0, Math.floor(b.y - pad)), y1 = Math.min(h - 1, Math.ceil(b.y + b.h + pad));
+  // An ellipse's outline is its stroke, walked round the curve: the stroke's edge isn't an ellipse,
+  // and at the tips of a long thin one it bulges well past any.
+  const rx = b.w / 2, ry = b.h / 2;
+  let where;
+  if (m.type === 'ellipse') {
+    const n = Math.max(16, Math.ceil(Math.PI * (rx + ry)));     // about 2 px a side
+    const ring = Array.from({ length: n + 1 }, (_, j) => [cx + rx * Math.cos((j / n) * Math.PI * 2), cy + ry * Math.sin((j / n) * Math.PI * 2)]);
+    const edge = stroke(ring, m.width, w, h);
+    where = (k, dx, dy) => {
+      const inner = rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 <= 1;
+      return edge[k] ? 1 : inner ? 2 : 0;
+    };
+  } else {
+    const within = (dx, dy, d) => Math.abs(dx) <= rx + d && Math.abs(dy) <= ry + d;
+    where = (k, dx, dy) => (!within(dx, dy, reach) ? 0 : within(dx, dy, -reach) ? 2 : 1);
+  }
+  const met = new Map(), past = new Set();              // where: 0 outside, 1 on the outline, 2 past it
+  for (let Y = y0; Y <= y1; Y++) for (let X = x0; X <= x1; X++) {
+    const k = Y * w + X, i = id[k];
+    if (!ok(i)) continue;
+    const at = where(k, X + 0.5 - cx, Y + 0.5 - cy);
+    if (!at) continue;
+    met.set(i, (met.get(i) ?? 0) + 1);
+    if (at === 2) past.add(i);
+  }
+  const total = map.totals ??= (() => {             // each part's pixels in the whole picture, once a Save
+    const t = new Int32Array(names.length);
+    for (let k = 0; k < id.length; k++) if (ok(id[k])) t[id[k]]++;
+    return t;
+  })();
+  const whole = (i) => past.has(i) && met.get(i) === total[i];
+  return { touching: sorted(met, (i) => !whole(i)), inside: sorted(met, whole) };
+}
+
 function rectHandles(b) {
   const xs = { w: b.x, '': b.x + b.w / 2, e: b.x + b.w }, ys = { n: b.y, '': b.y + b.h / 2, s: b.y + b.h };
   return RECT_HANDLES.map((id) => {
@@ -285,10 +383,12 @@ export class Annotate {
     });
   }
 
-  // locate(x, y) → { part, point } or null, for a point in the picture's pixels. The page calls
-  // setSize next, and paints the view into this.img (any size: it fills the picture).
-  open(locate) {
+  // locate(x, y) → { part, point } or null, for a point in the picture's pixels. partMap(w, h) →
+  // { w, h, id, names }: the part seen at each pixel of a w × h picture (see markParts). The page
+  // calls setSize next, and paints the view into this.img (any size: it fills the picture).
+  open(locate, partMap = null) {
     this.locate = locate;
+    this.partMap = partMap;
     Object.assign(this, { W: 0, H: 0, marks: [], crop: null, history: [], live: null, drag: null, sel: null, editing: null, wasLocked: false });
     this.msg.textContent = '';
     this.msg.className = 'amsg';
@@ -855,6 +955,12 @@ export class Annotate {
     const meetsCrop = (b) => b.x <= c.x + c.w && b.x + b.w >= c.x && b.y <= c.y + c.h && b.y + b.h >= c.y;
     const rel = (p) => [Math.round(p[0] - c.x), Math.round(p[1] - c.y)];
     const list = [];
+    // The part seen at each pixel, for the marks' parts.
+    // A map that fails leaves the marks' parts out; the note saves anyway.
+    let map = null;
+    if (this.partMap && this.marks.some((m) => m.type !== 'text')) {
+      try { map = this.partMap(this.W, this.H); } catch (e) { console.warn('no part map:', e); }
+    }
     for (const m of this.marks) {
       const a = anchor(m);
       if (!meetsCrop(bbox(m))) continue;     // wholly cropped away: the person chose not to send it
@@ -867,6 +973,9 @@ export class Annotate {
         item.box = [...rel([b.x, b.y]), Math.round(b.w), Math.round(b.h)];
       }
       item.on = this.locate(a[0], a[1]);
+      let parts = null;
+      try { parts = map && markParts(m, map); } catch (e) { console.warn('no parts for a mark:', e); }
+      if (parts) item.parts = parts;
       list.push(item);
     }
 

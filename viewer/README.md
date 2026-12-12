@@ -283,6 +283,15 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     marks), and `on`, the part and the point in mm that the mark points at (`null` when it points
     at empty space). A mark whose point is outside the crop has `clipped: true`; a mark wholly
     outside the crop is left out;
+  - each mark's `parts`, the paths of the parts it meets, so you can tell what it is about without
+    opening the picture. An arrow has `from` and `to`, the part at its tail and at its tip (`null`
+    for empty space); it lists nothing for the parts its shaft crosses. A line or a pen stroke has
+    `touching`, every part under it. A box or an ellipse has `inside`, the parts seen wholly inside
+    it (its stroke may lie over their edge), and `touching`, the parts its outline crosses or that
+    reach out of it. Lists start with the part the mark covers most. Only parts shown count, as
+    seen in the picture: a part hidden behind another isn't listed. The parts are read off the
+    whole view, so with a crop a mark's parts can include some outside the crop. (An arrow or
+    line's own `from` and `to` are its ends in pixels);
   - the crop, when there is one.
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
 - `.png`: the picture with the marks. Open it only when you need to see the model.
