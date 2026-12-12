@@ -114,12 +114,16 @@ class Project:
             {'name': 'Lid', 'stl': 'stl/lid.stl', 'color': '#d9a441'}]}))
         self.worker = Path(self.tmp.name) / 'fake_worker.py'
         self.worker.write_text(WORKER)
+        # The rebuild after a Save: a quick stand-in for scad_run's round, so no real build outlives a test.
+        self.rebuilder = Path(self.tmp.name) / 'fake_round.py'
+        self.rebuilder.write_text('import time\ntime.sleep(0.3)\nprint("round done")\n')
         self.srv = serve.make_server(self.dir, 0)
         h = self.srv.RequestHandlerClass
         h.customizer.close()
         h.customizer = self.c = customize.Customizer(
             self.dir, lambda: json.loads((self.dir / 'view.json').read_text()),
-            workers={'openscad': self.worker, 'fusion': self.worker})
+            workers={'openscad': self.worker, 'fusion': self.worker},
+            rebuilders={'openscad': self.rebuilder, 'fusion': self.rebuilder})
         self.url = 'http://127.0.0.1:%d/' % self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -171,6 +175,12 @@ class Panel(unittest.TestCase):
     def open(self, size):
         """A fresh page at this size, with the values back at the built ones and no old notes."""
         p = self.project
+        end = time.time() + 15
+        while p.c.rebuilding:          # the last test's Save: its rebuild ends first
+            assert time.time() < end, 'the rebuild never ended'
+            time.sleep(0.05)
+        with p.c.cv:
+            p.c.rebuild = None         # no "Parts rebuilt" chip from the last test
         p.c.stop_render()
         p.idle()
         p.c.set_values(BASE)
@@ -975,7 +985,9 @@ class Panel(unittest.TestCase):
                 pg.wait_for_selector('#cz-save', state='hidden')
                 pg.wait_for_selector('#toast', state='visible')
                 toast = pg.inner_text('#toast')
-                self.assertIn('Saved 1 parameter to box.scad. Your agent rebuilds the parts next.', toast)
+                # Wide leaves the label to the agent, so its round builds; narrow saved all it ticked.
+                self.assertIn('Saved 1 parameter to box.scad. ' +
+                              ('Rebuilding the parts…' if self.narrow else 'Your agent rebuilds the parts next.'), toast)
                 self.assertEqual('went to your agent' in toast, not self.narrow)
                 self.assertIn('width = 45;', scad.read_text())
                 self.assertNotIn('label', scad.read_text())
