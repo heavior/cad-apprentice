@@ -374,5 +374,107 @@ class OnePickTest(Tool):
         self.assertNotIn('-0', self.panel(0)['rows']['centre']['text'])
 
 
+class TwoPicksTest(Tool):
+    """The distance and the angle between two picks; the replace rule, Clear, Esc, Precision."""
+
+    def setUp(self):
+        super().setUp()
+        self.open()
+        self.on()
+
+    def test_13_two_faces(self):
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.assertNear(self.value(2, 'distance'), 40, 1e-6)
+        self.assertNotIn('angle', self.panel(2)['rows'])
+        self.no_approx(2)
+        self.page.click('#m-clear')
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, -5, 42], 'Arm / Bar')
+        self.assertNear(self.value(2, 'distance'), 32, 1e-6)
+        self.assertNear(self.value(2, 'angle'), 90, 1e-6)
+
+    def test_14_a_wall_and_a_face(self):
+        self.pick([-14.3, -5.66, 30], POST)
+        self.pick([30, 0, 30], 'Arm / Hook')
+        self.assertNear(self.value(2, 'distance'), 42, 1e-6)
+        self.no_approx(2)
+
+    def test_15_two_corners(self):
+        self.pick([40, -25, 6], PLATE, toward=[0, 0, 6])
+        self.pick([30, -5, 46], 'Arm / Bar', toward=[5, 0, 46])
+        self.assertEqual([p['kind'] for p in self.picks()], ['corner', 'corner'])
+        self.assertNear(self.value(2, 'distance'), math.sqrt(2100), 0.001)
+        self.assertNear([self.value(2, k) for k in ('dx', 'dy', 'dz')], [10, 20, 40], 1e-6)
+
+    def test_17_replace_clear_esc(self):
+        pg = self.page
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.pick([30, 0, 30], 'Arm / Hook')
+        self.assertEqual([p['part'] for p in self.picks()], [PLATE, 'Arm / Hook'], 'a third click replaces Selection 2')
+        pg.click('#m-clear')
+        self.assertEqual(self.picks(), [])
+        self.assertIsNone(self.panel(0))
+        self.assertIsNone(self.panel(1))
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        pg.keyboard.press('Escape')
+        self.assertEqual(self.picks(), [])
+        self.assertTrue(self.ev('() => viewer.measure.on'))
+        pg.keyboard.press('Escape')
+        self.assertFalse(self.ev('() => viewer.measure.on'))
+        self.on()
+        spot = self.screen([20, -15, 6])
+        self.click(spot, PLATE, button='right')
+        self.assertEqual(self.picks(), [], 'a right click picks nothing')
+        pg.keyboard.down('Shift')
+        self.click(spot, PLATE)
+        pg.keyboard.up('Shift')
+        self.assertEqual(self.picks(), [], 'a Shift-click picks nothing')
+
+    def test_18_precision_and_copy(self):
+        pg = self.page
+        pg.select_option('#m-precision', '1')
+        self.pick([20, -15, 6], PLATE)
+        self.assertEqual(self.panel(0)['rows']['area']['text'], '4000.0 mm²')
+        pg.close()
+        self.open()
+        self.on()
+        pg = self.page
+        self.assertEqual(pg.input_value('#m-precision'), '1')
+        self.pick([20, -15, 6], PLATE)
+        self.assertEqual(self.panel(0)['rows']['area']['text'], '4000.0 mm²')
+        pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+        self.addCleanup(pg.context.clear_permissions)
+        pg.click('#m-sel1 .m-row[data-key=area] .m-val')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), '4000.0')
+        pg.select_option('#m-precision', '3')     # the next test's page starts at 3 again
+
+
+class PartTest(Tool):
+    """A part with holes, a post and a ball: the distance between two round things."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        d = cls.shared.dir / 'measure'
+        d.mkdir(exist_ok=True)
+        (d / 'part64.stl').write_bytes((DATA / 'part64.stl').read_bytes())
+        (cls.shared.dir / 'view.json').write_text(json.dumps({'title': 'Measure part', 'parts': [{'name': 'Part', 'stl': 'measure/part64.stl'}]}))
+
+    def test_16_a_hole_and_a_post(self):
+        self.open()
+        self.on()
+        self.pick([19, 20, 6], 'Part', toward=[22, 20, 6])
+        self.assertEqual(self.picks()[0]['kind'], 'edge')
+        self.pick([42, 14, 13], 'Part')
+        self.assertNear(self.value(2, 'distance'), 17, 0.01)
+        self.assertIn('≈', self.panel(2)['rows']['distance']['text'])
+        self.assertNear(self.value(2, 'centre'), 27, 1e-6)
+        self.assertNear(self.value(2, 'min'), 17, 1e-6)
+        self.assertNear(self.value(2, 'max'), 37, 1e-6)
+
+
 if __name__ == '__main__':
     unittest.main()
