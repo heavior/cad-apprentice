@@ -471,8 +471,13 @@ design rules server, only if you connect it, and the viewer's two optional downl
 everything below on your computer, and only for the design you asked for.
 
 **Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
-it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. Pillow for `python3`, for the pictures: it shrinks and crops OpenSCAD's, and crops Fusion's
-(`python3 -m pip install pillow`). A slicer that opens Bambu Studio projects, only to open and print the 3D print project: Bambu Studio or OrcaSlicer (the kit writes the `.3mf` itself). What the agent
+it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. [Pillow](https://python-pillow.org/), the
+common free picture library for Python: the kit's scripts use it to crop the design's pictures
+to the model and to shrink OpenSCAD's, which it draws four times too big so the edges come out
+smooth. Without it, OpenSCAD designs get no pictures and Fusion's stay uncropped; everything
+else works. Install it with `brew install pillow`
+if your `python3` is Homebrew's, else `python3 -m pip install pillow`
+(`python3 openscad/tools/scad.py` prints the one for your computer). A slicer that opens Bambu Studio projects, only to open and print the 3D print project: Bambu Studio or OrcaSlicer (the kit writes the `.3mf` itself). What the agent
 sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and

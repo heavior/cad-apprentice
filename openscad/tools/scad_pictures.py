@@ -27,7 +27,7 @@ FLAT = ('front', 'top', 'side', 'back', 'bottom')
 PAD = 0.06
 SHARP = 4   # drawn this many times bigger, then shrunk: OpenSCAD draws its pictures without smoothing
 MAX_SIDE = 3000   # px: drawn at 4 times that, a bigger picture takes gigabytes and OpenSCAD may refuse it
-NO_PILLOW = 'the pictures need Pillow: python3 -m pip install pillow'
+NO_PILLOW = 'the pictures need Pillow: ' + scad.pillow_install()
 
 
 def need_pillow():

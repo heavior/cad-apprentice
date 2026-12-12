@@ -2,7 +2,11 @@
 # pads with white where the model sits near an edge; with ratio 0 it keeps the model's own shape and never
 # grows past the picture's edges. Usage: trim_picture.py in.png out.png [ratio] [pad]
 import sys
-from PIL import Image, ImageOps
+try:
+    from PIL import Image, ImageOps
+except ImportError:
+    raise SystemExit('trim_picture.py needs Pillow: brew install pillow with Homebrew\'s python3, '
+                     'else python3 -m pip install pillow')
 
 EDGE = 4  # Fusion draws a thin grey frame line at the picture's edge; it is not the model
 

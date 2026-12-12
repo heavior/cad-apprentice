@@ -283,6 +283,17 @@ class TestedVersions(unittest.TestCase):
         self.assertIn('tested with ' + scad.TESTED_OPENSCAD, note)
         self.assertIn('openscad/README.md', note)
 
+    def test_pillow_install_fits_the_python(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            # No EXTERNALLY-MANAGED marker: pip may install.
+            self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13', d), 'python3 -m pip install pillow')
+            open(os.path.join(d, 'EXTERNALLY-MANAGED'), 'w').close()
+            # Marked, and Homebrew's: brew. Marked, and someone else's: the system's package.
+            self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13/Frameworks', d), 'brew install pillow')
+            self.assertEqual(scad.pillow_install('/usr/local/Cellar/python@3.12/3.12.1', d), 'brew install pillow')
+            self.assertIn('apt install python3-pil', scad.pillow_install('/usr', d))
+
     def test_readme_names_the_same_versions(self):
         # The pins in openscad/README.md and the ones scad.py checks against must agree.
         text = (Path(TOOLS).parent / 'README.md').read_text(encoding='utf-8')

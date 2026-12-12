@@ -35,7 +35,9 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
 
   The template uses plain OpenSCAD; a design that needs threads, gears or rounded 3D edges adds
   `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and Thingiverse both have it.
-- **Pillow** for the pictures (`python3 -m pip install pillow`).
+- **[Pillow](https://python-pillow.org/)**, Python's common picture library, for the pictures: it crops them
+  and shrinks OpenSCAD's oversized drawings so the edges are smooth. `brew install pillow` with Homebrew's `python3` (it refuses a plain
+  `pip install`), else `python3 -m pip install pillow`. `scad.py` prints the one for your computer.
 
 ## How a design is laid out
 
