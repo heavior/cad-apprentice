@@ -8,8 +8,11 @@
 // - the colors on faces of parts placed more than once, which it loses (its issue #68);
 // - the levels below the first: the library hands back a sub-assembly (a CAD program's component
 //   with components inside) as one part holding all their solids. This splits them again.
-/* global occtimportjs */
-importScripts('occt/occt-import-js.js');
+//
+// The library's wasm isn't in the kit: pins.js gets it, from this computer's offline copy or from
+// jsDelivr, and checks its hash.
+/* global occtimportjs, cadPins */
+importScripts('occt/occt-import-js.js', 'pins.js');
 
 const GREY = [0.48, 0.51, 0.55];       // linear light, as the library's colors and three.js's vertex colors are
 const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);   // the file's colors are sRGB
@@ -17,7 +20,7 @@ const PARAMS = { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_r
 
 onmessage = async (e) => {
   try {
-    const occt = await occtimportjs({ locateFile: (f) => `occt/${f}` });
+    const occt = await occtimportjs({ wasmBinary: await cadPins.get(cadPins.files.step) });
     const bytes = new Uint8Array(e.data);
     const r = occt.ReadFile('step', bytes, PARAMS);
     if (!r.success) throw new Error('not a readable STEP file');

@@ -248,6 +248,7 @@ class FacesTest(Tool):
 
 class StepFacesTest(Tool):
     """The faces of a STEP part come from the file (the worker's face numbers)."""
+    reads_step = True
 
     @classmethod
     def setUpClass(cls):

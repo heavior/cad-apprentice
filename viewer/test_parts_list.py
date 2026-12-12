@@ -150,8 +150,6 @@ class SharedPage(ListBase):
         page = cls.ctx.new_page()
         page.set_viewport_size(WIDE)
         page.on('pageerror', lambda e: cls.errs.append(str(e)))
-        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                        body=json.dumps({'found': False, 'lib': False})))
         page.goto(cls.shared.url)
         page.wait_for_function(LOADED, timeout=30000)
         page.evaluate(HELPERS)
@@ -777,7 +775,6 @@ class MarksTest(ListBase):
         held = []
         self.page = page = self.ctx.new_page()
         page.on('pageerror', lambda e: self.errors.append(str(e)))
-        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json', body='{"found": false}'))
         page.route('**/stl/plate.stl*', lambda r: held.append(r))
         page.goto(self.project.url)
         page.wait_for_function('() => document.querySelectorAll("#parts .row").length === 5')

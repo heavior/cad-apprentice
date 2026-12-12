@@ -189,8 +189,6 @@ class Shared(Base):
             cls.pg = page = cls.ctx.new_page()
             page.set_viewport_size(WIDE)
             page.on('pageerror', lambda e: cls.errs.append(str(e)))
-            page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                            body='{"found": false, "lib": false}'))
             page.goto(self.project.url)
             page.wait_for_function(LOADED, timeout=30000)
             page.evaluate(HELPERS)

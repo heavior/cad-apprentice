@@ -24,7 +24,7 @@ from pathlib import Path
 import customize
 import serve
 import test_viewer as tv
-from test_viewer import DRIVER, LOADED, HELPERS, stl_box
+from test_viewer import LOADED, HELPERS, stl_box
 
 
 def setUpModule():
@@ -155,8 +155,7 @@ class Panel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.project = Project()
-        cls.ctx = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
-        cls.ctx.route(DRIVER, lambda r: r.abort())
+        cls.ctx = tv.new_context(viewport=WIDTHS['wide'])
 
     @classmethod
     def tearDownClass(cls):
@@ -193,8 +192,6 @@ class Panel(unittest.TestCase):
         self.page = page = self.ctx.new_page()
         page.set_viewport_size(WIDTHS[size])
         page.on('pageerror', lambda e: self.errors.append(str(e)))
-        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                        body=json.dumps({'found': False, 'lib': False})))
         page.add_init_script("if (!sessionStorage.t) { localStorage.clear(); sessionStorage.t = 1; }")   # once per page, not per reload
         page.goto(p.url)
         page.wait_for_function(LOADED, timeout=30000)
@@ -753,8 +750,7 @@ class Panel(unittest.TestCase):
         self.assertIn("A parameter is outside the design's limits.", self.says())
 
     def test_a_pc_reads_its_own_keys(self):
-        pc = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
-        pc.route(DRIVER, lambda r: r.abort())
+        pc = tv.new_context(viewport=WIDTHS['wide'])
         pc.add_init_script('''Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
           Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });''')
         self.ctx = pc                                       # open() makes its page here
@@ -1403,9 +1399,8 @@ class NoDesign(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         self.addCleanup(serve.close_customizer, srv)
-        ctx = tv.BROWSER.new_context(viewport=WIDTHS['wide'])
+        ctx = tv.new_context(viewport=WIDTHS['wide'])
         self.addCleanup(ctx.close)
-        ctx.route(DRIVER, lambda r: r.abort())
         pg = ctx.new_page()
         pg.goto('http://127.0.0.1:%d/' % srv.server_address[1])
         pg.wait_for_function(LOADED, timeout=30000)

@@ -10,19 +10,29 @@ Each test class gets a copy of sample/ (without notes/) and its own server. Head
 WebGL in software (SwiftShader), so the pictures are real. The 3D mouse driver's address is blocked,
 so the tests never talk to a 3D mouse; its moves are made through the same navModel the library
 uses. A browser error on any page fails the test it happened in.
+
+No test goes to the network from the browser. Every context answers cdn.jsdelivr.net from a cache
+outside the repo (~/.cache/cad-apprentice-tests/), filled once from jsDelivr and checked against the
+hashes in pins.js, and the server's offline folder (serve.LIBS) is an empty temporary one. With no
+cache and no network, the tests that read STEP files skip and say why.
 """
+import base64
 import functools
+import hashlib
 import json
 import os
 import re
 import shutil
 import struct
 import sys
+import subprocess
 import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -38,18 +48,93 @@ WIDE = {'width': 1280, 'height': 800}
 PLATE, POST, BAR, HOOK = 'Plate 80 × 50 × 6', 'Post Ø16', 'Bar', 'Hook'
 ISO = (0.57735, -0.57735, 0.57735)
 
+JSDELIVR = 'https://cdn.jsdelivr.net/**'
+CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'cad-apprentice-tests'
+PINS_JS = (HERE / 'pins.js').read_text()
+# pins.js's files: name → (jsDelivr path, integrity)
+PINS = {m[0]: (m[1], m[2]) for m in re.findall(r"(\w+): \{\s*name: '[^']*',\s*path: '([^']+)',\s*integrity: '([^']+)'", PINS_JS)}
+assert set(PINS) == {'step', 'mouse'}, PINS
+ACAO = {'Access-Control-Allow-Origin': '*'}       # as jsDelivr sends; without it the browser refuses the file
+NO_STEP_READER = ("the STEP reader isn't in the test cache (%s) and jsDelivr can't be reached to fill it"
+                  % (CACHE / PINS['step'][0]))
+
 PW = BROWSER = None
+_LIBS = None
 
 
 def setUpModule():
-    global PW, BROWSER
+    global PW, BROWSER, _LIBS
     PW = sync_playwright().start()
     BROWSER = PW.chromium.launch(args=ARGS)
+    # Never this computer's own offline copies: an empty folder, which a test may fill.
+    _LIBS = (serve.LIBS, tempfile.TemporaryDirectory())
+    serve.LIBS = (Path(_LIBS[1].name).resolve() / 'vendor',)
 
 
 def tearDownModule():
     BROWSER.close()
     PW.stop()
+    serve.LIBS = _LIBS[0]
+    _LIBS[1].cleanup()
+
+
+def sri(data, integrity):
+    """data's hash in the form integrity has (sha256-..., sha384-...)."""
+    algo = integrity.split('-')[0]
+    return '%s-%s' % (algo, base64.b64encode(hashlib.new(algo, data).digest()).decode())
+
+
+@functools.lru_cache(maxsize=None)
+def pinned(name):
+    """The bytes of pins.js's file, from the test cache, filled once from jsDelivr; None when neither
+    has them. Only bytes that match the pin are kept or used."""
+    path, integrity = PINS[name]
+    f = CACHE / path
+    if f.is_file() and sri(f.read_bytes(), integrity) == integrity:
+        return f.read_bytes()
+    url = 'https://cdn.jsdelivr.net/npm/' + path
+    try:
+        with urllib.request.urlopen(url, timeout=120) as r:
+            data = r.read()
+    except OSError:
+        # A Python with no certificates of its own: curl uses the system's. The hash checks either way.
+        try:
+            data = subprocess.run(['curl', '-fsSL', '--max-time', '180', url], capture_output=True, timeout=200).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    if sri(data, integrity) != integrity:
+        return None
+    f.parent.mkdir(parents=True, exist_ok=True)
+    part = f.with_name(f.name + '.part')
+    part.write_bytes(data)
+    part.replace(f)
+    return data
+
+
+def from_cache(route):
+    """jsDelivr, as the tests see it: pins.js's files from the test cache, a 404 for anything else."""
+    path = urlsplit(route.request.url).path
+    data = next((pinned(n) for n, (p, _) in PINS.items() if path == '/npm/' + p), None)
+    if data is None:
+        return route.fulfill(status=404, headers=ACAO, body='')
+    kind = 'application/wasm' if path.endswith('.wasm') else 'application/javascript'
+    route.fulfill(status=200, headers=ACAO, content_type=kind, body=data)
+
+
+def new_context(**kw):
+    """A browser context as every test needs it: the 3D mouse driver blocked, jsDelivr from the cache."""
+    ctx = BROWSER.new_context(**kw)
+    ctx.route(DRIVER, lambda r: r.abort())
+    ctx.route(JSDELIVR, from_cache)
+    return ctx
+
+
+def pins_with(**hashes):
+    """pins.js with other hashes, such as a fake 3D mouse library's: pins_with(mouse=b'...')."""
+    text = PINS_JS
+    for name, data in hashes.items():
+        text = text.replace(PINS[name][1], sri(data, PINS[name][1]))
+    return lambda route: route.fulfill(status=200, content_type='text/javascript', body=text)
 
 
 def stl_box(x0, y0, z0, x1, y1, z1):
@@ -173,11 +258,13 @@ HELPERS = r'''() => {
 class Base(unittest.TestCase):
     """One project and browser context per class; a new page per test."""
     fresh_project = False         # a project of its own for each test, for tests that change files
+    reads_step = False            # skips when the STEP reader can't be had (no cache, no network)
 
     @classmethod
     def setUpClass(cls):
-        cls.ctx = BROWSER.new_context(viewport=WIDE)
-        cls.ctx.route(DRIVER, lambda r: r.abort())
+        if cls.reads_step and pinned('step') is None:
+            raise unittest.SkipTest(NO_STEP_READER)
+        cls.ctx = new_context(viewport=WIDE)
         cls.shared = None if cls.fresh_project else Project()
 
     @classmethod
@@ -198,15 +285,12 @@ class Base(unittest.TestCase):
             self.project.close()
         self.assertEqual(self.errors, [], 'errors in the page')
 
-    def open(self, routes=(), viewport=WIDE, sockets=None, mouse=False, lib=False):
-        """mouse: what the server says about a plugged-in 3D mouse (True, False, None = can't tell);
-        lib: whether it says 3Dconnexion's library is installed."""
+    def open(self, routes=(), viewport=WIDE, sockets=None):
+        """routes: (pattern, handler) pairs for this page; they win over the context's."""
         self.page = page = self.ctx.new_page()
         page.set_viewport_size(viewport)
         page.on('pageerror', lambda e: self.errors.append(str(e)))
-        page.route('**/mouse.json', lambda r: r.fulfill(status=200, content_type='application/json',
-                                                        body=json.dumps({'found': mouse, 'lib': lib})))
-        for pattern, handler in routes:                     # these win over the one above
+        for pattern, handler in routes:
             page.route(pattern, handler)
         if sockets:                                         # a handler for the 3D mouse driver's WebSocket
             page.route_web_socket(re.compile(r'wss?://127\.51\.68\.120:.*'), sockets)
@@ -570,8 +654,7 @@ class ViewTest(Base):
         self.assertIn('top ⌘4, bottom ⌘5, left ⌘6, right ⌘7, front ⌘8, back ⌘9', titles[2])
 
     def test_a_pc_gets_ctrl_keys_and_ctrl_tooltips(self):
-        pc = BROWSER.new_context(viewport=WIDE)            # its own context: the fake platform stays in it
-        pc.route(DRIVER, lambda r: r.abort())
+        pc = new_context(viewport=WIDE)                    # its own context: the fake platform stays in it
         pc.add_init_script('''Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
           Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });''')
         self.ctx = pc
@@ -1063,6 +1146,7 @@ def step_view(dir, **board):
 
 class StepTest(Base):
     """STEP parts: read in a worker into the parts inside, with the file's colors; "at" and "turn"."""
+    reads_step = True
 
     @classmethod
     def setUpClass(cls):
@@ -1186,8 +1270,76 @@ class StepTest(Base):
         self.assertTrue(all(r['eye'] == 'shown' for r in self.rows() if r['name'] in ('PCB', 'D1 · LED_5050')))
 
 
+ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Offline or behind a firewall' in README.md."
+NO_READER = "Can't open board.step: couldn't get the STEP reader (occt-import-js.wasm) from jsDelivr. " + ASK
+BAD_COPY = ("Can't open board.step: the offline copy of the STEP reader (occt-import-js.wasm) doesn't match "
+            "the kit's hash. " + ASK)
+
+
+class StepReaderTest(Base):
+    """The STEP reader's wasm: this computer's offline copy if there is one, else jsDelivr, both
+    checked against pins.js; when neither works, the file's row says so and the rest still shows."""
+    reads_step = True
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        step_view(cls.shared.dir)
+
+    def setUp(self):
+        super().setUp()
+        self.cdn = []                                  # what the page asked jsDelivr for
+
+    def offline(self, data):
+        f = serve.LIBS[0] / PINS['step'][0]
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+        self.addCleanup(shutil.rmtree, serve.LIBS[0])
+
+    def jsdelivr(self, answer):
+        """A route for jsDelivr that notes each request, then answers with answer(route)."""
+        return (JSDELIVR, lambda r: (self.cdn.append(r.request.url), answer(r)))
+
+    def board(self):
+        return next(r for r in self.rows() if r['name'].startswith('Board'))
+
+    def test_the_offline_copy_and_nothing_from_jsdelivr(self):
+        self.offline(pinned('step'))
+        self.open(routes=[self.jsdelivr(lambda r: r.abort())])
+        self.assertEqual((self.board()['name'], self.board()['bad']), ('Board (6)', None))
+        self.assertEqual(self.cdn, [])
+
+    def test_from_jsdelivr_with_no_offline_copy(self):
+        self.open(routes=[self.jsdelivr(from_cache)])
+        self.assertEqual((self.board()['name'], self.board()['bad']), ('Board (6)', None))
+        self.assertEqual(self.cdn, ['https://cdn.jsdelivr.net/npm/' + PINS['step'][0]])
+
+    def test_jsdelivr_out_of_reach_says_what_to_do(self):
+        for answer in (lambda r: r.abort(), lambda r: r.fulfill(status=404, headers=ACAO, body='')):
+            self.open(routes=[self.jsdelivr(answer)])
+            self.assertEqual(self.board()['bad'], NO_READER)
+            self.assertEqual([r['bad'] for r in self.rows() if r['name'] == PLATE], [None], 'the rest still shows')
+            self.assertTrue(self.ev('(p) => !!viewer.parts.leaves.get(p).obj', PLATE))
+            self.page.close()
+            self.page = None
+
+    def test_other_bytes_from_jsdelivr_are_refused(self):
+        bad = bytearray(pinned('step'))
+        bad[1000] ^= 1
+        self.open(routes=[self.jsdelivr(lambda r: r.fulfill(status=200, headers=ACAO, content_type='application/wasm',
+                                                            body=bytes(bad)))])
+        self.assertEqual(self.board()['bad'], NO_READER)
+
+    def test_an_offline_copy_with_other_bytes_is_refused_not_passed_over(self):
+        self.offline(pinned('step')[:-1])
+        self.open(routes=[self.jsdelivr(from_cache)])
+        self.assertEqual(self.board()['bad'], BAD_COPY)
+        self.assertEqual(self.cdn, [], "whoever put the copy there wants it: no quiet download")
+
+
 class CadTreeTest(Base):
     """A STEP file from a CAD program keeps its component tree, every level of it, in its order."""
+    reads_step = True
 
     @classmethod
     def setUpClass(cls):
@@ -1220,6 +1372,7 @@ class BoardFileTest(Base):
     """A file whose parts are named like a board's (R10, U1) is listed as a board, even where a
     footprint has parts of its own, whichever program wrote it. The same file with its copies named
     as a CAD program names them ("R10:1") keeps its tree, in the file's order."""
+    reads_step = True
 
     @classmethod
     def setUpClass(cls):
@@ -1245,6 +1398,7 @@ class BoardFileTest(Base):
 
 class StepChangesTest(Base):
     """A STEP part follows its file and view.json."""
+    reads_step = True
     fresh_project = True
 
     def setUp(self):
