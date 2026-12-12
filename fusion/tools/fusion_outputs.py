@@ -28,7 +28,9 @@ run      does prep, then has the CadApprenticeRunner add-in run the script: no c
          only when the log ends in DONE and has no TRIAL FAILED, RANGE TOO WIDE, RERUN CHANGED
          SOMETHING or LOOSE PIECES line. Run it in the background; a big design takes minutes. One
          run per design at a time (run.lock). Stopped before Fusion starts it, it takes its request
-         back; the runner also refuses a request older than --wait.
+         back; the runner also refuses a request older than --wait. When the run ends, pass or fail, the
+         runner closes, unsaved, every tab it opened and never saved, and run lists them; --keep-tabs
+         keeps them open.
 collect  copies the STLs to PROJECT_DIR/stl, view_*.png to pictures/ and sketch_*.png to
          pictures/sketches/, then lists the files there that this run didn't make. --prune
          deletes those from disk.
@@ -154,7 +156,7 @@ def run(a):
         log = os.path.join(d, a.name + '.log')
         # The runner refuses the request after this, so one left behind can't start hours later.
         req = {'id': rid, 'file': 'tools/run_design.py', 'args': {'name': a.name}, 'no_resume': True,
-               'expires': time.time() + a.wait * 60, 'unsaved_ok': a.unsaved_ok}
+               'expires': time.time() + a.wait * 60, 'unsaved_ok': a.unsaved_ok, 'keep_tabs': a.keep_tabs}
         os.makedirs(os.path.join(RUN, 'requests'), exist_ok=True)
         json.dump(req, open(queued[:-5] + '.tmp', 'w'))
         os.replace(queued[:-5] + '.tmp', queued)
@@ -184,6 +186,11 @@ def run(a):
             seen = 0
         print('\n'.join(lines[seen:]))
         r = json.load(open(result))
+        if r.get('closed_tabs'):
+            print('runner: closed %d unsaved tab(s) the run opened: %s' % (len(r['closed_tabs']), ', '.join(r['closed_tabs'])))
+        if not a.keep_tabs and (r.get('close_errors') or r.get('left_open')):
+            print('runner: COULD NOT CLOSE every tab the run opened; still open, unsaved: %s. Close them unsaved.'
+                  % (r.get('left_open') or 'see close_errors in %s' % result))
         if r.get('status') != 'done':
             sys.exit('runner: %s\n%s' % (r.get('status'), r.get('error', '')))
         if not (r.get('result') or {}).get('done'):
@@ -327,6 +334,8 @@ def main():
     r.add_argument('--wait', type=float, default=30)
     # A tab with unsaved changes the person has said may be lost; the runner refuses to start otherwise.
     r.add_argument('--unsaved-ok', action='append', default=[], metavar='TAB')
+    # Keeps the tabs the run opens and never saves; without it the runner closes them, unsaved, at the end.
+    r.add_argument('--keep-tabs', action='store_true')
     c = sub.add_parser('collect')
     c.add_argument('name')
     c.add_argument('project')

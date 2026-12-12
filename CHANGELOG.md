@@ -4,6 +4,13 @@ Each version that reaches `main` is a [GitHub Release](https://github.com/heavio
 made from its section below when the version in `.claude-plugin/plugin.json` changes. Versions
 before 0.6.0 are in the git history.
 
+## Unreleased
+
+- **Fusion runs clean up after themselves.** When a run ends, pass or fail, the runner closes,
+  unsaved, every tab it opened and never saved (a failed build, a crashed script, a probe), and
+  `fusion_outputs.py run` lists them. `--keep-tabs` keeps them. Test tabs left open had piled up
+  until Fusion ran low on memory (FUSION-13).
+
 ## 0.6.0
 
 - **OpenSCAD.** A new skill, `cad-apprentice-openscad`, builds one parametric `.scad` file with you:

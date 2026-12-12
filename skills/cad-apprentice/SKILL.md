@@ -102,6 +102,10 @@ The `demos/` are full design projects made with the kit. You don't need to read 
   `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode saved`. It checks the
   script first and stops on a problem. `collect` copies the pictures and STLs into the project.
   Every tool and its options: `fusion/tools/README.md`.
+- **Clean up after every run, pass or fail** (rule FUSION-13). Test tabs left open pile up until
+  Fusion runs out of memory. The runner closes, unsaved, every tab a run opened and never saved, and
+  `run` lists them. If it says a tab could not be closed, close it unsaved before the next run. Never
+  close a tab the person opened or saved.
 
 ## Show the design in the viewer
 

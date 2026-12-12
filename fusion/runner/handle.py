@@ -10,12 +10,16 @@
 # JSON goes to run/bad/. Any error in this file is written as the request's result, so nothing is
 # picked up again and again (once, 109 times in 3 minutes). An id names a folder in run/results/ that is
 # cleared, so only a plain name is taken: letters, digits, '.', '-' and '_'.
+# Every tab a run opens (app.documents.add) and never saves is closed, unsaved, when the run ends, pass
+# or fail: its log, pictures and STLs are on disk, and test tabs left open pile up until Fusion runs
+# out of memory. A request with "keep_tabs": true keeps them (a preview that is built again in the
+# same tab). Its result lists them in "closed_tabs".
 # Nothing runs while a tab has unsaved changes, with two exceptions. A tab a run opened and left
-# unsaved (a night run of an older design, or one that crashed before closing it) is marked with that run's id and
+# unsaved (kept, or one that could not be closed) is marked with that run's id and
 # doesn't stop the next run, as long as it has never been saved. And a request can name, in
 # "unsaved_ok" (a list), unsaved tabs the person has said may be lost.
 import json, os, re, shutil, sys, time, traceback
-import adsk.fusion
+import adsk.core, adsk.fusion
 
 KIT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 LIB = os.path.join(KIT, 'lib')
@@ -80,6 +84,49 @@ def mark_left(app, rid, ok, before):
                 des.attributes.add(LEFT_BY[0], LEFT_BY[1], rid)
                 out.append(d.name)
     return out
+
+
+class Opened:
+    # Notes every tab the run makes, while it runs. Only tabs made through the API: the person may open
+    # one of their own meanwhile (a run lets Fusion catch up now and then), and that one is theirs.
+    def __init__(self):
+        self.tabs = []
+
+    def __enter__(self):
+        self.real = real = adsk.core.Documents.add
+
+        def add(docs, *a, **k):
+            d = real(docs, *a, **k)
+            self.tabs.append(d)
+            return d
+        adsk.core.Documents.add = add
+        return self
+
+    def __exit__(self, *_):
+        adsk.core.Documents.add = self.real
+
+
+def never_saved(d):
+    try:
+        return not d.isSaved and d.dataFile is None
+    except RuntimeError:
+        return False  # a first save still uploading: saved
+
+
+def close_opened(tabs):
+    # Closes, unsaved, the tabs the run made that are still open and were never saved. A tab the run
+    # saved is a design now, and stays. Returns (closed, errors).
+    closed, errors = [], []
+    for d in tabs:
+        try:
+            if not d.isValid or not never_saved(d):
+                continue
+            name = d.name
+            d.close(False)
+            closed.append(name)
+        except:
+            errors.append(traceback.format_exc())
+    return closed, errors
 
 
 def write(path, data):
@@ -153,6 +200,7 @@ def run(app, name, rid, req, active, results, resumed=False):
     note('running %s' % rid)
     result = {'id': rid, 'request': req, 'started': time.strftime('%Y-%m-%d %H:%M:%S'), 'tabs_before': tabs(app)}
     t0 = time.time()
+    opened = Opened()
     # A crash or forced quit loses every unsaved tab, so nothing runs while one of the person's has changes.
     before = docs(app)
     ok = req.get('unsaved_ok') or []
@@ -185,8 +233,9 @@ def run(app, name, rid, req, active, results, resumed=False):
                 result['cleared'] = '%d files from an earlier run with this id' % old
             os.makedirs(out, exist_ok=True)
             scope = {'__name__': 'upsert_request_' + rid, '__file__': path, 'OUT_DIR': out, 'REQUEST': req}
-            exec(compile(open(path, encoding='utf-8').read(), path, 'exec'), scope)
-            result['result'] = scope[req.get('func', 'main')](req.get('args', {}))
+            with opened:
+                exec(compile(open(path, encoding='utf-8').read(), path, 'exec'), scope)
+                result['result'] = scope[req.get('func', 'main')](req.get('args', {}))
             got = result['result'].get('status') if isinstance(result['result'], dict) else None
             result['status'] = got if got in ('pass', 'fail') else 'done'
         except:
@@ -199,6 +248,10 @@ def run(app, name, rid, req, active, results, resumed=False):
         except:
             result['unwrap_error'] = traceback.format_exc()
     result['seconds'] = round(time.time() - t0, 1)
+    if result['status'] != 'refused' and req.get('keep_tabs') is not True:
+        result['closed_tabs'], errors = close_opened(opened.tabs)
+        if errors:
+            result['close_errors'] = errors
     if result['status'] != 'refused':
         try:
             result['left_open'] = mark_left(app, rid, ok, before)
