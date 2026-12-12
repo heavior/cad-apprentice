@@ -5,6 +5,8 @@
     python3 serve.py PROJECT_DIR --launch-json FOLDER [--attach URL]
     python3 serve.py PROJECT_DIR --watch [--wait 10]
     python3 serve.py PROJECT_DIR --next-note [--wait 60]
+    python3 serve.py [FOLDER] --unread
+    python3 serve.py [FOLDER] --remember-in FILE
     python3 serve.py --add-3d-mouse
 
 Serves the viewer page, the parts list (PROJECT_DIR/view.json, or the STL and STEP files in
@@ -32,6 +34,17 @@ into a message (Claude Code's Monitor). An agent that is only woken by a finishe
 exits, so an agent that runs it in the background is woken by each new note. The first time, the
 notes already there count as had. It exits with 1 if none comes within --wait minutes.
 
+--unread starts no server: it prints a line for each note the agent hasn't had, hands them out and
+exits at once, for an agent that can't keep --watch running. Given a folder that isn't a project
+(or none: the current folder), it lists the projects in it where a viewer has run (they have
+notes/.had), up to 4 folders down, each with how many notes wait and the command that hands them out.
+With one project it hands that project's notes out under a `project PATH:` line; with several it
+hands none out.
+
+--remember-in FILE writes a short block into FILE (the project's AGENTS.md, GEMINI.md or the like,
+which the agent reads each turn) that tells the agent to run --unread at the start of each turn, so
+the habit outlives a long chat. It replaces the block if FILE has one, and keeps the rest of FILE.
+
 --launch-json declares the viewer for an agent app's own browser panel that starts servers from
 FOLDER/.claude/launch.json (the Claude desktop app's preview pane): it adds or replaces an entry
 named "cad-apprentice viewer" that runs this server for PROJECT_DIR, and keeps the other entries.
@@ -57,6 +70,7 @@ import hashlib
 import io
 import json
 import math
+import shlex
 import os
 import platform
 import plistlib
@@ -640,10 +654,98 @@ def note_lines(project, paths):
     return lines
 
 
+def unread_prompt(project):
+    """What the person pastes into an agent's chat: words they can read, not a command to run. The
+    skill it names says how each agent reads the notes and keeps listening for more."""
+    return ('Use the cad-apprentice skill: read my notes in the 3D viewer for the project in %s, '
+            'and keep listening for new ones.' % Path(project).resolve())
+
+
 def unread_command(project):
     """The command that hands the notes out, as the person pastes it into any agent's chat."""
-    py = 'python' if os.name == 'nt' else 'python3'
-    return '%s "%s" "%s" --unread' % (py, Path(__file__).resolve(), Path(project).resolve())
+    if os.name == 'nt':
+        return 'python "%s" "%s" --unread' % (Path(__file__).resolve(), Path(project).resolve())
+    return 'python3 %s %s --unread' % (shlex.quote(str(Path(__file__).resolve())), shlex.quote(str(Path(project).resolve())))
+
+
+SKIP = {'node_modules', 'out', 'stl', 'notes', '__pycache__', 'venv'}
+
+
+def viewer_projects(root, depth=4):
+    """The projects in root where a viewer has run (they have notes/.had), root itself first, then
+    the nearer ones: up to depth folders down, past hidden folders and the kit's own output ones."""
+    found, level = [], [Path(root)]
+    for _ in range(depth + 1):
+        deeper = []
+        for d in level:
+            try:
+                if (d / 'notes' / '.had').is_file():
+                    found.append(d)      # a project's own subfolders are its, never another project
+                    continue
+                deeper += sorted(p for p in d.iterdir() if p.is_dir() and not p.is_symlink()
+                                 and not p.name.startswith('.') and p.name not in SKIP)
+            except OSError:
+                continue
+        level = deeper
+    return found
+
+
+def print_unread(project):
+    """--unread for one project: its notes' lines, handed out, then whether a viewer still runs."""
+    new = hand_out(start_had(project), None, many=lambda ps: print('\n'.join(note_lines(project, ps)), flush=True))
+    if not new:
+        print('no new note', flush=True)
+    if not live_servers(project, timeout=1):
+        print(STOPPED, flush=True)
+
+
+REMEMBER = '<!-- cad-apprentice viewer notes -->'
+REMEMBER_END = '<!-- /cad-apprentice viewer notes -->'
+
+
+def remember_block(folder):
+    return '\n'.join([
+        REMEMBER,
+        '## cad-apprentice viewer notes',
+        '',
+        'The person may leave notes for you in the cad-apprentice 3D viewer: pictures with marks, '
+        'parameter values, rebuild results. At the start of each turn, before anything else, run:',
+        '',
+        '    ' + unread_command(folder),
+        '',
+        'and act on each note it prints. "no new note" means there is none. A line starting with '
+        '"stopped:" means no viewer is open for that project; when the design work is done, '
+        'take this block out.',
+        REMEMBER_END])
+
+
+def remember_in(file, folder):
+    """Writes the --unread reminder into file (made if missing), in place of an old one; the rest of
+    the file stays as it was: its line endings and its permissions too. Returns the file's path."""
+    f = Path(file).expanduser().resolve()
+    try:
+        with open(f, encoding='utf-8', newline='') as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        text = ''
+    except UnicodeDecodeError:
+        raise OSError('%s is not UTF-8 text' % f)
+    nl = '\r\n' if '\r\n' in text else '\n'
+    block = remember_block(folder).replace('\n', nl)
+    b = text.rfind(REMEMBER_END)             # the last block: an end quoted earlier in the file is the person's
+    a = text.rfind(REMEMBER, 0, b) if b >= 0 else -1   # the start nearest the end: a lone start is the person's
+    if a >= 0:
+        text = text[:a] + block + text[b + len(REMEMBER_END):]
+    else:
+        text = text.rstrip('\r\n') + (nl * 2 if text.strip() else '') + block + nl
+    f.parent.mkdir(parents=True, exist_ok=True)
+    part = f.with_name(f.name + '.part')
+    with open(part, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(text)
+    if f.exists():
+        shutil.copymode(f, part)
+    os.replace(part, f)
+    return f
 
 
 def round_report(project):
@@ -665,7 +767,7 @@ def server_files(project):
 
 
 def project_key(project):
-    """A short name for the project's folder: /alive answers it, so a reused port is told apart."""
+    """A short name for the project's folder, which /alive answers with."""
     return hashlib.sha1(str(Path(project).resolve()).encode()).hexdigest()[:12]
 
 
@@ -719,6 +821,7 @@ def watch(project, wait_minutes, every=1.0, check_every=5.0, out=None):
     had_file = start_had(project)
     give_up = time.monotonic() + wait_minutes * 60
     seen = False
+    missed = 0                               # a deleted notes/ takes the server's file with it for a moment
     next_check = 0.0
     while True:
         # Servers first, then notes: a server seen here counts even if it stops right after its note.
@@ -726,7 +829,9 @@ def watch(project, wait_minutes, every=1.0, check_every=5.0, out=None):
         if now >= next_check:
             next_check = now + check_every
             if live_servers(project):
-                seen = True
+                seen, missed = True, 0
+            elif seen and missed < 2:
+                missed += 1
             elif seen or now >= give_up:
                 hand_out(had_file, lambda p: out(note_line(project, p)))   # a note the last moments wrote
                 out(STOPPED)
@@ -820,9 +925,14 @@ class Handler(SimpleHTTPRequestHandler):
             # The page's badge: notes no agent has taken yet.
             new = unread(self.project) or []
             count = len(new)
-            oldest = min((p.stat().st_mtime for p in new), default=None)
+            times = []
+            for p in new:                    # a note an agent takes away while this runs is just skipped
+                with contextlib.suppress(OSError):
+                    times.append(p.stat().st_mtime)
+            oldest = min(times, default=None)
             return self.send_json(200, {'unseen': count,
                                         'oldest_s': None if oldest is None else round(time.time() - oldest, 1),
+                                        'prompt': unread_prompt(self.project),
                                         'command': unread_command(self.project)})
         if path.startswith('/project/'):
             f = project_file(self.project, path[len('/project/'):])
@@ -1004,9 +1114,10 @@ def stop_when_idle(srv, minutes, marker=None, port=None):
     left behind don't pile up. An open viewer asks every few seconds. With marker, it also writes
     the server's notes/.server-<pid> again if something deleted it."""
     while time.monotonic() - srv.last_request < minutes * 60:
-        time.sleep(min(30, minutes * 60))
+        time.sleep(min(5, minutes * 60))     # often: --watch would take a gone file for a stopped server
         if marker is not None and not marker.exists():
             try:
+                customize.make_notes(marker.parent)   # notes/ itself may have gone; its read list starts empty
                 marker.write_text('%d\n' % port, encoding='utf-8')
             except OSError:
                 pass
@@ -1026,7 +1137,11 @@ def main():
     ap.add_argument('--next-note', action='store_true',
                     help="start no server: wait for notes the agent hasn't had, print their paths, exit")
     ap.add_argument('--unread', action='store_true',
-                    help="start no server: print a line for each note the agent hasn't had, hand them out, exit at once")
+                    help="start no server: print a line for each note the agent hasn't had, hand them out, exit at once; "
+                         "in a folder that isn't a project (default: the current one), list the projects in it with notes waiting")
+    ap.add_argument('--remember-in', metavar='FILE',
+                    help="write a block into FILE (the project's AGENTS.md, GEMINI.md...) telling the agent to run "
+                         "--unread each turn, and exit")
     ap.add_argument('--wait', type=float, default=None,
                     help='minutes to wait: with --next-note for a note (default 60), with --watch for a server (default 10)')
     ap.add_argument('--lib-folder', action='store_true',
@@ -1049,6 +1164,38 @@ def main():
         print('3DconnexionJS %s installed in %s' % (LIB_VERSION, dest))
         print("It comes under 3Dconnexion's SDK license: %s" % (dest / 'LicenseAgreementSDK.txt'))
         print('An open viewer picks it up within a few seconds; no reload needed.')
+        return 0
+    if a.unread or a.remember_in:
+        root = Path(a.project or os.getcwd()).resolve()
+        if not root.is_dir():
+            raise SystemExit('%s is not a folder' % root)
+        try:
+            sys.stdout.reconfigure(errors='replace')   # a note's words never stop it
+        except AttributeError:
+            pass
+        if a.remember_in:
+            try:
+                f = remember_in(a.remember_in, root)
+            except OSError as e:
+                print('not written: %s' % e, file=sys.stderr)
+                return 1
+            print('wrote the viewer notes reminder into %s' % f)
+            return 0
+        projects = viewer_projects(root)
+        if not projects:
+            print('no new note', flush=True)
+            print('stopped: no viewer has run in %s or the folders under it' % root, flush=True)
+            return 0
+        if len(projects) > 1:
+            # Several projects: hand none out, since another agent may be working on one of them.
+            print('viewer notes in %d projects; take your project\'s with its own command:' % len(projects))
+            for p in projects:
+                print('  %s: %d new' % (p, len(unread(p))))
+                print('    ' + unread_command(p))
+            return 0
+        if projects[0] != root:
+            print('project %s:' % projects[0], flush=True)
+        print_unread(projects[0])
         return 0
     if not a.project:
         ap.error('the project folder is missing')
@@ -1075,17 +1222,6 @@ def main():
             return watch(project, 10 if a.wait is None else a.wait)
         except KeyboardInterrupt:
             return 0
-    if a.unread:
-        try:
-            sys.stdout.reconfigure(errors='replace')
-        except AttributeError:
-            pass
-        new = hand_out(start_had(project), None, many=lambda ps: print('\n'.join(note_lines(project, ps)), flush=True))
-        if not new:
-            print('no new note', flush=True)
-        if not live_servers(project, timeout=1):
-            print(STOPPED, flush=True)
-        return 0
     if a.next_note:
         wait = 60 if a.wait is None else a.wait
         found = next_notes(project, wait, show=lambda p: print(p, flush=True))

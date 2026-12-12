@@ -1418,6 +1418,21 @@ class MarkPartsTest(Note):
         mark = self.only('ellipse', (cx - rx * 1.5, cy - ry * 1.5), (cx + rx * 1.5, cy + ry * 1.5))
         self.assertEqual((mark['parts']['touching'], set(mark['parts']['inside'])), ([], self.seen()))
 
+    def test_a_pen_loop_drawn_round_everything_has_it_all_inside(self):
+        # Drawn by hand round the model, its ends left a little apart.
+        (x0, y0), (x1, y1) = self.model_box(30)
+        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * 0.75, (y1 - y0) * 0.75
+        pts = [(cx + rx * math.cos(a / 60 * math.tau), cy + ry * math.sin(a / 60 * math.tau)) for a in range(58)]
+        self.tool('pen')
+        self.fresh_press(self.s(*pts[0]))
+        self.page.mouse.move(*self.s(*pts[0]))
+        self.page.mouse.down()
+        for q in pts[1:]:
+            self.page.mouse.move(*self.s(*q), steps=3)
+        self.page.mouse.up()
+        f, note, _ = self.save()
+        self.assertEqual(note['marks'][0]['parts'], {'touching': [], 'inside': self.sorted_by_size(self.seen())})
+
     def test_a_box_on_one_face_touches_that_part_only(self):
         c = self.at([25, 12, 6])
         a, b = (c[0] - 10, c[1] - 8), (c[0] + 10, c[1] + 8)
@@ -1465,6 +1480,41 @@ class MarkPartsTest(Note):
             got = self.synthetic({'type': kind, 'from': [150, 300], 'to': [450, 300], 'width': 4}, 600, 600, 100)
             self.assertEqual(sorted(got['touching']), ['c1', 'c2', 'c3', 'c4'], kind)
             self.assertEqual(got['inside'], [], kind)
+
+    def blocks(self, mark, w, h, rects):
+        """markParts on a w × h map of empty space with parts r0, r1, … as the boxes rects (x0, y0, x1, y1)."""
+        return self.ev('''async ([mark, w, h, rects]) => {
+          const { markParts } = await import(new URL('annotate.js', location.href));
+          const id = new Int32Array(w * h).fill(-1);
+          rects.forEach(([x0, y0, x1, y1], i) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) id[y * w + x] = i; });
+          return markParts(mark, { w, h, id, names: rects.map((_, i) => 'r' + i) }); }''', [mark, w, h, rects])
+
+    # r0 in the middle, r1 across the loop's right side, r2 far off.
+    RECTS = [(250, 250, 350, 350), (420, 280, 520, 320), (20, 20, 60, 60)]
+
+    def test_a_pen_loop_has_what_it_goes_round_inside(self):
+        got = self.blocks(pen(arc(300, 300, 150, 0, 350)), 600, 600, self.RECTS)
+        self.assertEqual(got, {'touching': ['r1'], 'inside': ['r0']})
+
+    def test_a_pen_arc_open_wide_is_a_stroke(self):
+        # A three-quarter circle: its ends 212 px apart, it goes round nothing.
+        got = self.blocks(pen(arc(300, 300, 150, 0, 270)), 600, 600, self.RECTS)
+        self.assertEqual(got, {'touching': ['r1']})
+
+    def test_a_pen_stroke_back_and_forth_is_a_stroke(self):
+        # It ends where it started but goes round nothing.
+        there = [(150 + 10 * i, 300 + (i % 2) * 3) for i in range(30)]
+        got = self.blocks(pen(there + there[::-1]), 600, 600, self.RECTS)
+        self.assertEqual(set(got), {'touching'})
+        self.assertIn('r0', got['touching'])
+
+    def test_a_dot_a_tick_or_a_flat_stroke_is_no_loop(self):
+        flat = [(150 + 10 * i, 300) for i in range(30)]
+        tick = [(300 + i, 300 + i) for i in range(7)] + [(306 + i, 306 - 2 * i) for i in range(8)]
+        for name, pts in [('flat', flat + flat[::-1]), ('dot', [(300, 300)] * 10), ('tick', tick)]:
+            loop = self.ev("""async (pts) => { const { closedLoop } = await import(new URL('annotate.js', location.href));
+                return closedLoop({ type: 'pen', points: pts, width: 3, k: 1 }); }""", pts)
+            self.assertFalse(loop, name)
 
     def test_a_part_map_that_fails_still_saves_the_note(self):
         self.ev("() => { viewer.notes.partMap = () => { throw new Error('no map'); }; }")
@@ -1540,6 +1590,11 @@ def shape(kind, a, b, width=4, k=1):
 
 def pen(points, width=4, k=1):
     return {'type': 'pen', 'points': [list(p) for p in points], 'width': width * k, 'k': k, 'color': RED}
+
+
+def arc(cx, cy, r, start, end, step=6):
+    """Points round a circle from angle start to end, in degrees, every step degrees."""
+    return [(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))) for a in range(start, end + 1, step)]
 
 
 class MarkLinksTest(Note):
@@ -1648,6 +1703,25 @@ class MarkLinksTest(Note):
         x, y, w, h = self.box_of(words)
         got = self.links([words, shape('ellipse', (x - 4, y - 3), (x + w + 4, y + h + 3))])
         self.assertEqual(got[1], {'inside': [0], 'touching': []})
+
+    def test_a_pen_loop_round_words_has_them_inside(self):
+        # Drawn by hand: a little wobbly, its ends 15 px apart.
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        cx, cy = x + w / 2, y + h / 2
+        loop = [(cx + (w / 2 + 20) * math.cos(t) + 3 * math.sin(5 * t), cy + (h / 2 + 15) * math.sin(t))
+                for t in (i / 40 * math.tau for i in range(38))]
+        self.assertEqual(self.links([words, pen(loop)]), [None, {'inside': [0], 'touching': []}])
+
+    def test_an_arrow_into_a_pen_loop_names_the_loop(self):
+        got = self.links([pen(arc(300, 300, 80, 0, 350)), shape('arrow', (600, 600), (300, 300))])
+        self.assertEqual(got[1], {'from': None, 'to': 0})
+
+    def test_a_pen_arc_open_wide_round_words_names_nothing(self):
+        words = text_mark(100, 100)
+        x, y, w, h = self.box_of(words)
+        got = self.links([words, pen(arc(x + w / 2, y + h / 2, w / 2 + 40, 0, 200))])
+        self.assertEqual(got, [None, None])
 
     def test_a_box_half_over_words_touches_them(self):
         words = text_mark(100, 100)

@@ -95,6 +95,7 @@ export class Customize {
     this.liveFor = null;
     this.sig = '';                     // the parameters the controls were built for
     this.open = localStorage.getItem('cz-open') !== 'no';
+    this.docked = false;               // the Measure panel is open: it shares this panel, on top
     this.build();
     WIDE.addEventListener('change', () => this.layout());
     addEventListener('resize', () => this.layout());
@@ -144,7 +145,10 @@ export class Customize {
     this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.design);
     this.body = el('div', { id: 'cz-body' }, this.say, this.set);
     this.grip = this.makeGrip();
-    b.append(this.grip, this.head, this.bar, this.body);
+    // The Measure panel rides on top, over a bar that sets its share of the height (README § Measure).
+    const m = document.getElementById('measure');
+    this.split = this.makeSplit(m);
+    b.append(this.grip, ...(m ? [m, this.split] : []), this.head, this.bar, this.body);
     this.tool.onclick = () => this.setOpen(!this.open);
     addEventListener('keydown', (e) => {
       // F5 updates the view, as OpenSCAD's Preview, while the panel is open (else the browser reloads).
@@ -202,7 +206,7 @@ export class Customize {
   // The size is kept in the browser for every project; a double-click on the edge puts the usual one back.
   limits(wide) {
     return wide ? [260, Math.max(260, Math.min(innerWidth - 300, Math.round(innerWidth * 0.7)))]
-      : [140, Math.max(140, innerHeight - 160)];
+      : ((lo) => [lo, Math.max(lo, innerHeight - 160)])(this.docked && this.open ? 240 : 140);   // both: room for each one's head and rows
   }
 
   // The person's size for this kind of window, inside today's limits, or null for the usual one.
@@ -222,16 +226,26 @@ export class Customize {
   makeGrip() {
     const g = el('div', { id: 'cz-grip', tabIndex: 0 });
     g.setAttribute('role', 'separator');
-    g.setAttribute('aria-label', 'Resize the Customizer');
+    g.setAttribute('aria-label', 'Resize the side panel');
     g.onpointerdown = (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       g.setPointerCapture(e.pointerId);
       const wide = WIDE.matches, r = this.box.getBoundingClientRect();
       const from = wide ? e.clientX : e.clientY, size = wide ? r.width : r.height;
+      // A shorter sheet takes its height from Measure first, down to its head and a row; only then from Customize.
+      const m = document.getElementById('measure'), both = !wide && this.open && m && !m.hidden;
+      const mFrom = both ? m.getBoundingClientRect().height : 0, kept = localStorage.getItem('measure-height');
       g.classList.add('dragging');
       document.body.classList.add('dragging-cz');
-      g.onpointermove = (m) => this.resizeTo(size + from - (wide ? m.clientX : m.clientY));
+      g.onpointermove = (v) => {
+        const to = size + from - (wide ? v.clientX : v.clientY);
+        if (both) {
+          if (to < size) localStorage.setItem('measure-height', String(Math.round(Math.max(64, mFrom - (size - to)))));
+          else if (kept) localStorage.setItem('measure-height', kept); else localStorage.removeItem('measure-height');
+        }
+        this.resizeTo(to);
+      };
       g.onpointerup = g.onpointercancel = () => {
         g.classList.remove('dragging');
         document.body.classList.remove('dragging-cz');
@@ -249,7 +263,54 @@ export class Customize {
     return g;
   }
 
-  // Where the panel sits, and how much of the window the view gets.
+  // The Measure panel opens and closes: the side panel shows for it too.
+  setDocked(on) {
+    this.docked = on;
+    this.layout();
+  }
+
+  // The bar between Measure and Customize: drag it, or the arrow keys on it, to share the height.
+  // Kept in the browser; a double-click puts the usual share back.
+  makeSplit(m) {
+    const g = el('div', { id: 'm-split', tabIndex: 0, title: 'Drag to resize. Double-click to reset.' });
+    g.setAttribute('role', 'separator');
+    g.setAttribute('aria-orientation', 'horizontal');
+    g.setAttribute('aria-label', 'Resize Measure and Customize');
+    const set = (px) => {
+      const hi = Math.max(80, this.box.clientHeight - 140);
+      localStorage.setItem('measure-height', String(Math.round(Math.min(hi, Math.max(64, px)))));
+      this.layout();
+    };
+    g.onpointerdown = (e) => {
+      if (e.button !== 0 || !m) return;
+      e.preventDefault();
+      g.setPointerCapture(e.pointerId);
+      const from = e.clientY, size = m.getBoundingClientRect().height;
+      g.classList.add('dragging');
+      document.body.classList.add('dragging-cz');
+      g.onpointermove = (v) => set(size + v.clientY - from);
+      g.onpointerup = g.onpointercancel = () => {
+        g.classList.remove('dragging');
+        document.body.classList.remove('dragging-cz');
+        g.onpointermove = g.onpointerup = g.onpointercancel = null;
+      };
+    };
+    g.ondblclick = () => { localStorage.removeItem('measure-height'); this.layout(); };
+    g.onkeydown = (e) => {
+      if (!m || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      set(m.getBoundingClientRect().height + (e.key === 'ArrowDown' ? 20 : -20));
+    };
+    return g;
+  }
+
+  // Measure got new rows that its dragged height hides: forget that height, so it fits them (up to 45%).
+  fitMeasure() {
+    const m = document.getElementById('measure');
+    if (!m || m.hidden || !localStorage.getItem('measure-height')) return;
+    if (m.scrollHeight > m.clientHeight + 1) { localStorage.removeItem('measure-height'); this.layout(); }
+  }
+
   layout() {
     const s = this.status, shown = !!s && !s.none;
     const wide = WIDE.matches;
@@ -264,14 +325,26 @@ export class Customize {
     this.grip.setAttribute('aria-valuemax', hi);
     this.grip.setAttribute('aria-valuenow', Math.round(wide ? this.box.offsetWidth : this.box.offsetHeight));
     this.grip.title = 'Drag to resize. Double-click to reset.';
-    this.box.hidden = !shown || !this.open;
+    const mine = shown && this.open, seen = mine || this.docked;
+    this.box.hidden = !seen;
+    this.box.classList.toggle('cz-off', !mine);           // Measure alone: the Customize part hides
+    // Measure is as tall as its rows, never more: up to 45% of the panel, or up to the height the person dragged the bar to.
+    const mh = +localStorage.getItem('measure-height');
+    if (mh) this.box.style.setProperty('--m-h', `${mh}px`); else this.box.style.removeProperty('--m-h');
+    const m = document.getElementById('measure');
+    if (m && !m.hidden) {
+      this.split.setAttribute('aria-valuemin', '60');
+      this.split.setAttribute('aria-valuemax', String(Math.max(80, this.box.clientHeight - 140)));
+      this.split.setAttribute('aria-valuenow', String(Math.round(m.offsetHeight)));
+    }
     this.tool.hidden = !shown;
     this.tool.classList.toggle('on', shown && this.open);
     this.tool.setAttribute('aria-pressed', String(shown && this.open));
     this.tool.setAttribute('aria-expanded', String(shown && this.open));
     const root = document.documentElement.style;
-    root.setProperty('--cz-side', shown && wide && this.open ? `${this.box.offsetWidth}px` : '0px');
-    root.setProperty('--cz-sheet', shown && !wide && this.open ? `${this.box.offsetHeight}px` : '0px');
+    // Measure alone floats over the model on a wide window (the model keeps its width); the sheet always takes its room.
+    root.setProperty('--cz-side', mine && wide ? `${this.box.offsetWidth}px` : '0px');
+    root.setProperty('--cz-sheet', seen && !wide ? `${this.box.offsetHeight}px` : '0px');
   }
 
   // ----- the server -----

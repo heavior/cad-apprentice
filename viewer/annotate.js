@@ -108,6 +108,33 @@ function toSegment([px, py], [ax, ay], [bx, by]) {
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
+// Is a pen stroke a loop, drawn round and back to near its start? Then what it goes round is inside
+// it, as with a box or an ellipse. Its ends may stay up to 20 px apart (at the zoom it was drawn at)
+// or a fifth of its size. A stroke that only goes back and forth, or crosses itself like an 8,
+// encloses little of its box: it stays a stroke.
+export function closedLoop(m) {
+  if (m.type !== 'pen' || m.points.length < 8) return false;
+  const pts = m.points, b = bbox(m), [ax, ay] = pts[0], [zx, zy] = pts[pts.length - 1];
+  if (Math.min(b.w, b.h) < 24 * (m.k ?? 1)) return false;   // a dot, a tick or a flat stroke is no loop
+  if (Math.hypot(zx - ax, zy - ay) > Math.max(20 * (m.k ?? 1), 0.2 * Math.hypot(b.w, b.h))) return false;
+  let twice = 0;                                        // the shoelace sum: twice the area it goes round
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
+    twice += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(twice) / 2 >= 0.3 * b.w * b.h;
+}
+
+// Is p inside the polygon pts (its last point back to its first), by the even-odd rule?
+function inPolygon(pts, [px, py]) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if (yi > py !== yj > py && px < xj + ((py - yj) * (xi - xj)) / (yi - yj)) inside = !inside;
+  }
+  return inside;
+}
+
 // Is p on the mark, give or take tol px? Lines count near their stroke; texts anywhere inside; boxes
 // and ellipses anywhere inside too, or only near their stroke when `outline`.
 function onMark(m, p, tol, outline = false) {
@@ -156,8 +183,9 @@ function stroke(pts, width, w, h) {
 // - an arrow: `from`, the part at its tail, and `to`, the part at its tip (null for empty space;
 //   a part a few px off the point counts, as the end of a stroke often stops just short);
 // - a line or a pen stroke: `touching`, every part under the stroke;
-// - a box or an ellipse: `inside`, the parts seen wholly inside it (its stroke may lie over their
-//   edge), and `touching`, the parts its outline crosses or that reach out of it.
+// - a box, an ellipse or a pen loop (closedLoop): `inside`, the parts seen wholly inside it (its
+//   stroke may lie over their edge), and `touching`, the parts its outline crosses or that reach out
+//   of it. A loop's outline runs on from its last point back to its first.
 // Lists start with the part the mark covers most. Only parts shown count, as seen from the camera:
 // one hidden behind another isn't there.
 export function markParts(m, map) {
@@ -181,13 +209,14 @@ export function markParts(m, map) {
   }
   const count = new Map();
   const add = (i) => { if (ok(i)) count.set(i, (count.get(i) ?? 0) + 1); };
-  if (m.type === 'line' || m.type === 'pen') {
+  const loop = closedLoop(m);
+  if (m.type === 'line' || (m.type === 'pen' && !loop)) {
     // Every pixel the stroke covers, walked half a pixel at a time.
     const seen = stroke(m.type === 'pen' ? m.points : [m.from, m.to], m.width, w, h);
     for (let k = 0; k < seen.length; k++) if (seen[k]) add(id[k]);
     return { touching: sorted(count) };
   }
-  if (m.type !== 'box' && m.type !== 'ellipse') return null;
+  if (m.type !== 'box' && m.type !== 'ellipse' && !loop) return null;
   // A pixel is within the shape when it's inside the stroke's outer edge, and past the outline
   // when it's also inside the inner edge. A part is inside when all of it that shows is within the
   // shape and some of it is past the outline: a box drawn tight round a part, its stroke over the
@@ -200,7 +229,21 @@ export function markParts(m, map) {
   // and at the tips of a long thin one it bulges well past any.
   const rx = b.w / 2, ry = b.h / 2;
   let where;
-  if (m.type === 'ellipse') {
+  if (loop) {
+    // The stroke with its gap closed is the outline; the pixels it goes round, row by row, are past it.
+    const pts = m.points, ring = [...pts, pts[0]], edge = stroke(ring, m.width, w, h), fill = new Uint8Array(w * h);
+    for (let Y = y0; Y <= y1; Y++) {
+      const py = Y + 0.5, xs = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i], [xj, yj] = pts[j];
+        if (yi > py !== yj > py) xs.push(xj + ((py - yj) * (xi - xj)) / (yi - yj));
+      }
+      xs.sort((a, b) => a - b);
+      for (let n = 0; n + 1 < xs.length; n += 2)
+        for (let X = Math.max(x0, Math.ceil(xs[n] - 0.5)); X <= Math.min(x1, Math.floor(xs[n + 1] - 0.5)); X++) fill[Y * w + X] = 1;
+    }
+    where = (k) => (edge[k] ? 1 : fill[k] ? 2 : 0);
+  } else if (m.type === 'ellipse') {
     const n = Math.max(16, Math.ceil(Math.PI * (rx + ry)));     // about 2 px a side
     const ring = Array.from({ length: n + 1 }, (_, j) => [cx + rx * Math.cos((j / n) * Math.PI * 2), cy + ry * Math.sin((j / n) * Math.PI * 2)]);
     const edge = stroke(ring, m.width, w, h);
@@ -247,14 +290,15 @@ function ring(m, b) {
   return Array.from({ length: n + 1 }, (_, j) => [cx + rx * Math.cos((j / n) * Math.PI * 2), cy + ry * Math.sin((j / n) * Math.PI * 2)]);
 }
 
-// A mark's box, its ink as a polyline and the points that stand for it, worked out once a mark for
+// A mark's box, its ink as a polyline (a pen loop's closed) and the points that stand for it, worked out once a mark for
 // each markLinks: a Save measures many points against the same marks.
 let shapes = new WeakMap();
 function geo(m) {
   let g = shapes.get(m);
   if (!g) {
     const b = bbox(m);
-    g = { b, ink: m.type === 'text' ? null : m.type === 'pen' ? m.points : isShape(m) ? ring(m, b) : [m.from, m.to] };
+    const loop = closedLoop(m);
+    g = { b, loop, ink: m.type === 'text' ? null : loop ? [...m.points, m.points[0]] : m.type === 'pen' ? m.points : isShape(m) ? ring(m, b) : [m.from, m.to] };
     shapes.set(m, g);
   }
   return g;
@@ -300,14 +344,17 @@ function cells(ink) {
   return grid;
 }
 
-// Is p past a box or ellipse's outline, inside it?
+// Is p past a box, ellipse or pen loop's outline, inside it?
 function within(m, p) {
-  const { b } = geo(m), rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
+  const { b, loop, ink } = geo(m);
+  if (loop) return inPolygon(ink, p);
+  const rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
   if (m.type === 'box') return Math.abs(dx) < rx && Math.abs(dy) < ry;
   return rx > 0 && ry > 0 && (dx / rx) ** 2 + (dy / ry) ** 2 < 1;
 }
 
 const isShape = (m) => m.type === 'box' || m.type === 'ellipse';
+const encloses = (m) => isShape(m) || geo(m).loop;    // has an inside
 const isStroke = (m) => m.type === 'line' || m.type === 'arrow' || m.type === 'pen';
 const area = (m) => { const { b } = geo(m); return b.w * b.h; };
 // How far from a mark's ink still counts as on it: words get more room, as people start and end an
@@ -315,7 +362,7 @@ const area = (m) => { const { b } = geo(m); return b.w * b.h; };
 const reachOf = (o, tol) => (o.type === 'text' ? Math.max(tol, o.size * 0.6) : tol);
 
 // The mark at p, of `marks` but not `self`: the one whose ink is nearest within reach (the smaller
-// one on a tie); else the smallest box or ellipse p is inside of; else -1.
+// one on a tie); else the smallest box, ellipse or pen loop p is inside of; else -1.
 function markAt(marks, self, p, tol) {
   let best = -1, bd = Infinity, ba = Infinity;
   marks.forEach((o, i) => {
@@ -327,7 +374,7 @@ function markAt(marks, self, p, tol) {
   });
   if (best >= 0) return best;
   marks.forEach((o, i) => {
-    if (o === self || !isShape(o) || !within(o, p)) return;
+    if (o === self || !encloses(o) || !within(o, p)) return;
     const a = area(o);
     if (a < ba) { best = i; ba = a; }
   });
@@ -339,25 +386,24 @@ function markAt(marks, self, p, tol) {
 // corners of their box), plus its middle.
 function samples(m) {
   const g = geo(m);
-  return (g.samples ??= sampled(m, g.b));
+  return (g.samples ??= sampled(m, g.b, g));
 }
-function sampled(m, b) {
+function sampled(m, b, g) {
   if (m.type === 'text') {
     const ix = Math.min(b.w * 0.15, b.h * 0.3), iy = b.h * 0.15;
     const x0 = b.x + ix, y0 = b.y + iy, x1 = b.x + b.w - ix, y1 = b.y + b.h - iy;
     return [...along([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]), [(x0 + x1) / 2, (y0 + y1) / 2]];
   }
-  if (isShape(m)) return along(geo(m).ink);
-  return along(m.type === 'pen' ? m.points : [m.from, m.to]);
+  return along(g.ink);
 }
 
 // The other marks each mark meets, by their place in `marks` (the marks the note keeps, as drawn,
 // in picture px). One entry per mark, null when it meets none:
-// - an arrow: `from` and `to`, the mark at its tail and at its tip (null for none). A box or an
-//   ellipse counts there when the end is inside it and no other mark is at the end;
+// - an arrow: `from` and `to`, the mark at its tail and at its tip (null for none). A box, an
+//   ellipse or a pen loop counts there when the end is inside it and no other mark is at the end;
 // - a line or a pen stroke: `touching`, the marks its stroke crosses or runs along;
-// - a box or an ellipse: `inside`, the marks wholly inside it (they may lie on its outline), and
-//   `touching`, the texts, boxes and ellipses its outline crosses. A line or a pen stroke that
+// - a box, an ellipse or a pen loop (closedLoop): `inside`, the marks wholly inside it (they may lie on its outline), and
+//   `touching`, the texts, boxes, ellipses and pen loops its outline crosses. A line or a pen stroke that
 //   crosses the outline names the shape itself, so it isn't listed twice; an arrow names only
 //   the marks at its ends;
 // - a text: null. The marks round it or pointing at it name it.
@@ -371,7 +417,7 @@ export function markLinks(marks) {
       const from = at(m.from), to = at(m.to);
       return from === null && to === null ? null : { from, to };
     }
-    if (m.type === 'line' || m.type === 'pen') {
+    if (m.type === 'line' || (m.type === 'pen' && !geo(m).loop)) {
       const pts = along(geo(m).ink), hit = new Set();
       marks.forEach((o, i) => {
         if (o === m) return;
@@ -380,7 +426,7 @@ export function markLinks(marks) {
       });
       return hit.size ? { touching: sorted(hit) } : null;
     }
-    if (!isShape(m)) return null;
+    if (!encloses(m)) return null;
     const inside = new Set(), touching = new Set(), edge = m.width / 2;
     marks.forEach((o, i) => {
       if (o === m || !overlap(geo(m).b, geo(o).b, m.width)) return;   // apart: neither inside nor touching
@@ -391,7 +437,7 @@ export function markLinks(marks) {
         else out++;
       }
       if (!out && past) inside.add(i);
-      else if (!isStroke(o) && (on || (past && out))) touching.add(i);
+      else if ((!isStroke(o) || geo(o).loop) && (on || (past && out))) touching.add(i);
     });
     return inside.size || touching.size ? { inside: sorted(inside), touching: sorted(touching) } : null;
   });

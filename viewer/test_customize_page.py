@@ -354,6 +354,91 @@ class Panel(unittest.TestCase):
                 else:
                     self.assertEqual(pg.locator('#cz').bounding_box()['width'], 340)
 
+    def test_measure_stacks_on_top(self):
+        """Measure shares the side panel: on top of Customize, a bar between them; alone it keeps the panel's
+        place and width, so nothing jumps when Customize opens (viewer README § Measure)."""
+        for size in ('wide', 'medium', 'narrow'):
+            with self.at(size):
+                pg = self.page
+                vw, vh = WIDTHS[size]['width'], WIDTHS[size]['height']
+                before = pg.locator('#cz').bounding_box()
+                pg.click('#t-measure')
+                pg.wait_for_selector('#measure', state='visible')
+                box, m, head = (pg.locator(s).bounding_box() for s in ('#cz', '#measure', '#cz-head'))
+                self.assertEqual((box['x'], box['width']), (before['x'], before['width']), 'Customize stays where it was')
+                self.assertAlmostEqual(m['x'], box['x'], delta=2)
+                self.assertLessEqual(m['y'] + m['height'], head['y'] + 1, 'Measure sits over Customize')
+                self.assertTrue(self.ev('() => document.getElementById("cz").contains(document.getElementById("measure"))'))
+                # The bar between them takes no room of its own; dragging it sets Measure's share, kept in the browser.
+                self.assertEqual(pg.locator('#m-split').bounding_box()['height'], 0)
+                pg.mouse.move(m['x'] + m['width'] / 2, m['y'] + m['height'])
+                pg.mouse.down()
+                pg.mouse.move(m['x'] + m['width'] / 2, m['y'] + m['height'] + 80, steps=4)
+                pg.mouse.up()
+                self.assertTrue(self.ev('() => !!localStorage.getItem("measure-height")'), 'the bar was dragged')
+                # Its few rows fit already: dragging lower leaves no empty space under them.
+                self.assertAlmostEqual(pg.locator('#measure').bounding_box()['height'], m['height'], delta=1)
+                pg.dblclick('#m-split', position={'x': 20, 'y': 0}, force=True)
+                self.assertIsNone(self.ev('() => localStorage.getItem("measure-height")'))
+                # Customize closes: Measure stays, at the same place and width; on a wide window the model gets its room back.
+                m = pg.locator('#measure').bounding_box()
+                pg.click('#t-custom')
+                pg.wait_for_selector('#cz-head', state='hidden')
+                self.assertTrue(pg.is_visible('#measure'))
+                alone = pg.locator('#measure').bounding_box()
+                stage = pg.locator('#stage').bounding_box()
+                if self.narrow:
+                    cz = pg.locator('#cz').bounding_box()
+                    self.assertAlmostEqual(cz['y'] + cz['height'], vh, delta=1)
+                    self.assertAlmostEqual(stage['y'] + stage['height'], cz['y'], delta=1, msg='the model is not under the sheet')
+                else:
+                    self.assertEqual((alone['x'], alone['y'], alone['width']), (m['x'], m['y'], m['width']), 'Measure did not move')
+                    self.assertEqual(stage['width'], vw, 'the model has the whole width')
+                    self.assertLess(alone['height'], vh / 2, 'as tall as its rows')
+                # Both closed: the panel goes.
+                pg.click('#t-measure')
+                pg.wait_for_selector('#cz', state='hidden')
+
+    def test_measure_never_pushes_customize_off(self):
+        """Dragging Measure's bar as far as it goes keeps Customize's head and a few rows on the screen; a shorter
+        sheet takes its height from Measure first, then from Customize (viewer README § Measure)."""
+        for size in ('wide', 'narrow'):
+            with self.at(size):
+                pg = self.page
+                vh = WIDTHS[size]['height']
+                pg.click('#t-measure')
+                pg.wait_for_selector('#measure', state='visible')
+                self.ev("() => { viewer.measure.note = 'A long line. '.repeat(120); viewer.measure.show(); }")   # rows to spare
+                m = pg.locator('#measure').bounding_box()
+                pg.mouse.move(m['x'] + m['width'] / 2, m['y'] + m['height'])
+                pg.mouse.down()
+                pg.mouse.move(m['x'] + m['width'] / 2, vh + 200, steps=6)
+                pg.mouse.up()
+                head, body = pg.locator('#cz-head').bounding_box(), pg.locator('#cz-body').bounding_box()
+                self.assertLessEqual(body['y'] + body['height'], vh + 1, 'Customize ends on the screen')
+                self.assertGreaterEqual(body['height'], 90, 'Customize keeps a few rows')
+                self.assertGreater(pg.locator('#measure').bounding_box()['height'], m['height'] + 40, 'Measure grew')
+                if not self.narrow:
+                    continue
+                # The sheet's own grip: 100 px less comes out of Measure; Customize keeps its height.
+                m, body = pg.locator('#measure').bounding_box(), pg.locator('#cz-body').bounding_box()
+                g = pg.locator('#cz-grip').bounding_box()
+                pg.mouse.move(g['x'] + g['width'] / 2, g['y'] + g['height'] / 2)
+                pg.mouse.down()
+                pg.mouse.move(g['x'] + g['width'] / 2, g['y'] + g['height'] / 2 + 100, steps=4)
+                pg.mouse.up()
+                self.assertAlmostEqual(pg.locator('#measure').bounding_box()['height'], m['height'] - 100, delta=3)
+                self.assertAlmostEqual(pg.locator('#cz-body').bounding_box()['height'], body['height'], delta=2)
+                # Down to the bottom: Measure keeps its head and a row, Customize its head and a few rows.
+                g = pg.locator('#cz-grip').bounding_box()
+                pg.mouse.move(g['x'] + g['width'] / 2, g['y'] + g['height'] / 2)
+                pg.mouse.down()
+                pg.mouse.move(g['x'] + g['width'] / 2, vh, steps=6)
+                pg.mouse.up()
+                self.assertGreaterEqual(pg.locator('#measure').bounding_box()['height'], 60)
+                self.assertGreaterEqual(pg.locator('#cz-body').bounding_box()['height'], 90)
+                self.assertTrue(pg.is_visible('#cz-head .exit button'))
+
     def test_groups_more_and_controls(self):
         for size in WIDTHS:
             with self.at(size):

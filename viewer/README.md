@@ -125,23 +125,42 @@ page asks for them first, and the buttons always work.
 
 ## Measure: sizes and distances
 
-Works like Fusion's Measure and uses its names, such as Precision and Clear Selection. The **Measure** tool (or D) opens its panel at the
-top right; click the tool again, D, or × to close it. Closing drops the picks.
+Works like Fusion's Measure and uses its names, such as Selection and Precision. The **Measure** tool (or D) opens its panel;
+click the tool again, D, or × to close it. Closing drops the picks.
+
+- **Where.** In the Customize panel's place, on top of Customize when both are open: at the side
+  on a wide window, in the sheet at the bottom on a narrow one. With Customize closed it keeps the
+  same place and width, so nothing jumps when Customize opens.
+- **Height.** Measure is as tall as its rows, so it grows with each pick. Drag the line under it to
+  set the most it takes; a pick that needs more room drops that limit, and so does a double-click on
+  the line. Measure takes at most 45% of the panel until you drag it. On a narrow window, dragging
+  the sheet's top shrinks Measure first, then Customize, so Customize is never pushed off the
+  screen.
 
 - **Pick:** click a face of a shown part. Near one of its corners (8 px) the click picks the
   corner; near one of its border edges (6 px), the edge. What a click would pick lights up under
   the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't zoom to the part here; it counts as two picks.
-- **One pick** shows its sizes: a corner its X, Y and Z; an edge its length, and for an arc or
-  circle its radius, diameter and center; a face its area and loop length (the length of its
-  border), and for a round wall or ball its radius and diameter. The tag 1 marks it on the model.
-- **Two picks** show the shortest distance between them and the line it runs along; the
-  angle between two flat faces or straight edges; the distance between two parallel planes; between
-  two round things the center distance with the least and the most; between two corners the X, Y
-  and Z deltas. A third click replaces the second pick.
+- **Rows.** Each pick takes one row: `1) Edge · deck ........ Length 6 mm`, the part's name cut
+  short when it doesn't fit. A second size that goes with the first, like an arc's radius, gets a
+  row under it. Two picks add `Result: ........ Distance 1 mm`.
+- **One pick** shows an edge's length, and an arc's or a round wall's radius. The tag 1 marks it
+  on the model. With Advanced open: a corner's X, Y and Z, an arc's diameter and center, a face's
+  area and loop length (the length of its border).
+- **Two picks** show the shortest distance between them, drawn as a line on the model, and the
+  angle between two flat faces or straight edges. With Advanced open: the distance between two
+  parallel planes, the center distance of two round things with the least and the most, and the X,
+  Y and Z deltas between two corners. Keep clicking to measure something else, with no need to clear: the third click
+  replaces the first pick, the fourth the second, and so on.
+- **The distance line** is white with a black outline and ends in an arrow at each pick, so it
+  shows on a dark part, a light part and the white page. Fusion's plain white line gets lost on a
+  light part. When the picks are close, the arrows point in from outside and the label moves off
+  the line.
 - **≈** before a value means it's close, not exact: the part is made of flat triangles there (a
   ball's area, the distance to a round wall made of flat strips).
-- **Precision** sets the decimals, 0 to 8; the browser remembers it. Click a value to copy it.
-  **Clear Selection** or Esc drops the picks; Esc again closes the tool.
+- **Advanced** shows the full list under a "Selection 1" heading for each pick, with the sizes
+  above and **Precision**, the decimals from 0 to 8. Length, radius, distance and angle always
+  show. The browser remembers Advanced and Precision. Click a value to copy it.
+- **↺** next to × (or Esc) drops the picks, like Customize's ↺; Esc again closes the tool.
 - A part that changes on disk, moves, or is hidden or made see-through drops the picks: "The part
   changed. Pick again." A scaled part can't be measured.
 - While you comment, the picks stay and go into the picture and the note (its `measure` entry: each
@@ -164,7 +183,8 @@ parts until the values are back to the built ones.
 - **Where.** A panel 340 px wide on the right when the window is 700 px wide or more; narrower, a
   sheet over the bottom of the view. The Customize tool opens and closes it; closed, the model gets
   the whole window, and the tool shows the state: a dot when values are changed, a spinner while it
-  builds, a red dot on an error. Open or closed is kept for the next visit. Drag the panel's left
+  builds, a red dot on an error. Open or closed is kept for the next visit. The Measure panel, when
+open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the panel's left
   edge, or the handle on top of the sheet, to give the model more room; a double-click on it brings
   back the usual size.
 - **The head.** The title with **Discard** and **Save** on its right, as in the comments bar, and
@@ -382,7 +402,9 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     for empty space); it lists nothing for the parts its shaft crosses. A line or a pen stroke has
     `touching`, every part under it. A box or an ellipse has `inside`, the parts seen wholly inside
     it (its stroke may lie over their edge), and `touching`, the parts its outline crosses or that
-    reach out of it. Lists start with the part the mark covers most. Only parts shown count, as
+    reach out of it. So does a pen stroke drawn round something and back to near its start (a gap
+    up to 20 screen px, or a fifth of its size): it is a loop, closed from its last point to its
+    first. A pen stroke that only goes back and forth, or crosses itself like an 8, stays a stroke. Lists start with the part the mark covers most. Only parts shown count, as
     seen in the picture: a part hidden behind another isn't listed. The parts are read off the
     whole view, so with a crop a mark's parts can include some outside the crop. (An arrow or
     line's own `from` and `to` are its ends in pixels);
@@ -393,10 +415,10 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     list of marks, counting from 0, its type, and for a text its words. An arrow names only the
     marks at its two ends. An end is at the nearest mark whose ink is within 4 screen px of it;
     a thick stroke, or a view zoomed out while drawing, gets more. A text gets 0.6 of its
-    letter height. An end with no mark that near, inside a box or an ellipse, is at that box or
-    ellipse. A box or an ellipse lists in `inside` the marks wholly inside it, and in `touching`
-    only the texts, boxes and ellipses its outline crosses: a line or a pen stroke that crosses it
-    names it instead. A text names nothing; the marks round it or pointing at it name it. A mark
+    letter height. An end with no mark that near, inside a box, an ellipse or a pen loop, is at
+    that one. A box, an ellipse or a pen loop lists in `inside` the marks wholly inside it, and in
+    `touching` only the texts, boxes, ellipses and loops its outline crosses: a line or a pen
+    stroke that crosses it names it instead. A text names nothing; the marks round it or pointing at it name it. A mark
     that meets no other mark has no `marks`. A mark the crop leaves out isn't named, but two kept
     marks that meet only outside the crop still name each other;
   - the crop, when there is one.
@@ -414,7 +436,7 @@ where the summary is the note's text or what it says happened, cut at 200 charac
 running while a viewer server for the project is running. When the last one stops, it prints
 `stopped: no viewer server runs for this project` and exits. Run it where each printed line reaches the agent at once (Claude Code's Monitor
 tool). Each server leaves `notes/.server-<pid>` with its port while it runs, and the watch asks it
-`/alive` every 5 s; the server stops by itself when no page is open; the watch's checks don't keep it running. When no
+`/alive` every 5 s; the server stops by itself an hour after the last page closes; the watch's checks don't keep it running. When no
 server is running yet, the watch waits for one for 10 minutes (`--wait MINUTES`), then exits with 1.
 
 Where nothing can stream lines to the agent, wait for one batch of notes instead:
@@ -439,7 +461,25 @@ python3 viewer/serve.py PROJECT_DIR --unread
 It starts no server and doesn't wait. It prints the `--watch` line of each note you haven't read,
 marks them as read and exits; `no new note` when there are none. Older automatic Customizer notes for
 one design fold into one line, since only the newest values still count. The agent runs it at the
-start of each of its turns while the viewer is open.
+start of each of its turns while the viewer is open. It ends with `stopped: …` when no viewer
+runs for the project.
+
+Given a folder that isn't a project, or none (the current folder), `--unread` looks for the
+projects in it where a viewer has run, up to 4 folders down. With one, it takes that project's
+notes under a `project PATH:` line. With several it takes none, since another agent may be working
+on one of them: it lists each project, how many notes it has unread and the command that takes them.
+
+So the agent doesn't forget to run it in a long chat, the agent writes it into the instruction
+file it reads each turn (`AGENTS.md` for Codex and most others, `GEMINI.md` for Gemini CLI):
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --remember-in PROJECT_DIR/AGENTS.md
+```
+
+It adds a short block with the `--unread` command between two `cad-apprentice viewer notes`
+comment lines, or replaces the block if the file has one; the rest of the file stays as it was,
+line endings too. The block holds the project's full path, so a copy of the file on another
+computer points at a folder that isn't there; run `--remember-in` again there.
 
 Any agent also sees notes in two other places:
 
@@ -447,8 +487,10 @@ Any agent also sees notes in two other places:
   notes no agent has read and the `--unread` command that takes them. They list the notes but don't mark
   them read; the agent still runs the command.
 - A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
-  hasn't seen". Clicking it shows the `--unread` command with this project's full paths and a
-  Copy button, for the person to paste into the agent's chat. When an agent takes them, the badge
+  hasn't seen". Clicking it shows a sentence with a Copy button, for the person to send the agent:
+  "Use the cad-apprentice skill: read my notes in the 3D viewer for the project in PATH, and keep
+  listening for new ones." The skill tells each agent its own way to keep listening (`--watch`, or
+  `--unread` each turn). When an agent takes them, the badge
   says "Your agent has them" and goes. The page reads the count from `/notes-status`.
 
 `--watch`, `--next-note` and `--unread` share one list of read notes (`notes/.had`), so a note
@@ -511,37 +553,12 @@ last 300 moves the library asked for.
 3Dconnexion's credit line is in the kit's README, under
 [License and notices](../README.md#license-and-notices).
 
-## Pictures without a person: pictures.py
-
-`pictures.py` draws a project the way the viewer does, in a headless Chromium, and saves PNGs.
-OpenSCAD rounds and the project document call it, and the cad-apprentice-pictures skill uses it
-for gallery shots. The page's panels, cube, buttons and grid
-are hidden; the background is white.
-
-```bash
-uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --views iso,front
-uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --eye 170,-215,115 --at 0,0,72 --name tower
-uv run --no-project -q --with playwright==1.61.0 python viewer/pictures.py PROJECT_DIR OUTDIR --shots shots.json
-```
-
-- **Views of the whole model** (`iso`, `front`, `top`, `side` and the rest) are orthographic and
-  fit the shown parts, cropped tight. The flat ones get a scale bar under the model.
-- **A close-up** looks from an eye point at a target point, in mm, in perspective.
-- **A shots file** lists many shots for one browser: each picks its parts (`show`, `hide`), its
-  size, its edges and its crop. The format is at the top of `pictures.py`.
-- It reads the project as `serve.py` does and writes only the PNGs. It doesn't touch `notes/` (with
-  `.told.json`) or the Customizer's files.
-- The first time, Chromium needs installing:
-  `uv run --no-project -q --with playwright==1.61.0 playwright install chromium`. Without it, or
-  without uv, the tool says so, and an OpenSCAD round goes on without pictures.
-
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
-| `pictures.py` | Pictures of a project in a headless browser (above). `test_pictures.py` tests it, run like `test_viewer` |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |

@@ -67,6 +67,8 @@
   /* bottom left: the tool bar over the scale, at every screen size (D32) */
   #corner { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   #corner .card { position: static; }
+  #corner { pointer-events: none; } /* its empty corners leave the model clickable */
+  #corner > * { pointer-events: auto; }
   #scale { padding: 5px 10px 6px; }
   #bar-len { font-weight: 600; }
   #bar-len span { color: var(--soft); font-weight: 400; }
@@ -97,7 +99,7 @@
   #unseen.done { background: #ebfbee; border-color: #2f9e44; }
   #unseen-pop { padding: 0 14px 10px; }
   #unseen-pop p { margin: 0 0 6px; }
-  #unseen-pop code { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; word-break: break-all; user-select: all; }
+  #unseen-cmd { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
   #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
@@ -166,10 +168,10 @@
   body:not(.cz-wide) #cz.sized { height: var(--cz-h); max-height: none; }
   body.dragging-cz, body.dragging-cz * { user-select: none; }
   /* the head: the title with Discard and Save, as in the comments bar (D35); the status line under it */
-  #cz-head { padding: 8px 12px 6px; flex: none; border-bottom: 1px solid var(--line); }
-  .cz-titlerow { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+  #cz-head { padding: 5px 8px 4px 12px; flex: none; border-bottom: 1px solid var(--line); }
+  .cz-titlerow { display: flex; align-items: center; gap: 8px; min-height: 26px; }
   .cz-titlerow .exit { margin: 0 0 0 auto; padding: 0; }
-  .cz-titlerow button { min-height: 32px; }
+  .cz-titlerow button { min-height: 24px; padding-top: 2px; padding-bottom: 2px; }
   .cz-titlerow button:disabled { opacity: .45; cursor: default; }
   .cz-name { font-size: 14px; font-weight: 600; margin: 0; outline: none; }
   .cz-line { display: flex; align-items: center; gap: 8px; min-height: 22px; margin-top: 2px; }
@@ -290,19 +292,56 @@
     #cubebox label, #mouse { font-size: 11px; }
     #banner { max-width: calc(100% - 24px); }
   }
-  /* The measure tool (README § Measure): its marks over the model, under the cards; its panel top right. */
+  /* The measure tool (README § Measure): its marks over the model, under the cards. */
   #measure-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  #measure { top: 12px; right: 12px; width: 250px; max-height: calc(100% - 230px); overflow: auto; padding: 6px 8px; font-size: 12px; }
-  #measure .m-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; }
+  /* Its panel is the side panel's top part, over Customize, with a bar between them (README § Measure). */
+  /* When the panel gets shorter (dragging the sheet down, a small window), Measure gives way first, down to its head
+     and a row; Customize's list only fills what's left, and keeps its head and about two rows, so it never goes off
+     the screen. */
+  #measure { flex: 0 1 auto; min-height: 64px; max-height: var(--m-h, 45%); overflow: auto; padding: 0 12px 4px; font-size: 13px; }
+  #cz:not(.cz-off) #cz-body { flex: 1 1 0; min-height: 96px; }
+  body:not(.cz-wide) #cz:not(.cz-off):not(.sized) { height: min(58%, calc(100% - 300px)); }   /* the list fills it */
+  #measure[hidden] { display: none; }
+  /* Measure alone (Customize closed): only the Measure part shows, as tall as its rows. On a wide window it floats
+     where the side panel sits, at the side panel's width, so nothing moves when Customize opens; the model keeps its room. */
+  #cz.cz-off > :is(#m-split, #cz-head, .cz-progress, #cz-body) { display: none; }
+  #cz.cz-off #measure { height: auto; max-height: none; flex: 0 1 auto; }
+  body.cz-wide #cz.cz-off { bottom: auto; max-height: calc(100% - var(--bar, 0px) - var(--cube, 220px) - 24px); border-bottom: 1px solid var(--line); border-radius: 0 0 0 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  body:not(.cz-wide) #cz.cz-off.sized { height: auto; max-height: min(58%, calc(100% - 300px)); }
+  /* The bar between Measure and Customize: no room of its own; it shows on the line between them when the mouse is near. */
+  #m-split { flex: none; position: relative; z-index: 2; height: 0; outline: none; }
+  #measure[hidden] + #m-split { display: none; }
+  #m-split::before { content: ''; position: absolute; left: 0; right: 0; top: -5px; height: 10px; cursor: ns-resize; touch-action: none; }
+  #m-split:hover::before, #m-split.dragging::before, #m-split:focus-visible::before { background: linear-gradient(transparent 4px, var(--accent) 4px, var(--accent) 6px, transparent 6px); }
+  /* the panel heads: tinted, so the two parts read apart when stacked */
+  #cz-head, #measure .m-head { background: #f1f3f5; }
+  #measure .m-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; margin: 0 -12px 2px; padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--line); }
+  #measure .m-name { font-size: 14px; font-weight: 600; margin-right: auto; }
+  #measure .m-reset { border: 0; background: none; color: var(--accent); border-radius: 4px; width: 26px; height: 22px; padding: 0; font-size: 15px; }
+  #measure .m-reset:hover { background: #e7f5ff; }
   #m-close { border: 0; background: none; font-size: 16px; line-height: 1; padding: 0 4px; color: var(--ink); }
   #m-note { color: #495057; margin: 4px 0; }
   #measure section { border-top: 1px solid var(--line); padding: 4px 0; }
+  #measure #m-sel1 { border-top: 0; }                          /* the head's line is enough */
   #measure .m-title { font-weight: 600; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #measure .m-part { font-weight: 400; color: #495057; }
   #measure .m-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   #measure .m-row:hover { background: #f1f3f5; }
   #measure .m-val { border: 0; background: none; padding: 1px 2px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; cursor: copy; }
-  #measure .m-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+  #measure:not(.m-all) .m-extra { display: none; }
+  /* Without Advanced each pick and the result is one line: its name (the part name clips) and its main size on the right */
+  #measure:not(.m-all) section { display: flex; align-items: center; flex-wrap: wrap; column-gap: 10px; }
+  #measure:not(.m-all) .m-title { flex: 1 1 0; min-width: 5em; margin-bottom: 0; }
+  #measure:not(.m-all) .m-row { flex: 1 0 100%; }
+  #measure:not(.m-all) .m-row.m-first { flex: none; gap: 4px; }
+  /* Advanced folds like Customize's groups: › turns to point down when open */
+  #measure #m-adv { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 8px 0 4px; font-weight: 600; text-align: left; }
+  #measure #m-adv[hidden] { display: none; }
+  #measure #m-adv::before { content: '›'; display: inline-block; width: 10px; color: var(--soft); transition: transform .15s; }
+  #measure #m-adv[aria-expanded="true"]::before { transform: rotate(90deg); }
+  #m-prec[hidden] { display: none; }
+  body:not(.cz-wide) #cz.cz-off > #cz-grip { visibility: hidden; }   /* Measure alone is as tall as its rows: nothing to drag */
+  #m-prec { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding: 4px 0; }
 </style>
 </head>
 <body>
@@ -323,14 +362,16 @@
     <span id="mouse" hidden><button id="mouse-dot" class="dot"></button>3D mouse
       <div id="mouse-pop" class="card" hidden></div></span>
   </div>
-  <div id="measure" class="card" hidden>
-    <div class="m-head">Measure <button id="m-close" type="button" data-tip="Close" data-key="measure">×</button></div>
+  <div id="measure" hidden>
+    <div class="m-head"><span class="m-name">Measure</span>
+      <button id="m-clear" class="m-reset" type="button" aria-label="Reset: drop the picks" title="Reset: drop the picks (Esc)" hidden>↺</button>
+      <button id="m-close" type="button" data-tip="Close" data-key="measure">×</button></div>
     <div id="m-note"></div>
     <section id="m-sel1"></section>
     <section id="m-sel2"></section>
     <section id="m-results"></section>
-    <div class="m-foot"><label>Precision <select id="m-precision"></select></label>
-      <button id="m-clear" type="button">Clear Selection</button></div>
+    <button id="m-adv" type="button" aria-expanded="false" hidden><span>Advanced</span></button>
+    <label id="m-prec" class="m-extra">Precision <select id="m-precision"></select></label>
   </div>
   <div id="corner">
     <div id="tools" class="card" role="toolbar" aria-label="Tools" aria-orientation="vertical">
@@ -348,8 +389,8 @@
   <div id="unseen" class="card" role="status" hidden>
     <button id="unseen-btn" type="button" aria-expanded="false" aria-controls="unseen-pop"></button>
     <div id="unseen-pop" hidden>
-      <p>If your agent isn't watching the viewer, paste this in its chat:</p>
-      <code id="unseen-cmd"></code>
+      <p>To have your agent read them, send it this:</p>
+      <div id="unseen-cmd"></div>
       <button id="unseen-copy" type="button">Copy</button>
     </div>
   </div>

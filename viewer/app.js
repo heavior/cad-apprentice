@@ -37,6 +37,10 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 // under the marks must stay as they are.
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
+measure.onToggle = (on) => custom.setDocked(on);
+measure.onGrow = () => custom.fitMeasure();
+// Measure alone floats over the model on a wide window: it ends above the view cube.
+new ResizeObserver(() => document.documentElement.style.setProperty('--cube', `${$('cubebox').offsetHeight}px`)).observe($('cubebox'));
 window.viewer = { view, parts, cube, notes, nav, custom, measure };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
@@ -422,8 +426,8 @@ poll();
 
 // ----- notes no agent has taken yet -----
 // Claude Code hears each note as it's saved; other agents (Codex, Gemini, Cursor…) take them only
-// when they next look. A note left untaken for a while gets a badge, and the badge gives the
-// command to paste into any agent's chat. Once the notes are taken it says so and goes.
+// when they next look. A note left untaken for a while gets a badge with a sentence to send the
+// agent: it names the kit's skill, in words, not a command. Once the notes are taken it says so and goes.
 const SEEN_AFTER = 8;               // s a note may wait before the badge shows
 let unseenShown = false;
 $('unseen-btn').onclick = () => {
@@ -454,7 +458,7 @@ function showUnseen(s) {
     box.classList.remove('done');
     $('unseen-btn').textContent = s.unseen === 1 ? "1 note your agent hasn't seen" : `${s.unseen} notes your agent hasn't seen`;
     $('unseen-btn').disabled = false;
-    $('unseen-cmd').textContent = s.command;
+    $('unseen-cmd').textContent = s.prompt;
     box.hidden = false;
     unseenShown = true;
   } else if (s.unseen === 0 && unseenShown) {

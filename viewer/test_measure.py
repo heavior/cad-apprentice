@@ -333,7 +333,7 @@ class OnePickTest(Tool):
     def test_9_a_face(self):
         self.on()
         self.pick([20, -15, 6], PLATE)
-        self.assertTrue(self.panel(0)['title'].startswith('Selection 1 · Face · '))
+        self.assertTrue(self.panel(0)['title'].startswith('1) Face · '))
         self.assertNear(self.value(0, 'area'), 4000, 1e-6)
         self.assertNear(self.value(0, 'loop'), 260, 1e-6)
         self.assertEqual(self.page.inner_text('#m-note'), 'Click another to see the distance.')
@@ -341,11 +341,11 @@ class OnePickTest(Tool):
     def test_10_a_corner_and_an_edge(self):
         self.on()
         self.pick([40, -25, 6], PLATE, toward=[0, 0, 6])
-        self.assertTrue(self.panel(0)['title'].startswith('Selection 1 · Vertex · '))
+        self.assertTrue(self.panel(0)['title'].startswith('1) Vertex · '))
         self.assertEqual(list(self.panel(0)['rows']), ['x', 'y', 'z'])
         self.assertNear([self.value(0, k) for k in 'xyz'], [40, -25, 6], 1e-6)
         self.pick([0, -25, 6], PLATE, toward=[0, 0, 6])
-        self.assertTrue(self.panel(1)['title'].startswith('Selection 2 · Edge · '))
+        self.assertTrue(self.panel(1)['title'].startswith('2) Edge · '))
         self.assertNear(self.value(1, 'length'), 80, 1e-6)
 
     def test_11_round_things(self):
@@ -364,6 +364,10 @@ class OnePickTest(Tool):
         self.assertNear(self.value(0, 'radius'), 8, 1e-6)
         self.assertNear(self.value(0, 'diameter'), 16, 1e-6)
         self.assertNear(self.value(0, 'centre'), [-20, 0, 50], 1e-6)
+        # Length shares the title's line; the radius takes the row below it.
+        top = lambda q: self.ev('(q) => Math.round(document.querySelector(q).getBoundingClientRect().top)', q)
+        self.assertLess(abs(top('#m-sel1 .m-row[data-key="length"]') - top('#m-sel1 .m-title')), 6)
+        self.assertGreater(top('#m-sel1 .m-row[data-key="radius"]'), top('#m-sel1 .m-title') + 10)
         self.no_approx(0)
         clear()
         self.pick([-20, 0, 50], POST)
@@ -375,7 +379,7 @@ class OnePickTest(Tool):
 
 
 class TwoPicksTest(Tool):
-    """The distance and the angle between two picks; the replace rule, Clear, Esc, Precision."""
+    """The distance and the angle between two picks; the replace rule, Reset, Esc, Precision."""
 
     def setUp(self):
         super().setUp()
@@ -412,7 +416,11 @@ class TwoPicksTest(Tool):
         self.pick([20, -15, 6], PLATE)
         self.pick([10, 0, 46], 'Arm / Bar')
         self.pick([30, 0, 30], 'Arm / Hook')
-        self.assertEqual([p['part'] for p in self.picks()], [PLATE, 'Arm / Hook'], 'a third click replaces Selection 2')
+        self.assertEqual([p['part'] for p in self.picks()], ['Arm / Hook', 'Arm / Bar'], 'a third click replaces Selection 1')
+        self.pick([20, -15, 6], PLATE)
+        self.assertEqual([p['part'] for p in self.picks()], ['Arm / Hook', PLATE], 'a fourth click replaces Selection 2')
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.assertEqual([p['part'] for p in self.picks()], ['Arm / Bar', PLATE], 'a fifth click replaces Selection 1 again')
         pg.click('#m-clear')
         self.assertEqual(self.picks(), [])
         self.assertIsNone(self.panel(0))
@@ -435,21 +443,78 @@ class TwoPicksTest(Tool):
 
     def test_18_precision_and_copy(self):
         pg = self.page
-        pg.select_option('#m-precision', '1')
         self.pick([20, -15, 6], PLATE)
+        pg.click('#m-adv')                         # Precision sits under Advanced
+        pg.select_option('#m-precision', '1')
         self.assertEqual(self.panel(0)['rows']['area']['text'], '4000.0 mm²')
         pg.close()
         self.open()
         self.on()
         pg = self.page
-        self.assertEqual(pg.input_value('#m-precision'), '1')
         self.pick([20, -15, 6], PLATE)
+        self.assertTrue(pg.is_visible('#m-prec'), 'Advanced stays open across a reload')
+        self.assertEqual(pg.input_value('#m-precision'), '1')
         self.assertEqual(self.panel(0)['rows']['area']['text'], '4000.0 mm²')
         pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
         self.addCleanup(pg.context.clear_permissions)
         pg.click('#m-sel1 .m-row[data-key=area] .m-val')
         self.assertEqual(self.ev('() => navigator.clipboard.readText()'), '4000.0')
         pg.select_option('#m-precision', '3')     # the next test's page starts at 3 again
+        pg.click('#m-adv')                         # and with Advanced closed
+
+    def test_26_advanced_and_reset(self):
+        """Length, radius, distance and angle always show; the rest and Precision wait under Advanced.
+        ↺ drops the picks, and shows only while there are some."""
+        pg = self.page
+        self.assertFalse(pg.is_visible('#m-clear'))
+        self.assertFalse(pg.is_visible('#m-adv'))
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        shown = lambda: self.ev("() => [...document.querySelectorAll('#measure .m-row')].filter((r) => r.offsetParent).map((r) => r.dataset.key)")
+        main = shown()
+        self.assertIn('distance', main)
+        self.assertNotIn('area', main, 'a face\'s area waits under Advanced')
+        self.assertFalse(pg.is_visible('#m-prec'))
+        self.assertEqual(pg.get_attribute('#m-adv', 'aria-expanded'), 'false')
+        # One line for each pick and the result: the short title on the left, the main size on the right.
+        lines = '''() => [...document.querySelectorAll('#measure section:not([hidden])')].map((s) => {
+          const t = s.querySelector('.m-title'), r = s.querySelector('.m-first');
+          return [t.textContent.split(' ')[0], !r || Math.abs(r.getBoundingClientRect().top - t.getBoundingClientRect().top) < 6]; })'''
+        self.assertEqual(self.ev(lines), [['1)', True], ['2)', True], ['Result', True]])
+        self.assertRegex(pg.get_attribute('#m-adv', 'title'), r'^Show \d+ more sizes? and Precision$')
+        pg.click('#m-adv')
+        self.assertEqual(pg.get_attribute('#m-adv', 'aria-expanded'), 'true')
+        self.assertIn('area', shown())
+        self.assertTrue(set(main) < set(shown()))
+        self.assertTrue(pg.is_visible('#m-prec'))
+        self.assertEqual([t[0] for t in self.ev(lines)], ['Selection', 'Selection', 'Results'], 'Advanced: Fusion\'s titles')
+        pg.click('#m-adv')
+        self.assertEqual(shown(), main)
+        self.assertEqual(self.ev("() => localStorage.getItem('measure-all')"), '0')
+        pg.click('#m-clear')
+        self.assertEqual(self.picks(), [])
+        self.assertFalse(pg.is_visible('#m-clear'))
+        self.assertTrue(self.ev('() => viewer.measure.on'), '↺ keeps the tool on')
+
+    def test_28_every_pick_asks_for_room(self):
+        """Measure is as tall as its rows, up to the height the bar was dragged to; each pick asks the
+        panel to drop that limit if its rows no longer fit. The third and later picks ask too, though
+        the count stays at 2."""
+        self.ev("() => { window.grew = 0; const was = viewer.measure.onGrow; viewer.measure.onGrow = () => { grew++; was?.(); }; }")
+        self.pick([20, -15, 6], PLATE)
+        self.pick([10, 0, 46], 'Arm / Bar')
+        self.pick([10, -5, 42], 'Arm / Bar')                         # the third click replaces the first
+        self.assertEqual(self.ev('() => grew'), 3)
+
+    def test_27_the_corner_lets_clicks_through(self):
+        """The empty part of the tool column, over the model, is the model's: clicks there reach it."""
+        hole = self.ev('''() => { const c = document.getElementById('corner'), r = c.getBoundingClientRect();
+          const kids = [...c.children].filter((k) => k.offsetParent).map((k) => k.getBoundingClientRect());
+          for (let y = r.top + 2; y < r.bottom; y += 4) for (let x = r.left + 2; x < r.right; x += 4)
+            if (!kids.some((k) => x >= k.left - 1 && x <= k.right + 1 && y >= k.top - 1 && y <= k.bottom + 1)) return [x, y];
+          return null; }''')
+        self.assertIsNotNone(hole, 'the column has an empty part to test')
+        self.assertEqual(self.ev('([x, y]) => document.elementFromPoint(x, y).tagName', hole), 'CANVAS')
 
 
 class PartTest(Tool):
@@ -493,7 +558,7 @@ class DrawingTest(Tool):
         self.assertGreater(self.ev(LAYER, mid), 0, 'the distance line is drawn')
         self.page.click('#m-clear')
         self.frames()
-        self.assertTrue(self.ev(LAYER_EMPTY), 'Clear Selection takes every mark away')
+        self.assertTrue(self.ev(LAYER_EMPTY), 'Reset takes every mark away')
 
     def test_20_a_picked_face_is_blue(self):
         blue = lambda c: c[2] - (c[0] + c[1]) / 2
@@ -599,7 +664,7 @@ class ChangesTest(Tool):
         self.assertIsNone(self.panel(1))
         self.assertEqual(self.page.inner_text('#m-note'), 'The part changed. Pick again.')
         self.until('() => T.leaf(%s).obj' % json.dumps(PLATE))
-        self.page.click('#m-clear')
+        self.assertFalse(self.page.is_visible('#m-clear'), 'nothing to reset: ↺ shows only with a pick')
         self.pick([20, -15, 6], PLATE)
         self.row(PLATE).locator('.eye').click()
         self.page.mouse.move(640, 790)

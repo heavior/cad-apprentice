@@ -6,6 +6,7 @@ import io
 import json
 import shutil
 import os
+import shlex
 import signal
 import subprocess
 import tarfile
@@ -469,7 +470,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(r[0], "viewer notes your agent hasn't had (1):")
         self.assertRegex(r[1], r'^  note notes/.+\.json \(picture\)')
         self.assertTrue(r[2].startswith('take them with: ') and r[2].endswith('--unread'))
-        self.assertIn('"%s"' % self.project, r[2])
+        self.assertIn(shlex.quote(str(self.project)), r[2])
         self.assertEqual(len(serve.unread(self.project)), 1, 'a round lists, it hands nothing out')
 
     def test_notes_status_counts_what_no_agent_took(self):
@@ -479,6 +480,8 @@ class ServerTest(unittest.TestCase):
         s = json.loads(data)
         self.assertEqual((s['unseen'], s['oldest_s']), (0, None))
         self.assertTrue(s['command'].endswith('--unread'))
+        self.assertIn(str(self.project.resolve()), s['prompt'])
+        self.assertNotIn('--unread', s['prompt'], 'the person sends words, not a command')
         self.post_note({'png': PNG, 'svg': '<svg/>'})
         for w in (1, 2):
             self.values_note(w)
@@ -553,6 +556,134 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r'^note notes/.+\.json \(picture\)')
         self.assertIn('no new note', run().stdout)
+
+    def cli(self, *args, cwd=None):
+        here = Path(serve.__file__).resolve().parent
+        return subprocess.run([sys.executable, str(here / 'serve.py')] + [str(a) for a in args],
+                              capture_output=True, text=True, timeout=30, cwd=cwd)
+
+    def other_project(self, rel):
+        p = Path(self.tmp.name).resolve() / rel
+        (p / 'notes').mkdir(parents=True)
+        (p / 'notes' / '.had').write_text('')
+        return p
+
+    def test_unread_finds_the_projects_in_a_folder(self):
+        serve.start_had(self.project)
+        deep = self.other_project('a/b/c/deep')                      # 4 folders down: found
+        self.other_project('a/b/c/d/too_deep')                        # 5 down: not looked at
+        self.other_project('.hidden/proj')
+        self.other_project('node_modules/proj')
+        self.other_project('proj/inner')                              # inside a project: its own
+        root = Path(self.tmp.name).resolve()
+        self.assertEqual(serve.viewer_projects(root), [self.project, deep])
+        self.assertEqual(serve.viewer_projects(self.project), [self.project])
+
+    def test_unread_in_a_folder_of_several_projects_hands_out_none(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        other = self.other_project('other')
+        root = Path(self.tmp.name).resolve()
+        r = self.cli('--unread', cwd=root)                           # no folder: the current one
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('viewer notes in 2 projects', r.stdout)
+        self.assertIn('  %s: 1 new' % self.project, r.stdout)
+        self.assertIn('  %s: 0 new' % other, r.stdout)
+        self.assertIn(serve.unread_command(self.project), r.stdout)
+        self.assertNotIn('note notes/', r.stdout)
+        self.assertEqual(len(serve.unread(self.project)), 1, 'another agent may own it: nothing handed out')
+
+    def test_unread_in_a_folder_of_one_project_hands_it_out(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        root = Path(self.tmp.name).resolve()
+        out = self.cli(root, '--unread').stdout.splitlines()
+        self.assertEqual(out[0], 'project %s:' % self.project)
+        self.assertRegex(out[1], r'^note notes/.+\.json \(picture\)')
+        self.assertNotIn('note notes/', self.cli(root, '--unread').stdout, 'handed out once')
+
+    @unittest.skipIf(os.name == 'nt' or os.geteuid() == 0, 'needs a folder this user cannot read')
+    def test_unread_passes_a_folder_it_cannot_read(self):
+        serve.start_had(self.project)
+        locked = Path(self.tmp.name).resolve() / 'locked'
+        locked.mkdir()
+        locked.chmod(0)
+        try:
+            self.assertEqual(serve.viewer_projects(Path(self.tmp.name).resolve()), [self.project])
+        finally:
+            locked.chmod(0o755)
+
+    def test_unread_in_one_project_prints_no_header(self):
+        serve.start_had(self.project)
+        r = self.cli(self.project, '--unread')
+        self.assertNotIn('project ', r.stdout)
+        self.assertTrue(r.stdout.startswith('no new note'))
+
+    def test_unread_where_no_viewer_ran_says_stopped(self):
+        empty = Path(self.tmp.name).resolve() / 'empty'
+        empty.mkdir()
+        r = self.cli(empty, '--unread')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], 'no new note')
+        self.assertTrue(r.stdout.splitlines()[1].startswith('stopped: no viewer has run in '))
+        self.assertFalse((empty / 'notes').exists(), 'looking makes no notes folder')
+
+    def test_remember_in_adds_the_block_once_and_keeps_the_file(self):
+        f = self.project / 'AGENTS.md'
+        f.write_text('# My project\n\nUse metric units.\n')
+        for _ in range(2):
+            r = self.cli(self.project, '--remember-in', f)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        text = f.read_text()
+        self.assertTrue(text.startswith('# My project\n\nUse metric units.\n\n' + serve.REMEMBER))
+        self.assertEqual(text.count(serve.REMEMBER), 1)
+        self.assertEqual(text.count(serve.REMEMBER_END), 1)
+        self.assertIn(serve.unread_command(self.project), text)
+        self.assertTrue(text.endswith(serve.REMEMBER_END + '\n'))
+
+    def test_remember_in_replaces_an_old_block_in_place(self):
+        f = self.project / 'GEMINI.md'
+        f.write_text('top\n\n%s\nold words\n%s\n\nbottom\n' % (serve.REMEMBER, serve.REMEMBER_END))
+        serve.remember_in(f, self.project)
+        text = f.read_text()
+        self.assertNotIn('old words', text)
+        self.assertTrue(text.startswith('top\n\n' + serve.REMEMBER))
+        self.assertTrue(text.endswith(serve.REMEMBER_END + '\n\nbottom\n'))
+
+    def test_remember_in_keeps_a_lone_start_marker_and_the_words_after_it(self):
+        f = self.project / 'AGENTS.md'
+        f.write_text('top\n%s\nMY RULES\nkeep me\n' % serve.REMEMBER)
+        serve.remember_in(f, self.project)
+        serve.remember_in(f, self.project)
+        text = f.read_text()
+        self.assertIn('MY RULES\nkeep me\n', text)
+        self.assertEqual(text.count(serve.REMEMBER_END), 1)
+        self.assertEqual(text.count(serve.REMEMBER), 2)
+
+    def test_remember_in_keeps_line_endings_and_permissions(self):
+        f = self.project / 'AGENTS.md'
+        f.write_bytes(b'# Mine\r\n\r\nrules\r\n')
+        f.chmod(0o600)
+        serve.remember_in(f, self.project)
+        data = f.read_bytes()
+        self.assertTrue(data.startswith(b'# Mine\r\n\r\nrules\r\n\r\n' + serve.REMEMBER.encode()))
+        self.assertNotIn(b'\n', data.replace(b'\r\n', b''), 'no lone LF')
+        if os.name != 'nt':
+            self.assertEqual(f.stat().st_mode & 0o777, 0o600)
+
+    def test_remember_in_says_why_for_a_file_not_utf8(self):
+        f = self.project / 'AGENTS.md'
+        f.write_bytes(b'\xff\xfe bad')
+        r = self.cli(self.project, '--remember-in', f)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('not written:', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(f.read_bytes(), b'\xff\xfe bad')
+
+    def test_remember_in_makes_a_missing_file(self):
+        f = self.project / 'sub' / 'AGENTS.md'
+        serve.remember_in(f, self.project)
+        self.assertEqual(f.read_text(), serve.remember_block(self.project) + '\n')
 
     def test_fusion_collect_lists_the_notes(self):
         sys.path.insert(0, str(Path(serve.__file__).resolve().parent.parent / 'fusion' / 'tools'))
@@ -635,6 +766,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(marker.read_text(), '%d\n' % self.port)
         fake.shutdown.assert_called_once()
 
+    def test_the_idle_timer_writes_the_server_file_again_when_notes_went(self):
+        serve.start_had(self.project)
+        marker = serve.mark_server(self.project, self.port)
+        shutil.rmtree(self.project / 'notes')
+        fake = mock.Mock(last_request=time.monotonic(), RequestHandlerClass=None)
+        serve.stop_when_idle(fake, 0.01, marker, self.port)
+        self.assertEqual(marker.read_text(), '%d\n' % self.port)
+
     def test_live_servers_drops_a_port_another_server_took(self):
         # The file's server is gone and its pid came back as another program, while another viewer
         # took its port: /alive answers with that viewer's pid, not the file's.
@@ -680,6 +819,24 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(result, [0])
         self.assertEqual(lines[-1], serve.STOPPED)
         self.assertEqual(serve.next_notes(self.project, 0), [], 'a note was handed out twice')
+
+    def test_watch_outlives_a_moment_without_the_server_file(self):
+        # Deleting notes/ takes the server's file with it until the server writes it again (every 5 s).
+        serve.start_had(self.project)
+        marker = serve.mark_server(self.project, self.port)
+        lines, result, t = self.watching()
+        wait_until(lambda: lines == [] and t.is_alive() and serve.live_servers(self.project))
+        time.sleep(0.15)
+        marker.unlink()
+        time.sleep(0.15)                     # one check with no file: not stopped yet
+        self.assertTrue(t.is_alive(), 'the watch ended at the first check without the file')
+        marker = serve.mark_server(self.project, self.port)
+        time.sleep(0.4)
+        self.assertTrue(t.is_alive())
+        self.assertNotIn(serve.STOPPED, lines)
+        marker.unlink()
+        t.join(5)
+        self.assertEqual(result, [0])
 
     def test_watch_gives_up_when_no_server_starts(self):
         lines, result, t = self.watching(wait=0.005)

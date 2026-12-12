@@ -1960,10 +1960,10 @@ class NotesTest(Base):
 class UnseenTest(Base):
     """The badge for notes no agent has taken yet, which tells the person how any agent takes them."""
 
-    def test_badge_shows_late_gives_the_command_and_goes_once_taken(self):
+    def test_badge_shows_late_gives_the_words_and_goes_once_taken(self):
         self.ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
-        cmd = 'python3 "/kit/viewer/serve.py" "/my project" --unread'
-        now = {'unseen': 2, 'oldest_s': 3, 'command': cmd}
+        cmd = 'Use the cad-apprentice skill: read my notes in the 3D viewer for the project in /my project, and keep listening for new ones.'
+        now = {'unseen': 2, 'oldest_s': 3, 'prompt': cmd, 'command': 'python3 /kit/viewer/serve.py "/my project" --unread'}
         page = self.open(routes=[('**/notes-status', lambda r: r.fulfill(
             status=200, content_type='application/json', body=json.dumps(now)))])
         page.wait_for_timeout(2500)
@@ -1992,8 +1992,8 @@ class UnseenTest(Base):
             body: JSON.stringify({ comment: 'hello', svg: '<svg/>',
             png: 'data:image/png;base64,' + btoa('\\x89PNG\\r\\n\\x1a\\n' + '0'.repeat(20)) }) }); }""")
         self.until('() => !document.querySelector("#unseen").hidden', timeout=20000)
-        self.assertIn('--unread', page.inner_text('#unseen-cmd'))
-        self.assertIn(str(self.project.dir), page.inner_text('#unseen-cmd'))
+        self.assertNotIn('--unread', page.inner_text('#unseen-cmd'))
+        self.assertIn(str(self.project.dir.resolve()), page.inner_text('#unseen-cmd'))
 
 
 if __name__ == '__main__':

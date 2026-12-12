@@ -1110,7 +1110,7 @@ class ServerStartTest(Base):
         with clock.patch(), contextlib.redirect_stdout(out):
             serve.stop_when_idle(srv, 1)
         self.assertEqual((clock.sleeps, srv.shutdown.call_count, out.getvalue()),
-                         ([30, 30], 1, 'no page open for 1 minutes; stopped\n'))
+                         ([5] * 12, 1, 'no page open for 1 minutes; stopped\n'))   # every 5 s: --watch sees the server's file again soon
 
     def test_stop_when_idle_waits_while_pages_ask(self):
         def ask(clock):
@@ -1120,15 +1120,15 @@ class ServerStartTest(Base):
         srv = types.SimpleNamespace(last_request=0.0, shutdown=mock.Mock())
         with clock.patch(), contextlib.redirect_stdout(io.StringIO()):
             serve.stop_when_idle(srv, 1)
-        self.assertEqual((clock.sleeps, srv.shutdown.call_count), ([30, 30, 30], 1))
+        self.assertEqual((clock.sleeps, srv.shutdown.call_count), ([5] * 13, 1))
 
     def test_stop_when_idle_short_time_sleeps_short(self):
         clock = FakeClock()
         srv = types.SimpleNamespace(last_request=0.0, shutdown=mock.Mock())
         out = io.StringIO()
         with clock.patch(), contextlib.redirect_stdout(out):
-            serve.stop_when_idle(srv, 0.5)
-        self.assertEqual((clock.sleeps, out.getvalue()), ([30], 'no page open for 0.5 minutes; stopped\n'))
+            serve.stop_when_idle(srv, 0.05)
+        self.assertEqual((clock.sleeps, out.getvalue()), ([3], 'no page open for 0.05 minutes; stopped\n'))
 
 
 # ========================================================================================= main()

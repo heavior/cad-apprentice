@@ -18,11 +18,40 @@ const RESULTS = {
   min: ['Minimum Distance', 'mm'], max: ['Maximum Distance', 'mm'], dx: ['X Delta', 'mm'], dy: ['Y Delta', 'mm'], dz: ['Z Delta', 'mm'],
 };
 const PRECISION = 'measure-precision';       // the browser's store: decimals shown, 0 to 8
+const ALL = 'measure-all';                   // the browser's store: '1' while every row shows
+const MAIN = new Set(['length', 'radius', 'distance', 'angle']); // the rows always shown; Advanced shows the rest and Precision
 
 // A number as shown: never "-0.000" (a value that rounds to zero has no sign).
 const fmt = (v, p) => { const t = v.toFixed(p); return Number(t) === 0 ? (0).toFixed(p) : t; };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const v3 = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+
+
+// A line from a to b with a sharp arrowhead at each end, tips on the points. Too short for both heads
+// between them, the heads sit outside, pointing in, as on a drawing. edge: stroke the outline only
+// (a white edge drawn under the line).
+function arrow(ctx, a, b, width, edge = false) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
+  if (d < 1) return;
+  const ux = dx / d, uy = dy / d, len = 7 + 2 * width, half = 2 + width;
+  const out = d < 2 * len + 4;                 // no room between the points: heads outside
+  const head = ([x, y], s) => {                // s: 1 points back along the line from the tip, -1 the other way
+    const bx = x - s * ux * len, by = y - s * uy * len;
+    ctx.moveTo(x, y); ctx.lineTo(bx - uy * half, by + ux * half); ctx.lineTo(bx + uy * half, by - ux * half); ctx.closePath();
+  };
+  const sa = out ? 1 : -1, sb = -sa, rim = edge ? ctx.lineWidth : 0;   // rim: the outline's width
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = width + 2 * rim;
+  ctx.beginPath();
+  if (out) { ctx.moveTo(a[0] - ux * 2 * len, a[1] - uy * 2 * len); ctx.lineTo(b[0] + ux * 2 * len, b[1] + uy * 2 * len); }
+  else { ctx.moveTo(a[0] + ux * len, a[1] + uy * len); ctx.lineTo(b[0] - ux * len, b[1] - uy * len); }
+  ctx.stroke();
+  ctx.beginPath(); head(a, sa); head(b, sb);
+  // A head's outline is the rim's width with round corners, so its tip sits on the point, not past it.
+  if (edge) { ctx.lineJoin = 'round'; ctx.lineWidth = 2 * rim; ctx.stroke(); } else ctx.fill();
+  ctx.restore();
+}
 
 export class Measure {
   constructor(view, parts, { button, panel, layer }) {
@@ -31,6 +60,7 @@ export class Measure {
     this.on = false;
     this.paused = false;                     // while commenting: no hover, no pick
     this.picks = [];                         // 0, 1 or 2
+    this.turn = 0;                           // once there are two, the pick the next click replaces: 0 or 1
     this.result = null;                      // between() of the two picks
     this.hover = null;                       // what a click would pick now
     this.at = null;                          // the pointer, px inside the canvas; null when it's off the canvas
@@ -51,8 +81,13 @@ export class Measure {
     for (let i = 0; i <= 8; i++) sel.append(el('option', { value: String(i), textContent: (0).toFixed(i) }));
     sel.value = String(this.precision);
     sel.onchange = () => { this.precision = Number(sel.value); localStorage.setItem(PRECISION, sel.value); this.show(); this.need = true; };
-    $('m-clear').onclick = () => this.clear();
-    $('m-close').onclick = () => this.setOn(false);
+    this.resetButton = $('m-clear');
+    this.resetButton.onclick = () => { if (!this.paused) this.clear(); };   // a comment in progress keeps its marks
+    // Advanced shows the rows past the main ones (positions, diameter, area, deltas…) and Precision. The browser remembers it.
+    this.advButton = $('m-adv');
+    this.setAll(localStorage.getItem(ALL) === '1');
+    this.advButton.onclick = () => { this.setAll(!this.all); localStorage.setItem(ALL, this.all ? '1' : '0'); };
+    $('m-close').onclick = () => { if (!this.paused) this.setOn(false); };
     button.onclick = () => this.setOn(!this.on);
     // A value's button copies its number, without the unit and without "≈".
     panel.addEventListener('click', (e) => {
@@ -78,13 +113,15 @@ export class Measure {
   }
 
   setOn(on) {
+    if (!on && this.panel.contains(document.activeElement)) this.button.focus();   // closing gives the focus back to the tool
     this.on = on;
     this.button.classList.toggle('on', on);
     this.button.setAttribute('aria-pressed', String(on));
     this.panel.hidden = !on;
+    this.onToggle?.(on);                     // the side panel shows for it (README § Measure)
     document.body.classList.toggle('measuring', on);
     // Off drops everything; on starts empty (D17).
-    this.picks = []; this.result = null; this.hover = null; this.note = ''; this.lit = null; this.seenAt = null;
+    this.picks = []; this.turn = 0; this.result = null; this.hover = null; this.note = ''; this.lit = null; this.seenAt = null;
     this.paint();
     this.ctx.clearRect(0, 0, this.layer.width, this.layer.height);
     this.need = true;
@@ -93,6 +130,7 @@ export class Measure {
 
   pause(paused) {
     this.paused = paused;
+    this.resetButton.disabled = this.panel.querySelector('#m-close').disabled = paused;
     if (paused && this.hover) { this.hover = null; this.paint(); this.need = true; }
     this.seenAt = null;
   }
@@ -167,13 +205,15 @@ export class Measure {
     const mesh = t.leaf.obj.children.find((o) => o.userData.solid);
     const p = { leaf: t.leaf, path: t.leaf.path, kind: t.kind, id: t.id, point: t.point, model: t.model, geometry: mesh.geometry, matrix,
       info: placed(pick(t.model, t.kind, t.id), e) };
-    if (this.picks.length < 2) this.picks.push(p); else this.picks[1] = p;    // a third click replaces Selection 2 (D6)
+    // With two picks the clicks take turns: the third replaces Selection 1, the fourth Selection 2, and on (D6).
+    if (this.picks.length < 2) this.picks.push(p); else { this.picks[this.turn] = p; this.turn = 1 - this.turn; }
+    this.picked = (this.picked || 0) + 1;    // each new pick may need more rows, even the third and later
     this.note = '';
     this.changed();
   }
 
   clear(why = '') {
-    this.picks = []; this.result = null; this.note = why;
+    this.picks = []; this.turn = 0; this.result = null; this.note = why;
     this.changed();
   }
 
@@ -273,22 +313,34 @@ export class Measure {
     const r = this.result;
     if (r && r.distance > 0) {
       const a = S(r.from), b = S(r.to), wide = this.lit === 'distance';
-      ctx.strokeStyle = ctx.fillStyle = INK;
-      ctx.lineWidth = wide ? 3 : 1.5;
-      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-      for (const [x, y] of [a, b]) { ctx.beginPath(); ctx.arc(x, y, wide ? 4 : 3, 0, 2 * Math.PI); ctx.fill(); }
-      // XYZ Delta of two corners: along X, then Y, then Z, from the first to the second.
+      // XYZ Delta of two corners: along X, then Y, then Z, from the first to the second, under the
+      // distance line. Along one axis there is only one leg, and it would be the distance line itself.
       if (r.delta) {
         const p = this.picks[0].info.point, q = this.picks[1].info.point;
-        const legs = [[p, [q[0], p[1], p[2]], '#e03131'], [[q[0], p[1], p[2]], [q[0], q[1], p[2]], '#2f9e44'], [[q[0], q[1], p[2]], q, '#1971c2']];
+        const legs = [[p, [q[0], p[1], p[2]], '#e03131'], [[q[0], p[1], p[2]], [q[0], q[1], p[2]], '#2f9e44'], [[q[0], q[1], p[2]], q, '#1971c2']]
+          .filter((_, i) => Math.abs(r.delta[i]) > r.distance * 1e-6);
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
-        for (const [u, v, color] of legs) { ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(...S(u)); ctx.lineTo(...S(v)); ctx.stroke(); }
+        if (legs.length > 1) for (const [u, v, color] of legs) { ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(...S(u)); ctx.lineTo(...S(v)); ctx.stroke(); }
         ctx.setLineDash([]);
       }
-      const text = `${fmt(r.distance, this.precision)} mm`, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      // White with a black outline, so it shows on a dark part, a light part and the white page.
+      ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 1; arrow(ctx, a, b, wide ? 3 : 1.5, true); ctx.restore();
+      ctx.strokeStyle = ctx.fillStyle = '#fff';
+      arrow(ctx, a, b, wide ? 3 : 1.5);
+      const text = `${fmt(r.distance, this.precision)} mm`;
       ctx.font = '600 12px system-ui, -apple-system, sans-serif';
       const w = ctx.measureText(text).width + 12;
+      // The label sits on the middle of the line; when it would hide the line and its arrows, beside it.
+      let mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
+      const across = Math.abs(dx / d) * w + Math.abs(dy / d) * 20;              // the label's length along the line
+      if (d < across + 2 * (10 + 2 * (wide ? 3 : 1.5)) + 8) {
+        let nx = -dy / d, ny = dx / d;
+        if (nx - ny > 0) { nx = -nx; ny = -ny; }                               // away from the tags, up and right of the points
+        const off = Math.abs(nx) * w / 2 + Math.abs(ny) * 10 + 8;
+        mx += nx * off; my += ny * off;
+      }
       ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.roundRect(mx - w / 2, my - 10, w, 20, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -309,6 +361,12 @@ export class Measure {
   }
 
   // ----- the panel -----
+  setAll(all) {
+    this.all = all;
+    this.panel.classList.toggle('m-all', all);
+    this.show();
+  }
+
   row(key, [name, unit], value, approx) {
     const p = this.precision, nums = Array.isArray(value) ? value.map((v) => fmt(v, p)).join(', ') : fmt(value, p);
     const b = el('button', { className: 'm-val', type: 'button', textContent: `${approx ? '≈ ' : ''}${nums} ${unit}`, title: 'Copy' });
@@ -316,6 +374,7 @@ export class Measure {
     b.dataset.copy = nums;
     const r = el('div', { className: 'm-row' }, el('span', { textContent: name }), b);
     r.dataset.key = key;
+    if (!MAIN.has(key)) r.classList.add('m-extra');
     return r;
   }
 
@@ -328,7 +387,9 @@ export class Measure {
       s.hidden = !p;
       if (!p) return;
       const info = p.info, r = info.rows, ap = (k) => info.approx.includes(k);
-      s.append(el('div', { className: 'm-title', textContent: `Selection ${i + 1} · ${KIND[p.kind]} · `, title: p.path }, el('span', { className: 'm-part', textContent: p.path })));
+      // One line each until Advanced opens: "1) Edge · deck … Length 6 mm"; Advanced uses Fusion's full titles.
+      const name = this.all ? `Selection ${i + 1} · ` : `${i + 1}) `;
+      s.append(el('div', { className: 'm-title', textContent: `${name}${KIND[p.kind]} · `, title: p.path }, el('span', { className: 'm-part', textContent: p.path })));
       if (p.kind === 'corner') { ['x', 'y', 'z'].forEach((k, j) => s.append(this.row(k, ROWS[k], r.position[j], ap('position')))); return; }
       for (const k of ['length', 'radius', 'diameter', 'area', 'loop', 'centre']) {
         if (r[k] === undefined || (k === 'loop' && info.shape === 'sphere')) continue;    // a ball has no border
@@ -338,13 +399,33 @@ export class Measure {
     const s = this.sections[2], r = this.result;
     s.replaceChildren();
     s.hidden = !r;
-    if (!r) return;
-    s.append(el('div', { className: 'm-title', textContent: 'Results' }));
+    if (r) this.results(s, r);
+    // The first main size shares the title's line; another one (a radius next to a length) takes a row below.
+    for (const t of this.sections) t.querySelector('.m-row:not(.m-extra)')?.classList.add('m-first');
+    this.showAdvanced();
+    // A new pick, a result or Advanced opening: the panel grows to show the new rows, past a smaller height
+    // dragged earlier (the side panel decides how far). Hovering, or rows that already fit, change nothing.
+    const what = `${this.picked} ${this.picks.length} ${!!this.result} ${this.all}`;
+    if (what !== this.grownFor) { this.grownFor = what; if (this.on) this.onGrow?.(); }
+  }
+
+  results(s, r) {
+    s.append(el('div', { className: 'm-title', textContent: this.all ? 'Results' : 'Result' }));
     const add = (k, v, approx = false) => { if (v !== undefined) s.append(this.row(k, RESULTS[k], v, approx)); };
     add('distance', r.distance, r.approx);
     add('angle', r.angle);
     add('planes', r.planes);
     if (r.centre) { add('centre', r.centre.distance); add('min', r.centre.min); add('max', r.centre.max); }
     if (r.delta) { add('dx', r.delta[0]); add('dy', r.delta[1]); add('dz', r.delta[2]); }
+  }
+
+  // Advanced shows the other rows and Precision; it waits for a pick. Its tip names how many rows it adds.
+  showAdvanced() {
+    const n = this.panel.querySelectorAll('section:not([hidden]) .m-extra').length;
+    this.advButton.hidden = !this.picks.length;
+    this.resetButton.hidden = !this.picks.length;   // ↺, as Customize's reset: shown while there's something to drop
+    this.panel.querySelector('#m-prec').hidden = !this.picks.length;   // Precision waits for a pick, as Advanced does
+    this.advButton.title = this.all ? 'Hide the other sizes and Precision' : `Show ${n ? `${n} more size${n > 1 ? 's' : ''} and ` : ''}Precision`;
+    this.advButton.setAttribute('aria-expanded', String(this.all));
   }
 }
