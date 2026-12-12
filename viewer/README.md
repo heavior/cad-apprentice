@@ -7,7 +7,7 @@ model. The page reloads the parts on its own when their files change.
 ```text
 agent: STLs, STEPs + view.json ──► serve.py ──► page (asks for scene.json every 2 s, loads changed files)
                                             │ person draws, clicks Save
-agent ◄── serve.py --next-note ◄── notes/ ◄─┘ POST /notes: .png + .svg + .json
+agent ◄── serve.py --watch ◄────── notes/ ◄─┘ POST /notes: .png + .svg + .json
 ```
 
 ```bash
@@ -183,8 +183,14 @@ parts until the values are back to the built ones.
   list of numbers; for Fusion the value in its `PARAMS` row, unit kept, `viewer/save_values.py`); a
   formula, a value over several lines or one set twice says why on its row and goes to the agent to
   change. The file is written whole and read back; a check that fails puts the old text back. Then
-  the panel closes, a `customizer` note with `saved` (and `not_written`) wakes the agent, and nothing
-  builds: the agent runs a normal round so the saved parts match the file.
+  the panel closes and the viewer builds the saved parts again on its own, so they match the file:
+  for OpenSCAD the round (`scad_run.py … round --quiet`), for Fusion a run in saved mode and then
+  `collect`, waiting while the runner add-in is busy with another script. The chip says
+  **Rebuilding the parts… 12 s**, then **Saved design**; a failed rebuild shows its error. Previews
+  wait until it ends, and a Save during a rebuild builds once more after it. A `customizer` note
+  with `saved` (and `not_written`) tells the agent what was saved, and a `rebuild` note says how the
+  rebuild went (its log's last lines when it failed). When a value wasn't written, nothing builds:
+  the agent changes that value and runs a round.
 - **The state** is a chip in the head: **Saved design**, **Not updated yet**, **Rendering… 4 s** (with
   a bar), **Waiting** (the agent's own round holds the design; it starts when that ends),
   **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. **Viewer stopped** when its
@@ -357,7 +363,21 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
 - `.png`: the picture with the marks. Open it only when you need to see the model.
 
-To be woken by notes, run this in a background shell after opening the viewer:
+To hear of each note as it comes, watch the project after opening the viewer:
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --watch
+```
+
+It starts no server. It prints one line for each new note, `note notes/NAME.json (KIND): SUMMARY`,
+where the summary is the note's text or what it says happened, cut at 200 characters. It keeps
+running while a viewer server for the project is running. When the last one stops, it prints
+`stopped: no viewer server runs for this project` and exits. Run it where each printed line reaches the agent at once (Claude Code's Monitor
+tool). Each server leaves `notes/.server-<pid>` with its port while it runs, and the watch asks it
+`/alive` every 5 s; a page that's open keeps the server from stopping, the watch doesn't. When no
+server is running yet, the watch waits for one for 10 minutes (`--wait MINUTES`), then exits with 1.
+
+Where nothing can stream lines to the agent, wait for one batch of notes instead:
 
 ```bash
 python3 viewer/serve.py PROJECT_DIR --next-note

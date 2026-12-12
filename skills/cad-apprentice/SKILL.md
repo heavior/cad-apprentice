@@ -151,17 +151,22 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   the groups in the parts list folded; then zoom on the part in question. Copies of one component
   that sit on top of each other were exported from the component: export each through its
   occurrence.
-- **Wait for notes in the background:** right after opening the page, run
-  `python3 <kit>/viewer/serve.py PROJECT_DIR --next-note` in a second background shell. It exits
-  with the new notes' paths when the person clicks Save, which wakes you. Read each `.json` first:
+- **Watch for notes:** right after opening the page, run
+  `python3 <kit>/viewer/serve.py PROJECT_DIR --watch` where each line it prints reaches you at once
+  (Claude Code's Monitor tool, with the longest timeout; start it again when it times out). It prints
+  `note notes/NAME.json (KIND): SUMMARY` for each new note and `stopped: …` when the last viewer
+  server for the project stops. An agent with no such tool runs `--next-note` in a background shell
+  instead: it exits with the new notes' paths, which wakes you; start it again after each. Read
+  each `.json` first:
   the camera and each mark with its text, the part and point it points at, and its `parts`: an
   arrow's `from` and `to` part, the parts a line or stroke is `touching`, the parts `inside` a box
   or ellipse and the ones it is `touching` (its outline crosses them or they reach out of it). Open the `.svg` or
   the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
-  The anchor point of a mark with `clipped: true` is outside the picture. Then act and start
-  `--next-note` again. If it exits with code 1 and "no new note" (an hour went by, `--wait` changes
-  it), start it again too. Don't tell the person to tell you about the note. An agent that isn't
-  woken by a finished shell runs `--next-note` in the foreground when the person says they are done.
+  The anchor point of a mark with `clipped: true` is outside the picture. Then act. If
+  `--next-note` exits with code 1 and "no new note" (an hour went by, `--wait` changes it), start
+  it again. Don't tell the person to tell you about the note. An agent that can neither stream lines
+  nor be woken by a finished shell runs `--next-note` in the foreground when the person says they
+  are done.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.
@@ -169,9 +174,13 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     **Save** writes the values into the design file. Take later customizer notes quietly, without
     asking again, until the person speaks.
   - A note with `saved`: the person pressed Save and the panel wrote those values into the design
-    file. Change the values in `not_written` yourself first (each says why the panel couldn't), then
-    run a normal round so the parts and pictures match the file, and put the change in
-    `decisions.md` with their words. Don't change the saved values back.
+    file. Put the change in `decisions.md` with their words, and don't change the saved values back.
+    When every value was written, the viewer rebuilds the saved parts itself and then leaves a
+    `rebuild` note: don't run a round of your own for it. When `not_written` has values, change
+    those yourself (each says why the panel couldn't), then run a normal round.
+  - A `rebuild` note: `"ok": true` means the saved parts and pictures match the file now; check the
+    pictures as after any round. `"ok": false` has the error and the log's last lines (`log_tail`):
+    tell the person what broke, in plain words, and change nothing unasked.
   - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
   - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
     the design lacks) and tell the person what you found. Change nothing unasked.
@@ -185,8 +194,9 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     An older Fusion script needs the preview mode first (rule FUSION-55); the panel says so.
 - **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
   (rule BASIC-9), like one said in chat.
-- **When the server stops** (it prints "stopped" after an hour with no page open), stop the
-  `--next-note` watcher too. Start both again with the next round.
+- **When the server stops** (it prints "stopped" after an hour with no page open), `--watch` prints
+  `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
+  with the next round.
 - **3D mouse:** the viewer needs 3Dconnexion's library for one, and it can't ship with the kit.
   When the server prints "3D mouse: one is plugged in…" as it starts (or `--launch-json` does), or the person asks for 3D
   mouse support, ask them in the chat whether to install it, in one line: it's a one-time

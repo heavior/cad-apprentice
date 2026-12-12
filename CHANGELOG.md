@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **Live notes to the agent:** your agent gets each note the moment you save it, with a one-line
+  summary, and hears when the viewer stops.
+- **Save rebuilds the parts:** after Save in the parameters customizer, the viewer builds the parts
+  from the saved values itself. The status line shows how long it has run, and your agent gets a
+  note when it's done or failed.
+
 ## 0.6.1 2026-12-12
 
 - **Parameters customizer:** tune the design's parameters inside the 3D viewer and see the model
