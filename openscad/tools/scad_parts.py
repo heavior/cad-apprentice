@@ -153,18 +153,13 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
         return [t for t in ex.map(one, todo) if not t['empty']]
 
 
-def picture_scene(view, scene):
-    """Writes a .scad that imports the view STLs in their colors: clean pictures, no preview speckles.
-    Paths are relative to the scene file, so it holds no account name and still loads when the folder moves."""
-    here = os.path.dirname(os.path.abspath(scene))
-    with open(scene, 'w') as f:
-        for t in view:
-            if not (t['result'].ok and os.path.exists(t['stl'])):
-                continue
-            imp = 'import(%s);' % json.dumps(os.path.relpath(os.path.abspath(t['stl']), here))
-            c = VIEW_COLORS.get(t['color'].lower(), t['color']) if t['color'] else None
-            f.write(('color(%s) %s\n' % (json.dumps(c), imp)) if c else imp + '\n')
-    return scene
+def view_item(name, t, base):
+    """One part of a view.json: its STL from base (the folder view.json is in) and its color as the viewer
+    shows it. Relative paths hold no account name and still load when the folder moves."""
+    it = {'name': name, 'stl': os.path.relpath(os.path.abspath(t['stl']), os.path.abspath(base))}
+    if t['color']:
+        it['color'] = VIEW_COLORS.get(t['color'].lower(), t['color'])
+    return it
 
 
 def problems(done):

@@ -7,6 +7,7 @@ import json, os, subprocess, sys, unittest
 
 from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, TOOLS
 import scad, scad_parts, scad_bundle, scad_trials, project_doc, mesh, stl_check
+import pictures  # viewer/pictures.py, on the path through project_doc
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -16,44 +17,6 @@ width = 20; // [10:5:40]
 
 def by(done, part, color):
     return next(t for t in done if t['part'] == part and t['color'] == color)
-
-
-class Pictures(Folder):
-    @needs_openscad
-    def test_long_model_fills_the_end_view(self):
-        # A bar ten times longer than wide: the end view used to be a sliver in the middle of the frame.
-        import scad_pictures
-        from PIL import Image
-        p = os.path.join(self.dir, 'bar.scad')
-        with open(p, 'w') as f:
-            f.write('cube([40, 400, 40]);\n')
-        png = os.path.join(self.dir, 'front.png')
-        r, mmpx = scad_pictures.shoot(p, png, 'front')
-        self.assertTrue(r.ok, r.why())
-        im = Image.open(png).convert('RGB')
-        row = [x for x in range(im.width) if im.getpixel((x, im.height // 2)) != (255, 255, 255)]
-        self.assertGreater(len(row), 600, 'the end of the bar fills the frame')
-        self.assertAlmostEqual((max(row) - min(row) + 1) * mmpx, 40, delta=0.5)
-
-    @needs_openscad
-    def test_end_view_never_cut_off_and_bar_below_the_model(self):
-        # A second review found lengths whose first, tiny end view measured a pixel off: at 2620 mm the
-        # model was cut off top and bottom, and at 1400 mm the scale bar sat on the model.
-        import scad_pictures
-        from PIL import Image
-        for length in (1400, 2620):
-            p = os.path.join(self.dir, 'bar%d.scad' % length)
-            with open(p, 'w') as f:
-                f.write('color("red") cube([%d, 20, 20], center = true);\n' % length)
-            png = os.path.join(self.dir, 'side%d.png' % length)
-            r, mmpx = scad_pictures.shoot(p, png, 'side')
-            self.assertTrue(r.ok, r.why())
-            im = Image.open(png).convert('RGB')
-            red = [y for y in range(im.height) for x in range(0, im.width, 8)
-                   if im.getpixel((x, y))[0] > 150 and im.getpixel((x, y))[1] < 100]
-            self.assertGreater(min(red), 5, 'cut off at the top at %d mm' % length)
-            self.assertLess(max(red), im.height - 60, 'the bar strip is under the model at %d mm' % length)
-            self.assertAlmostEqual((max(red) - min(red) + 1) * mmpx, 20, delta=0.5)
 
 
 @needs_bosl2
@@ -219,10 +182,15 @@ class Round(Folder):
         self.assertTrue(run)
         view = read_json(os.path.join(self.dir, 'view.json'))
         self.assertTrue(view)
-        for f in ('scene.scad',):
-            self.assertTrue(os.path.exists(os.path.join(out, f)), f)
-        pngs = [f for f in os.listdir(os.path.join(self.dir, 'pictures')) if f.endswith('.png')]
-        self.assertTrue(pngs, 'a round shoots pictures')
+        # The viewer draws the pictures; without its browser the round says so and still passes.
+        with open(os.path.join(out, 'run.log'), encoding='utf8') as fh:
+            text = fh.read()
+        # missing() checks only this Python; the round can still draw them through uv.
+        if 'pictures: not drawn' in text:
+            self.assertTrue(pictures.missing(), 'drawn here, so the round should have drawn them: ' + text)
+        else:
+            pngs = [f for f in os.listdir(os.path.join(self.dir, 'pictures')) if f.endswith('.png')]
+            self.assertEqual(len(pngs), 4, 'a round shoots iso, front, top and side: ' + text)
         # The part STLs are binary (what slicers use), and the log holds no folder path.
         stl = os.path.join(self.dir, 'stl')
         for f in [f for f in os.listdir(stl) if f.endswith('.stl')]:
@@ -270,14 +238,9 @@ class Round(Folder):
         view = read_text(os.path.join(self.dir, 'view.json'))
         views = sorted(os.listdir(os.path.join(self.dir, 'stl', 'view')))
         self.assertTrue(views)
-        scene = read_text(os.path.join(self.dir, 'out', 'scene.scad'))
-        self.assertNotIn('color("white")', scene, 'white on the white background')
-        self.assertNotIn(os.path.abspath(self.dir), scene, 'no full paths: they hold the account name')
-        self.assertNotIn('import("/', scene, 'no full paths: they hold the account name')
-        moved = os.path.join(self.dir, 'out', 'moved.png')
-        r = subprocess.run(['openscad', '-o', moved, os.path.join(self.dir, 'out', 'scene.scad')],
-                           capture_output=True, text=True, timeout=300, cwd=os.path.expanduser('~'))
-        self.assertTrue(os.path.exists(moved), 'the scene loads from any folder: ' + r.stderr[-400:])
+        self.assertNotIn('"color": "white"', view, 'white on the white background')
+        self.assertNotIn(os.path.abspath(self.dir), view, 'no full paths: they hold the account name')
+        self.assertNotIn('"/', view, 'no full paths: they hold the account name')
         r = run('stl', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
@@ -385,6 +348,13 @@ class Doc(Folder):
         # A reader without the kit can look up the rule names the document cites (A/B round 4).
         self.assertIn('https://github.com/heavior/cad-apprentice', text.split('Script hash')[-1])
         self.assertEqual([x for x in project_doc.check(p) if 'stale' in x], [])
+        # A gallery collage, when there is one, is the main picture.
+        stem = os.path.splitext(os.path.basename(p))[0]
+        os.makedirs(os.path.join(self.dir, 'pictures', 'gallery'))
+        with open(os.path.join(self.dir, 'pictures', 'gallery', stem + '.png'), 'wb') as f:
+            f.write(b'')
+        project_doc.write(p, pictures=False)
+        self.assertIn('](pictures/gallery/%s.png)' % stem, read_text(readme))
         # Change the design: the doc goes stale.
         with open(p, 'a', encoding='utf8') as f:
             f.write('\n// a change\n')

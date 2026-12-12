@@ -48,7 +48,7 @@ Nothing is installed inside OpenSCAD, so there is no add-in and nothing to ask f
 1. **Check it:** `python3 <kit>/openscad/tools/scad.py`. It names OpenSCAD, its version, its
    backend and BOSL2. BOSL2 is needed only by a design that includes it.
 2. **If something is missing,** tell the person what and how to get it, as `openscad/README.md`
-   § What you need says: an OpenSCAD build with the Manifold backend and Pillow, plus BOSL2 in a
-   library folder when a design includes it. Installing is the person's call: ask before you install anything.
+   § What you need says: an OpenSCAD build with the Manifold backend, uv and playwright's Chromium
+   for the pictures, plus BOSL2 in a library folder when a design includes it. Installing is the person's call: ask before you install anything.
 3. **Check it renders:** copy `<kit>/openscad/template/design.scad` into a scratch folder and run
    `python3 <kit>/openscad/tools/scad_run.py design.scad`. Its log ends in `DONE`.

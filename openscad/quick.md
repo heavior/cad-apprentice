@@ -69,9 +69,9 @@ it tell you when it ends. Don't wait in `sleep` loops: write the README meanwhil
 
 | Command | What it does, what it writes |
 |---|---|
-| `scad_run.py <f>.scad` | A round, about 30 s for the 3-part bridge demo: the check, every part to `stl/<part>.stl` and, for a part with more than one color, `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, pictures in `pictures/` (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
+| `scad_run.py <f>.scad` | A round, about 30 s for the 3-part bridge demo: the check, every part to `stl/<part>.stl` and, for a part with more than one color, `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, pictures in `pictures/`, taken in the viewer (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
 | `scad_run.py <f>.scad -D name=value` | The same at other values, without changing the file. Strings: `-D 'part="lid"'` |
-| `scad_pictures.py <f>.scad <dir> --views iso -D name=value` | One picture in a second or two, to try a change before a round. Final pictures come from the round (rule SCAD-21) |
+| `uv run --no-project -q --with playwright==1.61.0 python <kit>/viewer/pictures.py . <dir> --eye X,Y,Z --at X,Y,Z --name N` | A close-up of the last round's parts, as the viewer draws them. Gallery pictures: the cad-apprentice-pictures skill |
 | `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps, all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps, except whole-number parameters). Run it before you call a design done |
 | `scad_run.py <f>.scad night` | `check` plus 200 random sets (15-minute limit), half of them between the slider steps (not for whole numbers) |
 | `scad_run.py <f>.scad changed` | Lines changed since the last round that passed: the person's own edits, which you keep |

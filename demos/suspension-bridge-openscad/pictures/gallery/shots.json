@@ -1,0 +1,7 @@
+[
+  {"name": "bridge", "view": [1, -0.42, 0.3], "long": 3600, "edges": false},
+  {"name": "tower", "eye": [170, -215, 115], "at": [0, 0, 72], "size": [1200, 1800], "fov": 44, "crop": true, "pad": 0.03},
+  {"name": "road", "eye": [0, -80, 52], "at": [0, 250, 66], "size": [1800, 1200], "fov": 55, "crop": false},
+  {"name": "truss_side", "eye": [45, 430, 49], "at": [0, 470, 50.5], "size": [1600, 900], "fov": 35, "crop": false},
+  {"name": "truss_below", "eye": [28, 410, 20], "at": [0, 470, 44], "size": [1600, 900], "fov": 45, "crop": false}
+]
