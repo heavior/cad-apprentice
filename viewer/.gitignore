@@ -2,4 +2,5 @@
 # its license keeps that file confidential: never commit it.
 vendor/
 __pycache__/
+.test-cache/
 sample/notes/

@@ -499,7 +499,8 @@ your agent uses its own.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
   for each round and the parameter test, `project_doc.py`, `scad_pictures.py` and `scad_bundle.py`.
   They call OpenSCAD from the command line; nothing is installed inside it.
-- `osascript`, to bring Fusion to the front when a run needs it there.
+- `osascript`, to bring Fusion to the front when a run needs it there, and `pgrep -x 'Autodesk Fusion'`,
+  to see whether Fusion is open.
 - `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
   `open` to open its page. It runs a small web server on your own computer only (`127.0.0.1`,
   port 8770, or the next free one up to 8790); nothing outside your computer can reach it. The page also asks 3Dconnexion's driver, on your computer
@@ -508,6 +509,20 @@ your agent uses its own.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
 when the runner add-in doesn't answer, and keeping the laptop awake during runs. These are your agent's own permissions; the kit doesn't hold them. Runs stop when the laptop sleeps; if your agent can't keep it awake, do it yourself.
+
+**Permissions needed for Fusion.** Fusion runs only what sits in its own folders, so the Fusion
+side works outside your project folder. If your agent limits where its commands may write or what
+they may run, it asks you to allow these, or you allow them ahead in its settings:
+
+- writing to Fusion's `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/` folder: the
+  runner add-in in `AddIns/`, at setup, and each design's entry file, log and pictures in `Scripts/`;
+- writing to `~/Library/Application Support/cad-apprentice/`: `kit.txt` and the run requests and
+  results the runner add-in reads;
+- running `osascript`, to bring Fusion to the front, and `pgrep`, to see whether Fusion is open.
+
+Without them, setup and runs stop with an error such as "Operation not permitted", and the agent
+says which one it needs. OpenSCAD needs none of these: its tools write in your project folder and
+the system's temporary folder.
 
 **Where it writes**
 

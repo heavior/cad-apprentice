@@ -35,6 +35,12 @@ the git history.
   your agent; the command that installed it is gone. The 3D mouse dot shows once the driver answers, rather than when the server sees a 3D
   mouse plugged in. The old install's copy of the library, the `3dconnexionjs` folder in
   the kit's data folder under `viewer/vendor/`, isn't used any more; you can delete it.
+- **Permissions needed for Fusion:** the README says which folders and commands outside your
+  project the Fusion side needs, for agents that limit them, and the skills say what to ask when a
+  command stops with "Operation not permitted".
+- **Test cache in the kit:** the browser tests keep their copy of the jsDelivr files in
+  `viewer/.test-cache/` (git-ignored) instead of `~/.cache/cad-apprentice-tests/`, which you can delete.
+- **matplotlib pinned** in the suspension bridge demo's sketch scripts.
 
 ## 0.7.0 2026-12-12
 

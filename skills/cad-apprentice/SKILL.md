@@ -56,6 +56,9 @@ skills alone, without the kit (for example `npx skills add`). If the folder abov
   `python3 <kit>/fusion/tools/fusion_outputs.py setup --check`. It changes nothing. If it says
   Fusion isn't set up for this kit (the first time, or after the plugin was updated and moved),
   use the cad-apprentice-setup skill.
+- **A Fusion command stops with "Operation not permitted"** or a permission error: it writes in
+  Fusion's and the kit's folders outside the project, or runs `osascript` or `pgrep`. Ask the person
+  to allow it, and name what it needs from the README's "Permissions needed for Fusion".
 - **Never update the kit yourself.** The kit changes only when the person updates it the way they
   installed it. If they ask how, point them to [How to start](../../README.md#how-to-start).
 

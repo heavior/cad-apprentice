@@ -12,7 +12,7 @@ so the tests never talk to a 3D mouse; its moves are made through the same navMo
 uses. A browser error on any page fails the test it happened in.
 
 No test goes to the network from the browser. Every context answers cdn.jsdelivr.net from a cache
-outside the repo (~/.cache/cad-apprentice-tests/), filled once from jsDelivr and checked against the
+in viewer/.test-cache/ (git-ignored), filled once from jsDelivr and checked against the
 hashes in pins.js, and the server's offline folder (serve.LIBS) is an empty temporary one. With no
 cache and no network, the tests that read STEP files skip and say why.
 """
@@ -49,7 +49,7 @@ PLATE, POST, BAR, HOOK = 'Plate 80 × 50 × 6', 'Post Ø16', 'Bar', 'Hook'
 ISO = (0.57735, -0.57735, 0.57735)
 
 JSDELIVR = 'https://cdn.jsdelivr.net/**'
-CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'cad-apprentice-tests'
+CACHE = HERE / '.test-cache'                      # git-ignored; kept between runs, gone with the kit
 PINS_JS = (HERE / 'pins.js').read_text()
 # pins.js's files: name → (jsDelivr path, integrity)
 PINS = {m[0]: (m[1], m[2]) for m in re.findall(r"(\w+): \{\s*name: '[^']*',\s*path: '([^']+)',\s*integrity: '([^']+)'", PINS_JS)}
