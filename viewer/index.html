@@ -116,7 +116,6 @@
   .arow { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
   .grow { flex: 1; }
   /* one line, so the bar never changes height and moves the view under a pen */
-  .ahint { color: var(--soft); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
   .group { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
   .tool { display: flex; align-items: center; gap: 4px; border: 1px solid transparent; background: none; border-radius: 6px; padding: 4px 8px; }
   .tool svg { width: 18px; height: 18px; }
@@ -141,7 +140,7 @@
   .paper canvas, .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .paper svg { touch-action: none; }
   .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; }
-  @media (max-width: 860px) { .tool span { display: none; } .ahint { display: none; } }
+  @media (max-width: 860px) { .tool span { display: none; } }
 
   /* the Customizer: a panel on the right, or a sheet over the bottom under 700 px (customize.js) */
   #cz { position: fixed; z-index: 5; display: flex; flex-direction: column; background: #fff; border-left: 1px solid var(--line); }

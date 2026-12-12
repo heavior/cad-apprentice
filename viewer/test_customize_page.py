@@ -63,6 +63,9 @@ WORKER = textwrap.dedent('''
         if os.path.exists(mine):                       # the design file's own values, for a test
             have = json.load(open(mine))
             params = [dict(p, value=have.get(p['name'], p['value'])) for p in params]
+        more = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'more_params.json')
+        if os.path.exists(more):                       # more parameters, for a test
+            params += json.load(open(more))
         print(json.dumps({'params': params}))
         sys.exit(0)
     out, values = sys.argv[2], json.loads(sys.argv[4])
@@ -1032,6 +1035,38 @@ class Panel(unittest.TestCase):
             self.assertFalse(pg.is_visible('#cz-outside'), "asked about the design file's own value")
             self.project.idle()
             self.assertEqual(self.project.c.status()['shown']['width'], 5)
+
+    def test_the_other_kinds_send_their_own_values(self):
+        """A font, a dropdown of numbers and a vector of 4: each sends a value of its own kind."""
+        more = self.project.worker.parent / 'more_params.json'
+        scad, keep = self.project.dir / 'box.scad', (self.project.dir / 'box.scad').read_text()
+        def params_with(name, there):
+            self.until(lambda: any(p['name'] == name for p in self.project.c.status().get('params') or []) == there,
+                       'the server never read the parameters again')
+        self.addCleanup(lambda: (more.unlink(missing_ok=True), scad.write_text(keep), params_with('face', False)))
+        more.write_text(json.dumps([
+            {'name': 'face', 'label': 'Face', 'kind': 'font', 'value': 'Liberation Sans', 'tab': 'Extra'},
+            {'name': 'teeth', 'label': 'Teeth', 'kind': 'choice', 'value': 12, 'tab': 'Extra',
+             'options': [{'value': 8, 'label': '8'}, {'value': 12, 'label': '12'}, {'value': 16, 'label': '16'}]},
+            {'name': 'quad', 'label': 'Quad', 'kind': 'vector', 'value': [1, 2, 3, 4], 'low': 0, 'high': 10, 'tab': 'Extra'}]))
+        scad.write_text(keep + '// more\n')
+        params_with('face', True)
+        with self.at('wide'):
+            pg = self.page
+            self.tab('Extra')
+            self.assertEqual(pg.get_attribute('#czp-face', 'type'), 'text')
+            self.assertEqual(pg.input_value('#czp-face'), 'Liberation Sans')
+            pg.fill('#czp-face', 'Liberation Mono')
+            pg.press('#czp-face', 'Enter')
+            pg.select_option('#czp-teeth', label='16')
+            for i, v in enumerate(['4', '3', '2', '1']):
+                pg.fill('#czp-quad' + (f'-{i}' if i else ''), v)
+            pg.press('#czp-quad-3', 'Enter')
+            self.until(lambda: (self.project.renders() or [{}])[-1].get('quad') == [4, 3, 2, 1], 'the vector never went out')
+            self.project.idle()
+            last = self.project.renders()[-1]
+            self.assertEqual((last['face'], last['teeth'], last['quad']), ('Liberation Mono', 16, [4, 3, 2, 1]))
+            self.assertIsInstance(last['teeth'], int, 'a dropdown of numbers sends a number')
 
     def test_save_a_value_outside_its_limits(self):
         """Save writes a value the person built outside the limits, and the dialog says it's outside."""

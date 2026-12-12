@@ -24,13 +24,12 @@ const WIDTH_NAMES = ['Thin', 'Medium', 'Thick'];
 const WIDTHS = [2, 4, 8];                  // screen px; text sizes go with them
 const TEXT = { 2: 14, 4: 18, 8: 24 };
 const SMOOTH = 0.4;                         // how far the pen's tip moves toward the pointer each step
-import { KEYS, isKey, keyName, tip } from './keys.js';
+import { KEYS, isKey, tip } from './keys.js';
 import { VIEW_LOCKED } from './words.js';
 
 const ACCENT = '#1971c2';
 const GLOW = 1800;                          // ms Discard and Save glow after a try to move a locked view
 const PUSHED = 300;                         // ms of 3D mouse push before they glow
-const UNDO = keyName(KEYS.undo);
 const LOCKED = VIEW_LOCKED;
 const MAX_ZOOM = 10;
 const TOOLS = [
@@ -302,7 +301,7 @@ export class Annotate {
   }
 
   build() {
-    // Row 1: the tools, then the way out. Row 2: color and width, then a hint.
+    // Row 1: the tools, then the way out. Row 2: color and width.
     this.toolButtons = TOOLS.map(([id, name, d, hint]) => {
       const b = el('button', { className: 'tool', title: hint, innerHTML: `<svg viewBox="0 0 20 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${name}</span>` });
       b.onclick = () => this.setTool(id);
@@ -337,9 +336,8 @@ export class Annotate {
       b.dataset.width = w;
       return b;
     });
-    this.hint = el('span', { className: 'ahint' });
     const row2 = el('div', { className: 'arow' }, el('div', { className: 'group' }, ...this.colorButtons, this.custom, this.picker),
-      el('div', { className: 'group' }, ...this.widthButtons), this.hint);
+      el('div', { className: 'group' }, ...this.widthButtons));
 
     this.img = el('canvas');               // the picture itself
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -558,12 +556,6 @@ export class Annotate {
     this.custom.classList.toggle('on', custom);
     this.custom.style.setProperty('--picked', custom ? this.color : 'transparent');
     for (const b of this.widthButtons) b.classList.toggle('on', +b.dataset.width === this.width);
-    const own = TOOLS.find((t) => t[0] === this.tool)[3];
-    const wheel = this.locked ? `The wheel zooms the picture; the marks lock the view (${UNDO} them all to free it).`
-      : 'Until the first mark the view still moves: the wheel, a right-drag, the cube, the 3D mouse.';
-    this.hint.textContent = this.tool === 'select' ? `${own}. Delete removes it. ${UNDO} undoes. ${wheel}`
-      : this.tool === 'crop' ? `${own}. Double-click when done. ${UNDO} undoes. ${wheel}`
-      : `${own}. Drag a mark to move it; double-click to finish. ${UNDO} undoes. ${wheel}`;
   }
 
   setTool(id) {

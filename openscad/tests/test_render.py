@@ -485,6 +485,88 @@ no_range = 3;
         self.assertFalse(res['ok'])
         self.assertTrue(res['error'])
 
+    # Every widget form OpenSCAD's Customizer reads (its manual, "Customizer"), as the panel gets it.
+    EVERY = '''/* [All] */
+// numeric dropdown
+n_drop = 2; // [0, 1, 2, 3]
+// labeled numeric dropdown
+n_lab = 20; // [10:Small, 20:Medium, 30:Large]
+// string dropdown
+s_drop = "foo"; // [foo, bar, baz]
+// labeled string dropdown
+s_lab = "S"; // [S:Small, M:Medium, L:Large]
+// slider, the top only
+max_only = 34; // [50]
+// slider
+min_max = 34; // [10:100]
+// slider with a step
+stepped = 2; // [0:0.5:10]
+// spinbox
+spin = 5;
+// spinbox with a step
+spin_step = 5.5; // 0.5
+// checkbox
+check = false;
+// textbox
+txt = "hello";
+// textbox, at most 8 characters
+txt_max = "ab"; // 8
+// font
+fnt = "Liberation Sans"; // font
+// color
+clr = "#00ff00"; // color
+// vector
+v1 = [1, 2];
+// vector with a range
+v2 = [1, 2, 3]; // [0:10]
+// vector with a range and a step
+v3 = [1, 2, 3, 4]; // [0:0.5:10]
+'''
+    # The design checks each value it gets: a value passed on wrong breaks the render.
+    CHECKS = '''assert(n_drop == 3); assert(n_lab == 30); assert(s_drop == "baz"); assert(s_lab == "L");
+assert(max_only == 50); assert(min_max == 10); assert(stepped == 9.5); assert(spin == -2); assert(spin_step == 7.5);
+assert(check == true); assert(txt == "a \\"quoted\\" word"); assert(txt_max == "12345678"); assert(fnt == "Liberation Mono");
+assert(clr == "#0000ff"); assert(v1 == [3, 4]); assert(v2 == [0, 5, 10]); assert(v3 == [0.5, 1, 1.5, 2]);
+in_part("box") paint("white") cube([10, 10, 10]);'''
+
+    @needs_openscad
+    def test_every_customizer_form(self):
+        import scad_preview
+        p = self.write('every.scad', design(self.EVERY, self.CHECKS))
+        got = {q['name']: (q['kind'], q['value'], q['low'], q['high'], q['step'], q['options'], q['maxlength'])
+               for q in scad_preview.params(p)}
+        opts = lambda *o: [{'value': v, 'label': l} for v, l in o]
+        self.assertEqual(got, {
+            'n_drop': ('choice', 2, None, None, None, opts((0, '0'), (1, '1'), (2, '2'), (3, '3')), None),
+            'n_lab': ('choice', 20, None, None, None, opts((10, 'Small'), (20, 'Medium'), (30, 'Large')), None),
+            's_drop': ('choice', 'foo', None, None, None, opts(('foo', 'foo'), ('bar', 'bar'), ('baz', 'baz')), None),
+            's_lab': ('choice', 'S', None, None, None, opts(('S', 'Small'), ('M', 'Medium'), ('L', 'Large')), None),
+            'max_only': ('number', 34, 0, 50, 1, None, None),
+            'min_max': ('number', 34, 10, 100, 1, None, None),
+            'stepped': ('number', 2, 0, 10, 0.5, None, None),
+            'spin': ('number', 5, None, None, 1, None, None),
+            'spin_step': ('number', 5.5, None, None, 0.5, None, None),
+            'check': ('bool', False, None, None, None, None, None),
+            'txt': ('text', 'hello', None, None, None, None, None),
+            'txt_max': ('text', 'ab', None, None, None, None, 8),
+            'fnt': ('font', 'Liberation Sans', None, None, None, None, None),
+            'clr': ('color', '#00ff00', None, None, None, None, None),
+            'v1': ('vector', [1, 2], None, None, None, None, None),
+            'v2': ('vector', [1, 2, 3], 0, 10, 1, None, None),
+            'v3': ('vector', [1, 2, 3, 4], 0, 10, 0.5, None, None),
+        })
+        # Each kind's value reaches OpenSCAD as itself: the design's asserts pass only if all do.
+        values = {'n_drop': 3, 'n_lab': 30, 's_drop': 'baz', 's_lab': 'L', 'max_only': 50, 'min_max': 10,
+                  'stepped': 9.5, 'spin': -2, 'spin_step': 7.5, 'check': True, 'txt': 'a "quoted" word',
+                  'txt_max': '12345678', 'fnt': 'Liberation Mono', 'clr': '#0000ff', 'v1': [3, 4],
+                  'v2': [0, 5, 10], 'v3': [0.5, 1, 1.5, 2]}
+        out = os.path.join(self.dir, 'every')
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_preview.py'), p, out, '--values', json.dumps(values)],
+                           capture_output=True, text=True, timeout=300)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertTrue(res['ok'], res)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     @needs_openscad
     def test_a_formula_favorite_is_a_problem_row(self):
         # OpenSCAD leaves a formula out of its Customizer: the panel shows the row with why, and no control.

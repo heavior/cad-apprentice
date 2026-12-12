@@ -22,7 +22,7 @@ before 0.6.0 are in the git history.
   hidden; `"see_through"` in `view.json` does the same for one part. Imported parts keep their own
   STEP. Comment and Customize sit in one tool bar; the viewer asks its questions on the page, never
   in a browser pop-up.
-- **Plainer words** in the viewer's hints, tooltips and errors.
+- **Plainer words** in the viewer's tooltips and errors. The Comment bar's long help line is gone.
 - **Fusion runs clean up after themselves.** When a run ends, pass or fail, the runner closes,
   unsaved, every tab it opened and never saved (a failed build, a crashed script, a probe), and
   `fusion_outputs.py run` lists them. `--keep-tabs` keeps them. Test tabs left open had piled up

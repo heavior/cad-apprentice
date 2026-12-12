@@ -1342,7 +1342,7 @@ class NotesTest(Base):
         self.assertFalse(self.page.is_visible('.afit'))
         on = self.ev('() => [...document.querySelectorAll("#annotate .on")].map((b) => b.dataset.tool ?? b.dataset.color ?? b.dataset.width)')
         self.assertEqual(on, ['pen', '#e03131', '4'])
-        self.assertIn('Draw freehand', self.page.inner_text('.ahint'))
+        self.assertEqual(self.page.locator('#annotate .ahint').count(), 0, 'no help line: it cluttered the bar')
         self.assertEqual(self.page.locator('#annotate button:text-is("Undo")').count(), 0, 'undo is the keys only')
         self.assertEqual(self.ev('() => getComputedStyle(document.querySelector("#annotate .abar")).backgroundColor'), 'rgb(27, 42, 74)')
         size = self.ev('() => [viewer.notes.W, viewer.notes.H, viewer.view.width, viewer.view.height]')
@@ -1365,7 +1365,6 @@ class NotesTest(Base):
         self.tool('pen')
         self.drag(self.at(0.4, 0.4), self.at(0.5, 0.45))
         self.assertEqual(locked(), [True, True, True], 'the first mark locks it')
-        self.assertIn('lock the view', self.page.inner_text('.ahint'))
         h, zoom, q = half(), self.notes()['zoom'], self.state()['q']
         self.page.mouse.move(*mid); self.page.mouse.wheel(0, -300)
         self.until('() => viewer.notes.zoom > %r' % zoom)
@@ -1944,12 +1943,12 @@ class NotesTest(Base):
 
     def test_narrow_window(self):
         self.picture(viewport={'width': 800, 'height': 700})
-        shown = '() => [getComputedStyle(document.querySelector("#annotate .tool span")).display, getComputedStyle(document.querySelector("#annotate .ahint")).display, document.querySelector("#annotate .abar").scrollWidth <= innerWidth]'
-        self.assertEqual(self.ev(shown), ['none', 'none', True])
+        shown = '() => [getComputedStyle(document.querySelector("#annotate .tool span")).display, document.querySelector("#annotate .abar").scrollWidth <= innerWidth]'
+        self.assertEqual(self.ev(shown), ['none', True])
         self.page.set_viewport_size(WIDE)
         self.until('() => innerWidth === 1280')
-        self.assertEqual(self.ev(shown)[2], True)
-        self.assertNotIn('none', self.ev(shown)[:2])
+        self.assertNotEqual(self.ev(shown)[0], 'none')
+        self.assertEqual(self.ev(shown)[1], True)
         self.tool('line')                                     # the picture still takes marks after the resize
         self.box = self.ev('() => { const r = viewer.notes.svg.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }')
         self.k = self.ev('() => viewer.notes.k')

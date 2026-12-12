@@ -464,7 +464,7 @@ export class Customize {
       const back = el('button', { type: 'button', className: 'plain', textContent: 'Go back' });
       const go = el('button', { type: 'button', className: 'primary', textContent: 'Build anyway' });
       box.append(el('h2', { id: 'cz-outside-title', textContent: 'Build outside the design\'s limits?' }), list,
-        el('p', { className: 'cz-soft', textContent: 'The design may break or come out wrong. Your agent sees these parameters in its note.' }),
+        el('p', { className: 'cz-soft', textContent: 'The design may break or come out wrong.' }),
         el('div', { className: 'cz-save-foot' }, back, go));
       document.body.append(box);
       return { box, list, back, go };
