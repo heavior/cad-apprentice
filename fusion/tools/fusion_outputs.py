@@ -282,6 +282,18 @@ def run(a):
 
 
 def collect(a):
+    copy_outputs(a)
+    # Notes from the viewer the agent hasn't taken: listed after every build, for any agent.
+    try:
+        sys.path.insert(0, os.path.join(KIT, 'viewer'))
+        import serve
+        for line in serve.round_report(os.path.abspath(a.project)):
+            print(line)
+    except Exception as e:  # noqa: BLE001 - never fails the collect
+        print('viewer notes not checked: %s' % e)
+
+
+def copy_outputs(a):
     d = script_dir(a.name)
     proj = os.path.abspath(a.project)
     stale = []

@@ -426,6 +426,123 @@ class ServerTest(unittest.TestCase):
         self.post_note({'png': PNG, 'svg': '<svg/>'})
         self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
 
+    # ----- any agent: --unread, the rounds' list, the page's badge -----
+    def values_note(self, w, design='box.scad', **more):
+        n = {'kind': 'customizer', 'design': design, 'values': {'w': w}, 'what_to_do': 'values %d' % w}
+        n.update(more)
+        (self.project / 'notes').mkdir(exist_ok=True)
+        f = self.project / 'notes' / ('2026-12-12_10%04d_v%d.json' % (w, w))
+        f.write_text(json.dumps(n))
+        return f
+
+    def test_unread_lists_without_handing_out(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        self.assertEqual(len(serve.unread(self.project)), 1)
+        self.assertEqual(len(serve.unread(self.project)), 1, 'listing hands nothing out')
+        self.assertEqual(len(serve.next_notes(self.project, 0)), 1)
+        self.assertEqual(serve.unread(self.project), [])
+
+    def test_unread_is_none_where_no_viewer_ran(self):
+        self.assertIsNone(serve.unread(self.project))
+        self.assertEqual(serve.round_report(self.project), [])
+
+    def test_older_values_notes_fold_into_one_line(self):
+        serve.start_had(self.project)
+        for w in (1, 2, 3):
+            self.values_note(w)
+        asked = self.values_note(4, asked=True)        # the person pressed Tell agent: never folded
+        other = self.values_note(5, design='lid.scad')
+        lines = serve.note_lines(self.project, serve.unread(self.project))
+        self.assertEqual(len(lines), 4, lines)
+        self.assertTrue(any('2026-12-12_100003_v3.json' in l for l in lines))
+        self.assertTrue(any(asked.name in l for l in lines))
+        self.assertTrue(any(other.name in l for l in lines))
+        self.assertIn('2 older values notes for box.scad, superseded', lines[-1])
+
+    def test_round_report_names_the_notes_and_the_command(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        r = serve.round_report(self.project)
+        self.assertEqual(r[0], "viewer notes your agent hasn't had (1):")
+        self.assertRegex(r[1], r'^  note notes/.+\.json \(picture\)')
+        self.assertTrue(r[2].startswith('take them with: ') and r[2].endswith('--unread'))
+        self.assertIn('"%s"' % self.project, r[2])
+        self.assertEqual(len(serve.unread(self.project)), 1, 'a round lists, it hands nothing out')
+
+    def test_notes_status_counts_what_no_agent_took(self):
+        serve.start_had(self.project)
+        code, data = self.req('GET', '/notes-status')
+        self.assertEqual(code, 200)
+        s = json.loads(data)
+        self.assertEqual((s['unseen'], s['oldest_s']), (0, None))
+        self.assertTrue(s['command'].endswith('--unread'))
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        for w in (1, 2):
+            self.values_note(w)
+        s = json.loads(self.req('GET', '/notes-status')[1])
+        self.assertEqual(s['unseen'], 2, 'two values notes for one design count once')
+        self.assertGreaterEqual(s['oldest_s'], 0)
+        serve.next_notes(self.project, 0)
+        self.assertEqual(json.loads(self.req('GET', '/notes-status')[1])['unseen'], 0)
+
+    def test_had_list_deleted_while_a_server_runs_keeps_its_new_notes(self):
+        # The person deleted notes/ (and with it .had) while a viewer ran: notes the server wrote
+        # after it started still count as new; older ones don't.
+        serve.start_had(self.project)
+        old = self.values_note(1)
+        os.utime(old, (time.time() - 600, time.time() - 600))
+        marker = serve.mark_server(self.project, self.port)
+        self.addCleanup(lambda: marker.exists() and marker.unlink())
+        os.utime(marker, (time.time() - 60, time.time() - 60))
+        (self.project / 'notes' / '.had').unlink()
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        got = serve.next_notes(self.project, 0)
+        self.assertEqual(len(got), 1)
+        self.assertNotEqual(got[0], old)
+
+    def test_hand_out_makes_the_had_list_again_if_it_went(self):
+        had = serve.start_had(self.project)
+        had.unlink()
+        self.assertEqual(serve.hand_out(had, lambda p: None), [])
+        self.assertTrue(had.exists())
+
+    def test_two_starters_make_one_had_list(self):
+        for w in (1, 2):
+            self.values_note(w)
+        outs = []
+        ts = [threading.Thread(target=lambda: outs.append(serve.start_had(self.project))) for _ in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        had = (self.project / 'notes' / '.had').read_text().split()
+        self.assertEqual(sorted(had), sorted(set(had)))
+        self.assertEqual(len(had), 2)
+        self.assertEqual([p.name for p in (self.project / 'notes').iterdir() if '.part' in p.name], [])
+
+    def test_unread_flag_hands_out_and_exits(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        here = Path(serve.__file__).resolve().parent
+        run = lambda: subprocess.run([sys.executable, str(here / 'serve.py'), str(self.project), '--unread'],
+                                     capture_output=True, text=True, timeout=30)
+        r = run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r'^note notes/.+\.json \(picture\)')
+        self.assertIn('no new note', run().stdout)
+
+    def test_fusion_collect_lists_the_notes(self):
+        sys.path.insert(0, str(Path(serve.__file__).resolve().parent.parent / 'fusion' / 'tools'))
+        import fusion_outputs, io, contextlib
+        from unittest import mock
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        out = io.StringIO()
+        with mock.patch.object(fusion_outputs, 'copy_outputs', lambda a: None), contextlib.redirect_stdout(out):
+            fusion_outputs.collect(mock.Mock(project=str(self.project)))
+        self.assertIn("viewer notes your agent hasn't had (1):", out.getvalue())
+
     def test_next_note_shows_each_note_before_marking_it(self):
         serve.next_notes(self.project, 0)
         self.post_note({'png': PNG, 'svg': '<svg/>'})

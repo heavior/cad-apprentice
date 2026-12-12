@@ -416,6 +416,31 @@ time; the notes already there when the server first started count as already han
 is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
 within an hour (`--wait MINUTES`): run it again then too. The server also prints each new note.
 
+Most agents other than Claude Code are woken neither by a printed line nor by a finished
+background shell. They take the notes when they next look:
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --unread
+```
+
+It starts no server and doesn't wait. It prints the `--watch` line of each note you haven't had,
+hands them out and exits; `no new note` when there are none. Older automatic Customizer notes for
+one design fold into one line, since only the newest values still count. The agent runs it at the
+start of each of its turns while the viewer is open.
+
+Two more ways a note gets noticed, whatever the agent:
+
+- Each OpenSCAD round's log, and `fusion_outputs.py collect` after a Fusion build, ends with the
+  notes no agent has had and the `--unread` command that takes them. They only list the notes;
+  the agent still runs the command.
+- A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
+  hasn't seen". Clicking it shows the `--unread` command with this project's full paths and a
+  Copy button, for the person to paste into the agent's chat. When an agent takes them, the badge
+  says "Your agent has them" and goes. The page reads the count from `/notes-status`.
+
+`--watch`, `--next-note` and `--unread` hand out from the same `notes/.had` list, so a note comes
+to the agent once, whichever it runs.
+
 ## The 3D mouse
 
 The page talks to the 3Dconnexion driver (3DxWare) through 3Dconnexion's own browser library,

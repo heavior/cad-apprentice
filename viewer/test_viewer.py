@@ -1956,5 +1956,45 @@ class NotesTest(Base):
         self.assertNear(self.marks()[0]['from'], self.pic(self.at(0.2, 0.2)), 1.5 * self.k)
 
 
+
+class UnseenTest(Base):
+    """The badge for notes no agent has taken yet, which tells the person how any agent takes them."""
+
+    def test_badge_shows_late_gives_the_command_and_goes_once_taken(self):
+        self.ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
+        cmd = 'python3 "/kit/viewer/serve.py" "/my project" --unread'
+        now = {'unseen': 2, 'oldest_s': 3, 'command': cmd}
+        page = self.open(routes=[('**/notes-status', lambda r: r.fulfill(
+            status=200, content_type='application/json', body=json.dumps(now)))])
+        page.wait_for_timeout(2500)
+        self.assertFalse(page.is_visible('#unseen'), 'a note just saved gets a moment first')
+        now['oldest_s'] = 9
+        self.until('() => !document.querySelector("#unseen").hidden', timeout=5000)
+        self.assertEqual(page.inner_text('#unseen-btn'), "2 notes your agent hasn't seen")
+        self.assertFalse(page.is_visible('#unseen-pop'))
+        page.click('#unseen-btn')
+        self.assertTrue(page.is_visible('#unseen-pop'))
+        self.assertEqual(page.inner_text('#unseen-cmd'), cmd)
+        page.click('#unseen-copy')
+        self.until('() => document.querySelector("#unseen-copy").textContent === "Copied"')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), cmd)
+        now.update(unseen=1)
+        self.until('() => document.querySelector("#unseen-btn").textContent === "1 note your agent hasn\'t seen"', timeout=5000)
+        now.update(unseen=0, oldest_s=None)
+        self.until('() => document.querySelector("#unseen-btn").textContent === "Your agent has them"', timeout=5000)
+        self.assertFalse(page.is_visible('#unseen-pop'))
+        self.until('() => document.querySelector("#unseen").hidden', timeout=6000)
+
+    def test_a_real_note_left_untaken_gets_the_badge(self):
+        serve.start_had(self.project.dir)          # what the server does when it starts
+        page = self.open()
+        page.evaluate("""async () => { await fetch('notes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ comment: 'hello', svg: '<svg/>',
+            png: 'data:image/png;base64,' + btoa('\\x89PNG\\r\\n\\x1a\\n' + '0'.repeat(20)) }) }); }""")
+        self.until('() => !document.querySelector("#unseen").hidden', timeout=20000)
+        self.assertIn('--unread', page.inner_text('#unseen-cmd'))
+        self.assertIn(str(self.project.dir), page.inner_text('#unseen-cmd'))
+
+
 if __name__ == '__main__':
     unittest.main()

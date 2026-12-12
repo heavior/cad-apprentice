@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mesh, scad, scad_lint, scad_params, scad_parts, scad_trials, thin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer'))
 import pictures
+import serve        # viewer/serve.py: the viewer's notes the agent hasn't had
 
 VIEWS = ('iso', 'front', 'top', 'side')
 SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (rule SCAD-13: one timed out at about 16 s)
@@ -372,6 +373,10 @@ def main():
         log('OpenSCAD crashed %d time%s and passed on a retry (a crash of OpenSCAD itself, not the design; '
             'say so in the report, rule SCAD-11): %s' % (len(scad.CRASHES), '' if len(scad.CRASHES) == 1 else 's',
                                                    '; '.join(scad.CRASHES[:5])))
+    # Notes from the viewer the agent hasn't taken: an agent that can't hear the viewer as it works
+    # still learns of them here, at the end of each round.
+    for line in serve.round_report(project):
+        log(line)
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:
         log(('TRIAL FAILED: ' + f[6:]) if f.startswith('trial ') else 'CHECK FAILED: ' + f)

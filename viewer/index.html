@@ -90,6 +90,15 @@
   @media (prefers-reduced-motion: reduce) { .tb[data-state=working]::after { animation-duration: 2.4s; } }
 
   #banner { top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #fff4e6; border-color: #f08c00; max-width: 50%; }
+  /* notes no agent has taken yet (app.js): any agent can be told how to take them */
+  #unseen { bottom: 12px; left: 50%; transform: translateX(-50%); background: #fff9db; border-color: #f59f00; max-width: min(560px, calc(100% - 24px)); }
+  #unseen-btn { font: inherit; color: var(--ink); background: none; border: 0; padding: 7px 14px; cursor: pointer; }
+  #unseen-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+  #unseen.done { background: #ebfbee; border-color: #2f9e44; }
+  #unseen-pop { padding: 0 14px 10px; }
+  #unseen-pop p { margin: 0 0 6px; }
+  #unseen-pop code { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; word-break: break-all; user-select: all; }
+  #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
   #tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
   [hidden] { display: none !important; }
@@ -336,6 +345,14 @@
   </div>
   <div id="banner" class="card" hidden></div>
   <div id="toast" class="card" hidden></div>
+  <div id="unseen" class="card" role="status" hidden>
+    <button id="unseen-btn" type="button" aria-expanded="false" aria-controls="unseen-pop"></button>
+    <div id="unseen-pop" hidden>
+      <p>If your agent isn't watching the viewer, paste this in its chat:</p>
+      <code id="unseen-cmd"></code>
+      <button id="unseen-copy" type="button">Copy</button>
+    </div>
+  </div>
 </div>
 <aside id="cz" aria-label="Customizer" hidden></aside>
 <div id="tip" hidden></div>

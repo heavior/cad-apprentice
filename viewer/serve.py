@@ -458,13 +458,42 @@ def note_files(folder):
 def start_had(project):
     """Starts notes/.had, the list of notes handed out, with the notes already there, if it isn't
     there yet. The server calls it when it starts, so a note saved before the agent's first
-    --next-note still counts as new."""
+    --next-note still counts as new. Made while a server runs (notes/ was deleted, say), it counts
+    as had only the notes older than that server, so none it wrote since is lost."""
     folder = project / 'notes'
     folder.mkdir(exist_ok=True)
     had_file = folder / '.had'
-    if not had_file.exists():
-        had_file.write_text(''.join(f.name + '\n' for f in note_files(folder)), encoding='utf-8')
+    if had_file.exists():
+        return had_file
+    since = [f.stat().st_mtime for f in server_files(project) if server_pid_alive(f)]
+    old = [f for f in note_files(folder) if not since or f.stat().st_mtime < min(since)]
+    # Written whole beside it, then linked in: two starters never both seed it, and a watcher never
+    # reads it half written.
+    part = folder / ('.had.part-%d-%d' % (os.getpid(), threading.get_ident()))
+    part.write_text(''.join(f.name + '\n' for f in old), encoding='utf-8')
+    try:
+        os.link(part, had_file)
+    except FileExistsError:
+        pass
+    except OSError:                     # no hard links on this disk: create it only if still missing
+        try:
+            with open(had_file, 'x', encoding='utf-8') as f:
+                f.write(part.read_text(encoding='utf-8'))
+        except FileExistsError:
+            pass
+    finally:
+        try:
+            part.unlink()
+        except OSError:
+            pass
     return had_file
+
+
+def server_pid_alive(f):
+    try:
+        return customize.alive(int(f.name.rsplit('-', 1)[1]))
+    except (ValueError, IndexError):
+        return False
 
 
 @contextlib.contextmanager
@@ -491,17 +520,24 @@ def locked(f):
         msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def hand_out(had_file, show):
-    """One look at notes/: calls show(path) for each note not handed out before, oldest first, then
-    marks them handed out. If the process dies in between, the note comes again rather than never.
-    Returns the new notes."""
+def hand_out(had_file, show, many=None):
+    """One look at notes/: calls show(path) for each note not handed out before, oldest first (or
+    many(paths) once, for them all), then marks them handed out. If the process dies in between,
+    the note comes again rather than never. Returns the new notes."""
     folder = had_file.parent
-    with open(had_file, 'r+', encoding='utf-8') as f:
+    try:
+        f = open(had_file, 'r+', encoding='utf-8')
+    except FileNotFoundError:          # the person deleted notes/ while the agent listened
+        start_had(folder.parent)
+        f = open(had_file, 'r+', encoding='utf-8')
+    with f:
         with locked(f):
             f.seek(0)
             had = set(f.read().split())
             new = [p for p in note_files(folder) if p.name not in had]
-            for p in new:
+            if new and many:
+                many(new)
+            for p in new if not many else ():
                 show(p)
             if new:
                 f.seek(0, os.SEEK_END)
@@ -554,6 +590,74 @@ def note_line(project, path):
     except ValueError:
         name = str(path)
     return 'note %s (%s): %s' % (name, kind, said)
+
+
+def unread(project):
+    """The notes not handed out yet, oldest first, without handing them out (for the rounds and
+    the page's badge). None when no viewer ever ran here (there's no notes/.had)."""
+    folder = project / 'notes'
+    try:
+        had = set((folder / '.had').read_text(encoding='utf-8').split())
+    except OSError:
+        return None
+    return [p for p in note_files(folder) if p.name not in had]
+
+
+def superseded(paths):
+    """The Customizer's automatic values notes that a later one for the same design replaces: the
+    person moved on from those values. Only the newest of each design's still matters."""
+    newest, old = {}, set()
+    for p in paths:
+        try:
+            n = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(n, dict) and n.get('kind') == 'customizer' and 'values' in n and not n.get('asked') \
+                and not n.get('error'):
+            d = str(n.get('design'))
+            if d in newest:
+                old.add(newest[d])
+            newest[d] = p
+    return old
+
+
+def note_lines(project, paths):
+    """The --watch lines of paths, with the superseded values notes folded into one line a design."""
+    old = superseded(paths)
+    lines, folded = [], {}
+    for p in paths:
+        if p in old:
+            try:
+                d = json.loads(p.read_text(encoding='utf-8')).get('design')
+            except (OSError, ValueError, AttributeError):
+                d = None
+            folded.setdefault(str(d), []).append(p)
+        else:
+            lines.append(note_line(project, p))
+    for d, ps in folded.items():
+        lines.append('%d older values note%s for %s, superseded by a newer one (%s)' % (
+            len(ps), '' if len(ps) == 1 else 's', d, ', '.join(p.name for p in ps)))
+    return lines
+
+
+def unread_command(project):
+    """The command that hands the notes out, as the person pastes it into any agent's chat."""
+    py = 'python' if os.name == 'nt' else 'python3'
+    return '%s "%s" "%s" --unread' % (py, Path(__file__).resolve(), Path(project).resolve())
+
+
+def round_report(project):
+    """For a round's last lines: the notes the agent hasn't had, listed but not handed out (the
+    viewer runs rounds itself, and their log isn't the agent's). [] when there are none."""
+    try:
+        new = unread(Path(project))
+        if not new:
+            return []
+        return (['viewer notes your agent hasn\'t had (%d):' % len(new)] +
+                ['  ' + l for l in note_lines(Path(project), new)] +
+                ['take them with: %s' % unread_command(project)])
+    except Exception as e:  # noqa: BLE001 - never fails a round
+        return ['viewer notes not checked: %s' % e]
 
 
 def server_files(project):
@@ -712,6 +816,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, {'found': mouse_found(), 'lib': lib_installed()})
         if path == '/told.json':
             return self.send_json(200, read_told(self.project))
+        if path == '/notes-status':
+            # The page's badge: notes no agent has taken yet.
+            new = unread(self.project) or []
+            count = len(new) - len(superseded(new))
+            oldest = min((p.stat().st_mtime for p in new), default=None)
+            return self.send_json(200, {'unseen': count,
+                                        'oldest_s': None if oldest is None else round(time.time() - oldest, 1),
+                                        'command': unread_command(self.project)})
         if path.startswith('/project/'):
             f = project_file(self.project, path[len('/project/'):])
             if f is None or not f.is_file():
@@ -913,6 +1025,8 @@ def main():
                     help="start no server: print a line for each new note while the project's viewer runs")
     ap.add_argument('--next-note', action='store_true',
                     help="start no server: wait for notes the agent hasn't had, print their paths, exit")
+    ap.add_argument('--unread', action='store_true',
+                    help="start no server: print a line for each note the agent hasn't had, hand them out, exit at once")
     ap.add_argument('--wait', type=float, default=None,
                     help='minutes to wait: with --next-note for a note (default 60), with --watch for a server (default 10)')
     ap.add_argument('--lib-folder', action='store_true',
@@ -961,6 +1075,17 @@ def main():
             return watch(project, 10 if a.wait is None else a.wait)
         except KeyboardInterrupt:
             return 0
+    if a.unread:
+        try:
+            sys.stdout.reconfigure(errors='replace')
+        except AttributeError:
+            pass
+        new = hand_out(start_had(project), None, many=lambda ps: print('\n'.join(note_lines(project, ps)), flush=True))
+        if not new:
+            print('no new note', flush=True)
+        if not live_servers(project, timeout=1):
+            print(STOPPED, flush=True)
+        return 0
     if a.next_note:
         wait = 60 if a.wait is None else a.wait
         found = next_notes(project, wait, show=lambda p: print(p, flush=True))

@@ -151,23 +151,35 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   the groups in the parts list folded; then zoom on the part in question. Copies of one component
   that sit on top of each other were exported from the component: export each through its
   occurrence.
-- **Watch for notes:** right after opening the page, run
-  `python3 <kit>/viewer/serve.py PROJECT_DIR --watch` where each line it prints reaches you at once
-  (Claude Code's Monitor tool, with the longest timeout; start it again when it times out). It prints
-  `note notes/NAME.json (KIND): SUMMARY` for each new note and `stopped: …` when the last viewer
-  server for the project stops. An agent with no such tool runs `--next-note` in a background shell
-  instead: it exits with the new notes' paths, which wakes you; start it again after each. Read
-  each `.json` first:
-  the camera and each mark with its text, the part and point it points at, and its `parts`: an
-  arrow's `from` and `to` part, the parts a line or stroke is `touching`, the parts `inside` a box
-  or ellipse and the ones it is `touching` (its outline crosses them or they reach out of it). Open the `.svg` or
-  the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
+- **Hear the viewer:** the person's notes come in while you work. How you hear them depends on
+  what wakes you:
+  - **Each line a background command prints reaches you as it comes** (Claude Code's Monitor
+    tool): right after opening the page, run `python3 <kit>/viewer/serve.py PROJECT_DIR --watch`
+    with the longest timeout, and start it again when it times out. It prints
+    `note notes/NAME.json (KIND): SUMMARY` for each new note and `stopped: …` when the last viewer
+    server for the project stops.
+  - **A background shell wakes you when it ends, but its lines don't:** run `--next-note` in a
+    background shell. It exits with the new notes' paths; start it again after each. If it exits
+    with code 1 and "no new note" (an hour went by, `--wait` changes it), start it again.
+  - **Neither** (most agents other than Claude Code): don't start `--watch` or `--next-note` in the
+    background, since nothing would read them. At the start of each of your turns while the viewer
+    is open, run `python3 <kit>/viewer/serve.py PROJECT_DIR --unread`: it prints the same lines
+    for the notes you haven't had and exits at once. After a Save note that says to wait for its
+    rebuild note, run `--next-note --wait 30` in the foreground.
+
+  However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
+  haven't had and the command that takes them: take them before you report the round. A note that
+  waits more than a few seconds puts a badge in the page with the `--unread` command for the
+  person to paste into your chat; when they paste it, run it. `--unread` folds older automatic
+  Customizer notes for one design into a line: only the newest values count.
+
+  Read each `.json` first: the camera and each mark with its text, the part and point it points
+  at, and its `parts`: an arrow's `from` and `to` part, the parts a line or stroke is `touching`,
+  the parts `inside` a box or ellipse and the ones it is `touching` (its outline crosses them or
+  they reach out of it). Open the `.svg` or the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
   The anchor point of a mark with `clipped: true` is outside the picture. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
-  numbers. Then act. If `--next-note` exits with code 1 and "no new note" (an hour went by, `--wait`
-  changes it), start it again. Don't tell the person to tell you about the note. An agent that can
-  neither stream lines nor be woken by a finished shell runs `--next-note` in the foreground when
-  the person says they are done.
+  numbers. Then act. Don't tell the person to tell you about the note.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.
