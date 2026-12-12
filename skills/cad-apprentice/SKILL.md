@@ -50,7 +50,9 @@ skills alone, without the kit (for example `npx skills add`). If the folder abov
 2. If not, tell the person the skills came without the kit, the folder with the rules, library and
    tools they need. Ask to download it from https://github.com/heavior/cad-apprentice and where to
    put it (`~/cad-apprentice` if they don't mind). Only with their OK:
-   `git clone https://github.com/heavior/cad-apprentice <folder>`. Then use the cad-apprentice-setup skill.
+   `git clone https://github.com/heavior/cad-apprentice <folder>`, then put it on the newest
+   release: `git -C <folder> tag --list 'v*' --sort=-v:refname` names it first, and
+   `git -C <folder> checkout <that tag>` takes it. Then use the cad-apprentice-setup skill.
 
 - **Once per session,** check that Fusion uses this kit:
   `python3 <kit>/fusion/tools/fusion_outputs.py setup --check`. It changes nothing. If it says

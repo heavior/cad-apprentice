@@ -1,5 +1,5 @@
 # Only for the installer command, `cad-apprentice` (tools/cad_apprentice_install.py), so it runs
-# straight from GitHub:  uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice install
+# straight from GitHub:  uvx --from git+https://github.com/heavior/cad-apprentice@v<version> cad-apprentice install
 # The package holds that one file; the kit itself is cloned by the command. Its version is the
 # plugin's, read from .claude-plugin/plugin.json, so there is one number to bump.
 [build-system]

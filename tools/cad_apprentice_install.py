@@ -2,19 +2,26 @@
 
 Run it straight from GitHub, with nothing to install first but uv and git:
 
-  uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice install
+  uvx --from git+https://github.com/heavior/cad-apprentice@v<version> cad-apprentice install
 
-install    clones the kit into a folder (~/cad-apprentice unless --dir), links each of its skills into
+The kit is installed at its newest release, the newest tag vX.Y.Z, not at whatever its main branch
+holds that day. A fork with no releases follows its default branch.
+
+install    clones the kit into a folder (~/cad-apprentice unless --dir), checks out the newest
+           release, links each of its skills into
            each agent's skills folder, and writes the kit's folder to kit.txt, where the skills and
            Fusion find it. A kit.txt that already names another kit stays as it is. It installs
            nothing inside Fusion or OpenSCAD: that is the agent's cad-apprentice-setup skill, which
            asks first. Run again, it changes only what is missing.
-update     pulls the kit's latest version (git pull --ff-only), links any new skill and removes links
-           to skills the kit no longer has.
+update     moves the kit to the newest release, links any new skill and removes links to skills the
+           kit no longer has. It moves only when nothing of yours is lost: no changed files and no
+           commits of your own. A clone on a branch (an older install, which followed main) moves to
+           the newest release that comes after it; until then it pulls the branch as before.
 uninstall  removes the skill links into the kit, even if the kit folder is gone, and kit.txt if it
            names the kit, with preferences.json (the program and slicer you chose) beside it. It
            leaves the kit folder, which may hold your own changes: delete it yourself.
-status     says where the kit is, its version, and which skills are linked where.
+status     says where the kit is, its version, the release or branch it follows, and which skills
+           are linked where.
 
 --agent claude, codex or all picks the agents; without it, each agent whose folder is there
 (~/.claude, ~/.codex), and Codex's folder when none is. Claude Code is left out when the kit's
@@ -22,7 +29,7 @@ Claude Code plugin is installed, since the plugin already gives it the skills. -
 fork. The command uses only Python's standard library; uv fetches the build tool, hatchling, from
 PyPI the first time.
 """
-import argparse, json, os, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 REPO = 'https://github.com/heavior/cad-apprentice'
@@ -185,10 +192,43 @@ def write_kit_file(kit):
 
 
 def git(*args):
-    r = subprocess.run(['git', *args], capture_output=True, text=True)
+    r = subprocess.run(['git', '-c', 'advice.detachedHead=false', *args], capture_output=True, text=True)
     if r.returncode:
         sys.exit('git %s failed:\n%s' % (' '.join(args), (r.stderr or r.stdout).strip()))
     return r.stdout.strip()
+
+
+def asks(kit, *args):
+    """True when a git question about the kit's clone gets a yes (exit 0)."""
+    return subprocess.run(['git', '-C', str(kit), *args], capture_output=True).returncode == 0
+
+
+RELEASE = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
+
+
+def newest_release(kit):
+    """The highest release tag vX.Y.Z in the clone, or None when it has none (a fork)."""
+    tags = [(tuple(map(int, m.groups())), t) for t in git('-C', str(kit), 'tag', '--list', 'v*').split()
+            if (m := RELEASE.fullmatch(t))]
+    return max(tags)[1] if tags else None
+
+
+def follows(kit):
+    """What the clone is on: 'release vX.Y.Z', 'branch <name>', or 'commit <short sha>'."""
+    branch = subprocess.run(['git', '-C', str(kit), 'symbolic-ref', '-q', '--short', 'HEAD'],
+                            capture_output=True, text=True).stdout.strip()
+    if branch:
+        return 'branch ' + branch
+    r = subprocess.run(['git', '-C', str(kit), 'describe', '--tags', '--exact-match', 'HEAD'],
+                       capture_output=True, text=True)
+    tag = r.stdout.strip() if r.returncode == 0 else ''
+    if RELEASE.fullmatch(tag):
+        return 'release ' + tag
+    return 'commit ' + git('-C', str(kit), 'rev-parse', '--short', 'HEAD')
+
+
+def to_release(kit, tag):
+    git('-C', str(kit), 'checkout', '--quiet', tag)
 
 
 def need_git():
@@ -227,9 +267,13 @@ def install(a):
     else:
         print('cloning %s into %s' % (a.repo, kit))
         git('clone', '--quiet', a.repo, str(kit))
+        tag = newest_release(kit)
+        if tag:
+            to_release(kit, tag)
         if not is_kit(kit):
             sys.exit('%s has no %s: is %s the kit?' % (kit, MARKER, a.repo))
-        print('the kit, version %s' % version(kit))
+        print('the kit, version %s (%s)' % (version(kit), 'release ' + tag if tag else
+              'no release in %s, so its default branch' % a.repo))
     for agent in agents(a.agent):
         link(kit, agent)
     write_kit_file(kit)
@@ -245,9 +289,26 @@ def update(a):
         sys.exit('%s is not the kit' % kit)
     if not (kit / '.git').exists():
         sys.exit('%s is not a git clone: update it the way you installed it' % kit)
-    before = version(kit)
-    git('-C', str(kit), 'pull', '--ff-only', '--quiet')
-    print('the kit in %s: version %s%s' % (kit, version(kit), '' if version(kit) == before else ' (was %s)' % before))
+    before, was = version(kit), follows(kit)
+    git('-C', str(kit), 'fetch', '--quiet', '--tags', 'origin')
+    tag = newest_release(kit)
+    clean = not git('-C', str(kit), 'status', '--porcelain', '--untracked-files=no')
+    # Moving to the release loses nothing only when the clone's commit is part of it.
+    behind = tag and asks(kit, 'merge-base', '--is-ancestor', 'HEAD', tag)
+    if tag and behind and clean:
+        to_release(kit, tag)
+    elif was.startswith('branch '):
+        git('-C', str(kit), 'pull', '--ff-only', '--quiet')
+    else:
+        print('the kit stays at %s: %s' % (was.split(' ', 1)[1], 'it has changed files of yours; '
+              'keep them or undo them, then run update again' if not clean else
+              'it is not part of the newest release%s' % (' (%s)' % tag if tag else '')))
+    now = follows(kit)
+    print('the kit in %s: version %s%s, %s%s' % (
+        kit, version(kit), '' if version(kit) == before else ' (was %s)' % before, now,
+        ' (was %s)' % was if now != was and not now.startswith('commit') else ''))
+    if now.startswith('branch ') and tag:
+        print('  it moves to the newest release at the next release after this commit')
     for agent in agents(a.agent):
         link(kit, agent)
     write_kit_file(kit)
@@ -286,7 +347,8 @@ def uninstall(a):
 
 def status(a):
     kit = the_kit(a)
-    print('kit: %s, version %s%s' % (kit, version(kit), '' if is_kit(kit) else ' (NOT the kit)'))
+    print('kit: %s, version %s%s%s' % (kit, version(kit), '' if is_kit(kit) else ' (NOT the kit)',
+          ', ' + follows(kit) if (kit / '.git').exists() else ''))
     print('kit.txt: %s' % (read_kit_file() or 'not there'))
     for agent, (name, rel, _) in AGENTS.items():
         linked = [s for s in skills(kit)

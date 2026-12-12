@@ -124,6 +124,70 @@ class Installer(unittest.TestCase):
         self.assertIn('version 1.3.0 (was 1.2.3)', out)
         self.assertEqual(self.linked('.agents/skills'), ['one', 'three', 'two'])
 
+    def release(self, ver, skill=None):
+        """A new commit in the kit's repo with this version, tagged v<ver> as the release workflow does."""
+        self.commit(ver, skill)
+        git(self.repo, 'tag', 'v' + ver)
+
+    def commit(self, ver, skill=None):
+        if skill:
+            (self.repo / 'skills' / skill).mkdir()
+            (self.repo / 'skills' / skill / 'SKILL.md').write_text('x\n')
+        (self.repo / '.claude-plugin/plugin.json').write_text('{"version": "%s"}' % ver)
+        git(self.repo, 'add', '.')
+        git(self.repo, 'commit', '-q', '-m', ver)
+
+    def test_install_takes_the_newest_release_not_main(self):
+        git(self.repo, 'tag', 'v1.2.3')
+        self.release('1.10.0')       # newer than 1.9.0, though it sorts before it as text
+        git(self.repo, 'tag', 'v1.9.0', 'HEAD~1')
+        self.commit('1.11.0-wip', 'unreleased')
+        out = self.install('--agent', 'codex')
+        self.assertIn('version 1.10.0 (release v1.10.0)', out)
+        self.assertEqual(ci.follows(self.kit), 'release v1.10.0')
+        self.assertEqual(self.linked('.agents/skills'), ['one', 'two'])
+        self.assertIn('release v1.10.0', self.run_it('status'))
+
+    def test_update_moves_to_the_next_release_only(self):
+        git(self.repo, 'tag', 'v1.2.3')
+        self.install('--agent', 'codex')
+        self.commit('1.3.0-wip', 'wip')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('version 1.2.3, release v1.2.3', out)
+        self.assertEqual(self.linked('.agents/skills'), ['one', 'two'])
+        self.release('1.3.0', 'three')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('version 1.3.0 (was 1.2.3), release v1.3.0 (was release v1.2.3)', out)
+        self.assertEqual(self.linked('.agents/skills'), ['one', 'three', 'two', 'wip'])
+
+    def test_an_old_install_on_main_moves_to_the_next_release(self):
+        self.install('--agent', 'codex')                 # no release yet: it follows main
+        self.assertEqual(ci.follows(self.kit), 'branch main')
+        self.release('1.3.0')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('release v1.3.0 (was branch main)', out)
+
+    def test_an_old_install_ahead_of_the_release_keeps_pulling_main(self):
+        git(self.repo, 'tag', 'v1.2.3')
+        git(self.repo, 'checkout', '-q', '-b', 'old')     # install the way the old installer did: main's tip
+        self.commit('1.3.0-wip')
+        git(self.repo, 'checkout', '-q', 'main')
+        git(self.repo, 'merge', '-q', '--ff-only', 'old')
+        subprocess.run(['git', 'clone', '-q', str(self.repo), str(self.kit)], check=True)
+        self.commit('1.3.1-wip', 'four')
+        out = self.run_it('update', '--dir', str(self.kit), '--agent', 'codex')
+        self.assertIn('version 1.3.1-wip (was 1.3.0-wip), branch main', out)
+        self.assertIn('moves to the newest release at the next release', out)
+
+    def test_update_never_loses_your_changes(self):
+        git(self.repo, 'tag', 'v1.2.3')
+        self.install('--agent', 'codex')
+        (self.kit / 'skills/one/SKILL.md').write_text('mine\n')
+        self.release('1.3.0')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('stays at v1.2.3: it has changed files of yours', out)
+        self.assertEqual((self.kit / 'skills/one/SKILL.md').read_text(), 'mine\n')
+
     def test_uninstall_removes_only_its_own_links(self):
         self.install('--agent', 'all')
         (self.home / '.agents/skills/mine').mkdir()
@@ -274,11 +338,18 @@ class Release(unittest.TestCase):
                 self.assertFalse(value.endswith(':') or value.startswith(('"', "'", '[', '{', '&', '*', '!', '|', '>', '`', '@', '%', '#')),
                                  '%s: %r' % (f.relative_to(KIT), line))
 
+    def test_the_install_lines_name_this_release(self):
+        # The README's installer runs the installer of the release it names: bump it with the version.
+        v = ci.version(KIT)
+        for f in ('README.md', 'tools/cad_apprentice_install.py', 'pyproject.toml'):
+            for ref in re.findall(r'git\+https://github\.com/heavior/cad-apprentice(\S*)', (KIT / f).read_text()):
+                self.assertIn(ref, ('@v' + v, '@v<version>'), '%s: the installer line names %r, not @v%s' % (f, ref, v))
+
     def test_the_installer_needs_nothing_but_python(self):
         self.assertIn('dependencies = []', (KIT / 'pyproject.toml').read_text())
         imports = re.findall(r'^import (.+)$|^from (\S+) import', (KIT / 'tools/cad_apprentice_install.py').read_text(), re.M)
         names = {n.strip() for a, b in imports for n in (a or b).split(',')}
-        self.assertLessEqual(names, {'argparse', 'json', 'os', 'shutil', 'subprocess', 'sys', 'pathlib'})
+        self.assertLessEqual(names, {'argparse', 'json', 're', 'os', 'shutil', 'subprocess', 'sys', 'pathlib'})
 
 
 if __name__ == '__main__':

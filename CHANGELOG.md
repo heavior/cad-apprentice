@@ -41,6 +41,10 @@ the git history.
 - **Test cache in the kit:** the browser tests keep their copy of the jsDelivr files in
   `viewer/.test-cache/` (git-ignored) instead of `~/.cache/cad-apprentice-tests/`, which you can delete.
 - **matplotlib pinned** in the suspension bridge demo's sketch scripts.
+- **Installs follow releases:** the installer clones the kit at its newest release instead of the
+  main branch, and `update` moves it to the next release, never over files you changed. The
+  README's installer line names the release (`@v<version>`). An older install that follows `main`
+  moves to releases at the next one. The Claude Code plugin already updated only on a new version.
 
 ## 0.7.0 2026-12-12
 

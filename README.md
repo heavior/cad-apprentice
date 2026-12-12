@@ -124,20 +124,22 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    [uv](https://docs.astral.sh/uv/) and `git`.
 
    ```bash
-   uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice install
+   uvx --from git+https://github.com/heavior/cad-apprentice@v0.7.0 cad-apprentice install
    ```
 
-   It clones the kit into `~/cad-apprentice` (`--dir` picks another folder) and links its skills
-   into the skills folder of each agent it finds: `~/.agents/skills` for Codex (also when it finds
-   none), and `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up
-   with another copy of the kit, that copy stays the one in use. Then, in your agent:
+   It clones the kit into `~/cad-apprentice` (`--dir` picks another folder) at its newest release,
+   not at whatever the main branch holds that day, and links its skills into the skills folder of
+   each agent it finds: `~/.agents/skills` for Codex (also when it finds none), and
+   `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up with another
+   copy of the kit, that copy stays the one in use. Then, in your agent:
 
    ```
    Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
    ```
 
-   The same command with `update` gets the latest version, `status` says what is installed where,
-   and `uninstall` removes the links.
+   The same command with `update` moves the kit to the newest release, and never over files you
+   changed; take the command from this README, which names the newest release. `status` says what
+   is installed where, and `uninstall` removes the links.
 
    **Or with [`npx skills add`](https://github.com/vercel-labs/skills)**, the skills installer for
    Codex, Claude Code, Cursor and dozens more agents:
@@ -486,8 +488,8 @@ your agent uses its own.
 **Commands the agent runs**
 
 - None to update the kit. You install it, and you update it the same way; the agent never updates
-  it on its own. To get it: `git clone`, only on your yes, when the skills came without the kit
-  (as with `npx skills add`).
+  it on its own. To get it: `git clone`, then `git checkout` of the newest release, only on your
+  yes, when the skills came without the kit (as with `npx skills add`).
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
 - `python3 3dprinting/slicer.py`, to find your slicers and save which one you chose; with `--open`,
@@ -652,7 +654,7 @@ the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the c
 1. **The skills,** the way you added them:
    - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
-   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice cad-apprentice uninstall`
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v0.7.0 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json` (a `cad.txt` from an older kit
      stays until step 3). Then delete the kit folder (`~/cad-apprentice` unless you
      picked another).
