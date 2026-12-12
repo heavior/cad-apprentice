@@ -134,6 +134,16 @@ def manifold():
     return _MANIFOLD
 
 
+# The versions the kit was tested with; openscad/README.md § What you need says where to get them.
+TESTED_OPENSCAD = '2026.10.11'
+TESTED_BOSL2 = '2.0.791'
+
+
+def untested(found, tested):
+    # A note to print after a version the kit wasn't tested with; empty for the tested one.
+    return '' if found == tested else ' (the kit was tested with %s; see openscad/README.md)' % tested
+
+
 def version():
     out = call([binary(), '--version'])
     m = re.search(r'version\s+(\S+)', out.stdout + out.stderr)
@@ -390,7 +400,8 @@ def sha12(path):
 if __name__ == '__main__':
     # What the tools will use: OpenSCAD, its version, the backend and BOSL2.
     print('OpenSCAD: %s' % binary())
-    print('version: %s' % version())
+    v = version()
+    print('version: %s' % (v + untested(v, TESTED_OPENSCAD)))
     print('backend: %s' % ('Manifold' if manifold() else 'CGAL only: every render is slow. Install a development snapshot of OpenSCAD'))
     try:
         import PIL
@@ -398,5 +409,7 @@ if __name__ == '__main__':
     except ImportError:
         print('Pillow: not found. The pictures need it: python3 -m pip install pillow')
     b = bosl2_version()
+    if b:
+        b += untested(b, TESTED_BOSL2)
     print('BOSL2: %s' % (b or 'not found in %s. Needed only by a design that includes it: then put the BOSL2 '
                              'folder in one of them' % ', '.join(library_dirs())))

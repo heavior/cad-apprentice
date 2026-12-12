@@ -274,6 +274,22 @@ class Values(unittest.TestCase):
         self.assertIs(scad.parse_value('true'), True)
 
 
+class TestedVersions(unittest.TestCase):
+    def test_note_only_for_another_version(self):
+        # scad.py names the tested version when the one found differs, so a person on another
+        # snapshot knows where to look; the tested one prints plain.
+        self.assertEqual(scad.untested(scad.TESTED_OPENSCAD, scad.TESTED_OPENSCAD), '')
+        note = scad.untested('2027.01.01', scad.TESTED_OPENSCAD)
+        self.assertIn('tested with ' + scad.TESTED_OPENSCAD, note)
+        self.assertIn('openscad/README.md', note)
+
+    def test_readme_names_the_same_versions(self):
+        # The pins in openscad/README.md and the ones scad.py checks against must agree.
+        text = (Path(TOOLS).parent / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('OpenSCAD-%s.dmg' % scad.TESTED_OPENSCAD, text)
+        self.assertIn('--branch v%s ' % scad.TESTED_BOSL2, text)
+
+
 class Layout(Folder):
     def test_template(self):
         lay = scad_parts.layout(TEMPLATE)

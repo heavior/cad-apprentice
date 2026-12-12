@@ -12,15 +12,29 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
 
 ## What you need
 
-- **OpenSCAD with the Manifold backend.** The 2021.01 release is too old: take a development
-  snapshot from openscad.org, or Homebrew's `openscad@snapshot` on a Mac. The tools find it on the
-  `PATH` or at `/Applications/OpenSCAD.app`; set `OPENSCAD=/path/to/openscad` to pick another.
-  `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2.
-  The kit was tested with OpenSCAD 2026.10.11 and BOSL2 2.0.791.
-- **BOSL2, only for a design that includes it,** in an OpenSCAD library folder (on a Mac,
-  `~/Documents/OpenSCAD/libraries/BOSL2`). The template uses plain OpenSCAD; a design that needs
-  threads, gears or rounded 3D edges adds `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and
-  Thingiverse both have it.
+- **OpenSCAD with the Manifold backend.** The 2021.01 release is too old. The kit was tested with
+  the development snapshot **2026.10.11**; take that one from openscad.org's snapshot folder and
+  check it against the checksum published beside it:
+
+  | System | File | SHA-256 |
+  |---|---|---|
+  | Mac | [OpenSCAD-2026.10.11.dmg](https://files.openscad.org/snapshots/OpenSCAD-2026.10.11.dmg) | `79fe93d09169c1f6d1fbb68320a8f1cdded2383d504088ad241a435ffd3431df` |
+  | Linux | [OpenSCAD-2026.10.11-x86_64.AppImage](https://files.openscad.org/snapshots/OpenSCAD-2026.10.11-x86_64.AppImage) | `35b7248e033563cbb6dc0dbe562ef37deeca13bc98de27f64ec9126f13ecad0c` |
+
+  `shasum -a 256 <file>` prints the file's checksum. Homebrew's `openscad@snapshot` gives the newest
+  snapshot instead, which may differ. The tools find OpenSCAD on the `PATH` or at
+  `/Applications/OpenSCAD.app`; set `OPENSCAD=/path/to/openscad` to pick another.
+  `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2, and
+  says when a version differs from the tested one.
+- **BOSL2, only for a design that includes it.** The kit was tested with **v2.0.791**. Put it in an
+  OpenSCAD library folder (on a Mac, `~/Documents/OpenSCAD/libraries/BOSL2`):
+
+  ```bash
+  git clone --branch v2.0.791 --depth 1 https://github.com/BelfrySCAD/BOSL2 ~/Documents/OpenSCAD/libraries/BOSL2
+  ```
+
+  The template uses plain OpenSCAD; a design that needs threads, gears or rounded 3D edges adds
+  `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and Thingiverse both have it.
 - **Pillow** for the pictures (`python3 -m pip install pillow`).
 
 ## How a design is laid out
