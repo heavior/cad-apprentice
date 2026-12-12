@@ -73,8 +73,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
-- **Tools:** a column of buttons above the scale, at the bottom left: **Comment** and **Customize**
-  (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
+- **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
+  (below) and **Customize** (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -116,11 +116,36 @@ is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any l
 | ⌘4 … ⌘9 | Top, bottom, left, right, front, back | OpenSCAD |
 | F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
 | Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
+| D | Measure on and off | OpenSCAD Measure Distance |
 | ⌘Z | Undo a mark | both |
 
 Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) and F6 (there is no
 separate full render). A browser may keep some keys for itself, as Chrome's ⌘1–⌘9 switch tabs: the
 page asks for them first, and the buttons always work.
+
+## Measure: sizes and distances
+
+A copy of Fusion's Measure, in Fusion's words. The **Measure** tool (or D) opens its panel at the
+top right; click the tool again, D, or × to close it. Closing drops the picks.
+
+- **Pick:** click a face of a shown part. Near one of its corners (8 px) the click picks the
+  corner; near one of its border edges (6 px), the edge. What a click would pick lights up under
+  the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't fit.
+- **One pick** shows its sizes: a corner its X, Y and Z; an edge its length, and for an arc or
+  circle its radius, diameter and centre; a face its area and loop length (the length of its
+  border), and for a round wall or ball its radius and diameter. The tag 1 marks it on the model.
+- **Two picks** show the distance between them, shortest, and the line it's measured along; the
+  angle between two flat faces or straight edges; the distance between two parallel planes; between
+  two round things the centre distance with the least and the most; between two corners the X, Y
+  and Z deltas. A third click replaces the second pick.
+- **≈** in front of a value: the part's triangles only come near the true shape there (a ball's
+  area, the distance to a round wall made of flat strips).
+- **Precision** sets the decimals, 0 to 8, kept by the browser. Click a value to copy it.
+  **Clear Selection** or Esc drops the picks; Esc again closes the tool.
+- A part that changes on disk, moves, or is hidden or made see-through drops the picks: "The part
+  changed. Pick again." A scaled part can't be measured.
+- While commenting the picks stay and go into the picture and the note (its `measure` entry: each
+  pick's part, kind and sizes, and the result), but nothing new can be picked.
 
 ## Customize: change the parameters and see the model
 

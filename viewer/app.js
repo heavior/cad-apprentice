@@ -5,10 +5,11 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate } from './annotate.js';
-import { VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { MEASURE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
 import { KEYS, isKey, keyName, fillTips } from './keys.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
+import { Measure } from './measure.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL = 2000;                 // ms between looks at the project
@@ -35,7 +36,8 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 // The values change while commenting too, until the first mark locks the view: then the parts
 // under the marks must stay as they are.
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
-window.viewer = { view, parts, cube, notes, nav, custom };     // for the browser tests and for looking around in the console
+const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
+window.viewer = { view, parts, cube, notes, nav, custom, measure };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
 // OpenSCAD's view keys (Z up, the front seen from -Y): ⌘4 top … ⌘9 back.
@@ -52,12 +54,27 @@ $('fit').onclick = () => view.fit();
 let downAt = [0, 0];
 view.canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
 view.canvas.addEventListener('dblclick', (e) => {
+  if (measure.on) return;          // measuring, a double-click is two picks (D15)
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
   if (h) view.fitTo([h.leaf.obj]);
 });
 $('iso').onclick = () => view.setLook(ISO);
+// Measure picks on a plain left click: under 4 px between press and release, no modifier key.
+let measureAt = null;
+view.canvas.addEventListener('pointerdown', (e) => {
+  measureAt = e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? { x: e.clientX, y: e.clientY } : null;
+});
+view.canvas.addEventListener('pointerup', (e) => {
+  const at = measureAt;
+  measureAt = null;
+  if (e.button !== 0 || !at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4 || !measure.on || measure.paused) return;
+  const r = view.canvas.getBoundingClientRect();
+  measure.pickAt(e.clientX - r.left, e.clientY - r.top);
+});
+// The tooltips have no place while measuring: the panel says what's under the pointer (D16).
+$('t-measure').addEventListener('click', () => { if (measure.on) hideTip(); });
 // The Comment tool turns commenting on and off (D33): off with marks asks first, as Esc does.
 // The parts list ends above the tool bar and the scale, whatever their height.
 new ResizeObserver(() => document.documentElement.style.setProperty('--corner', `${$('corner').offsetHeight}px`)).observe($('corner'));
@@ -75,6 +92,17 @@ $('fold-all').onclick = () => {
 addEventListener('keydown', (e) => {
   if (e.target.closest('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
   if (document.getElementById('ask')?.open || document.querySelector('dialog[open]')) return;
+  // D (OpenSCAD's Measure Distance) turns Measure on and off; Esc clears the picks, then turns it
+  // off. Never while commenting: the comment tool has its own Esc, and one Esc does one thing.
+  // Nor while the Customizer renders or stops: its Esc stops the render.
+  if (!e.defaultPrevented && !document.body.classList.contains('commenting')) {
+    if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
+    if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
+      e.preventDefault();
+      if (measure.state().picks.length) measure.clear(); else measure.setOn(false);
+      return;
+    }
+  }
   let go = null;
   if (isKey(e, KEYS.fit)) go = notes.isOpen && view.locked ? null : () => view.fit();
   else if (isKey(e, KEYS.iso)) go = () => view.setLook(ISO);
@@ -251,6 +279,10 @@ function openComments() {
   $('t-comment').classList.add('on');
   $('t-comment').setAttribute('aria-pressed', 'true');
   hideTip();
+  // Measure keeps its picks and marks for the picture, but picks nothing more (D13).
+  measure.pause(true);
+  $('t-measure').disabled = true;
+  $('t-measure').title = MEASURE_LOCKED;
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
@@ -269,6 +301,10 @@ function closeComments() {
   $('t-comment').setAttribute('aria-pressed', 'false');
   setBar(0);
   custom.resume();
+  measure.pause(false);
+  const b = $('t-measure');
+  b.disabled = false;
+  b.title = `${b.dataset.tip} (${keyName(KEYS.measure)})`;
 }
 
 // The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the
@@ -321,7 +357,9 @@ function paintPicture(force = false) {
   }
   const img = notes.img, src = view.canvas;
   if (img.width !== src.width || img.height !== src.height) { img.width = src.width; img.height = src.height; }
-  img.getContext('2d').drawImage(src, 0, 0);
+  const g = img.getContext('2d');
+  g.drawImage(src, 0, 0);
+  if (measure.on) measure.draw(g, src.width / src.clientWidth);     // the marks go in the picture too
 }
 
 // The camera and the parts as they are when Save is clicked, before the picture is made.
@@ -336,6 +374,7 @@ function noteState() {
     },
     parts: parts.states(),
     geometry: parts.versions(),
+    measure: measure.state().picks.length ? measure.state() : undefined,
   };
 }
 
@@ -351,6 +390,7 @@ async function saveNote(r, s) {
     customizer_values: shownValues,
     geometry: s.geometry,
     marks: r.marks,
+    measure: s.measure,
     png: r.png,
     svg: r.svg,
   };
@@ -371,9 +411,10 @@ function cameraMoved() {
 // ----- each frame -----
 function tick(now) {
   const drew = view.frame(now);
+  measure.frame(drew);
   if (notes.isOpen) { if (drew) { paintPicture(); cameraMoved(); } } else cube.frame();
   drawScaleBar();
-  if (!notes.isOpen) drawTip();
+  if (!notes.isOpen && !measure.on) drawTip();
   requestAnimationFrame(tick);
 }
 
