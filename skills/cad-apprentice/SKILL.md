@@ -158,7 +158,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   arrow's `from` and `to` part, the parts a line or stroke is `touching`, the parts `inside` a box
   or ellipse and the ones it is `touching` (its outline crosses them or they reach out of it). Open the `.svg` or
   the `.png` only when the JSON isn't enough. A mark with `clipped: true` sticks out of the crop.
-  The anchor point of a mark with `clipped: true` is outside the picture. Then act and start
+  The anchor point of a mark with `clipped: true` is outside the picture. A `measure` entry holds the
+  person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those numbers. Then act and start
   `--next-note` again. If it exits with code 1 and "no new note" (an hour went by, `--wait` changes
   it), start it again too. Don't tell the person to tell you about the note. An agent that isn't
   woken by a finished shell runs `--next-note` in the foreground when the person says they are done.

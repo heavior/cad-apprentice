@@ -123,6 +123,30 @@ Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) an
 separate full render). A browser may keep some keys for itself, as Chrome's ⌘1–⌘9 switch tabs: the
 page asks for them first, and the buttons always work.
 
+## Measure: sizes and distances
+
+A copy of Fusion's Measure, in Fusion's words. The **Measure** tool (or D) opens its panel at the
+top right; click the tool again, D, or × to close it. Closing drops the picks.
+
+- **Pick:** click a face of a shown part. Near one of its corners (8 px) the click picks the
+  corner; near one of its border edges (6 px), the edge. What a click would pick lights up under
+  the pointer. Drag, right drag and the wheel still move the view; a double-click doesn't fit.
+- **One pick** shows its sizes: a corner its X, Y and Z; an edge its length, and for an arc or
+  circle its radius, diameter and centre; a face its area and loop length (the length of its
+  border), and for a round wall or ball its radius and diameter. The tag 1 marks it on the model.
+- **Two picks** show the distance between them, shortest, and the line it's measured along; the
+  angle between two flat faces or straight edges; the distance between two parallel planes; between
+  two round things the centre distance with the least and the most; between two corners the X, Y
+  and Z deltas. A third click replaces the second pick.
+- **≈** in front of a value: the part's triangles only come near the true shape there (a ball's
+  area, the distance to a round wall made of flat strips).
+- **Precision** sets the decimals, 0 to 8, kept by the browser. Click a value to copy it.
+  **Clear Selection** or Esc drops the picks; Esc again closes the tool.
+- A part that changes on disk, moves, or is hidden or made see-through drops the picks: "The part
+  changed. Pick again." A scaled part can't be measured.
+- While commenting the picks stay and go into the picture and the note (its `measure` entry: each
+  pick's part, kind and sizes, and the result), but nothing new can be picked.
+
 ## Customize: change the parameters and see the model
 
 When the project has a design the viewer can build, a **Customize** panel shows its parameters,
