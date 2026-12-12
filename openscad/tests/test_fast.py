@@ -9,6 +9,7 @@ from helpers import read_json, read_text, Folder, design, cube_triangles, write_
 from pathlib import Path
 import json
 import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
+import pictures  # viewer/pictures.py, on the path through scad_run
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -537,52 +538,57 @@ class NoCrashPython(Folder):
 
 
 class Pictures(Folder):
-    def test_close_up_background_turns_white(self):
-        # A close-up where the model covers the top-left corner: the background must still turn white.
-        from PIL import Image
-        import scad_pictures
-        im = Image.new('RGB', (100, 100), scad_pictures.BACKGROUND)
-        for x in range(60):
-            for y in range(60):
-                im.putpixel((x, y), (200, 0, 0))
-        p = os.path.join(self.dir, 'p.png')
-        im.save(p)
-        scad_pictures.finish(p, None)
-        out = Image.open(p).convert('RGB')
-        self.assertNotIn(scad_pictures.BACKGROUND, [c for n, c in out.getcolors(10000)])
-        self.assertIn((200, 0, 0), [c for n, c in out.getcolors(10000)])
+    # viewer/pictures.py: the parts that need no browser. Its browser tests are viewer/test_pictures.py.
+    def test_shots_get_their_defaults(self):
+        shots = pictures.plan([{'view': 'front'}, {'name': 'c', 'eye': [1, 2, 3], 'at': [0, 0, 0]},
+                               {'name': 'd', 'view': [1, 0, 1]}])
+        self.assertEqual([s['name'] for s in shots], ['front', 'c', 'd'])
+        self.assertTrue(shots[0]['bar'], 'a flat view gets a scale bar')
+        self.assertEqual(shots[0]['dir'], [0, -1, 0])
+        self.assertEqual(shots[1]['size'], list(pictures.SIZE))
+        self.assertFalse(shots[1]['bar'], 'a close-up has no scale: lengths shrink with distance')
+        self.assertFalse(shots[2]['bar'])
+        self.assertTrue(all(s['edges'] and s['crop'] for s in shots))
 
-    def test_lines_between_faces_not_around_the_model(self):
-        # Two shades of one part side by side: a dark line where they meet, none on the outer edge.
-        from PIL import Image
-        import scad_pictures
-        im = Image.new('RGB', (100, 100), scad_pictures.BACKGROUND)
-        for x in range(20, 80):
-            for y in range(20, 80):
-                im.putpixel((x, y), (230, 0, 0) if x < 50 else (120, 0, 0))
-        out = scad_pictures.outline(im)
-        self.assertIn((45, 45, 45), [out.getpixel((x, 50)) for x in range(48, 52)])
-        self.assertEqual(out.getpixel((20, 50)), (230, 0, 0))
-        self.assertEqual(out.getpixel((30, 50)), (230, 0, 0))
-        self.assertEqual(out.getpixel((10, 50)), scad_pictures.BACKGROUND)
+    def test_bad_shots_say_why(self):
+        for shots, word in (([{'view': 'frnt'}], 'front'), ([{'view': 'iso'}, {'view': 'iso'}], 'two shots'),
+                            ([{'name': 'a b', 'view': 'iso'}], 'name'), ([{'name': 'c', 'eye': [1, 2]}], 'eye'),
+                            ([{'name': 'c', 'eye': [1, 1, 1], 'at': [1, 1, 1]}], 'same point'),
+                            ([{'name': 'c', 'eye': [1, 1, 1], 'at': [0, 0, 0], 'fov': 180}], 'fov'),
+                            ([{'name': 'c', 'view': 'iso', 'long': 9000}], 'px')):
+            with self.assertRaises(pictures.Failed) as e:
+                pictures.plan(shots)
+            self.assertIn(word, str(e.exception))
 
-    def test_small_model_gets_zoomed(self):
-        # A model in the middle tenth of the frame: the camera can go several times closer.
-        from PIL import Image
-        import scad_pictures
-        im = Image.new('RGB', (200, 100), scad_pictures.BACKGROUND)
-        for x in range(95, 105):
-            for y in range(45, 55):
-                im.putpixel((x, y), (0, 0, 0))
-        p = os.path.join(self.dir, 'p.png')
-        im.save(p)
-        k = scad_pictures.fill(p, (200, 100))
-        self.assertTrue(6 < k < 10, k)
-        for x in range(10, 190):
-            for y in range(10, 90):
-                im.putpixel((x, y), (0, 0, 0))
-        im.save(p)
-        self.assertIsNone(scad_pictures.fill(p, (200, 100)), 'a model that fills the frame stays as it is')
+    def test_no_playwright_and_no_uv(self):
+        # A round must go on without a browser: take() says why instead of failing.
+        from unittest import mock
+        import sys
+        with mock.patch.dict(sys.modules, {'playwright': None}), mock.patch.object(pictures.shutil, 'which', lambda n: None):
+            made, why = pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}])
+        self.assertEqual(made, [])
+        self.assertIn('uv', why)
+        self.assertIn('playwright', why)
+
+    def test_through_uv_a_crash_says_why(self):
+        import subprocess, sys
+        from unittest import mock
+        done = subprocess.CompletedProcess([], 1, stdout='', stderr='Traceback ...\nOSError: no browser\n')
+        with mock.patch.dict(sys.modules, {'playwright': None}), \
+                mock.patch.object(pictures.shutil, 'which', lambda n: '/bin/uv'), \
+                mock.patch.object(pictures.subprocess, 'run', lambda *a, **k: done):
+            made, why = pictures.take(self.dir, os.path.join(self.dir, 'p'), [{'view': 'iso'}])
+        self.assertEqual(made, [])
+        self.assertIn('no browser', why)
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'p')), [], 'the shots file is cleaned up')
+
+    def test_close_up_size_without_an_x(self):
+        import subprocess, sys
+        r = subprocess.run([sys.executable, pictures.__file__, self.dir, self.dir, '--eye', '1,1,1', '--at', '0,0,0',
+                            '--size', '1600'], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('width x height', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
 
 
 class Mesh(Folder):
@@ -892,13 +898,6 @@ class Failures(Folder):
             scad_run.OPEN_LOG[:] = []
         self.assertEqual(read_text(log.path).splitlines()[-2:], ['stopped by SIGTERM', 'STOPPED'])
 
-    def test_unknown_view(self):
-        from scad_pictures import shoot_all
-        with self.assertRaises(SystemExit) as e:
-            shoot_all(os.path.join(self.dir, 'x.scad'), self.dir, ['iso', 'frnt'])
-        self.assertIn('frnt', str(e.exception))
-        self.assertIn('front', str(e.exception))
-
     def test_wrong_openscad_path(self):
         from unittest import mock
         with mock.patch.dict(os.environ, {'OPENSCAD': os.path.join(self.dir, 'no-such-openscad')}):
@@ -917,8 +916,6 @@ class Failures(Folder):
 
     def test_one_timeout_for_every_render(self):
         # Every render gets the shared timeout when none is given (the README promises it).
-        import inspect, scad_pictures
-        self.assertIsNone(inspect.signature(scad_pictures.shoot).parameters['timeout'].default)
         from unittest import mock
         seen = []
         with mock.patch.object(scad, '_run', lambda r, s, o, d, e, t, *rest: seen.append(t) or r):
@@ -1049,14 +1046,6 @@ class AuditFixes(Folder):
         with self.assertRaises(SystemExit) as e:
             scad_parts.layout(p)
         self.assertIn('colors row', str(e.exception))
-
-    def test_pictures_size_without_an_x(self):
-        import subprocess, sys
-        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_pictures.py'), self.write('d.scad', 'cube(1);'),
-                            self.dir, '--size', '1600'], capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('width x height', r.stderr)
-        self.assertNotIn('Traceback', r.stderr)
 
     def test_naming_a_fixed_ok_parameter_says_so(self):
         top = TOP + '// Wall\nwall = 2; // fixed-ok: the nozzle sets it\n'
