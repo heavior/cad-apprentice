@@ -1,6 +1,6 @@
 # cad_apprentice: library tests
 
-For agents changing the library. To test your own design, see [Fully parametric, tested design](../../README.md#fully-parametric-tested-design).
+For agents changing the library. To test your own design, see [Testing your design](../../README.md#testing-your-design).
 
 All tests run in throwaway designs and never touch a saved design, except scenarios K and N, which
 use their own test folder. Run each through the runner add-in by writing a request to

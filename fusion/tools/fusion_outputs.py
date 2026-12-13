@@ -44,7 +44,8 @@ new      starts a design from fusion/template/: writes the entry file NAME.py, i
 import argparse, glob, json, os, random, re, shutil, signal, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KIT = os.path.dirname(HERE)
+KIT = os.path.dirname(HERE)   # the kit's fusion/ folder
+ROOT = os.path.dirname(KIT)   # the kit's own folder
 LIB = os.path.join(KIT, 'lib', 'cad_apprentice')
 sys.path.insert(0, LIB)
 import precheck
@@ -163,20 +164,51 @@ def holder(path):
         return None
 
 
+def write_whole(path, text, replace=True):
+    # text into path in one step, so holder() never reads it empty and takes it for a dead run's.
+    # replace=False: only if path isn't there (FileExistsError if it is). The temporary file is made
+    # new: a link a project left at its name is removed, never written through.
+    tmp = '%s.%d.tmp' % (path, os.getpid())
+    try:
+        os.remove(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
+    try:
+        if replace:
+            os.replace(tmp, path)
+        else:
+            try:
+                os.link(tmp, path)
+            except FileExistsError:
+                raise
+            except OSError:          # a drive without hard links: made empty, then written
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, text.encode())
+                os.close(fd)
+    finally:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+
+
 def take(d, rid):
     # run.lock in d if it is free and Fusion isn't still on a run of this design: (path, None). Else
     # (None, the run id in the way).
     path = os.path.join(d, 'run.lock')
     for _ in range(3):
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            write_whole(path, '%d %s' % (os.getpid(), rid), replace=False)
         except FileExistsError:
             h = holder(path)
             if h:
                 return None, h[1]
             continue
-        os.write(fd, ('%d %s' % (os.getpid(), rid)).encode())
-        os.close(fd)
         other = in_fusion(os.path.basename(d))
         if other:
             os.remove(path)
@@ -202,14 +234,22 @@ def lock(d, rid):
                 sys.exit('the viewer\'s preview of %s has held Fusion for %d minutes; try again later'
                          % (os.path.basename(d), WAIT_FOR_PREVIEW // 60))
             if not told:
-                with open(waiting, 'w') as f:
-                    f.write('%d %s' % (os.getpid(), rid))
+                write_whole(waiting, '%d %s' % (os.getpid(), rid))
                 print("waiting for the viewer's preview to finish in Fusion", flush=True)
                 told = True
             time.sleep(1)
     finally:
         if told and os.path.exists(waiting):
             os.remove(waiting)
+
+
+def private(folder):
+    """Takes the kit's data folder away from other users; the user's own rights stay as they are.
+    Skipped where that fails (and Windows ignores it: the folder is in the user's own profile there)."""
+    try:
+        os.chmod(folder, os.stat(folder).st_mode & 0o700)
+    except OSError:
+        pass
 
 
 def run(a):
@@ -228,6 +268,7 @@ def run(a):
         req = {'id': rid, 'file': 'tools/run_design.py', 'args': {'name': a.name}, 'no_resume': True,
                'expires': time.time() + a.wait * 60, 'unsaved_ok': a.unsaved_ok, 'keep_tabs': a.keep_tabs}
         os.makedirs(os.path.join(RUN, 'requests'), exist_ok=True)
+        private(os.path.dirname(RUN))
         json.dump(req, open(queued[:-5] + '.tmp', 'w'))
         os.replace(queued[:-5] + '.tmp', queued)
         print('request %s sent to the runner' % rid, flush=True)
@@ -285,7 +326,7 @@ def collect(a):
     copy_outputs(a)
     # Notes from the viewer the agent hasn't taken: listed after every build, for any agent.
     try:
-        sys.path.insert(0, os.path.join(KIT, 'viewer'))
+        sys.path.insert(0, os.path.join(ROOT, 'viewer'))
         import serve
         for line in serve.round_report(os.path.abspath(a.project)):
             print(line)
@@ -296,6 +337,10 @@ def collect(a):
 def copy_outputs(a):
     d = script_dir(a.name)
     proj = os.path.abspath(a.project)
+    # A project from elsewhere can ship a link where the outputs go or old ones are pruned: stop before any.
+    sys.path.insert(0, os.path.join(ROOT, 'openscad', 'tools'))
+    import scad
+    scad.plain_folders(*sorted({os.path.join(proj, sub) for _, sub in OUT}))
     stale = []
     for pat, sub in OUT:
         dest = os.path.join(proj, sub)
@@ -377,6 +422,7 @@ def setup(a):
         print('Fusion uses this kit')
         return
     os.makedirs(os.path.join(RUN, 'requests'), exist_ok=True)
+    private(os.path.dirname(KIT_FILE))
     with open(KIT_FILE + '.tmp', 'w', encoding='utf-8') as f:
         f.write(kit + '\n')
     os.replace(KIT_FILE + '.tmp', KIT_FILE)

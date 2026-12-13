@@ -12,6 +12,10 @@ scope = {'__name__': 'cad_apprentice_runner'}
 def run(context):
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        try:
+            os.chmod(DATA, os.stat(DATA).st_mode & 0o700)   # the kit's data folder: this user's only
+        except OSError:
+            pass
         kit = open(os.path.join(DATA, 'kit.txt'), encoding='utf-8').read().strip()
         code = os.path.join(kit, 'fusion', 'runner', 'runner.py')
         scope['__file__'] = code

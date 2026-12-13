@@ -5,7 +5,7 @@ gets the same checks (rule SCAD-10): it never trusts the exit code alone. A run 
 or ERROR line, a failed assert(), a non-zero exit, a missing output file, an empty model or a run
 that takes longer than its time limit.
 """
-import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -19,6 +19,28 @@ TIMEOUT = 600  # seconds one render may take before it counts as failed; every t
 # Appended, not put first: that folder has a thin.py of its own, and openscad/tools/thin.py must win.
 sys.path.append(os.path.join(KIT, 'fusion', 'lib', 'cad_apprentice'))
 import ranges  # noqa: E402
+
+
+def plain_folders(*folders, files=()):
+    """Stops the run when a folder it writes into, or anything in one, is a link, a FIFO or another
+    file that isn't plain, and the same for each of files. A project from elsewhere can ship one, and
+    writing or deleting through a link reaches outside the project; reading a FIFO can wait forever.
+    A FIFO is a file another program writes into as it's read. What doesn't exist yet is fine."""
+    def check(p, ok):
+        try:
+            m = os.lstat(p).st_mode
+        except FileNotFoundError:
+            return False
+        if not ok(m):
+            raise SystemExit("%s is a link, a FIFO or another file that isn't plain, so this doesn't use it. "
+                             "Move it away and run this again" % p)
+        return True
+    for f in files:
+        check(f, stat.S_ISREG)
+    for d in folders:
+        if check(d, stat.S_ISDIR):
+            for name in os.listdir(d):
+                check(os.path.join(d, name), lambda m: stat.S_ISREG(m) or stat.S_ISDIR(m))
 
 
 def binary():
@@ -138,6 +160,11 @@ def manifold():
 TESTED_OPENSCAD = '2026.10.11'
 TESTED_BOSL2 = '2.0.791'
 
+# The Pillow versions pip may install: the kit was tested with these. One already installed passes
+# from PILLOW_MIN up, newer ones too, so updating it later is fine.
+PILLOW_MIN = '10'
+PILLOW_PIP = 'python3 -m pip install "pillow>=%s,<13"' % PILLOW_MIN
+
 
 def pillow_install(prefix=None, stdlib=None, venv=None):
     """The command that installs Pillow for this python3. Homebrew's Python (and other Pythons marked
@@ -147,14 +174,41 @@ def pillow_install(prefix=None, stdlib=None, venv=None):
     if venv is None:
         venv = prefix is None and sys.prefix != sys.base_prefix
     if venv:
-        return 'python3 -m pip install pillow'
+        return PILLOW_PIP
     prefix = os.path.realpath(prefix or sys.prefix)
     stdlib = stdlib or sysconfig.get_path('stdlib')
     if not os.path.exists(os.path.join(stdlib, 'EXTERNALLY-MANAGED')):
-        return 'python3 -m pip install pillow'
+        return PILLOW_PIP
     if prefix.startswith(('/opt/homebrew/', '/usr/local/Cellar/', '/usr/local/opt/', '/home/linuxbrew/')):
         return 'brew install pillow'
     return "your system's package (on Debian or Ubuntu: sudo apt install python3-pil)"
+
+
+def pillow_line(version):
+    """The Pillow line scad.py prints, given PIL.__version__, or None when Pillow isn't installed."""
+    if version is None:
+        return 'Pillow: not found. The pictures need it: %s' % pillow_install()
+    if pillow_too_old(version):
+        return 'Pillow: %s, too old. The pictures need %s or newer: %s' % (version, PILLOW_MIN, pillow_update(pillow_install()))
+    return 'Pillow: %s' % version
+
+
+def pillow_update(install):
+    """How to replace a Pillow older than PILLOW_MIN, given how it was installed (pillow_install).
+    Installing again leaves Homebrew's old one in place, and a system's package may be the old one."""
+    if install.startswith('brew '):
+        return 'brew upgrade pillow'
+    if install == PILLOW_PIP:
+        return install
+    return ('the system\'s package is older, so install one for your user only: '
+            'python3 -m pip install --user --break-system-packages "pillow>=%s,<13"' % PILLOW_MIN)
+
+
+def pillow_too_old(found):
+    """True for a Pillow version below PILLOW_MIN."""
+    import re
+    m = re.match(r'(\d+)', found or '')
+    return bool(m) and int(m.group(1)) < int(PILLOW_MIN)
 
 
 def untested(found, tested):
@@ -428,9 +482,9 @@ if __name__ == '__main__':
     print('backend: %s' % ('Manifold' if manifold() else 'CGAL only: every render is slow. Install a development snapshot of OpenSCAD'))
     try:
         import PIL
-        print('Pillow: %s' % PIL.__version__)
+        print(pillow_line(PIL.__version__))
     except ImportError:
-        print('Pillow: not found. The pictures need it: %s' % pillow_install())
+        print(pillow_line(None))
     b = bosl2_version()
     if b:
         b += untested(b, TESTED_BOSL2)

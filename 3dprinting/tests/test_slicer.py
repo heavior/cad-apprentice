@@ -12,11 +12,13 @@ make_template.py's profiles. No slicer needs to be installed, and none is opened
 Run: python3 3dprinting/tests/run_tests.py, or python3 -m unittest test_slicer from this folder.
 """
 import json, os, plistlib, re, shlex, shutil, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
 import slicer  # noqa: E402  (common puts 3dprinting/ on the path)
 import make_template  # noqa: E402
+import build_3mf, update_3mf, zipfile  # noqa: E402
 
 SLICER = os.path.join(PRINT, 'slicer.py')
 RANGES = os.path.join(PRINT, 'ranges_3mf.py')
@@ -782,6 +784,186 @@ class T(SlicerCase):
             self.assertTrue(make_template.is_filament_key('filament_type'))
         self.assertEqual(keys, {'filament_ids'})
         self.assertIn('no slicer filament profiles found', out.getvalue())
+
+    def bad_3mf(self, name, data=b'x'):
+        """The test template as a .3mf with one more file, named NAME."""
+        path = os.path.join(self.tmp, 'bad.3mf')
+        shutil.copy(TEMPLATE_3MF, path)
+        with zipfile.ZipFile(path, 'a') as z:
+            z.writestr(name, data)
+        return path
+
+    def test_T5_a_name_that_leaves_the_folder(self):
+        # A .3mf from the web can name a file "../../.zshrc": unpacked as written, it lands outside.
+        out = os.path.join(self.tmp, 'out', 'template_3mf')
+        if os.path.exists('/tmp/cad-apprentice-escaped.txt'):   # left by an older run, so it can't be blamed on this one
+            os.remove('/tmp/cad-apprentice-escaped.txt')
+        for name in ('Metadata/../../../escaped.txt', '/tmp/cad-apprentice-escaped.txt', 'C:/escaped.txt',
+                     'Metadata\\..\\..\\escaped.txt', '.', 'Metadata/./x.txt', 'Metadata//x.txt',
+                     '\\escaped.txt', 'C:escaped.txt', 'Metadata/D:escaped.txt', 'Metadata/x.txt:stream',
+                     'Metadata\\x.txt'):
+            with self.subTest(name=name):
+                bad = self.bad_3mf(name)
+                r = subprocess.run([sys.executable, os.path.join(PRINT, 'make_template.py'), bad, out],
+                                   capture_output=True, text=True, env=env())
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn('points outside the project', r.stderr)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, 'out')))
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, 'escaped.txt')))
+                self.assertFalse(os.path.exists('/tmp/cad-apprentice-escaped.txt'))
+                # The other two tools open the same file the same way.
+                with zipfile.ZipFile(bad) as z, self.assertRaises(SystemExit) as e:
+                    build_3mf.zip_entries(z, bad)
+                self.assertIn('points outside the project', str(e.exception))
+                with self.assertRaises(SystemExit):
+                    update_3mf.read_3mf(bad)
+                with self.assertRaises(SystemExit):
+                    build_3mf.read_settings(bad)
+        # A name with ".." in it, but not as a folder, is fine, and so is a folder's own entry.
+        good = self.bad_3mf('Metadata/a..b.txt')
+        with zipfile.ZipFile(good, 'a') as z:
+            z.writestr('Metadata/more/', b'')
+        r = subprocess.run([sys.executable, os.path.join(PRINT, 'make_template.py'), good, out],
+                           capture_output=True, text=True, env=env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(out, 'Metadata', 'project_settings.config')))
+
+    def test_T6_too_big_unzipped(self):
+        # A small zip can unpack into gigabytes. The sizes are read before any file is.
+        bad = self.bad_3mf('Metadata/zeros.bin', bytes(1 << 20))
+        saved = build_3mf.UNZIPPED_MAX
+        build_3mf.UNZIPPED_MAX = 1 << 20
+        try:
+            for read in (make_template.read_3mf, update_3mf.read_3mf, build_3mf.read_settings):
+                with self.subTest(read=read.__module__), self.assertRaises(SystemExit) as e:
+                    read(bad)
+                self.assertIn('more than the', str(e.exception))
+        finally:
+            build_3mf.UNZIPPED_MAX = saved
+        self.assertTrue(make_template.read_3mf(bad))
+        self.assertGreater(build_3mf.UNZIPPED_MAX, 1 << 30)
+
+    def test_T6_a_compressed_bomb_is_refused_before_any_file_is_read(self):
+        # Zeros squeeze to almost nothing: the cap counts what they unzip to. The settings file
+        # itself is the bomb here, and no file may be read before the sizes are checked.
+        bad = os.path.join(self.tmp, 'bomb.3mf')
+        with zipfile.ZipFile(TEMPLATE_3MF) as src, zipfile.ZipFile(bad, 'w') as z:
+            for i in src.infolist():
+                data = src.read(i)
+                if i.filename == 'Metadata/project_settings.config':
+                    data += b' ' * (4 << 20)
+                z.writestr(i, data, compress_type=zipfile.ZIP_DEFLATED)
+        self.assertLess(os.path.getsize(bad), 1 << 20, 'the test needs a zip smaller than the cap')
+        def no_reading(*a, **kw):
+            raise AssertionError('a file was read before the sizes were checked')
+        saved = build_3mf.UNZIPPED_MAX
+        build_3mf.UNZIPPED_MAX = 4 << 20
+        try:
+            for read in (make_template.read_3mf, update_3mf.read_3mf, build_3mf.read_settings):
+                with self.subTest(read=read.__module__), mock.patch.object(zipfile.ZipFile, 'open', no_reading), \
+                        self.assertRaises(SystemExit) as e:
+                    read(bad)
+                self.assertIn('more than the', str(e.exception))
+        finally:
+            build_3mf.UNZIPPED_MAX = saved
+
+    def test_T6_a_broken_zip_stops_with_words_not_a_traceback(self):
+        # Not a zip at all, or one whose file doesn't match what the zip says of it.
+        junk = os.path.join(self.tmp, 'junk.3mf')
+        with open(junk, 'wb') as f:
+            f.write(b'not a zip')
+        lying = self.bad_3mf('Metadata/plain.txt', b'A' * 4000)
+        with zipfile.ZipFile(lying) as z:
+            at = z.getinfo('Metadata/plain.txt').header_offset
+        data = bytearray(open(lying, 'rb').read())
+        data[data.index(b'A' * 4000, at)] = ord('B')       # the CRC no longer matches
+        with open(lying, 'wb') as f:
+            f.write(data)
+        out = os.path.join(self.tmp, 'out', 'template_3mf')
+        for bad in (junk, lying):
+            with self.subTest(bad=os.path.basename(bad)):
+                r = subprocess.run([sys.executable, os.path.join(PRINT, 'make_template.py'), bad, out],
+                                   capture_output=True, text=True, env=env())
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn('is not a .3mf a slicer wrote', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+                with self.assertRaises(SystemExit):
+                    update_3mf.read_3mf(bad)
+
+    def test_T6_settings_not_utf8_stop_with_words(self):
+        # A .3mf, or an unpacked folder, from elsewhere can hold any bytes in its settings file.
+        bad = os.path.join(self.tmp, 'latin.3mf')
+        with zipfile.ZipFile(TEMPLATE_3MF) as src, zipfile.ZipFile(bad, 'w') as z:
+            for i in src.infolist():
+                data = src.read(i)
+                if i.filename == 'Metadata/project_settings.config':
+                    data = b'{"name": "Caf\xe9"}'
+                z.writestr(i, data)
+        folder = os.path.join(self.tmp, 'latin', 'Metadata')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'project_settings.config'), 'wb') as f:
+            f.write(b'\xff\xfe')
+        for ref in (bad, os.path.dirname(folder)):
+            with self.subTest(ref=ref), self.assertRaises(SystemExit) as e:
+                build_3mf.read_settings(ref)
+            self.assertIn('its project_settings.config is not UTF-8 text', str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            update_3mf.read_3mf(bad)
+        self.assertIn('is not a .3mf a slicer wrote', str(e.exception))
+
+    def test_T6_make_template_gives_words_for_a_project_made_to_break_it(self):
+        # FROM, or OTHER in --filament N=OTHER:M, can come from elsewhere: words, never a traceback.
+        def crafted(name, **files):
+            path = os.path.join(self.tmp, name + '.3mf')
+            with zipfile.ZipFile(TEMPLATE_3MF) as src, zipfile.ZipFile(path, 'w') as z:
+                for i in src.infolist():
+                    if i.filename in files and files[i.filename] is None:
+                        continue
+                    z.writestr(i, files.get(i.filename, src.read(i)))
+            return path
+        ps = 'Metadata/project_settings.config'
+        cases = {
+            'no-settings': (crafted('no-settings', **{ps: None}), 'it has no Metadata/project_settings.config'),
+            'no-rels': (crafted('no-rels', **{'_rels/.rels': None}), 'it has no _rels/.rels'),
+            'deep': (crafted('deep', **{ps: b'[' * 200000 + b']' * 200000}), "isn't the settings Bambu Studio writes"),
+            'list': (crafted('list', **{ps: b'[1]'}), "isn't the settings Bambu Studio writes"),
+            'latin': (crafted('latin', **{'3D/3dmodel.model': b'<model>\xe9</model>'}), "isn't UTF-8 text"),
+            'odd-values': (crafted('odd', **{ps: json.dumps({'filament_settings_id': ['a'],
+                                                             'filament_type': 5,
+                                                             'different_settings_to_system': 'abc'}).encode()}),
+                           None),
+        }
+        out = os.path.join(self.tmp, 'out', 'template_3mf')
+        for name, (bad, says) in cases.items():
+            for args in ([bad, out], ['--filament', '1=%s:1' % bad, TEMPLATE_3MF, out]):
+                if name in ('no-rels', 'latin') and args[0] == '--filament':
+                    continue          # OTHER gives only its settings
+                with self.subTest(name=name, other=args[0] == '--filament'):
+                    r = subprocess.run([sys.executable, os.path.join(PRINT, 'make_template.py')] + args,
+                                       capture_output=True, text=True, env=env())
+                    self.assertNotIn('Traceback', r.stderr)
+                    if says:
+                        self.assertNotEqual(r.returncode, 0)
+                        self.assertIn(says, r.stderr)
+
+    def test_T7_the_folder_writer_checks_before_it_deletes(self):
+        # A FROM folder can't hold such a name, but write_3mf checks every name before it removes
+        # the older template, so a bad one leaves it as it was.
+        out = os.path.join(self.tmp, 'template_3mf')
+        make_template.write_3mf(make_template.read_3mf(TEMPLATE_3MF), out)
+        before = sorted(os.listdir(os.path.join(out, 'Metadata')))
+        with self.assertRaises(SystemExit) as e:
+            make_template.write_3mf({'Metadata/../../escaped.txt': b'x'}, out)
+        self.assertIn('would land outside', str(e.exception))
+        self.assertEqual(sorted(os.listdir(os.path.join(out, 'Metadata'))), before)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'escaped.txt')))
+        # A name that is the folder itself, or a folder of another file, can't be written either.
+        for files in ({'.': b'x'}, {'Metadata//x.txt': b'x'}, {'Metadata': b'x', 'Metadata/y.txt': b'y'},
+                      {'Metadata/A': b'x', 'metadata/a/b.txt': b'y'}, {'Metadata/D:x.txt': b'x'},
+                      {'Metadata\\x.txt': b'x'}):
+            with self.subTest(files=sorted(files)), self.assertRaises(SystemExit):
+                make_template.write_3mf(files, out)
+            self.assertEqual(sorted(os.listdir(os.path.join(out, 'Metadata'))), before)
 
 
 if __name__ == '__main__':

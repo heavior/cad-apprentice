@@ -4,8 +4,9 @@ helpers, mesh checks and the project document's helpers.
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import os, unittest
+from unittest import mock
 
-from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS
+from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow
 from pathlib import Path
 import json
 import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
@@ -287,11 +288,40 @@ class TestedVersions(unittest.TestCase):
         self.assertIn('openscad/README.md', note)
         self.assertIn('older than', scad.untested('2.0.700', scad.TESTED_BOSL2))
 
+    def test_the_pillow_line_says_how_to_update_an_old_one(self):
+        with mock.patch.object(scad, 'pillow_install', return_value='brew install pillow'):
+            self.assertEqual(scad.pillow_line('9.5.0'),
+                             'Pillow: 9.5.0, too old. The pictures need %s or newer: brew upgrade pillow' % scad.PILLOW_MIN)
+            self.assertEqual(scad.pillow_line('11.0.0'), 'Pillow: 11.0.0')
+            self.assertEqual(scad.pillow_line(None), 'Pillow: not found. The pictures need it: brew install pillow')
+
+    def test_the_check_prints_the_pillow_line(self):
+        # "python3 scad.py" is what the agent runs to check the tools; an old Pillow is named there.
+        import subprocess, sys, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, 'PIL'))
+            with open(os.path.join(d, 'PIL', '__init__.py'), 'w') as f:
+                f.write("__version__ = '9.0.0'\n")
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad.py')], capture_output=True, text=True,
+                               env={**os.environ, 'PYTHONPATH': d}, timeout=120)
+        self.assertIn('\nPillow: 9.0.0, too old. The pictures need %s or newer: ' % scad.PILLOW_MIN, r.stdout)
+
+    def test_an_old_pillow_is_updated_the_way_it_came(self):
+        # Installing again leaves Homebrew's old one, and the system's package may be the old one.
+        self.assertEqual(scad.pillow_update('brew install pillow'), 'brew upgrade pillow')
+        self.assertEqual(scad.pillow_update(scad.PILLOW_PIP), scad.PILLOW_PIP)
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, 'EXTERNALLY-MANAGED'), 'w').close()
+            apt = scad.pillow_update(scad.pillow_install('/usr', d))
+        self.assertIn('--user', apt)
+        self.assertIn('pillow>=%s,<13' % scad.PILLOW_MIN, apt)
+
     def test_pillow_install_fits_the_python(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
             # No EXTERNALLY-MANAGED marker: pip may install.
-            self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13', d), 'python3 -m pip install pillow')
+            self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13', d), scad.PILLOW_PIP)
             open(os.path.join(d, 'EXTERNALLY-MANAGED'), 'w').close()
             # Marked, and Homebrew's: brew. Marked, and someone else's: the system's package.
             self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13/Frameworks', d), 'brew install pillow')
@@ -299,13 +329,27 @@ class TestedVersions(unittest.TestCase):
             self.assertIn('apt install python3-pil', scad.pillow_install('/usr', d))
             # A venv made from Homebrew's Python takes pip, though its stdlib is marked.
             self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13/Frameworks', d, venv=True),
-                             'python3 -m pip install pillow')
+                             scad.PILLOW_PIP)
+
+    def test_pip_installs_pillow_in_a_range(self):
+        self.assertEqual(scad.PILLOW_PIP, 'python3 -m pip install "pillow>=10,<13"')
+
+    def test_pillow_too_old_only_below_the_floor(self):
+        # A newer Pillow, installed or updated by the person, passes: the cap is only on what pip installs.
+        for v, old in (('9.5.0', True), ('10.0.0', False), ('12.2.0', False), ('13.1.0', False),
+                       ('20.0.0.dev0', False), ('', False), (None, False)):
+            self.assertEqual(scad.pillow_too_old(v), old, v)
 
     def test_readme_names_the_same_versions(self):
         # The pins in openscad/README.md and the ones scad.py checks against must agree.
         text = (Path(TOOLS).parent / 'README.md').read_text(encoding='utf-8')
         self.assertIn('OpenSCAD-%s.dmg' % scad.TESTED_OPENSCAD, text)
         self.assertIn('tag v%s of' % scad.TESTED_BOSL2, text)
+        # The Pillow range too, wherever a person reads it.
+        kit = Path(TOOLS).parent.parent
+        for f in ('README.md', 'openscad/README.md', 'fusion/tools/trim_picture.py'):
+            with self.subTest(f=f):
+                self.assertIn(scad.PILLOW_PIP, (kit / f).read_text(encoding='utf-8'))
 
 
 class Layout(Folder):
@@ -587,6 +631,7 @@ class NoCrashPython(Folder):
         self.assertIn("Apple's own python3", p.stderr)
 
 
+@needs_pillow
 class ViewColors(Folder):
     def test_dark_colors_lift_and_white_greys(self):
         v = scad_parts.view_color
@@ -634,6 +679,7 @@ class ViewColors(Folder):
         self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['color'], '#4c4c4c')
 
 
+@needs_pillow
 class Pictures(Folder):
     def test_close_up_background_turns_white(self):
         # A close-up where the model covers the top-left corner: the background must still turn white.
@@ -1265,3 +1311,171 @@ class ThinSpots(Folder):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FromElsewhere(Folder):
+    """A project made elsewhere (a cloned repo, a downloaded zip) can ship a link or a FIFO where a tool
+    writes, deletes or reads. Every tool stops with a plain line before it writes anything, and nothing
+    outside the project changes. A FIFO is a file another program writes into as it's read."""
+    KIT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+    def setUp(self):
+        super().setUp()
+        self.project = os.path.join(self.dir, 'project')
+        self.away = os.path.join(self.dir, 'away')
+        os.makedirs(self.project)
+        os.makedirs(self.away)
+        self.scad = os.path.join(self.project, 'design.scad')
+        with open(self.scad, 'w', encoding='utf8') as f:
+            f.write(design(TOP, BODY))
+        for name, text in (('precious.stl', 'mine'), ('rc.txt', 'mine'), ('README.md', 'mine')):
+            with open(os.path.join(self.away, name), 'w') as f:
+                f.write(text)
+        os.makedirs(os.path.join(self.away, '.versions'))
+
+    def away_files(self):
+        found = {}
+        for d, _, files in os.walk(self.away):
+            for f in files:
+                found[os.path.relpath(os.path.join(d, f), self.away)] = read_text(os.path.join(d, f))
+        return found
+
+    def run_tool(self, *args):
+        import subprocess, sys
+        r = subprocess.run([sys.executable] + list(args), capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, OPENSCAD=sys.executable))
+        return r.returncode, r.stdout + r.stderr
+
+    def link(self, rel, target):
+        p = os.path.join(self.project, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        os.symlink(target, p)
+
+    def check_stops(self, args, want):
+        before = self.away_files()
+        code, said = self.run_tool(*args)
+        self.assertNotEqual(code, 0, said)
+        self.assertRegex(said, want)
+        self.assertNotIn('Traceback', said)
+        self.assertEqual(self.away_files(), before)
+        return said
+
+    def test_the_round_never_writes_or_deletes_through_a_link(self):
+        run = os.path.join(TOOLS, 'scad_run.py')
+        cases = (('stl', self.away, "stl is a link, a FIFO"),
+                 ('pictures', self.away, "pictures is a link, a FIFO"),
+                 ('view.json', os.path.join(self.away, 'rc.txt'), "view.json is a link, a FIFO"),
+                 ('out/run.log', os.path.join(self.away, 'log.txt'), "run.log is a link, a FIFO"),
+                 ('out/.versions', os.path.join(self.away, '.versions'), "\\.versions is a link, a FIFO"),
+                 ('stl/view', self.away, "view is a link, a FIFO"),
+                 ('out/.last-built.scad', os.path.join(self.away, 'rc.txt'), "last-built.scad is a link, a FIFO"))
+        for rel, target, want in cases:
+            with self.subTest(rel):
+                self.link(rel, target)
+                for mode in ('round', 'stl', 'changed', 'check'):
+                    self.check_stops([run, self.scad, mode], want)
+                os.unlink(os.path.join(self.project, rel))
+        self.assertEqual(sorted(os.listdir(self.away)), ['.versions', 'README.md', 'precious.stl', 'rc.txt'])
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFOs here')
+    def test_a_fifo_never_holds_a_tool(self):
+        os.mkfifo(os.path.join(self.project, 'view-style.json'))
+        for args in ([os.path.join(TOOLS, 'scad_run.py'), self.scad],
+                     [os.path.join(TOOLS, 'project_doc.py'), self.scad],
+                     [os.path.join(TOOLS, 'scad_parts.py'), self.scad, os.path.join(self.project, 'stl')]):
+            with self.subTest(os.path.basename(args[0])):
+                self.check_stops(args, "view-style.json is a link, a FIFO")
+
+    def test_the_other_tools_never_write_through_a_link(self):
+        cases = (([os.path.join(TOOLS, 'project_doc.py'), self.scad], 'README.md', os.path.join(self.away, 'README.md'),
+                  "README.md is a link, a FIFO"),
+                 ([os.path.join(TOOLS, 'project_doc.py'), self.scad, '--check'], 'pictures/range', self.away,
+                  "range is a link, a FIFO"),
+                 ([os.path.join(TOOLS, 'project_doc.py'), self.scad], 'stl/doc', self.away, "doc is a link, a FIFO"),
+                 ([os.path.join(TOOLS, 'scad_trials.py'), self.scad], 'out/trials.log',
+                  os.path.join(self.away, 'rc.txt'), "trials.log is a link, a FIFO"),
+                 ([os.path.join(TOOLS, 'scad_parts.py'), self.scad, os.path.join(self.project, 'stl')],
+                  'stl/box.stl', os.path.join(self.away, 'precious.stl'), "box.stl is a link, a FIFO"),
+                 ([os.path.join(TOOLS, 'scad_pictures.py'), self.scad, os.path.join(self.project, 'pictures')],
+                  'pictures/design_iso.png', os.path.join(self.away, 'rc.txt'), "design_iso.png is a link, a FIFO"))
+        for args, rel, target, want in cases:
+            with self.subTest(rel):
+                self.link(rel, target)
+                self.check_stops(args, want)
+                os.unlink(os.path.join(self.project, rel))
+
+    def test_plain_folders_take_what_a_round_makes(self):
+        # Folders that don't exist yet, plain files and folders inside them all pass.
+        os.makedirs(os.path.join(self.project, 'stl', 'view'))
+        with open(os.path.join(self.project, 'stl', 'box.stl'), 'w') as f:
+            f.write('solid')
+        scad.plain_folders(os.path.join(self.project, 'stl'), os.path.join(self.project, 'none'),
+                           files=[os.path.join(self.project, 'design.scad'), os.path.join(self.project, 'nothing.json')])
+
+    def fusion_outputs(self):
+        import sys
+        sys.path.insert(0, os.path.join(self.KIT, 'fusion', 'tools'))
+        import fusion_outputs
+        return fusion_outputs
+
+    def test_fusion_collect_never_writes_through_a_link(self):
+        import argparse, contextlib, io
+        fo = self.fusion_outputs()
+        made = os.path.join(self.dir, 'made')
+        os.makedirs(made)
+        with open(os.path.join(made, 'box.stl'), 'w') as f:
+            f.write('new')
+        a = argparse.Namespace(name='box', project=self.project, prune=True)
+        for rel, target, want in (('stl', self.away, "stl is a link, a FIFO"),
+                                  ('stl/box.stl', os.path.join(self.away, 'precious.stl'), "box.stl is a link, a FIFO"),
+                                  ('pictures/sketches', self.away, "sketches is a link, a FIFO")):
+            with self.subTest(rel):
+                self.link(rel, target)
+                before = self.away_files()
+                with mock.patch.object(fo, 'script_dir', return_value=made), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(SystemExit, want):
+                        fo.collect(a)
+                self.assertEqual(self.away_files(), before)
+                os.unlink(os.path.join(self.project, rel))
+
+    def test_fusion_collect_lists_the_viewer_notes(self):
+        # collect reaches the kit's viewer: before 1.0.0 it looked in fusion/viewer and never listed a note.
+        import argparse, contextlib, io
+        fo = self.fusion_outputs()
+        made = os.path.join(self.dir, 'made')
+        os.makedirs(made)
+        said = io.StringIO()
+        with mock.patch.object(fo, 'script_dir', return_value=made), contextlib.redirect_stdout(said):
+            fo.collect(argparse.Namespace(name='box', project=self.project, prune=False))
+        self.assertNotIn('viewer notes not checked', said.getvalue())
+        import serve
+        with mock.patch.object(serve, 'round_report', return_value=['NOTE LINE']), \
+                mock.patch.object(fo, 'script_dir', return_value=made), contextlib.redirect_stdout(said):
+            fo.collect(argparse.Namespace(name='box', project=self.project, prune=False))
+        self.assertIn('NOTE LINE', said.getvalue())
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFOs here')
+    def test_fusion_preview_never_reads_a_link_or_a_fifo(self):
+        import sys, threading
+        sys.path.insert(0, os.path.join(self.KIT, 'fusion', 'tools'))
+        import fusion_preview
+        os.makedirs(os.path.join(self.project, 'stl'))
+        os.symlink(os.path.join(self.away, 'rc.txt'), os.path.join(self.project, 'stl', 'params.json'))
+        self.assertEqual(fusion_preview.project_text(os.path.join(self.project, 'stl', 'params.json')), '')
+        # A linked entry file or build script gives the panel a message, never a crash.
+        target = os.path.join(self.project, 'scripts', 'fusion', 'Box')
+        os.makedirs(target)
+        with open(os.path.join(self.away, 'Box.py'), 'w') as f:
+            f.write(fusion_preview.MARK)
+        os.symlink(os.path.join(self.away, 'Box.py'), os.path.join(target, 'Box.py'))
+        self.assertEqual(fusion_preview.entry_problem(target)[0], 'Update the entry file')
+        os.mkdir(os.path.join(target, 'build.py'))      # a folder by a script's name
+        self.assertEqual(fusion_preview.project_text(os.path.join(target, 'build.py')), '')
+        fifo = os.path.join(self.project, 'fifo.py')
+        os.mkfifo(fifo)
+        got = []
+        t = threading.Thread(target=lambda: got.append(fusion_preview.project_text(fifo)), daemon=True)
+        t.start()
+        t.join(5)
+        self.assertEqual(got, [''])

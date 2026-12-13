@@ -373,6 +373,7 @@ def main():
     ap.add_argument('-D', action='append', default=[])
     a = ap.parse_args()
     defines = scad.parse_defines(a.D)
+    scad.plain_folders(a.outdir, files=[os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'view-style.json')])
     done = export(a.scad, a.outdir, defines)
     bad = problems(done) + overlap_problems(done, a.outdir)
     for t in done:

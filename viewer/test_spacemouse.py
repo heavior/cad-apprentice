@@ -22,6 +22,7 @@ import shutil
 import unittest
 
 import serve
+import testkey  # noqa: E402,F401  (the notes key in a temporary home)
 import test_viewer as tv
 from test_viewer import Base, LOADED, HELPERS, DRIVER, JSDELIVR, ACAO, ASK, PINS, PLATE, POST, BAR, HOOK, ISO
 

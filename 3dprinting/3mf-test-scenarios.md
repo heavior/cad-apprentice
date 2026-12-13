@@ -208,6 +208,12 @@ Runs with a slicer open too: R1–R5 and R7 call the script's functions and save
 - **T2–T4** Which slicer's filament profiles name the settings to copy: Bambu Studio's first,
   even with another slicer saved (T2); the saved slicer's when there is no Bambu Studio (T3);
   neither, so a note, and only `filament_*` settings count (T4). In `test_slicer.py`.
+- **T5–T7** A .3mf made to harm, not by a slicer. A file named to land outside the folder
+  (`../`, `./`, an empty part, a leading `/`, a colon as in a drive `C:`, backslashes) stops `make_template.py`, `update_3mf.py` and
+  `build_3mf.py` before anything is written; a name with `..` inside it is fine (T5). One that
+  unzips to more than the limit (2 GB) stops all three before a file is read (T6). The folder
+  writer checks every name before it removes the older template, and refuses one that is also a
+  folder of another (T7). In `test_slicer.py`.
 
 ### S. `slicer.py`: which slicer, and is one running
 No slicer is installed or opened for these: the apps are empty `.app` folders with an

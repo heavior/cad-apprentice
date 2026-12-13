@@ -18,11 +18,11 @@ Mac) - professional, with a full editor and timeline.
 
 **Needs** an agent that can run commands on your computer, such as Claude Code or Codex.
 
-**Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
-[Fully parametric, tested design](#fully-parametric-tested-design) · [3D printing](#3d-printing) ·
+**Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) ·
+[Testing your design](#testing-your-design) · [3D printing](#3d-printing) ·
 [Supported Fusion 360 steps](#supported-fusion-360-steps) ·
 [Prerequisites and permissions](#prerequisites-and-permissions) · [Uninstall](#uninstall) ·
-[Contributing](#contributing) · [License and notices](#license-and-notices)
+[What's in it](#whats-in-it) · [Contributing](#contributing) · [License and notices](#license-and-notices)
 
 ## Key features
 
@@ -52,16 +52,15 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
-  Notes that come with someone else's project wait for your yes.
 
 ![The viewer: a comment drawn on a tower, Measure giving the distance between two picks on the cables, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
-### Parametric, tested designs
+### Robust and fast parametric designs
 
 - **Parametric.** Every size is a named parameter or an expression, so you change any number in one
   place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
-  design still builds, with no warnings ([Fully parametric, tested design](#fully-parametric-tested-design)).
+  design still builds, with no warnings ([Testing your design](#testing-your-design)).
 - **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
   design the part checks it against every rule in the kit and changes nothing.
 - **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
@@ -71,7 +70,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 ### No-hassle 3D printing
 
-- **Kept up to date.** The agent builds a 3MF project for your slicer and swaps in the new parts
+- **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
   after each change. Your own settings in the slicer stay.
 - **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and assembly,
   so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
@@ -189,7 +188,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    /cad-apprentice:fix
    ```
 
-5. **Test and fix the design.**
+5. **Optional: test and fix the design.**
 
    ```
    Run the parameter test on my design and fix what fails.
@@ -202,9 +201,9 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    ```
 
    The agent fixes what breaks, or narrows a range no one will use, and shows you what it chose
-   ([Fully parametric, tested design](#fully-parametric-tested-design)).
+   ([Testing your design](#testing-your-design)).
 
-6. **Get it ready to print.**
+6. **Optional: get it ready to print.**
 
    ```
    Make the 3D print project. Follow the 3D printing guidelines.
@@ -319,55 +318,25 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | --- | --- |
 | Design | 56 sketches, 151 features, 96 user parameters, 19 components |
 
-## What's in it
+## Testing your design
 
-| Part | What it gives the agent | Where |
-| --- | --- | --- |
-| The library | builds the design from a script on the first run and updates it step by step on later runs ("upsert": update a step if it exists, insert it if it doesn't); names everything, saves versions, checks every feature | [fusion/lib/cad_apprentice/](fusion/lib/cad_apprentice/) |
-| Rules for any design | the index and the rules that win, working with you, names and parameters, testing, the project document, the clean audit; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/) |
-| Rules for designing in Fusion | Working with you, sketches, parameters, the timeline, best practices from Autodesk and its forums, lessons from designs that broke | [fusion/rules.md](fusion/rules.md) |
-| Rules for designing for 3D printing | edges on the build plate, overhangs and supports, print problems the agent fixes itself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text; read only for a part that will be printed | [rules/printing.md](rules/printing.md) |
-| Rules for print prep | which parts to print, STLs, a filament for each, the print project and which slicer opens it | [3dprinting/rules.md](3dprinting/rules.md) |
-| Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code, and other apps get the same audit from a skill | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md) |
-| Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
-| `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
-| Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
-| `check.py` | checks everything the kit needs and lists what to fix | [tools/check.py](tools/check.py) |
-| `cad.py` | sees whether Fusion and OpenSCAD are installed and keeps the program you chose | [tools/cad.py](tools/cad.py) |
-| `slicer.py` | finds the slicers on your Mac, says which ones open the print project, keeps the one you chose, opens the project in it and quits it on your yes | [3dprinting/slicer.py](3dprinting/slicer.py) |
-| Installer | `cad-apprentice install`, `update`, `status` and `uninstall`, run with `uvx` straight from GitHub: clones the kit and links its skills for Codex and Claude Code | [tools/cad_apprentice_install.py](tools/cad_apprentice_install.py) |
-| Viewer | a page where you turn the model, show or hide parts, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
-| Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
-| 3MF tools | make the print project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
-| OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
-| Skill files | tell the agent how to use the kit in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, gallery pictures, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
+As designs are created fully parametric, and each parameter has a range, the agent can test for you
+that the design renders correctly when parameters change. The test is built to fail fast: quick
+checks first, and it stops at the first one that fails. It checks:
 
-Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
+- edge cases for each parameter;
+- small changes for each parameter;
+- extremes for all parameters at once;
+- random sets of values, when you ask.
 
-## Fully parametric, tested design
+The agent fixes the design until it passes the parameter test.
 
-1. **Everything is a parameter.** Every size and number in the design is a named parameter or a
-   formula made from them. Change a number in one place, and the whole design follows.
-2. **Each parameter has a range.** For each parameter that is a plain value, not a formula, the
-   agent guesses a reasonable range: the lowest and highest values it is meant to take, and a step.
-   Change any range to fit what you need.
-3. **Customize it in the viewer.** Change parameters, see live updates, and save tuned values back
-   into the design ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
-4. **Test the full range.** The agent tests the parameters within their ranges and checks that the
-   design builds. The test is built to fail fast: quick checks first, and it stops at the first one
-   that fails. It checks:
-   - edge cases for each parameter;
-   - small changes for each parameter;
-   - extremes for all parameters at once;
-   - random sets of values, when you ask.
-5. **Fix until it passes.** The agent fixes the design until it passes the parameter test.
+More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
+[openscad/README.md](openscad/README.md#the-parameter-test).
 
-   More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
-   [openscad/README.md](openscad/README.md#the-parameter-test).
-
-   ```
-   Run the parameter test on my design and fix what fails.
-   ```
+```
+Run the parameter test on my design and fix what fails.
+```
 
 ## 3D printing
 
@@ -431,8 +400,8 @@ optional downloads and the installs you agree to during setup.
 - An AI coding agent that can run commands: Claude Code, Codex or another.
 - [Pillow](https://python-pillow.org/), an image library for Python, to take pictures from
   OpenSCAD and crop pictures from Fusion. Install it with `brew install pillow` if your `python3` is Homebrew's, else
-  `python3 -m pip install pillow`; `python3 openscad/tools/scad.py` prints the one for your
-  computer.
+  `python3 -m pip install "pillow>=10,<13"`, the versions the kit was tested with; `python3 openscad/tools/scad.py`
+  prints the one for your computer. A Pillow you update yourself later is fine.
 - A slicer, only to print: Bambu Studio, OrcaSlicer or another ([3dprinting/rules.md](3dprinting/rules.md)).
   The kit writes the `.3mf` itself.
 - Internet for two optional viewer libraries from jsDelivr, the STEP reader and the 3D mouse
@@ -474,6 +443,20 @@ What the agent sets up, the commands it runs, where it writes and what happens w
 6. **Your own copy of the kit,** if you made one.
 
 Your project folders and your designs in Fusion are yours. The kit leaves them; keep or delete them.
+
+## What's in it
+
+| Part | What it gives the agent | Where |
+| --- | --- | --- |
+| The library | builds the design from a script on the first run and updates it step by step on later runs ("upsert": update a step if it exists, insert it if it doesn't); names everything, saves versions, checks every feature | [fusion/lib/cad_apprentice/](fusion/lib/cad_apprentice/) |
+| Rules | for any design, for Fusion, for designing for 3D printing and for print prep; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/), [fusion/rules.md](fusion/rules.md), [rules/printing.md](rules/printing.md), [3dprinting/rules.md](3dprinting/rules.md) |
+| Skill files | tell the agent how to use the kit in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, gallery pictures, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
+| Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code, and other apps get the same audit from a skill | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md) |
+| Viewer | a page where you turn the model, show or hide parts, measure, customize the parameters, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
+| OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
+| Tools | the installer, the setup check, the Fusion runner add-in and its tools, the print project tools and the picture tools | [tools/](tools/), [fusion/tools/](fusion/tools/), [fusion/runner/](fusion/runner/), [3dprinting/](3dprinting/) |
+
+Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
 
 ## Contributing
 

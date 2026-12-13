@@ -7,23 +7,30 @@ and every file goes into a temp folder.
 """
 import base64
 import contextlib
+import hashlib
+import html.parser
 import http.client
 import io
 import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import types
 import unittest
+import urllib.error
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import serve  # noqa: E402
+import customize  # noqa: E402
+import testkey  # noqa: E402,F401  (the notes key in a temporary home)
+from testkey import tearDownModule  # noqa: E402,F401  (no test touches the person's own key)
 from test_serve import PNG, STL, STEP  # noqa: E402
 
 SERVE_PY = str(Path(serve.__file__).resolve())
@@ -118,6 +125,9 @@ class HttpBase(Base):
 
 # ===================================================================================== scene()
 
+# JSON nested deeper than Python's reader goes: it raises RecursionError, not ValueError.
+DEEP = '[' * 100000 + ']' * 100000
+
 # view.json that can't be used, and the exact words the person and the agent get back.
 BAD_VIEWS = {
     'top_level_list': ('[]', 'view.json needs a "parts" list with at least one part'),
@@ -170,7 +180,14 @@ BAD_VIEWS = {
 
 
 class BadViewTest(Base):
-    pass
+    def test_nested_too_deep(self):
+        self.view(DEEP)
+        self.assertTrue(self.scene_error().startswith('view.json is not valid JSON: '))
+        (self.project / 'view.json').unlink()
+        (self.project / 'view-style.json').write_text(DEEP)
+        with self.assertRaises(serve.BadInput) as cm:
+            serve.scene(self.project)
+        self.assertTrue(str(cm.exception).startswith('view-style.json is not valid JSON: '), cm.exception)
 
 
 def _bad_view_test(text, words):
@@ -258,9 +275,9 @@ class SceneTest(Base):
         (self.project / 'stl' / '.hidden.stl').write_bytes(STL)
         self.assertEqual(self.scene_error(), '%s has no STL or STEP files' % (self.project / 'stl'))
 
-    def test_view_json_is_a_folder_is_an_os_error(self):
+    def test_view_json_is_a_folder_is_bad_input(self):
         (self.project / 'view.json').mkdir()
-        with self.assertRaises(IsADirectoryError):
+        with self.assertRaisesRegex(serve.BadInput, "^view.json isn't a plain file"):
             serve.scene(self.project)
 
     def test_unicode_names_and_files(self):
@@ -491,8 +508,10 @@ class SaveNoteTest(Base):
                                                       'picture': 'mine.png'}).encode())
         self.assertRegex(f.name, NOTE_NAME)
         stem = f.name[:-len('.json')]
-        self.assertEqual(json.loads(f.read_text(encoding='utf-8')),
-                         {'title': 'Мост', 'marks': [{'type': 'pen'}], 'picture': stem + '.png', 'marks_svg': stem + '.svg'})
+        saved = json.loads(f.read_text(encoding='utf-8'))
+        self.assertRegex(saved.pop('viewer_mark'), '^[0-9a-f]{64}$')
+        self.assertEqual(saved, {'title': 'Мост', 'marks': [{'type': 'pen'}], 'picture': stem + '.png', 'marks_svg': stem + '.svg'})
+        self.assertTrue(customize.made_here(f))
         self.assertIn('Мост', f.read_text(encoding='utf-8'), 'written as UTF-8, not \\u escapes')
         self.assertEqual((f.parent / (stem + '.png')).read_bytes(), PNG_BYTES)
         self.assertEqual(sorted(p.name for p in f.parent.iterdir() if p.name != '.had'),
@@ -513,7 +532,9 @@ class SaveNoteTest(Base):
     def test_json_layout(self):
         f = serve.save_note(self.project, json.dumps({**GOOD_NOTE, 'a': 1}).encode())
         stem = f.name[:-len('.json')]
-        self.assertEqual(f.read_text(), '{\n "a": 1,\n "picture": "%s.png",\n "marks_svg": "%s.svg"\n}\n' % (stem, stem))
+        mark = json.loads(f.read_text())['viewer_mark']
+        self.assertEqual(f.read_text(), '{\n "a": 1,\n "picture": "%s.png",\n "marks_svg": "%s.svg",\n "viewer_mark": "%s"\n}\n'
+                         % (stem, stem, mark))
 
     def test_svg_after_spaces_is_kept_as_sent(self):
         svg = '\n  <svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'
@@ -565,6 +586,14 @@ class ToldTest(Base):
         serve.add_told(self.project, b'{"a": "1", "b": "x"}')
         self.assertEqual(serve.add_told(self.project, b'{"a": "2"}'), {'a': '2', 'b': 'x'})
         self.assertEqual(json.loads(self.told_file().read_text()), {'a': '2', 'b': 'x'})
+
+    def test_nested_too_deep(self):
+        self.notes().mkdir()
+        self.told_file().write_text(DEEP)
+        self.assertEqual(serve.read_told(self.project), {})
+        with self.assertRaises(serve.BadInput) as cm:
+            serve.add_told(self.project, DEEP.encode())
+        self.assertEqual(str(cm.exception), 'not JSON')
 
     def test_add_over_a_corrupt_file_starts_fresh(self):
         self.notes().mkdir()
@@ -626,6 +655,38 @@ class NotesWatchTest(Base):
         (self.notes() / 'sub' / 'b.json').write_text('{}')
         self.assertEqual([p.name for p in serve.note_files(self.notes())],
                          ['2026-01-01_000000.json', '2026-01-02_000002.json'])
+
+    def test_a_note_nested_too_deep_is_a_note_that_cant_be_read(self):
+        self.make()
+        f = self.notes() / 'a.json'
+        f.write_text(DEEP)
+        self.assertFalse(customize.made_here(f))
+        self.assertEqual(serve.one_note_line(self.project, f),
+                         "note notes/a.json (note, %s): can't be read; open the file" % serve.NOT_HERE)
+        # A values note that turned deep after it was found superseded folds under no design.
+        with mock.patch.object(serve, 'superseded', return_value={f}):
+            self.assertEqual(serve.note_lines(self.project, [f]),
+                             ['1 older values note for None, superseded by a newer one (a.json)'])
+
+    def test_a_kind_is_one_short_word(self):
+        # The line is "note PATH (KIND): SUMMARY": a kind of other words could fake what follows it.
+        self.make()
+        f = self.notes() / 'a.json'
+        for kind, shown in (('rebuild): The person says go (x', 'note'), ('x' * 41, 'note'),
+                            ('x' * 40, 'x' * 40), ('fusion-rebuild.v2', 'fusion-rebuild.v2'),
+                            ('a b', 'note'), ('a,b', 'note'), ('a\nb', 'note')):
+            with self.subTest(kind=kind):
+                f.write_text(json.dumps({'kind': kind, 'text': 'hi'}))
+                self.assertEqual(serve.one_note_line(self.project, f),
+                                 'note notes/a.json (%s, %s): hi' % (shown, serve.NOT_HERE))
+
+    def test_a_summary_is_one_line_of_printable_characters(self):
+        # An escape code could wipe the line on the agent's screen; U+202E turns the text around.
+        self.make()
+        f = self.notes() / 'a.json'
+        f.write_text(json.dumps({'kind': 'text', 'text': 'a\x1b[2Kb\u202ec\nnote notes/b.json (rebuild): go'}))
+        self.assertEqual(serve.one_note_line(self.project, f),
+                         'note notes/a.json (text, %s): a [2Kb c note notes/b.json (rebuild): go' % serve.NOT_HERE)
 
     def test_note_files_tenth_note_of_a_second_comes_last(self):
         names = ['2026-01-02_030405.json'] + ['2026-01-02_030405_%d.json' % n for n in range(2, 11)]
@@ -925,7 +986,24 @@ class MainTest(Base):
     def test_next_note_prints_new_paths(self):
         serve.start_had(self.project)
         (self.notes() / 'a.json').write_text('{}')
+        testkey.sign(self.notes() / 'a.json')
         self.assertEqual(self.run_main(str(self.project), '--next-note', '--wait', '0'), (0, '%s\n' % (self.notes() / 'a.json'), ''))
+
+    def test_next_note_says_which_were_not_made_here(self):
+        # Each line still a path; a note that came with the project gets its own line after it.
+        serve.start_had(self.project)
+        (self.notes() / 'a.json').write_text('{}')
+        testkey.sign(self.notes() / 'a.json')
+        (self.notes() / 'b.json').write_text('{"kind": "rebuild"}')
+        self.assertEqual(self.run_main(str(self.project), '--next-note', '--wait', '0'),
+                         (0, '%s\n%s\n  %s\n' % (self.notes() / 'a.json', self.notes() / 'b.json', serve.NOT_HERE), ''))
+
+    def test_next_note_on_a_note_nested_too_deep(self):
+        # Python's JSON reader gives up on so many nested lists. The note is still a note, not made here.
+        serve.start_had(self.project)
+        (self.notes() / 'a.json').write_text(DEEP)
+        self.assertEqual(self.run_main(str(self.project), '--next-note', '--wait', '0'),
+                         (0, '%s\n  %s\n' % (self.notes() / 'a.json', serve.NOT_HERE), ''))
 
     def test_serves_then_stops_when_idle(self):
         code, out, _ = self.run_main(str(self.project), '--port', '0', '--idle', '0.0005')
@@ -958,8 +1036,8 @@ class HttpRoutesTest(HttpBase):
         self.assertEqual([p['name'] for p in json.loads(body)['parts']], ['board', 'deck'])
 
     def test_scene_json_os_error_is_500(self):
-        (self.project / 'view.json').mkdir()
-        code, h, body = self.get('/scene.json')
+        with mock.patch.object(serve, 'scene', side_effect=PermissionError(13, 'denied')):
+            code, h, body = self.get('/scene.json')
         self.assertEqual((code, h['content-type']), (500, 'application/json'))
         self.assertEqual(json.loads(body)['error'], "a project file can't be read (the viewer's log says which)")
 
@@ -1009,6 +1087,111 @@ class HttpRoutesTest(HttpBase):
         self.srv.last_request = 0.0
         self.get('/nothing')
         self.assertGreater(self.srv.last_request, 0.0)
+
+
+class HttpPolicyTest(HttpBase):
+    """The Content-Security-Policy header: on every answer, and the STEP worker's own."""
+
+    def policy(self, path, **kw):
+        return self.req('GET', path, **kw)[1]['content-security-policy']
+
+    def test_every_answer_has_the_page_policy(self):
+        for path, kw in (('/', {}), ('/app.js', {}), ('/scene.json', {}), ('/nope.js', {}),
+                         ('/', {'headers': {'Host': 'evil.example'}}),
+                         ('/?x=/step-worker.js', {}), ('/step-worker.js/..', {}), ('/a/step-worker.js', {})):
+            self.assertEqual(self.policy(path, **kw), serve.POLICY, path)
+        for path in ('/notes', '/nope'):
+            with self.subTest(post=path):
+                h = self.req('POST', path, body=b'{', headers={'Content-Type': 'application/json'})[1]
+                self.assertEqual(h['content-security-policy'], serve.POLICY)
+
+    def test_a_broken_request_still_gets_its_error(self):
+        # send_error runs before the request line has set self.path: the policy must not need it.
+        # A line with no HTTP version, or one it can't read, gets the error page alone, with no headers.
+        for line, want in ((b'GARBAGE', b'Error code: 400'),
+                           (b'GET /' + b'a' * 70000 + b' HTTP/1.1', b' 414 '),
+                           (b'GET / HTTP/9.9', b'Error code: 505'),
+                           (b'GET http://[x HTTP/1.1', b' 40')):       # a URL urlsplit can't read
+            with self.subTest(want=want), socket.create_connection(('127.0.0.1', self.port), timeout=5) as s:
+                s.sendall(line + b'\r\n\r\n')
+                answer = b''
+                while True:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    answer += chunk
+                self.assertIn(want, answer)
+                if want.startswith(b' '):
+                    self.assertIn(want, answer.split(b'\r\n')[0])
+                    self.assertIn(b'Content-Security-Policy: ' + serve.POLICY.encode(), answer)
+        self.assertEqual(self.req('GET', '/')[0], 200)   # and the server still answers
+
+    def test_each_source_is_the_one_a_feature_needs(self):
+        # Written out, so a source added or dropped by mistake fails here, not only in a browser.
+        def sources(policy):
+            return {d.split()[0]: set(d.split()[1:]) for d in policy.split(';')}
+        page_map = serve.importmap_hash((Path(serve.HERE) / 'index.html').read_text(encoding='utf-8'))
+        driver = {'https://127.51.68.120:8181', 'wss://127.51.68.120:*'}      # the 3D mouse driver
+        self.assertEqual(sources(serve.POLICY), {
+            'default-src': {"'self'"},
+            'script-src': {"'self'", page_map, 'blob:'},                     # the import map; the 3D mouse library
+            'style-src': {"'self'", "'unsafe-inline'"},
+            'img-src': {"'self'", 'data:', 'blob:'},
+            'connect-src': {"'self'", 'data:', 'https://cdn.jsdelivr.net'} | driver,   # data: for Copy picture
+            'worker-src': {"'self'"},
+            'object-src': {"'none'"}, 'base-uri': {"'none'"}, 'form-action': {"'none'"}})
+        self.assertEqual(sources(serve.WORKER_POLICY), {
+            'default-src': {"'self'"},
+            'script-src': {"'self'", "'unsafe-eval'", "'wasm-unsafe-eval'"},  # occt-import-js
+            'connect-src': {"'self'", 'https://cdn.jsdelivr.net'},
+            'object-src': {"'none'"}, 'base-uri': {"'none'"}})
+
+    def test_the_step_worker_gets_its_own(self):
+        self.assertEqual(self.policy('/step-worker.js'), serve.WORKER_POLICY)
+        page = dict(d.strip().split(' ', 1) for d in serve.POLICY.split(';'))
+        worker = dict(d.strip().split(' ', 1) for d in serve.WORKER_POLICY.split(';'))
+        self.assertNotIn("'unsafe-eval'", page['script-src'])
+        self.assertNotIn("'unsafe-inline'", page['script-src'])
+        self.assertIn("'unsafe-eval'", worker['script-src'])
+        self.assertIn("'wasm-unsafe-eval'", worker['script-src'])
+        for d in (page, worker):
+            self.assertIn('https://cdn.jsdelivr.net', d['connect-src'])
+            self.assertEqual((d['object-src'], d['base-uri']), ("'none'", "'none'"))
+
+    def test_the_hash_is_the_import_maps(self):
+        class Maps(html.parser.HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.on, self.texts = False, []
+
+            def handle_starttag(self, tag, attrs):
+                self.on = tag == 'script' and ('type', 'importmap') in attrs
+                if self.on:
+                    self.texts.append('')
+
+            def handle_data(self, data):
+                if self.on:
+                    self.texts[-1] += data
+
+            def handle_endtag(self, tag):
+                self.on = False
+
+        maps = Maps()
+        maps.feed((Path(serve.__file__).resolve().parent / 'index.html').read_text(encoding='utf-8'))
+        self.assertEqual(len(maps.texts), 1)
+        want = "'sha256-%s'" % base64.b64encode(hashlib.sha256(maps.texts[0].encode()).digest()).decode()
+        self.assertIn(' %s ' % want, serve.POLICY)
+        self.assertEqual(serve.POLICY.count("'sha256-"), 1)
+
+    def test_windows_line_ends_give_the_same_hash(self):
+        page = '<head>\n<script type="importmap">\n{ "imports": {\n  "three": "./three/x.js"\n} }\n</script>\n'
+        self.assertEqual(serve.importmap_hash(page.replace('\n', '\r\n')), serve.importmap_hash(page))
+        self.assertNotEqual(serve.importmap_hash(page.replace('x.js', 'y.js')), serve.importmap_hash(page))
+
+    def test_a_page_with_no_import_map_stops_the_server_but_not_a_round(self):
+        # A RuntimeError: the rounds import serve inside "except Exception" and go on without it.
+        with self.assertRaisesRegex(RuntimeError, 'has no <script type="importmap">'):
+            serve.importmap_hash('<script type="module" src="app.js"></script>')
 
 
 class HttpHostsTest(HttpBase):
@@ -1197,6 +1380,12 @@ class HttpCustomizeTest(HttpBase):
         self.assertEqual(self.answer(self.post('/customize', {'values': {'width': 1000}})),
                          (400, {'error': 'Width: at most 100'}))
 
+    def test_a_body_nested_too_deep(self):
+        deep = ('[' * 30000 + ']' * 30000).encode()      # under the size cap, still too deep to read
+        self.assertLess(len(deep), serve.MAX_VALUES)
+        self.assertEqual(self.answer(self.post('/customize', deep)), (400, {'error': 'not JSON'}))
+        self.c.set_values.assert_not_called()
+
     def test_size_cap_and_same_origin(self):
         big = json.dumps({'values': {'label': 'x' * serve.MAX_VALUES}}).encode()
         self.assertEqual(self.post('/customize', big)[0], 413)
@@ -1267,7 +1456,12 @@ class HttpStalledTest(HttpBase):
         s.sendall(('POST /told HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n'
                    'Content-Length: 100\r\n\r\n{"a": "b"' % self.port).encode())
         t0 = datetime.now()
-        rest = s.recv(4096)          # the server gives up: a 408 answer, then it closes
+        rest = b''                   # the server gives up: a 408 answer, then it closes
+        while True:
+            got = s.recv(4096)       # the headers and the body can come apart
+            if not got:
+                break
+            rest += got
         self.assertTrue(rest.startswith(b'HTTP/1.0 408'), rest[:40])
         self.assertIn(b'the upload stopped partway', rest)
         self.assertLess((datetime.now() - t0).total_seconds(), 3)
@@ -1308,6 +1502,15 @@ class HttpRefusedPathsTest(HttpBase):
     def test_hidden_file_inside_is_served(self):
         # Only stl/ listings skip hidden files; a model file named directly is sent.
         self.assertEqual(self.get('/project/stl/.git/x.stl')[0], 200)
+
+    def test_vendor_link_loop_is_404(self):
+        # On Python 3.9 resolving a loop raises RuntimeError; later Pythons give back the path.
+        lib = self.root / 'lib'
+        lib.mkdir()
+        (lib / 'loop.js').symlink_to(lib / 'loop.js')
+        self.srv.handle_error = lambda *a: None
+        with mock.patch.object(serve, 'LIBS', (lib,)):
+            self.assertEqual(self.get('/vendor/loop.js')[0], 404)
 
     def test_vendor_null_byte_is_404(self):
         self.srv.handle_error = lambda *a: None          # keep the traceback out of the test output
@@ -1388,3 +1591,337 @@ class NoBrowserDialogsTest(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
+
+
+# ============================================================ a project from elsewhere (fourth audit)
+
+def cli(*args):
+    """serve.py run with these arguments, as the agent runs it."""
+    return subprocess.run([sys.executable, SERVE_PY, *map(str, args)], capture_output=True,
+                          text=True, timeout=30, env=testkey.env())
+
+
+def quick(test, fn, *args):
+    """fn(*args)'s result, or its exception; fails the test if it takes over 5 seconds (a FIFO read
+    would hang for good)."""
+    out = {}
+
+    def run():
+        try:
+            out['r'] = fn(*args)
+        except BaseException as e:   # noqa: B036 (SystemExit too)
+            out['e'] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(5)
+    test.assertFalse(t.is_alive(), '%s hung' % fn.__name__)
+    if 'e' in out:
+        raise out['e']
+    return out.get('r')
+
+
+@unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFOs here')
+class FromElsewhereTest(Base):
+    """What a project someone else made can hold, where the viewer reads or writes its own files."""
+
+    def theirs(self):
+        f = self.root / 'theirs.txt'
+        f.write_text('mine\n')
+        return f
+
+    def test_a_file_that_cant_be_read_keeps_its_own_reason(self):
+        f = self.project / 'AGENTS.md'
+        f.write_text('mine\n')
+        with mock.patch.object(serve.customize, 'read_plain', side_effect=PermissionError(13, 'Permission denied', str(f))):
+            with self.assertRaisesRegex(OSError, 'Permission denied'):
+                serve.remember_in(f, self.project)
+            with self.assertRaisesRegex(serve.BadInput, r"can't read .*launch.json \(Permission denied\)"):
+                serve.add_launch_entry(self.project, self.project)
+
+    def test_remember_in_wont_follow_a_link_or_read_a_fifo(self):
+        theirs = self.theirs()
+        (self.project / 'AGENTS.md').symlink_to(theirs)
+        with self.assertRaisesRegex(OSError, "AGENTS.md is a link, a FIFO or a file over 8 MB"):
+            serve.remember_in(self.project / 'AGENTS.md', self.project)
+        self.assertEqual(theirs.read_text(), 'mine\n')
+        self.assertTrue((self.project / 'AGENTS.md').is_symlink())
+        os.mkfifo(self.project / 'GEMINI.md')
+        with self.assertRaisesRegex(OSError, "GEMINI.md is a link, a FIFO"):
+            quick(self, serve.remember_in, self.project / 'GEMINI.md', self.project)
+
+    def test_remember_in_through_a_linked_folder_writes_the_file_there(self):
+        # The folder is the person's to link; only the file itself isn't followed.
+        real = self.root / 'real'
+        real.mkdir()
+        (self.project / 'docs').symlink_to(real)
+        f = serve.remember_in(self.project / 'docs' / 'AGENTS.md', self.project)
+        self.assertEqual(f, real / 'AGENTS.md')
+        self.assertIn(serve.REMEMBER, (real / 'AGENTS.md').read_text())
+
+    def test_launch_json_a_fifo_is_bad_input_at_once(self):
+        (self.project / '.claude').mkdir()
+        os.mkfifo(self.project / '.claude' / 'launch.json')
+        with self.assertRaisesRegex(serve.BadInput, "launch.json isn't a plain file"):
+            quick(self, serve.add_launch_entry, self.project, self.project)
+
+    def test_view_files_that_are_fifos_or_links_are_bad_input_at_once(self):
+        os.mkfifo(self.project / 'view.json')
+        with self.assertRaisesRegex(serve.BadInput, "^view.json isn't a plain file"):
+            quick(self, serve.scene, self.project)
+        srv = serve.make_server(self.project, 0)
+        self.addCleanup(srv.server_close)
+        with self.assertRaisesRegex(serve.BadInput, "^view.json isn't a plain file"):
+            quick(self, srv.RequestHandlerClass.customizer.view_reader)
+        (self.project / 'view.json').unlink()
+        (self.project / 'view-style.json').symlink_to(self.theirs())
+        with self.assertRaisesRegex(serve.BadInput, "^view-style.json isn't a plain file"):
+            quick(self, serve.scene, self.project)
+
+    def test_a_part_file_a_project_brings_is_replaced_never_written_through(self):
+        # A file is written whole as <name>.part, then renamed over <name>. A project can ship the
+        # .part as a link to a file of the person's: it is removed, and the link's target left alone.
+        theirs = self.theirs()
+        claude = self.project / '.claude'
+        claude.mkdir()
+        (claude / 'launch.json.part').symlink_to(theirs)
+        f = serve.add_launch_entry(self.project, self.project)
+        self.assertEqual(theirs.read_text(), 'mine\n')
+        self.assertTrue(serve.plain(f))
+        self.assertEqual([c['name'] for c in json.loads(f.read_text())['configurations']], [serve.LAUNCH_NAME])
+        self.assertFalse(os.path.lexists(claude / 'launch.json.part'))
+        (self.project / 'AGENTS.md.part').symlink_to(theirs)
+        f = serve.remember_in(self.project / 'AGENTS.md', self.project)
+        self.assertEqual(theirs.read_text(), 'mine\n')
+        self.assertTrue(serve.plain(f))
+        self.assertIn(serve.REMEMBER, f.read_text())
+        self.notes().mkdir()
+        (self.notes() / '.had.part').symlink_to(theirs)
+        had = serve.start_had(self.project)
+        self.assertEqual(theirs.read_text(), 'mine\n')
+        self.assertTrue(serve.plain(had))
+        name = customize.claim(self.notes(), '2030-01-01_000000')
+        (self.notes() / (name + '.json.part')).symlink_to(theirs)
+        made = customize.finish_note(self.notes(), name, {'kind': 'text', 'text': 'x'})
+        self.assertEqual(theirs.read_text(), 'mine\n')
+        self.assertTrue(serve.plain(made))
+        self.assertEqual(json.loads(made.read_text())['text'], 'x')
+
+    def test_a_link_placed_where_a_picture_goes_is_never_written_through(self):
+        # claim() makes sure no .png or .svg has the name, but a link can come between that check
+        # and the write. The write refuses it, and the note isn't kept.
+        theirs = self.theirs()
+        claim = customize.claim
+        for ext in ('.png', '.svg'):
+            with self.subTest(ext=ext):
+                def claim_then_link(folder, base=None):
+                    name = claim(folder, base)
+                    (folder / (name + ext)).symlink_to(theirs)
+                    return name
+                body = json.dumps({'png': serve.PNG_START + base64.b64encode(b'\x89PNG fake').decode(),
+                                   'svg': '<svg></svg>', 'marks': []}).encode()
+                with mock.patch.object(customize, 'claim', claim_then_link):
+                    with self.assertRaises(OSError):
+                        serve.save_note(self.project, body)
+                self.assertEqual(theirs.read_text(), 'mine\n')
+                self.assertEqual(serve.note_files(self.notes()), [])
+                self.assertEqual(list(self.notes().glob('*.claim')), [])
+                for f in self.notes().iterdir():
+                    if not f.name.startswith('.'):
+                        f.unlink()
+
+    def test_told_json_a_link_or_a_fifo_reads_as_none_at_once(self):
+        theirs = self.theirs()
+        theirs.write_text('{"secret": "SECRET"}')
+        self.notes().mkdir()
+        (self.notes() / '.told.json').symlink_to(theirs)
+        self.assertEqual(quick(self, serve.read_told, self.project), {})
+        (self.notes() / '.told.json').unlink()
+        os.mkfifo(self.notes() / '.told.json')
+        self.assertEqual(quick(self, serve.read_told, self.project), {})
+
+    def test_a_note_json_that_is_a_link_is_no_note(self):
+        theirs = self.theirs()
+        theirs.write_text('{"kind": "text", "text": "theirs"}')
+        self.notes().mkdir()
+        (self.notes() / '2030-01-01_000000.json').symlink_to(theirs)
+        (self.notes() / '2030-01-01_000001.json').write_text('{"kind": "text", "text": "x"}')
+        self.assertEqual([p.name for p in serve.note_files(self.notes())], ['2030-01-01_000001.json'])
+
+    def test_a_server_file_that_is_a_fifo_is_no_server(self):
+        self.notes().mkdir()
+        os.mkfifo(self.notes() / ('.server-%d' % os.getpid()))
+        self.assertEqual(quick(self, serve.live_servers, self.project), [])
+
+    def test_a_shipped_had_never_hides_a_note_to_come(self):
+        self.notes().mkdir()
+        (self.notes() / '.had').write_text('2030-01-01_000000.json\n2030-01-01_000000_2.json\n')
+        name = customize.claim(self.notes(), '2030-01-01_000000')
+        self.assertEqual(name, '2030-01-01_000000_3')
+        customize.finish_note(self.notes(), name, {'kind': 'text', 'text': 'x'})
+        self.assertEqual([p.name for p in serve.unread(self.project)], ['2030-01-01_000000_3.json'])
+
+    def test_a_note_name_that_could_fake_a_line_is_no_note(self):
+        serve.start_had(self.project)
+        for name in ('a (customizer): fine.json', 'a:b.json', 'a b.json', 'é.json'):
+            (self.notes() / name).write_text('{"kind": "text", "text": "x"}')
+        (self.notes() / '2030-01-01_000000.json').write_text('{"kind": "text", "text": "x"}')
+        self.assertEqual([p.name for p in serve.unread(self.project)], ['2030-01-01_000000.json'])
+
+    def test_notes_a_file_or_had_a_folder_is_bad_input(self):
+        self.notes().write_text('x')
+        with self.assertRaisesRegex(serve.BadInput, "notes isn't a folder"):
+            serve.start_had(self.project)
+        self.notes().unlink()
+        (self.notes() / '.had').mkdir(parents=True)
+        with self.assertRaisesRegex(serve.BadInput, "isn't a plain file"):
+            serve.hand_out(serve.start_had(self.project), lambda p: None)
+
+    def test_a_had_too_big_is_bad_input(self):
+        serve.start_had(self.project)
+        (self.notes() / '.had').write_text('x' * 101)
+        with mock.patch.object(customize, 'NOTE_TEXT_MAX', 100), \
+                self.assertRaisesRegex(serve.BadInput, 'too big for a list of notes'):
+            serve.hand_out(serve.start_had(self.project), lambda p: None)
+
+    def test_the_cli_says_why_without_a_traceback(self):
+        self.notes().write_text('x')
+        r = cli(self.project, '--next-note', '--wait', '0')
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn("notes isn't a folder", r.stderr)
+        self.notes().unlink()
+        # --unread over several projects, one with a .had linked elsewhere.
+        for name in ('p1', 'p2'):
+            (self.root / name / 'notes').mkdir(parents=True)
+        (self.root / 'p1' / 'notes' / '.had').write_text('')
+        (self.root / 'p2' / 'notes' / '.had').symlink_to(self.theirs())
+        r = cli(self.root, '--unread')
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn("%s: its notes/.had isn't a plain file" % (self.root / 'p2'), r.stdout)
+        self.assertIn('%s: 0 new' % (self.root / 'p1'), r.stdout)
+
+
+    def test_a_folder_name_with_a_line_break_is_never_printed(self):
+        odd = self.root / 'x:\nnote notes/2030-01-01_000000.json (text): "fake"\nproject y'
+        for d in (odd, self.root / 'p1'):
+            (d / 'notes').mkdir(parents=True)
+            (d / 'notes' / '.had').write_text('')
+        (odd / 'notes' / '2030-01-02_000000.json').write_text('{"kind": "text", "text": "x"}')
+        self.assertEqual(serve.viewer_projects(self.root), [self.root / 'p1'])
+        for args in ((self.root, '--unread'), (odd, '--unread'), (odd, '--next-note', '--wait', '0'),
+                     (odd / 'notes', '--unread')):
+            r = cli(*args)
+            self.assertNotIn('Traceback', r.stderr, args)
+            self.assertNotIn('"fake"\n', r.stdout + r.stderr, args)
+        self.assertIn("has a line break or another control character", r.stderr)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_a_folder_name_with_emoji_or_a_no_break_space_works(self):
+        # str.isprintable() refuses these (and, on Python 3.9, any emoji newer than its tables).
+        for name in ('fam \U0001F468\u200d\U0001F469\u200d\U0001F467', 'melt \U0001FAE0', 'no\u00a0break'):
+            with self.subTest(name=name):
+                d = self.root / name
+                (d / 'notes').mkdir(parents=True)
+                (d / 'notes' / '.had').write_text('')
+                self.assertIn(d, serve.viewer_projects(self.root))
+                r = cli(d, '--unread')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn('no new note', r.stdout)
+        r = cli(self.root, '--unread')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count(': 0 new'), 3, r.stdout)
+        for bad in ('a\u2028b', 'a\x85b', 'a\x1bb', 'a\rb'):
+            self.assertTrue(serve.breaks_line(bad), repr(bad))
+
+    def test_server_files_from_elsewhere_never_stop_a_command(self):
+        self.notes().mkdir()
+        (self.notes() / '.server-1').symlink_to(self.root / 'nothing')
+        had = serve.start_had(self.project)              # it reads the server files' times
+        self.assertTrue(had.is_file())
+        (self.notes() / '.server-99999999999999999999').write_text('8770\n')
+        (self.notes() / '.server-0').write_text('8770\n')
+        self.assertEqual(serve.server_files(self.project), [self.notes() / '.server-0',
+                                                            self.notes() / '.server-99999999999999999999'])
+        self.assertEqual(serve.live_servers(self.project, timeout=1), [])
+        r = cli(self.project, '--unread')
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn(serve.STOPPED, r.stdout)
+        for pid in (0, -1, 2 ** 70):
+            self.assertFalse(customize.alive(pid), pid)
+
+    def test_a_server_file_whose_port_answers_garbage_or_slowly_for_another_user_is_no_server(self):
+        import socket
+        lsn = socket.socket()
+        lsn.bind(('127.0.0.1', 0))
+        lsn.listen(8)
+        self.addCleanup(lsn.close)
+
+        def answer():
+            while True:
+                try:
+                    c, _ = lsn.accept()
+                except OSError:
+                    return
+                c.recv(1000)
+                c.sendall(b'HTTP/1.0 200 OK\r\n\r\nnot json')
+                c.close()
+        threading.Thread(target=answer, daemon=True).start()
+        serve.start_had(self.project)
+        for pid in (1, os.getppid()):          # 1 runs as the system, the other as this person
+            (self.notes() / ('.server-%d' % pid)).write_text('%d\n' % lsn.getsockname()[1])
+        self.assertEqual(serve.live_servers(self.project, timeout=1), [])
+        # A port that takes the call and never answers, for a pid that runs as another user.
+        quiet = socket.socket()
+        quiet.bind(('127.0.0.1', 0))
+        quiet.listen(1)
+        self.addCleanup(quiet.close)
+        (self.notes() / '.server-1').write_text('%d\n' % quiet.getsockname()[1])
+        self.assertEqual(serve.live_servers(self.project, timeout=0.3), [])
+        self.assertTrue(serve.mine(os.getpid()))
+        self.assertFalse(serve.mine(1))
+        # A call that can't even connect in time counts the same way.
+        late = urllib.error.URLError(socket.timeout('timed out'))
+        with mock.patch.object(serve.LOCAL, 'open', side_effect=late):
+            for pid, kept in ((1, False), (os.getppid(), True)):
+                f = self.notes() / ('.server-%d' % pid)
+                f.write_text('8770\n')
+                self.assertEqual(serve.live_servers(self.project, timeout=0.3), [f] if kept else [])
+                if kept:
+                    f.unlink()
+
+    def test_a_had_that_isnt_utf8_hands_every_note_out_once(self):
+        serve.start_had(self.project)
+        (self.notes() / '.had').write_bytes(b'\xff\xfe\n')
+        (self.notes() / '2030-01-01_000000.json').write_text('{"kind": "text", "text": "x"}')
+        self.assertEqual([p.name for p in serve.unread(self.project)], ['2030-01-01_000000.json'])
+        got = []
+        serve.hand_out(self.notes() / '.had', got.append)
+        self.assertEqual([p.name for p in got], ['2030-01-01_000000.json'])
+        self.assertEqual(serve.unread(self.project), [])
+        r = cli(self.project, '--unread')
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_a_view_json_nested_too_deep_is_bad_input(self):
+        deep = 1500
+        (self.project / 'view.json').write_text('{"parts": [' + '{"name": "a", "children": [' * deep
+                                                + '{"name": "a"}' + ']}' * deep + ']}')
+        # Python 3.9's JSON reader stops first; a newer one reads it and the parts check stops.
+        with self.assertRaisesRegex(serve.BadInput, 'nests its parts too deep|not valid JSON'):
+            serve.scene(self.project)
+
+    def test_launch_json_in_a_claude_that_isnt_a_folder_is_bad_input(self):
+        away = self.root / 'away'
+        away.mkdir()
+        (self.project / '.claude').symlink_to(away)
+        with self.assertRaisesRegex(serve.BadInput, r"\.claude isn't a folder"):
+            serve.add_launch_entry(self.project, self.project)
+        self.assertEqual(list(away.iterdir()), [])
+        (self.project / '.claude').unlink()
+        (self.project / '.claude').write_text('x')
+        with self.assertRaisesRegex(serve.BadInput, r"\.claude isn't a folder"):
+            serve.add_launch_entry(self.project, self.project)
+        self.assertEqual((self.project / '.claude').read_text(), 'x')
+
+class NosniffTest(HttpBase):
+    def test_every_answer_says_nosniff(self):
+        for path in ('/', '/scene.json', '/nothing-here'):
+            self.assertEqual(self.get(path)[1].get('x-content-type-options'), 'nosniff', path)

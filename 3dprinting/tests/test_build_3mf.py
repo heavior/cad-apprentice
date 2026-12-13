@@ -291,6 +291,32 @@ class B(Case):
                 lines.append(self.assertCleanError(r, out, tmp, words=[os.path.basename(ref)]))
         self.note('errors: ' + ' / '.join(lines))
 
+    def test_B24_reference_from_elsewhere(self):
+        """A reference project from elsewhere: a settings file that is a link is never copied into the
+        new project, and a FIFO named like a .3mf holds neither tool."""
+        import make_template
+        d, tmp = self.gap_setup('b24')
+        stls = stl_set(d, [('cube', box(20, 20, 20))])
+        secret = os.path.join(d, 'secret.json')
+        with zipfile.ZipFile(TEMPLATE_3MF) as z:
+            with open(secret, 'wb') as f:
+                f.write(z.read('Metadata/project_settings.config'))
+        linked = os.path.join(d, 'linked')
+        os.makedirs(os.path.join(linked, 'Metadata'))
+        os.symlink(secret, os.path.join(linked, 'Metadata', 'project_settings.config'))
+        refs = [linked]
+        if hasattr(os, 'mkfifo'):
+            fifo = os.path.join(d, 'fifo.3mf')
+            os.mkfifo(fifo)
+            refs.append(fifo)
+        for ref in refs:
+            with self.subTest(ref=os.path.basename(ref)):
+                out = os.path.join(d, 'out.3mf')
+                r = build_with(out, stls, settings_from=ref, tmp=tmp)
+                self.assertCleanError(r, out, tmp, words=["is a link, a FIFO or another file that isn't plain"])
+                with self.assertRaisesRegex(SystemExit, "is a link, a FIFO or another file that isn't plain"):
+                    make_template.read_3mf(ref)
+
     # ---------- the rest of B ----------
 
     def test_B1_one_stl(self):

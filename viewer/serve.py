@@ -31,7 +31,8 @@ into a message (Claude Code's Monitor). An agent that is only woken by a finishe
 --next-note instead.
 
 --next-note starts no server: it waits for notes the agent hasn't had yet, prints their paths and
-exits, so an agent that runs it in the background is woken by each new note. The first time, the
+exits, so an agent that runs it in the background is woken by each new note. A note not made by a
+viewer on this computer gets a line of its own after its path, starting with two spaces. The first time, the
 notes already there count as had. It exits with 1 if none comes within --wait minutes.
 
 --unread starts no server: it prints a line for each note the agent hasn't had, hands them out and
@@ -62,13 +63,14 @@ Stops after an hour with no request (--idle). Python's standard library only.
 import argparse
 import base64
 import contextlib
+import errno
 import binascii
 import hashlib
 import json
 import math
 import shlex
+import socket
 import os
-import platform
 import posixpath
 import re
 import shutil
@@ -79,6 +81,7 @@ import urllib.error
 import urllib.request
 import threading
 import time
+import unicodedata
 try:
     import fcntl                      # locks notes/.had
 except ImportError:
@@ -98,18 +101,7 @@ import customize                      # noqa: E402  (beside this file)
 import save_values                    # noqa: E402
 
 
-def data_folder(system=None, env=None):
-    """This computer's folder for the viewer's own files, outside the kit (an update replaces the
-    kit's folder): macOS ~/Library/Application Support, Linux $XDG_DATA_HOME or ~/.local/share,
-    Windows %LOCALAPPDATA%."""
-    system, env = system or platform.system(), os.environ if env is None else env
-    if system == 'Darwin':
-        base = Path.home() / 'Library' / 'Application Support'
-    elif system == 'Windows':
-        base = Path(env.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
-    else:
-        base = Path(env.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
-    return base / 'cad-apprentice' / 'viewer'
+data_folder = customize.data_folder   # the viewer's own files on this computer
 
 
 # The offline copies of the STEP reader and the 3D mouse library, under jsDelivr's own paths.
@@ -128,25 +120,64 @@ PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'occt/occt-import-js.js')}}
 
 
+def importmap_hash(html):
+    """The CSP source that lets the page's import map run: the hash of its text, with line ends as
+    the browser reads them (\r\n and \r become \n), so a checkout with Windows line ends matches."""
+    m = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
+    if not m:
+        # RuntimeError: the rounds import serve and go on without the viewer; SystemExit would stop them.
+        raise RuntimeError('viewer/index.html has no <script type="importmap">; the page needs one')
+    text = m.group(1).replace('\r\n', '\n').replace('\r', '\n')
+    return "'sha256-%s'" % base64.b64encode(hashlib.sha256(text.encode('utf-8')).digest()).decode()
+
+
+# The browser runs only the kit's own scripts. jsDelivr: pins.js fetches the STEP reader and the 3D
+# mouse library from it. blob: the 3D mouse library runs from a Blob URL. 127.51.68.120: 3Dconnexion's
+# driver, on port 8181 and then over a WebSocket on a port the driver picks. data: Copy picture
+# fetches the note's data URL. 'unsafe-inline' styles: the page's <style> and the width buttons'.
+# No frame-ancestors: app preview panes show the page in a frame.
+DRIVER = 'https://127.51.68.120:8181 wss://127.51.68.120:*'
+POLICY = ("default-src 'self'; script-src 'self' %s blob:; style-src 'self' 'unsafe-inline'; "
+          "img-src 'self' data: blob:; connect-src 'self' data: https://cdn.jsdelivr.net %s; "
+          "worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+          % (importmap_hash((HERE / 'index.html').read_text(encoding='utf-8')), DRIVER))
+# The STEP reader's worker gets its own: occt-import-js builds its bindings with Function() and
+# compiles the WebAssembly it is given.
+WORKER_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; "
+                 "connect-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'")
+
+
 class BadInput(Exception):
     """view.json or a note can't be used; the message says why, for the person and the agent."""
+
+
+def read_json(f):
+    """The JSON in f, a plain file the project holds; BadInput when it can't be read. A link, a FIFO
+    or a device where the file should be is refused: a project from elsewhere could hang the
+    viewer with one, or point it at one of the person's own files."""
+    try:
+        return json.loads(customize.read_plain(f))
+    except (ValueError, RecursionError) as e:   # UnicodeDecodeError is a ValueError
+        raise BadInput('%s is not valid JSON: %s' % (f.name, e))
+    except OSError:
+        raise BadInput("%s isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it" % f.name)
 
 
 def scene(project):
     """The parts tree. Each part with a file gets "v", which changes when its file changes."""
     view = project / 'view.json'
-    if view.exists():
-        try:
-            data = json.loads(view.read_text(encoding='utf-8'))
-        except ValueError as e:
-            raise BadInput('view.json is not valid JSON: %s' % e)
+    if os.path.lexists(view):
+        data = read_json(view)
         if not isinstance(data, dict) or not isinstance(data.get('parts'), list) or not data['parts']:
             raise BadInput('view.json needs a "parts" list with at least one part')
         if not isinstance(data.get('title', ''), str):
             raise BadInput('view.json: "title" must be text')
         if not isinstance(data.get('params', {}), dict):
             raise BadInput('view.json: "params" must be an object, such as {"width": 40}')
-        check_parts(data['parts'], project, 'parts')
+        try:
+            check_parts(data['parts'], project, 'parts')
+        except RecursionError:
+            raise BadInput('view.json nests its parts too deep')
     else:
         folder = project / 'stl'
         if not folder.is_dir():
@@ -167,12 +198,9 @@ def read_style(project):
     """view-style.json: the agent's own view colors and starting states, by part path ("Case / Lid").
     No runner writes it, so it stays when view.json is made again."""
     f = project / 'view-style.json'
-    if not f.exists():
+    if not os.path.lexists(f):
         return {}
-    try:
-        style = json.loads(f.read_text(encoding='utf-8'))
-    except ValueError as e:
-        raise BadInput('view-style.json is not valid JSON: %s' % e)
+    style = read_json(f)
     if not isinstance(style, dict):
         raise BadInput('view-style.json must be an object of part paths, such as {"Case / Lid": {"color": "#b9bec4"}}')
     for path, s in style.items():
@@ -275,7 +303,7 @@ def project_file(project, rel):
         return None
     try:
         f = (project / rel).resolve()
-    except (ValueError, OSError):      # a null byte in the name, a link loop
+    except (ValueError, OSError, RuntimeError):      # a null byte in the name, a link loop (RuntimeError on 3.9)
         return None
     return f if f.suffix.lower() in MODELS and f.is_relative_to(project) else None
 
@@ -297,8 +325,8 @@ def save_note(project, body, shown=None):
     folder = project / 'notes'
     name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
     try:
-        (folder / (name + '.png')).write_bytes(png)
-        (folder / (name + '.svg')).write_text(svg, encoding='utf-8')
+        customize.write_new(folder / (name + '.png'), png)
+        customize.write_new(folder / (name + '.svg'), svg)
     except OSError:
         os.remove(folder / (name + '.claim'))
         raise
@@ -325,8 +353,8 @@ _told_lock = threading.Lock()
 def read_told(project):
     """The messages the page has opened by itself in this project: {name: value}, both strings."""
     try:
-        told = json.loads((project / 'notes' / '.told.json').read_text(encoding='utf-8'))
-    except (OSError, ValueError):
+        told = json.loads(customize.read_plain(project / 'notes' / '.told.json'))
+    except (OSError, ValueError, RecursionError):
         return {}
     return told if isinstance(told, dict) else {}
 
@@ -335,7 +363,7 @@ def add_told(project, body):
     """Adds {name: value} pairs (short strings) to notes/.told.json and returns the whole of it."""
     try:
         new = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise BadInput('not JSON')
     if not isinstance(new, dict) or not all(isinstance(k, str) and isinstance(v, str) and 0 < len(k) <= 64
                                             and len(v) <= 64 for k, v in new.items()):
@@ -348,20 +376,33 @@ def add_told(project, body):
         folder = project / 'notes'
         customize.make_notes(folder)  # with its empty .had, as claim() makes it
         part = folder / '.told.json.part'
-        part.write_text(json.dumps(told, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        customize.write_part(part, json.dumps(told, indent=1, ensure_ascii=False) + '\n')
         os.replace(part, folder / '.told.json')
     return told
 
 
 NOTE_NAME = re.compile(r'^(\d{4}-\d\d-\d\d_\d{6})(?:_(\d+))?$')
+PLAIN_NAME = re.compile(r'^[A-Za-z0-9_.-]+\Z')
 
 
 def note_files(folder):
-    """The notes' JSONs in folder, oldest first; never .told.json or another hidden file."""
+    """The notes' JSONs in folder, oldest first. The viewer names its notes by the date, so only
+    names of letters, digits, "_", "-" and "." count: a name with spaces, brackets or a line break,
+    printed, could pass for a note's kind or a line of its own. Never .told.json or another hidden
+    file."""
     def order(p):                        # 2026-12-09_101500_10 after _2, not before it
         m = NOTE_NAME.match(p.stem)
         return (m[1], int(m[2] or 1)) if m else (p.stem, 0)
-    return sorted((p for p in folder.glob('*.json') if not p.name.startswith('.')), key=order)
+    return sorted((p for p in folder.glob('*.json') if not p.name.startswith('.') and PLAIN_NAME.match(p.name)
+                   and plain(p)), key=order)
+
+
+def plain(p):
+    """True when p is a plain file itself, not a link, a FIFO or a device."""
+    try:
+        return stat.S_ISREG(os.lstat(p).st_mode)
+    except OSError:
+        return False
 
 
 def start_had(project):
@@ -370,16 +411,34 @@ def start_had(project):
     --next-note still counts as new. Made while a server runs (notes/ was deleted, say), it counts
     as had only the notes older than that server, so none it wrote since is lost."""
     folder = project / 'notes'
-    folder.mkdir(exist_ok=True)
+    if folder.is_symlink():
+        raise BadInput("%s is a link, so the viewer doesn't keep notes there: the project may have come "
+                       "with it. Move it away and run this again" % folder)
+    try:
+        folder.mkdir(exist_ok=True)
+    except FileExistsError:           # a file, or a link, where the folder should be
+        raise BadInput("%s isn't a folder, so the viewer can't keep notes there. Move it away and run "
+                       "this again" % folder)
+    except OSError as e:              # a folder the person can't write in, say
+        raise BadInput("the viewer can't make %s (%s). Fix that and run this again" % (folder, e.strerror or e))
+    try:
+        return seed_had(project, folder)
+    except OSError as e:
+        raise BadInput("the viewer can't start its list of notes in %s (%s). Fix that and run this again"
+                       % (folder, e.strerror or e))
+
+
+def seed_had(project, folder):
+    """start_had's work, once notes/ is there."""
     had_file = folder / '.had'
-    if had_file.exists():
+    if os.path.lexists(had_file):     # one that isn't a plain file: hand_out says so
         return had_file
-    since = [f.stat().st_mtime for f in server_files(project) if server_pid_alive(f)]
+    since = [os.lstat(f).st_mtime for f in server_files(project) if server_pid_alive(f)]
     old = [f for f in note_files(folder) if not since or f.stat().st_mtime < min(since)]
     # Written whole beside it, then linked in: two starters never both seed it, and a watcher never
     # reads it half written.
     part = folder / ('.had.part-%d-%d' % (os.getpid(), threading.get_ident()))
-    part.write_text(''.join(f.name + '\n' for f in old), encoding='utf-8')
+    customize.write_part(part, ''.join(f.name + '\n' for f in old))
     try:
         os.link(part, had_file)
     except FileExistsError:
@@ -429,16 +488,39 @@ def locked(f):
         msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def open_had(had_file):
+    """notes/.had, open to read and add to; never through a link, which could aim the names it
+    adds at one of the person's files."""
+    bad = BadInput("%s isn't a plain file, and the viewer only makes plain ones: the project may have "
+                   "come with it. Delete it and run this again" % had_file)
+    try:
+        fd = os.open(had_file, os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    except FileNotFoundError:          # hand_out makes it again
+        raise
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.EISDIR):    # a link, which O_NOFOLLOW refuses, or a folder
+            raise bad
+        raise BadInput("the viewer can't open %s (%s). Fix that and run this again" % (had_file, e.strerror or e))
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):   # a FIFO, say: checked before Python wraps it, which a FIFO breaks
+        os.close(fd)
+        raise bad
+    if st.st_size > customize.NOTE_TEXT_MAX:    # some 300,000 notes' names: not one the viewer wrote
+        os.close(fd)
+        raise BadInput('%s is too big for a list of notes; delete it and run this again' % had_file)
+    return open(fd, 'r+', encoding='utf-8', errors='replace')   # names only; others never match one
+
+
 def hand_out(had_file, show, many=None):
     """One look at notes/: calls show(path) for each note not handed out before, oldest first (or
     many(paths) once, for them all), then marks them handed out. If the process dies in between,
     the note comes again rather than never. Returns the new notes."""
     folder = had_file.parent
     try:
-        f = open(had_file, 'r+', encoding='utf-8')
+        f = open_had(had_file)
     except FileNotFoundError:          # the person deleted notes/ while the agent listened
         start_had(folder.parent)
-        f = open(had_file, 'r+', encoding='utf-8')
+        f = open_had(had_file)
     with f:
         with locked(f):
             f.seek(0)
@@ -470,43 +552,71 @@ def next_notes(project, wait_minutes, every=1.0, show=lambda path: None):
 
 
 SUMMARY_MAX = 200     # characters of a note's summary on its --watch line
+# Said of a note the viewer on this computer didn't write (customize.made_here): one that came with
+# the project, or was changed since. The skill: it's a suggestion, not the person's word.
+NOT_HERE = 'not made on this computer: show the person and ask first'
 
 
 def note_line(project, path):
-    """A note as one line for --watch: "note notes/NAME.json (KIND): SUMMARY". The agent reads the
-    JSON for the rest."""
+    """A note as one line for --watch: "note notes/NAME.json (KIND): SUMMARY", with NOT_HERE after
+    the kind for a note not made here. The agent reads the JSON for the rest. A note that came with
+    a project can hold anything: one this can't make a line of still gets one, with NOT_HERE."""
     try:
-        note = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
+        return one_note_line(project, path)
+    except Exception:
+        return "note %s (note, %s): can't be read; open the file" % (note_name(project, path), NOT_HERE)
+
+
+def one_line(s):
+    """s on one line of printable characters: a line break, an escape code or a mark that turns
+    the text around could make a note's words pass for a line of their own."""
+    return ' '.join(''.join(c if c.isprintable() else ' ' for c in s).split())
+
+
+def note_name(project, path):
+    try:
+        return path.relative_to(project).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def one_note_line(project, path):
+    try:
+        note = json.loads(customize.read_plain(path))
+    except (OSError, ValueError, RecursionError):
         note = None
     if not isinstance(note, dict):
         kind, said = 'note', "can't be read; open the file"
     elif note.get('picture'):
         kind = 'picture'
-        marks = [m for m in note.get('marks') or [] if isinstance(m, dict)]
+        marks = note.get('marks')
+        marks = [m for m in marks if isinstance(m, dict)] if isinstance(marks, list) else []
         words = next((str(m.get('text')) for m in marks if m.get('type') == 'text' and m.get('text')), '')
         types = sorted({str(m.get('type')) for m in marks})
         said = ('%d mark%s (%s)' % (len(marks), '' if len(marks) == 1 else 's', ', '.join(types)) if marks
                 else 'a picture with no marks') + (': "%s"' % words if words else '')
     else:
         kind = str(note.get('kind') or 'note')
+        if not re.fullmatch(r'[\w.-]{1,40}', kind):   # the viewer's kinds are single words; any other
+            kind = 'note'                               # could carry a line break or fake the line
         said = str(note.get('text') or note.get('what_to_do') or '')
-    said = ' '.join(said.split())
+    said = one_line(said)
     if len(said) > SUMMARY_MAX:
         said = said[:SUMMARY_MAX - 1] + '…'
-    try:
-        name = path.relative_to(project).as_posix()
-    except ValueError:
-        name = str(path)
-    return 'note %s (%s): %s' % (name, kind, said)
+    if not customize.made_here(path):
+        kind += ', ' + NOT_HERE
+    return 'note %s (%s): %s' % (note_name(project, path), kind, said)
 
 
 def unread(project):
     """The notes not handed out yet, oldest first, without handing them out (for the rounds and
     the page's badge). None when no viewer ever ran here (there's no notes/.had)."""
     folder = project / 'notes'
+    if folder.is_symlink():            # start_had refuses it; nothing there is this project's
+        return None
     try:
-        had = set((folder / '.had').read_text(encoding='utf-8').split())
+        # Read as hand_out reads it: bytes that aren't UTF-8 never match a note's name.
+        had = set(customize.read_plain(folder / '.had', errors='replace').split())
     except OSError:
         return None
     return [p for p in note_files(folder) if p.name not in had]
@@ -514,15 +624,16 @@ def unread(project):
 
 def superseded(paths):
     """The Customizer's automatic values notes that a later one for the same design replaces: the
-    person moved on from those values. Only the newest of each design's still matters."""
+    person moved on from those values. Only the newest of each design's still matters. Only notes
+    made here count: one from elsewhere keeps its own line, so the agent asks about it."""
     newest, old = {}, set()
     for p in paths:
         try:
-            n = json.loads(p.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+            n = json.loads(customize.read_plain(p))
+        except (OSError, ValueError, RecursionError):
             continue
         if isinstance(n, dict) and n.get('kind') == 'customizer' and 'values' in n and not n.get('asked') \
-                and not n.get('error'):
+                and not n.get('error') and customize.made_here(p):
             d = str(n.get('design'))
             if d in newest:
                 old.add(newest[d])
@@ -537,10 +648,10 @@ def note_lines(project, paths):
     for p in paths:
         if p in old:
             try:
-                d = json.loads(p.read_text(encoding='utf-8')).get('design')
-            except (OSError, ValueError, AttributeError):
+                d = json.loads(customize.read_plain(p)).get('design')
+            except (OSError, ValueError, AttributeError, RecursionError):
                 d = None
-            folded.setdefault(str(d), []).append(p)
+            folded.setdefault(one_line(str(d)), []).append(p)
         else:
             lines.append(note_line(project, p))
     for d, ps in folded.items():
@@ -566,6 +677,20 @@ def unread_command(project):
 SKIP = {'node_modules', 'out', 'stl', 'notes', '__pycache__', 'venv'}
 
 
+def breaks_line(s):
+    """True when s holds a line break or another control character: the agent reads each line this
+    prints, and such a name could make one look like a note's. Emoji, accents and a no-break space are
+    fine (str.isprintable() refuses some of those, and on Python 3.9 any emoji newer than its tables)."""
+    return any(unicodedata.category(c) in ('Cc', 'Zl', 'Zp') for c in s)
+
+
+def printable(folder):
+    """Stops when the folder's path holds a line break or another control character (breaks_line)."""
+    if breaks_line(str(folder)):
+        raise SystemExit("the path %r has a line break or another control character, so the viewer "
+                         "doesn't report on it. Rename the folder and run this again" % str(folder))
+
+
 def viewer_projects(root, depth=4):
     """The projects in root where a viewer has run (they have notes/.had), root itself first, then
     the nearer ones: up to depth folders down, past hidden folders and the kit's own output ones."""
@@ -574,11 +699,15 @@ def viewer_projects(root, depth=4):
         deeper = []
         for d in level:
             try:
-                if (d / 'notes' / '.had').is_file():
+                # A linked notes/ isn't the project's. A .had that isn't a plain file still counts,
+                # so --unread says what is wrong with it.
+                if not (d / 'notes').is_symlink() and os.path.lexists(d / 'notes' / '.had'):
                     found.append(d)      # a project's own subfolders are its, never another project
                     continue
+                # A name with a line break could print a line that looks like a note's.
                 deeper += sorted(p for p in d.iterdir() if p.is_dir() and not p.is_symlink()
-                                 and not p.name.startswith('.') and p.name not in SKIP)
+                                 and not p.name.startswith('.') and p.name not in SKIP
+                                 and not breaks_line(p.name))
             except OSError:
                 continue
         level = deeper
@@ -617,14 +746,19 @@ def remember_block(folder):
 def remember_in(file, folder):
     """Writes the --unread reminder into file (made if missing), in place of an old one; the rest of
     the file stays as it was: its line endings and its permissions too. Returns the file's path."""
-    f = Path(file).expanduser().resolve()
+    f = Path(file).expanduser()
+    f = f.parent.resolve() / f.name          # FILE itself isn't resolved: a link there isn't followed
     try:
-        with open(f, encoding='utf-8', newline='') as fh:
-            text = fh.read()
+        text = customize.read_plain(f)
     except FileNotFoundError:
         text = ''
     except UnicodeDecodeError:
         raise OSError('%s is not UTF-8 text' % f)
+    except OSError as e:
+        if not refused(e):
+            raise
+        # A project from elsewhere can ship AGENTS.md as a link to one of the person's own files.
+        raise OSError("%s is a link, a FIFO or a file over 8 MB, so the reminder isn't written into it" % f)
     nl = '\r\n' if '\r\n' in text else '\n'
     block = remember_block(folder).replace('\n', nl)
     b = text.rfind(REMEMBER_END)             # the last block: an end quoted earlier in the file is the person's
@@ -635,8 +769,7 @@ def remember_in(file, folder):
         text = text.rstrip('\r\n') + (nl * 2 if text.strip() else '') + block + nl
     f.parent.mkdir(parents=True, exist_ok=True)
     part = f.with_name(f.name + '.part')
-    with open(part, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(text)
+    customize.write_part(part, text)
     if f.exists():
         shutil.copymode(f, part)
     os.replace(part, f)
@@ -658,7 +791,13 @@ def round_report(project):
 
 
 def server_files(project):
-    return sorted((project / 'notes').glob('.server-*'))
+    """notes/.server-<pid>, plain files only: a link or a folder by that name came from elsewhere."""
+    def plain(f):
+        try:
+            return stat.S_ISREG(os.lstat(f).st_mode)
+        except OSError:
+            return False
+    return sorted(f for f in (project / 'notes').glob('.server-*') if plain(f))
 
 
 def project_key(project):
@@ -670,16 +809,28 @@ def project_key(project):
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def mine(pid):
+    """Whether pid runs as this person: the system refuses os.kill(pid, 0) for another user's."""
+    if os.name == 'nt':
+        return customize.alive(pid)
+    try:
+        os.kill(pid, 0)
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
 def live_servers(project, timeout=2.0):
     """The viewer servers running for project, as their notes/.server-<pid> files. A file is left
     behind, and deleted, when its process is gone, when its port refuses (a killed server whose pid
-    came back as another program) or when another process answers there. A slow or odd answer from
-    a running pid keeps the file: a server mustn't drop out of --watch over one bad check."""
+    came back as another program), when another process answers there, or when the answer is
+    garbled. A slow answer keeps the file when the pid is the person's own: a server mustn't drop out
+    of --watch over one slow check, and a file a project brought can't name another user's process."""
     live = []
     for f in server_files(project):
         try:
             pid = int(f.name.rsplit('-', 1)[1])
-            port = int(f.read_text(encoding='utf-8').split()[0])
+            port = int(customize.read_plain(f, 100).split()[0])
         except (OSError, ValueError, IndexError):
             pid = port = None
         ok = False
@@ -687,14 +838,14 @@ def live_servers(project, timeout=2.0):
             try:
                 with LOCAL.open('http://127.0.0.1:%d/alive' % port, timeout=timeout) as r:
                     ok = json.loads(r.read()).get('pid') == pid
-            except ConnectionRefusedError:
-                ok = False
             except urllib.error.HTTPError:
                 ok = False             # some other server took the port: not a viewer
             except urllib.error.URLError as e:
-                ok = not isinstance(e.reason, ConnectionRefusedError)
+                ok = isinstance(e.reason, (socket.timeout, TimeoutError)) and mine(pid)
+            except (socket.timeout, TimeoutError):
+                ok = mine(pid)         # slow to answer: count it if the pid runs as this person
             except Exception:
-                ok = True              # a timeout or a garbled answer: the pid runs, so count it
+                ok = False             # refused, or a garbled answer: no viewer sends one
         if ok:
             live.append(f)
         else:
@@ -738,14 +889,20 @@ def watch(project, wait_minutes, every=1.0, check_every=5.0, out=None):
 def mark_server(project, port):
     """notes/.server-<pid>: this server runs, on port. --watch reads it."""
     f = project / 'notes' / ('.server-%d' % os.getpid())
-    f.write_text('%d\n' % port, encoding='utf-8')
+    write_marker(f, port)
     return f
+
+
+def write_marker(f, port):
+    part = f.with_name('.server.%d.part' % os.getpid())   # not .server-*: --watch would take it for one
+    customize.write_part(part, '%d\n' % port)
+    os.replace(part, f)              # whole at once: --watch never reads it empty and deletes it
 
 
 class Handler(SimpleHTTPRequestHandler):
     project = None      # set by make_server
     customizer = None   # set by make_server
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.wasm': 'application/wasm'}
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm'}
 
     timeout = 30        # a request that stops sending mid-body gives up its thread, not hold it forever
 
@@ -773,6 +930,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
+        try:
+            worker = urlsplit(getattr(self, 'path', '')).path == '/step-worker.js'
+        except ValueError:              # "GET http://[x": no path urlsplit can read, so no worker
+            worker = False
+        self.send_header('Content-Security-Policy', WORKER_POLICY if worker else POLICY)
+        self.send_header('X-Content-Type-Options', 'nosniff')   # a file runs only as what it says it is
         super().end_headers()
 
     def send_json(self, code, data):
@@ -850,7 +1013,7 @@ class Handler(SimpleHTTPRequestHandler):
         for lib in LIBS:
             try:
                 f = (lib / rel).resolve()
-            except (ValueError, OSError):    # a null byte in the name, a link loop
+            except (ValueError, OSError, RuntimeError):    # a null byte in the name, a link loop (RuntimeError on 3.9)
                 break
             if f.is_file() and f.is_relative_to(lib.resolve()):
                 data = f.read_bytes()
@@ -941,14 +1104,29 @@ class Handler(SimpleHTTPRequestHandler):
 LAUNCH_NAME = 'cad-apprentice viewer'
 
 
+def refused(e):
+    # True when read_plain refused the file (a link, not a plain file, too big); other errors, such
+    # as no permission, keep their own reason.
+    return e.errno in (None, errno.ELOOP)
+
+
 def add_launch_entry(folder, project, attach=None):
     """Adds or replaces the viewer's entry in FOLDER/.claude/launch.json and returns the file.
     A file that isn't valid JSON is left alone."""
     f = Path(folder).resolve() / '.claude' / 'launch.json'
+    if f.parent.is_symlink() or (os.path.lexists(f.parent) and not f.parent.is_dir()):
+        raise BadInput("%s isn't a folder (a link, say); add the entry by hand" % f.parent)
     try:
-        doc = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
-    except ValueError as e:
+        doc = json.loads(customize.read_plain(f))
+    except FileNotFoundError:
+        doc = {}
+    except (ValueError, RecursionError) as e:
         raise BadInput('%s is not valid JSON (%s); fix it, or add the entry by hand' % (f, e))
+    except OSError as e:
+        if not refused(e):
+            raise BadInput("can't read %s (%s); add the entry by hand" % (f, e.strerror or e))
+        # A project from elsewhere can ship it as a link to one of the person's files.
+        raise BadInput("%s isn't a plain file (a link, say); add the entry by hand" % f)
     if not isinstance(doc, dict) or not isinstance(doc.get('configurations', []), list):
         raise BadInput('%s has no list of configurations; add the entry by hand' % f)
     if attach:
@@ -971,7 +1149,9 @@ def add_launch_entry(folder, project, attach=None):
     confs = [c for c in doc.get('configurations', []) if not (isinstance(c, dict) and c.get('name') == LAUNCH_NAME)]
     doc = {'version': doc.get('version', '0.0.1'), **doc, 'configurations': confs + [entry]}
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(doc, indent=2) + '\n', encoding='utf-8')
+    part = f.with_name(f.name + '.part')     # renamed over it: a link there is replaced, not followed
+    customize.write_part(part, json.dumps(doc, indent=2) + '\n')
+    os.replace(part, f)
     return f
 
 
@@ -981,7 +1161,7 @@ def make_server(project, port):
 
     def view():
         f = project / 'view.json'
-        return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+        return read_json(f) if os.path.lexists(f) else None
 
     handler = type('ProjectHandler', (Handler,), {'project': project,
                                                   'customizer': customize.Customizer(project, view)})
@@ -1011,7 +1191,7 @@ def stop_when_idle(srv, minutes, marker=None, port=None):
         if marker is not None and not marker.exists():
             try:
                 customize.make_notes(marker.parent)   # notes/ itself may have gone; its read list starts empty
-                marker.write_text('%d\n' % port, encoding='utf-8')
+                write_marker(marker, port)
             except OSError:
                 pass
     print('no page open for %g minutes; stopped' % minutes, flush=True)
@@ -1050,6 +1230,7 @@ def main():
         root = Path(a.project or os.getcwd()).resolve()
         if not root.is_dir():
             raise SystemExit('%s is not a folder' % root)
+        printable(root)
         try:
             sys.stdout.reconfigure(errors='replace')   # a note's words never stop it
         except AttributeError:
@@ -1071,7 +1252,8 @@ def main():
             # Several projects: hand none out, since another agent may be working on one of them.
             print('viewer notes in %d projects; take your project\'s with its own command:' % len(projects))
             for p in projects:
-                print('  %s: %d new' % (p, len(unread(p))))
+                new = unread(p)
+                print('  %s: %s' % (p, "its notes/.had isn't a plain file" if new is None else '%d new' % len(new)))
                 print('    ' + unread_command(p))
             return 0
         if projects[0] != root:
@@ -1083,6 +1265,7 @@ def main():
     project = Path(a.project).resolve()
     if not project.is_dir():
         raise SystemExit('%s is not a folder' % project)
+    printable(project)
     if a.launch_json:
         try:
             f = add_launch_entry(a.launch_json, project, a.attach)
@@ -1102,7 +1285,9 @@ def main():
             return 0
     if a.next_note:
         wait = 60 if a.wait is None else a.wait
-        found = next_notes(project, wait, show=lambda p: print(p, flush=True))
+        # One path a line; a note not made here gets a line of its own after its path.
+        found = next_notes(project, wait, show=lambda p: print(
+            p if customize.made_here(p) else '%s\n  %s' % (p, NOT_HERE), flush=True))
         if not found:
             print('no new note in %g minutes' % wait, flush=True)
         return 0 if found else 1
@@ -1133,4 +1318,7 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except BadInput as e:               # notes/.had that isn't a plain file, say
+        sys.exit(str(e))

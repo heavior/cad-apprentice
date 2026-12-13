@@ -27,11 +27,12 @@ Usage:
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
   count of objects, parts, copies or plates isn't the one expected.
 """
-import math, os, re, shutil, sys, time, uuid, zipfile
+import contextlib, json, math, os, re, shutil, stat, sys, tempfile, time, uuid, zipfile
+import xml.parsers.expat
 import xml.etree.ElementTree as ET
 
 import slicer
-from build_3mf import DOWN, GAP, approved, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
+from build_3mf import DOWN, GAP, approved, zip_entries, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
 
 IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
 
@@ -168,9 +169,60 @@ def refuse_if_slicer_open(path):
 
 def read_3mf(path):
     """The zip's file names in order, and each file: text for the XML and config files, else bytes."""
-    with zipfile.ZipFile(path) as z:
-        order = [i.filename for i in z.infolist()]
-        return order, {n: z.read(n).decode() if n.endswith(('.model', '.config', '.xml', '.rels')) else z.read(n) for n in order}
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):   # a FIFO would hold the tool until something writes to it
+            sys.exit("%s isn't a file, so it isn't a .3mf. Not opened" % path)
+    except OSError as e:
+        sys.exit('%s: %s. Not opened' % (path, e.strerror or e))
+    try:
+        with zipfile.ZipFile(path) as z:
+            order = [i.filename for i in zip_entries(z, path)]
+            files = {n: z.read(n).decode() if n.endswith(('.model', '.config', '.xml', '.rels')) else z.read(n) for n in order}
+    except (zipfile.BadZipFile, UnicodeDecodeError) as e:   # not a zip, one that lies about its files, or not UTF-8
+        sys.exit('%s is not a .3mf a slicer wrote (%s). Not opened' % (path, e))
+    missing = [n for n in NEEDED if n not in files]
+    if missing:
+        sys.exit('%s is not a .3mf Bambu Studio wrote: it has no %s. Not opened' % (path, ', '.join(missing)))
+    for n, text in files.items():
+        problem = text_problem(n, text) if isinstance(text, str) else None
+        if problem:
+            sys.exit('%s is not a .3mf Bambu Studio wrote: its %s %s. Not opened' % (path, n, problem))
+    return order, files
+
+
+def text_problem(name, text):
+    """What is wrong with one text file of the project, or None. The tools find what they need in the
+    XML by pattern, so every tag must close and no "<" may hide in a comment, CDATA or a declaration:
+    a .3mf made to break that could hold a tool for hours, or expand one entity into gigabytes."""
+    if name == 'Metadata/project_settings.config':
+        try:
+            return None if isinstance(json.loads(text), dict) else "isn't a JSON object"
+        except (ValueError, RecursionError):    # RecursionError: nested too deep to read
+            return "isn't JSON"
+    body = text.lstrip('\ufeff \t\r\n')
+    if not body.startswith('<'):
+        return None    # a config file Bambu Studio writes as plain text
+    if '<!' in body or '<?' in body[2:]:
+        return 'holds a comment, a declaration or an instruction, which Bambu Studio never writes'
+    try:
+        xml.parsers.expat.ParserCreate().Parse(body, True)
+    except (xml.parsers.expat.ExpatError, ValueError) as e:
+        return "isn't XML that reads (%s)" % e
+    return None
+
+
+@contextlib.contextmanager
+def bambu_only(path):
+    """Stops with a plain message, not a traceback, when a file of the project doesn't hold what
+    Bambu Studio writes there: a missing name, a number that isn't one, a part that isn't listed."""
+    try:
+        yield
+    except (ValueError, AttributeError, KeyError, IndexError, TypeError) as e:
+        sys.exit('%s is not a .3mf Bambu Studio wrote (%s: %s), so it is left as is'
+                 % (path, type(e).__name__, e))
+
+
+NEEDED = ('3D/3dmodel.model', 'Metadata/model_settings.config', 'Metadata/project_settings.config')
 
 
 def save_3mf(path, order, files):
@@ -178,20 +230,34 @@ def save_3mf(path, order, files):
     The backup is taken just before the file changes, and only when it does. It goes in a
     .backups/ folder next to the project, so it lasts until the person deletes it."""
     backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
-    os.makedirs(backups, exist_ok=True)
+    if os.path.islink(backups):     # a project from elsewhere could aim the copy at another folder
+        sys.exit("%s is a link, so the backup isn't made there and %s isn't changed. Delete the link "
+                 "and run this again" % (backups, path))
+    try:
+        os.makedirs(backups, exist_ok=True)
+    except OSError as e:            # a file by that name, say
+        sys.exit("can't make the backup folder %s (%s), so %s isn't changed" % (backups, e.strerror or e, path))
     stem = os.path.join(backups, '%s-%s' % (os.path.splitext(os.path.basename(path))[0], time.strftime('%Y%m%d-%H%M%S')))
     # Never over an older backup: two updates in one second, or a file of the same name elsewhere.
     backup, n = stem + '.3mf', 1
-    while os.path.exists(backup):
+    while os.path.lexists(backup):     # a link there, even one to nothing, is taken too
         n += 1
         backup = '%s-%d.3mf' % (stem, n)
     shutil.copy2(path, backup)
     full = os.path.abspath(path)
-    tmp = full + '.tmp'
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
-        for n in order:
-            z.writestr(n, files[n])
-    os.replace(tmp, full)
+    # A name of its own, made new: a fixed "<name>.tmp" a project brought as a link would aim the
+    # write at another file.
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(full) + '.', suffix='.tmp', dir=os.path.dirname(full))
+    try:
+        with os.fdopen(fd, 'wb') as f, zipfile.ZipFile(f, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n in order:
+                z.writestr(n, files[n])
+        os.chmod(tmp, os.stat(full).st_mode & 0o777)
+        os.replace(tmp, full)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     return backup
 
 
@@ -217,220 +283,221 @@ def main():
             sys.exit('--down %s: no part named %s. The parts are: %s' % (part, part, ', '.join(known)))
     refuse_if_slicer_open(path)
     order, files = read_3mf(path)
-    orig = dict(files)
-    model, ms = files['3D/3dmodel.model'], files['Metadata/model_settings.config']
-    comps = {}  # object id -> its components: (tag, attrs)
-    for oid, body in re.findall(r'<object id="(\d+)"[^>]*>\s*<components>(.*?)</components>', model, re.S):
-        comps[oid] = [(c, attrs(c)) for c in re.findall(r'<component [^>]*/>', body)]
-    items = [(t, attrs(t)) for t in re.findall(r'<item [^>]*/>', model)]
-    names = {oid: xml_text(re.search(r'key="name" value="([^"]*)"', body).group(1)) for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S)}
+    with bambu_only(path):
+        orig = dict(files)
+        model, ms = files['3D/3dmodel.model'], files['Metadata/model_settings.config']
+        comps = {}  # object id -> its components: (tag, attrs)
+        for oid, body in re.findall(r'<object id="(\d+)"[^>]*>\s*<components>(.*?)</components>', model, re.S):
+            comps[oid] = [(c, attrs(c)) for c in re.findall(r'<component [^>]*/>', body)]
+        items = [(t, attrs(t)) for t in re.findall(r'<item [^>]*/>', model)]
+        names = {oid: xml_text(re.search(r'key="name" value="([^"]*)"', body).group(1)) for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S)}
 
-    def world(oid, item_m, meshes):
-        pts = []
-        for tag, a in comps[oid]:
+        def world(oid, item_m, meshes):
+            pts = []
+            for tag, a in comps[oid]:
+                cm = list(map(float, a.get('transform', IDENTITY).split()))
+                pts += [apply(item_m, apply(cm, v)) for v in meshes[a['objectid']]]
+            return box(pts)
+
+        def old_meshes(oid):
+            return {a['objectid']: mesh_verts(files[a['p:path'].lstrip('/')], a['objectid']) for _, a in comps[oid]}
+
+        # Which parts each STL replaces, by the file name in source_file.
+        edits, used = {}, set()  # (object id, part id) -> (stl, offset)
+        for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
+            for pid, pbody in re.findall(r'<part id="(\d+)"[^>]*>(.*?)</part>', body, re.S):
+                sf = re.search(r'key="source_file" value="([^"]*)"', pbody)
+                stl = next((s for s in stls if sf and os.path.basename(xml_text(sf.group(1))) == os.path.basename(s)), None)
+                if stl:
+                    o = [float((re.search(r'key="source_offset_%s" value="([^"]*)"' % k, pbody) or [0, 0])[1]) for k in 'xyz']
+                    edits[(oid, pid)] = (stl, o)
+                    used.add(stl)
+        # An STL whose mesh is already in the project, at the same place in its own frame, changes nothing.
+        matched, objs = set(used), {oid for oid, _ in edits}
+        meshes = {s: new_mesh(s) for s in used}
+        for (oid, pid), (stl, o) in list(edits.items()):
+            a = next(a for _, a in comps[oid] if a['objectid'] == pid)
+            old = re.search(r'<object id="%s"[^>]*>\s*<mesh>(.*?)</mesh>' % pid, files[a['p:path'].lstrip('/')], re.S).group(1)
+            xml, verts, c, nf = meshes[stl]
+            if all(abs(c[k] - o[k]) < 1e-4 for k in range(3)) and same_mesh(mesh_tris(old), mesh_tris(xml)):
+                del edits[(oid, pid)]
+        used = {stl for stl, _ in edits.values()}
+        for s in sorted(matched - used):
+            print('unchanged: %s' % os.path.basename(s))
+        for oid, name in names.items():
+            if oid in comps and oid not in objs:
+                print('no STL given, left as is: %s' % name)
+        if not edits and not [s for s in stls if s not in matched]:
+            print('nothing changed: %s is left as is' % path)
+            return
+        touched = sorted({oid for oid, _ in edits}, key=int)
+        before = {oid: [world(oid, list(map(float, a.get('transform', IDENTITY).split())), old_meshes(oid)) for _, a in items if a['objectid'] == oid] for oid in touched}
+
+        faces = {}
+        for (oid, pid), (stl, o) in edits.items():
+            xml, verts, c, nf = meshes[stl]
+            d = [c[k] - o[k] for k in range(3)]
+            tag, a = next((t, a) for t, a in comps[oid] if a['objectid'] == pid)
+            fname = a['p:path'].lstrip('/')
+            files[fname] = re.sub(r'(<object id="%s"[^>]*>\s*)<mesh>.*?</mesh>' % pid, lambda g: g.group(1) + xml, files[fname], count=1, flags=re.S)
+            # The mesh is re-centred on its own outline, so the component moves by the same amount
+            # and the part ends up where the old STL put it.
             cm = list(map(float, a.get('transform', IDENTITY).split()))
-            pts += [apply(item_m, apply(cm, v)) for v in meshes[a['objectid']]]
-        return box(pts)
-
-    def old_meshes(oid):
-        return {a['objectid']: mesh_verts(files[a['p:path'].lstrip('/')], a['objectid']) for _, a in comps[oid]}
-
-    # Which parts each STL replaces, by the file name in source_file.
-    edits, used = {}, set()  # (object id, part id) -> (stl, offset)
-    for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
-        for pid, pbody in re.findall(r'<part id="(\d+)"[^>]*>(.*?)</part>', body, re.S):
-            sf = re.search(r'key="source_file" value="([^"]*)"', pbody)
-            stl = next((s for s in stls if sf and os.path.basename(xml_text(sf.group(1))) == os.path.basename(s)), None)
-            if stl:
-                o = [float((re.search(r'key="source_offset_%s" value="([^"]*)"' % k, pbody) or [0, 0])[1]) for k in 'xyz']
-                edits[(oid, pid)] = (stl, o)
-                used.add(stl)
-    # An STL whose mesh is already in the project, at the same place in its own frame, changes nothing.
-    matched, objs = set(used), {oid for oid, _ in edits}
-    meshes = {s: new_mesh(s) for s in used}
-    for (oid, pid), (stl, o) in list(edits.items()):
-        a = next(a for _, a in comps[oid] if a['objectid'] == pid)
-        old = re.search(r'<object id="%s"[^>]*>\s*<mesh>(.*?)</mesh>' % pid, files[a['p:path'].lstrip('/')], re.S).group(1)
-        xml, verts, c, nf = meshes[stl]
-        if all(abs(c[k] - o[k]) < 1e-4 for k in range(3)) and same_mesh(mesh_tris(old), mesh_tris(xml)):
-            del edits[(oid, pid)]
-    used = {stl for stl, _ in edits.values()}
-    for s in sorted(matched - used):
-        print('unchanged: %s' % os.path.basename(s))
-    for oid, name in names.items():
-        if oid in comps and oid not in objs:
-            print('no STL given, left as is: %s' % name)
-    if not edits and not [s for s in stls if s not in matched]:
-        print('nothing changed: %s is left as is' % path)
-        return
-    touched = sorted({oid for oid, _ in edits}, key=int)
-    before = {oid: [world(oid, list(map(float, a.get('transform', IDENTITY).split())), old_meshes(oid)) for _, a in items if a['objectid'] == oid] for oid in touched}
-
-    faces = {}
-    for (oid, pid), (stl, o) in edits.items():
-        xml, verts, c, nf = meshes[stl]
-        d = [c[k] - o[k] for k in range(3)]
-        tag, a = next((t, a) for t, a in comps[oid] if a['objectid'] == pid)
-        fname = a['p:path'].lstrip('/')
-        files[fname] = re.sub(r'(<object id="%s"[^>]*>\s*)<mesh>.*?</mesh>' % pid, lambda g: g.group(1) + xml, files[fname], count=1, flags=re.S)
-        # The mesh is re-centred on its own outline, so the component moves by the same amount
-        # and the part ends up where the old STL put it.
-        cm = list(map(float, a.get('transform', IDENTITY).split()))
-        cm[9:12] = [cm[9 + k] + apply(cm, d, move=False)[k] for k in range(3)]
-        new_tag = re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(cm), tag) if 'transform=' in tag else tag.replace('/>', ' transform="%s"/>' % fmt(cm))
-        model = model.replace(tag, new_tag)
-        comps[oid] = [(new_tag, attrs(new_tag)) if t == tag else (t, x) for t, x in comps[oid]]
-        faces[(oid, pid)] = (c, d, nf)
-
-    def fix_part(oid):
-        def f(g):
-            pid, body = g.group(1), g.group(2)
-            if (oid, pid) not in faces:
-                return g.group(0)
-            c, d, nf = faces[(oid, pid)]
-
-            def matrix(m):
-                a = list(map(float, m.group(1).split()))
-                for k in range(3):
-                    a[4 * k + 3] += sum(a[4 * k + j] * d[j] for j in range(3))
-                return 'key="matrix" value="%s"' % fmt(a)
-            body = re.sub(r'key="matrix" value="([^"]*)"', matrix, body)
-            for k, axis in enumerate('xyz'):
-                body = re.sub(r'(key="source_offset_%s" value=")[^"]*"' % axis, lambda m: m.group(1) + '%.9g"' % c[k], body)
-            body = re.sub(r'(<mesh_stat face_count=")\d+"', lambda m: m.group(1) + '%d"' % nf, body)
-            return g.group(0).replace(g.group(2), body)
-        return f
-
-    def fix_object(g):
-        oid, body = g.group(1), g.group(2)
-        if oid not in touched:
-            return g.group(0)
-        body = re.sub(r'<part id="(\d+)"[^>]*>(.*?)</part>', fix_part(oid), body, flags=re.S)
-        # Bambu Studio counts only the model parts here, not modifiers (seen in a project with modifiers).
-        total = sum(int(n) for n in re.findall(r'<part id="\d+" subtype="normal_part"[^>]*>.*?<mesh_stat face_count="(\d+)"', body, re.S))
-        body = re.sub(r'<metadata face_count="\d+"/>', '<metadata face_count="%d"/>' % total, body, count=1)
-        return '<object id="%s">%s</object>' % (oid, body)
-    ms = re.sub(r'<object id="(\d+)">(.*?)</object>', fix_object, ms, flags=re.S)
-
-    # Keep each copy's outline centred where it was, with its bottom at the old height.
-    bw, bh = bed_size(files['Metadata/project_settings.config'])
-    # Which plate each copy is on, to warn when a part grows over its plate's edge.
-    plate_of, blocks = {}, re.findall(r'<plate>(.*?)</plate>', ms, re.S)
-    for k, body in enumerate(blocks):
-        for o, i in re.findall(r'key="object_id" value="(\d+)"/>\s*<metadata key="instance_id" value="(\d+)"', body):
-            plate_of[(o, int(i))] = k
-    cols0 = math.ceil(math.sqrt(len(blocks) or 1))
-    boxes = {}  # (object id, copy) -> its outline on the plate after this run
-    for oid in touched:
-        copies = [(t, a) for t, a in items if a['objectid'] == oid]
-        for n, ((tag, a), (olo, ohi)) in enumerate(zip(copies, before[oid])):
-            im = list(map(float, a.get('transform', IDENTITY).split()))
-            lo, hi = world(oid, im, {a2['objectid']: meshes[edits[(oid, a2['objectid'])][0]][1] if (oid, a2['objectid']) in edits else old_meshes(oid)[a2['objectid']] for _, a2 in comps[oid]})
-            shift = [(olo[0] + ohi[0] - lo[0] - hi[0]) / 2, (olo[1] + ohi[1] - lo[1] - hi[1]) / 2, olo[2] - lo[2]]
-            shift = [0 if abs(v) < 1e-6 else v for v in shift]  # float noise when nothing changed
-            im[9:12] = [im[9 + k] + shift[k] for k in range(3)]
-            new_tag = re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(im), tag)
+            cm[9:12] = [cm[9 + k] + apply(cm, d, move=False)[k] for k in range(3)]
+            new_tag = re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(cm), tag) if 'transform=' in tag else tag.replace('/>', ' transform="%s"/>' % fmt(cm))
             model = model.replace(tag, new_tag)
-            size = lambda l, h: 'x'.join('%.1f' % (h[k] - l[k]) for k in range(3))
-            print('new mesh: %-18s %s mm -> %s mm' % (names.get(oid, oid), size(olo, ohi), size(lo, hi)))
-            lo, hi = [lo[k] + shift[k] for k in range(3)], [hi[k] + shift[k] for k in range(3)]
-            boxes[(oid, n)] = (lo, hi)
-            k = plate_of.get((oid, n))
-            if hi[0] - lo[0] > bw or hi[1] - lo[1] > bh:
-                print('WARNING: %s is now bigger than the %.0f x %.0f bed' % (names.get(oid, oid), bw, bh))
-            elif k is not None:
-                ox, oy = (k % cols0) * bw * GAP, -(k // cols0) * bh * GAP
-                if lo[0] < ox - 1e-3 or hi[0] > ox + bw + 1e-3 or lo[1] < oy - 1e-3 or hi[1] > oy + bh + 1e-3:
-                    print('WARNING: %s now sticks out over the edge of plate %d. Move it in the slicer'
-                          % (names.get(oid, oid), k + 1))
+            comps[oid] = [(new_tag, attrs(new_tag)) if t == tag else (t, x) for t, x in comps[oid]]
+            faces[(oid, pid)] = (c, d, nf)
 
-    spacing_check(files['Metadata/project_settings.config'], blocks, plate_of, boxes, items, names, world, old_meshes)
+        def fix_part(oid):
+            def f(g):
+                pid, body = g.group(1), g.group(2)
+                if (oid, pid) not in faces:
+                    return g.group(0)
+                c, d, nf = faces[(oid, pid)]
 
-    # New STLs: a new object on a new plate each, laid out like build_3mf.py does.
-    ids = [int(i) for t in files.values() if isinstance(t, str) for i in re.findall(r'<object id="(\d+)"', t)]
-    nums = [int(n) for n in re.findall(r'3D/Objects/object_(\d+)\.model', ' '.join(files))]
-    plates = len(re.findall(r'<plate>', ms))
-    new = [s for s in stls if s not in matched]
-    cols = math.ceil(math.sqrt(plates + len(new)))
-    if new and plates and cols != cols0:
-        # The grid gets a new column, so Bambu Studio puts plate 2 onwards somewhere else.
-        # Each part moves with its plate, so it keeps its spot on the plate.
-        count, moved = {}, set()
-        for tag in re.findall(r'<item [^>]*/>', model):
-            oid = attrs(tag)['objectid']
-            n = count[oid] = count.get(oid, -1) + 1
-            k = plate_of.get((oid, n))
-            if k is None:
-                continue
-            dx = (k % cols - k % cols0) * bw * GAP
-            dy = -(k // cols - k // cols0) * bh * GAP
-            if dx or dy:
-                im = list(map(float, attrs(tag).get('transform', IDENTITY).split()))
-                im[9:11] = [im[9] + dx, im[10] + dy]
-                model = model.replace(tag, re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(im), tag), 1)
-                moved.add(k + 1)
-        if moved:
-            print('plates now in %d columns: moved plate %s along with its parts' % (cols, ', '.join(map(str, sorted(moved)))))
-    ident = max([int(i) for i in re.findall(r'key="identify_id" value="(\d+)"', ms)] or [100])
-    template = files['3D/Objects/object_%d.model' % min(nums)]
-    for part in down:
-        if part not in [os.path.splitext(os.path.basename(s))[0] for s in new]:
-            print('--down %s: %s is already in the project and keeps its turn' % (part, part))
-    for s in new:
-        name = os.path.splitext(os.path.basename(s))[0]
-        xml, verts, c, nf = new_mesh(s)
-        lo, hi = box(verts)
-        mid, wid, num, k = max(ids) + 1, max(ids) + 2, max(nums) + 1, plates
-        ids += [mid, wid]
-        nums.append(num)
-        fname = '3D/Objects/object_%d.model' % num
-        files[fname] = re.sub(r'<object id="\d+" p:UUID="[^"]*"([^>]*)>(\s*)<mesh>.*?</mesh>',
-                              lambda g: '<object id="%d" p:UUID="%s"%s>%s%s' % (mid, uuid.uuid4(), g.group(1), g.group(2), xml), template, count=1, flags=re.S)
-        # The template file can also hold a modifier's mesh. Keep only the new part's object, or the
-        # modifier comes along with an id another file already uses.
-        files[fname] = re.sub(r'\s*<object id="(\d+)"[^>]*>.*?</object>',
-                              lambda g: g.group(0) if g.group(1) == str(mid) else '', files[fname], flags=re.S)
-        order.append(fname)
-        px, py = bw / 2 + (k % cols) * bw * GAP, bh / 2 - (k // cols) * bh * GAP
-        model = model.replace(' </resources>', '  <object id="%d" p:UUID="%s" type="model">\n   <components>\n    <component p:path="/%s" objectid="%d" p:UUID="%s" transform="%s"/>\n   </components>\n  </object>\n </resources>'
-                              % (wid, uuid.uuid4(), fname, mid, uuid.uuid4(), fmt([1, 0, 0, 0, 1, 0, 0, 0, 1] + c)), 1)
-        # The turn works on the part as drawn (mesh plus c); then its outline is centred and its bottom set on the plate.
-        r = DOWN[down.get(name, '-z')]
-        q = [tuple((x + c[0]) * r[k] + (y + c[1]) * r[3 + k] + (z + c[2]) * r[6 + k] for k in range(3)) for x, y, z in verts]
-        qlo, qhi = box(q)
-        model = model.replace(' </build>', '  <item objectid="%d" p:UUID="%s" transform="%s" printable="1"/>\n </build>'
-                              % (wid, uuid.uuid4(), fmt(r + [px - (qlo[0] + qhi[0]) / 2, py - (qlo[1] + qhi[1]) / 2, -qlo[2]])), 1)
-        lo, hi = qlo, qhi
-        rels = files['3D/_rels/3dmodel.model.rels']
-        files['3D/_rels/3dmodel.model.rels'] = rels.replace('</Relationships>', ' <Relationship Target="/%s" Id="rel-%d" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>' % (fname, num))
-        part = ('  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="1"/>\n    <metadata face_count="%d"/>\n'
-                '    <part id="%d" subtype="normal_part">\n      <metadata key="name" value="%s"/>\n      <metadata key="matrix" value="%s"/>\n'
-                '      <metadata key="source_file" value="%s"/>\n      <metadata key="source_object_id" value="0"/>\n      <metadata key="source_volume_id" value="0"/>\n'
-                '      <metadata key="source_offset_x" value="%.9g"/>\n      <metadata key="source_offset_y" value="%.9g"/>\n      <metadata key="source_offset_z" value="%.9g"/>\n'
-                '      <mesh_stat face_count="%d" edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>\n  </object>\n'
-                % (wid, xml_attr(name), nf, mid, xml_attr(os.path.basename(s)), fmt([1, 0, 0, c[0], 0, 1, 0, c[1], 0, 0, 1, c[2], 0, 0, 0, 1]),
-                   xml_attr(os.path.basename(s)), c[0], c[1], c[2], nf))
-        ident += 11
-        plate = ('  <plate>\n    <metadata key="plater_id" value="%d"/>\n    <metadata key="plater_name" value="%s"/>\n    <metadata key="locked" value="false"/>\n'
-                 '    <metadata key="filament_map_mode" value="Auto For Flush"/>\n    <metadata key="gcode_file" value=""/>\n    <model_instance>\n'
-                 '      <metadata key="object_id" value="%d"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="%d"/>\n'
-                 '    </model_instance>\n  </plate>\n' % (k + 1, xml_attr(name), wid, ident))
-        ms = ms.replace('  <plate>', part + '  <plate>', 1)
-        ms = re.sub(r'(?=  <assemble>|</config>)', lambda g: plate, ms, count=1)
-        if 'Metadata/cut_information.xml' in files:
-            cut = files['Metadata/cut_information.xml']
-            n = len(re.findall(r'<object id=', cut)) + 1
-            files['Metadata/cut_information.xml'] = cut.replace('</objects>', ' <object id="%d">\n  <cut_id id="0" check_sum="1" connectors_cnt="0"/>\n </object>\n</objects>' % n)
-        plates += 1
-        print('new part:  %-18s %s mm, plate %d, filament 1, %s down' % (name, 'x'.join('%.1f' % (hi[j] - lo[j]) for j in range(3)), k + 1, down.get(name, '-z')))
+                def matrix(m):
+                    a = list(map(float, m.group(1).split()))
+                    for k in range(3):
+                        a[4 * k + 3] += sum(a[4 * k + j] * d[j] for j in range(3))
+                    return 'key="matrix" value="%s"' % fmt(a)
+                body = re.sub(r'key="matrix" value="([^"]*)"', matrix, body)
+                for k, axis in enumerate('xyz'):
+                    body = re.sub(r'(key="source_offset_%s" value=")[^"]*"' % axis, lambda m: m.group(1) + '%.9g"' % c[k], body)
+                body = re.sub(r'(<mesh_stat face_count=")\d+"', lambda m: m.group(1) + '%d"' % nf, body)
+                return g.group(0).replace(g.group(2), body)
+            return f
 
-    files['3D/3dmodel.model'], files['Metadata/model_settings.config'] = model, ms
-    # A name the XML can't hold, or an insertion point that wasn't found (Bambu Studio changed its
-    # spacing), leaves a file Bambu Studio can't open. Read it all back before anything is written.
-    problems = check_xml(files, orig, [os.path.splitext(os.path.basename(s))[0] for s in new])
-    if problems:
-        sys.exit('not saved, %s is left as is: the updated project does not read back right:\n  %s'
-                 % (path, '\n  '.join(problems)))
+        def fix_object(g):
+            oid, body = g.group(1), g.group(2)
+            if oid not in touched:
+                return g.group(0)
+            body = re.sub(r'<part id="(\d+)"[^>]*>(.*?)</part>', fix_part(oid), body, flags=re.S)
+            # Bambu Studio counts only the model parts here, not modifiers (seen in a project with modifiers).
+            total = sum(int(n) for n in re.findall(r'<part id="\d+" subtype="normal_part"[^>]*>.*?<mesh_stat face_count="(\d+)"', body, re.S))
+            body = re.sub(r'<metadata face_count="\d+"/>', '<metadata face_count="%d"/>' % total, body, count=1)
+            return '<object id="%s">%s</object>' % (oid, body)
+        ms = re.sub(r'<object id="(\d+)">(.*?)</object>', fix_object, ms, flags=re.S)
+
+        # Keep each copy's outline centred where it was, with its bottom at the old height.
+        bw, bh = bed_size(files['Metadata/project_settings.config'])
+        # Which plate each copy is on, to warn when a part grows over its plate's edge.
+        plate_of, blocks = {}, re.findall(r'<plate>(.*?)</plate>', ms, re.S)
+        for k, body in enumerate(blocks):
+            for o, i in re.findall(r'key="object_id" value="(\d+)"/>\s*<metadata key="instance_id" value="(\d+)"', body):
+                plate_of[(o, int(i))] = k
+        cols0 = math.ceil(math.sqrt(len(blocks) or 1))
+        boxes = {}  # (object id, copy) -> its outline on the plate after this run
+        for oid in touched:
+            copies = [(t, a) for t, a in items if a['objectid'] == oid]
+            for n, ((tag, a), (olo, ohi)) in enumerate(zip(copies, before[oid])):
+                im = list(map(float, a.get('transform', IDENTITY).split()))
+                lo, hi = world(oid, im, {a2['objectid']: meshes[edits[(oid, a2['objectid'])][0]][1] if (oid, a2['objectid']) in edits else old_meshes(oid)[a2['objectid']] for _, a2 in comps[oid]})
+                shift = [(olo[0] + ohi[0] - lo[0] - hi[0]) / 2, (olo[1] + ohi[1] - lo[1] - hi[1]) / 2, olo[2] - lo[2]]
+                shift = [0 if abs(v) < 1e-6 else v for v in shift]  # float noise when nothing changed
+                im[9:12] = [im[9 + k] + shift[k] for k in range(3)]
+                new_tag = re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(im), tag)
+                model = model.replace(tag, new_tag)
+                size = lambda l, h: 'x'.join('%.1f' % (h[k] - l[k]) for k in range(3))
+                print('new mesh: %-18s %s mm -> %s mm' % (names.get(oid, oid), size(olo, ohi), size(lo, hi)))
+                lo, hi = [lo[k] + shift[k] for k in range(3)], [hi[k] + shift[k] for k in range(3)]
+                boxes[(oid, n)] = (lo, hi)
+                k = plate_of.get((oid, n))
+                if hi[0] - lo[0] > bw or hi[1] - lo[1] > bh:
+                    print('WARNING: %s is now bigger than the %.0f x %.0f bed' % (names.get(oid, oid), bw, bh))
+                elif k is not None:
+                    ox, oy = (k % cols0) * bw * GAP, -(k // cols0) * bh * GAP
+                    if lo[0] < ox - 1e-3 or hi[0] > ox + bw + 1e-3 or lo[1] < oy - 1e-3 or hi[1] > oy + bh + 1e-3:
+                        print('WARNING: %s now sticks out over the edge of plate %d. Move it in the slicer'
+                              % (names.get(oid, oid), k + 1))
+
+        spacing_check(files['Metadata/project_settings.config'], blocks, plate_of, boxes, items, names, world, old_meshes)
+
+        # New STLs: a new object on a new plate each, laid out like build_3mf.py does.
+        ids = [int(i) for t in files.values() if isinstance(t, str) for i in re.findall(r'<object id="(\d+)"', t)]
+        nums = [int(n) for n in re.findall(r'3D/Objects/object_(\d+)\.model', ' '.join(files))]
+        plates = len(re.findall(r'<plate>', ms))
+        new = [s for s in stls if s not in matched]
+        cols = math.ceil(math.sqrt(plates + len(new)))
+        if new and plates and cols != cols0:
+            # The grid gets a new column, so Bambu Studio puts plate 2 onwards somewhere else.
+            # Each part moves with its plate, so it keeps its spot on the plate.
+            count, moved = {}, set()
+            for tag in re.findall(r'<item [^>]*/>', model):
+                oid = attrs(tag)['objectid']
+                n = count[oid] = count.get(oid, -1) + 1
+                k = plate_of.get((oid, n))
+                if k is None:
+                    continue
+                dx = (k % cols - k % cols0) * bw * GAP
+                dy = -(k // cols - k // cols0) * bh * GAP
+                if dx or dy:
+                    im = list(map(float, attrs(tag).get('transform', IDENTITY).split()))
+                    im[9:11] = [im[9] + dx, im[10] + dy]
+                    model = model.replace(tag, re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(im), tag), 1)
+                    moved.add(k + 1)
+            if moved:
+                print('plates now in %d columns: moved plate %s along with its parts' % (cols, ', '.join(map(str, sorted(moved)))))
+        ident = max([int(i) for i in re.findall(r'key="identify_id" value="(\d+)"', ms)] or [100])
+        template = files['3D/Objects/object_%d.model' % min(nums)]
+        for part in down:
+            if part not in [os.path.splitext(os.path.basename(s))[0] for s in new]:
+                print('--down %s: %s is already in the project and keeps its turn' % (part, part))
+        for s in new:
+            name = os.path.splitext(os.path.basename(s))[0]
+            xml, verts, c, nf = new_mesh(s)
+            lo, hi = box(verts)
+            mid, wid, num, k = max(ids) + 1, max(ids) + 2, max(nums) + 1, plates
+            ids += [mid, wid]
+            nums.append(num)
+            fname = '3D/Objects/object_%d.model' % num
+            files[fname] = re.sub(r'<object id="\d+" p:UUID="[^"]*"([^>]*)>(\s*)<mesh>.*?</mesh>',
+                                  lambda g: '<object id="%d" p:UUID="%s"%s>%s%s' % (mid, uuid.uuid4(), g.group(1), g.group(2), xml), template, count=1, flags=re.S)
+            # The template file can also hold a modifier's mesh. Keep only the new part's object, or the
+            # modifier comes along with an id another file already uses.
+            files[fname] = re.sub(r'\s*<object id="(\d+)"[^>]*>.*?</object>',
+                                  lambda g: g.group(0) if g.group(1) == str(mid) else '', files[fname], flags=re.S)
+            order.append(fname)
+            px, py = bw / 2 + (k % cols) * bw * GAP, bh / 2 - (k // cols) * bh * GAP
+            model = model.replace(' </resources>', '  <object id="%d" p:UUID="%s" type="model">\n   <components>\n    <component p:path="/%s" objectid="%d" p:UUID="%s" transform="%s"/>\n   </components>\n  </object>\n </resources>'
+                                  % (wid, uuid.uuid4(), fname, mid, uuid.uuid4(), fmt([1, 0, 0, 0, 1, 0, 0, 0, 1] + c)), 1)
+            # The turn works on the part as drawn (mesh plus c); then its outline is centred and its bottom set on the plate.
+            r = DOWN[down.get(name, '-z')]
+            q = [tuple((x + c[0]) * r[k] + (y + c[1]) * r[3 + k] + (z + c[2]) * r[6 + k] for k in range(3)) for x, y, z in verts]
+            qlo, qhi = box(q)
+            model = model.replace(' </build>', '  <item objectid="%d" p:UUID="%s" transform="%s" printable="1"/>\n </build>'
+                                  % (wid, uuid.uuid4(), fmt(r + [px - (qlo[0] + qhi[0]) / 2, py - (qlo[1] + qhi[1]) / 2, -qlo[2]])), 1)
+            lo, hi = qlo, qhi
+            rels = files['3D/_rels/3dmodel.model.rels']
+            files['3D/_rels/3dmodel.model.rels'] = rels.replace('</Relationships>', ' <Relationship Target="/%s" Id="rel-%d" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>' % (fname, num))
+            part = ('  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="1"/>\n    <metadata face_count="%d"/>\n'
+                    '    <part id="%d" subtype="normal_part">\n      <metadata key="name" value="%s"/>\n      <metadata key="matrix" value="%s"/>\n'
+                    '      <metadata key="source_file" value="%s"/>\n      <metadata key="source_object_id" value="0"/>\n      <metadata key="source_volume_id" value="0"/>\n'
+                    '      <metadata key="source_offset_x" value="%.9g"/>\n      <metadata key="source_offset_y" value="%.9g"/>\n      <metadata key="source_offset_z" value="%.9g"/>\n'
+                    '      <mesh_stat face_count="%d" edges_fixed="0" degenerate_facets="0" facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>\n  </object>\n'
+                    % (wid, xml_attr(name), nf, mid, xml_attr(os.path.basename(s)), fmt([1, 0, 0, c[0], 0, 1, 0, c[1], 0, 0, 1, c[2], 0, 0, 0, 1]),
+                       xml_attr(os.path.basename(s)), c[0], c[1], c[2], nf))
+            ident += 11
+            plate = ('  <plate>\n    <metadata key="plater_id" value="%d"/>\n    <metadata key="plater_name" value="%s"/>\n    <metadata key="locked" value="false"/>\n'
+                     '    <metadata key="filament_map_mode" value="Auto For Flush"/>\n    <metadata key="gcode_file" value=""/>\n    <model_instance>\n'
+                     '      <metadata key="object_id" value="%d"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="%d"/>\n'
+                     '    </model_instance>\n  </plate>\n' % (k + 1, xml_attr(name), wid, ident))
+            ms = ms.replace('  <plate>', part + '  <plate>', 1)
+            ms = re.sub(r'(?=  <assemble>|</config>)', lambda g: plate, ms, count=1)
+            if 'Metadata/cut_information.xml' in files:
+                cut = files['Metadata/cut_information.xml']
+                n = len(re.findall(r'<object id=', cut)) + 1
+                files['Metadata/cut_information.xml'] = cut.replace('</objects>', ' <object id="%d">\n  <cut_id id="0" check_sum="1" connectors_cnt="0"/>\n </object>\n</objects>' % n)
+            plates += 1
+            print('new part:  %-18s %s mm, plate %d, filament 1, %s down' % (name, 'x'.join('%.1f' % (hi[j] - lo[j]) for j in range(3)), k + 1, down.get(name, '-z')))
+
+        files['3D/3dmodel.model'], files['Metadata/model_settings.config'] = model, ms
+        # A name the XML can't hold, or an insertion point that wasn't found (Bambu Studio changed its
+        # spacing), leaves a file Bambu Studio can't open. Read it all back before anything is written.
+        problems = check_xml(files, orig, [os.path.splitext(os.path.basename(s))[0] for s in new])
+        if problems:
+            sys.exit('not saved, %s is left as is: the updated project does not read back right:\n  %s'
+                     % (path, '\n  '.join(problems)))
     backup = save_3mf(path, order, files)
     print('saved %s (backup: %s)' % (path, backup))
 

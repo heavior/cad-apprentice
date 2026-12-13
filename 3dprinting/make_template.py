@@ -18,6 +18,7 @@ packs the template back into one file. --filament puts filament M of OTHER.3mf i
 import glob, json, os, re, shutil, sys, zipfile
 
 import slicer
+from build_3mf import plain_file, zip_entries
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, 'template_3mf')
@@ -133,17 +134,18 @@ def main():
     elif busy:
         print('note: %s is running; unsaved changes are not in %s' % (slicer.show_running(busy), src))
     z = read_3mf(src)  # All read before writing: OUT may be FROM.
-    model = z['3D/3dmodel.model'].decode()
+    model, rels = text_of(z, src, '3D/3dmodel.model'), text_of(z, src, '_rels/.rels')
+    needed(z, src, '[Content_Types].xml')
     model = re.sub(r'<resources>.*</build>', EMPTY, model, flags=re.S)
     model = re.sub(r'\s*<metadata name="Thumbnail_\w+">[^<]*</metadata>', '', model)
     # The Bambu account that saved the project, so it never goes into the template.
     model = re.sub(r'(<metadata name="(?:Designer|DesignerUserId)">)[^<]*(</metadata>)', r'\1\2', model)
-    rels = re.sub(r'\s*<Relationship [^>]*Target="/Metadata/[^"]*"[^>]*/>', '', z['_rels/.rels'].decode())
+    rels = re.sub(r'\s*<Relationship [^>]*Target="/Metadata/[^"]*"[^>]*/>', '', rels)
     files = {
         '[Content_Types].xml': z['[Content_Types].xml'],
         '_rels/.rels': rels.encode(),
         '3D/3dmodel.model': model.encode(),
-        'Metadata/project_settings.config': settings(z['Metadata/project_settings.config'], swaps),
+        'Metadata/project_settings.config': settings(z, src, swaps),
         'Metadata/model_settings.config': ('<?xml version="1.0" encoding="UTF-8"?>\n' + PLATE).encode(),
     }
     if 'Metadata/slice_info.config' in z:
@@ -155,15 +157,21 @@ def main():
 def read_3mf(path):
     """Every file of a .3mf, or of a folder holding one unpacked, by its name inside the zip."""
     if not os.path.isdir(path):
-        with zipfile.ZipFile(path) as z:
-            return {n: z.read(n) for n in z.namelist() if not n.endswith('/')}
+        plain_file(path)
+        try:
+            with zipfile.ZipFile(path) as z:
+                return {i.filename: z.read(i) for i in zip_entries(z, path) if not i.is_dir()}
+        except zipfile.BadZipFile as e:   # not a zip, or one whose files don't match what it says of them
+            sys.exit('%s is not a .3mf a slicer wrote (%s). Not opened' % (path, e))
     files = {}
     for root, _, names in os.walk(path):
         for n in names:
             if n == '.DS_Store':  # Finder's, once the folder has been opened.
                 continue
             p = os.path.join(root, n)
-            files[os.path.relpath(p, path).replace(os.sep, '/')] = open(p, 'rb').read()
+            plain_file(p, inside=True)
+            with open(p, 'rb') as f:
+                files[os.path.relpath(p, path).replace(os.sep, '/')] = f.read()
     return files
 
 
@@ -175,6 +183,18 @@ def write_3mf(files, out):
             for n in sorted(files, key=lambda n: n != '[Content_Types].xml'):
                 w.writestr(n, files[n])
         return
+    # read_3mf already refused such names; checked again here, before anything is deleted.
+    # Folders compared in any case: on macOS and Windows "Metadata/A" and "metadata/a/b" clash.
+    root = os.path.abspath(out)
+    folders = {'/'.join(n.split('/')[:i]).casefold() for n in files for i in range(1, n.count('/') + 1)}
+    for n in files:
+        parts = n.split('/')
+        try:
+            outside = os.path.commonpath([root, os.path.abspath(os.path.join(out, *parts))]) != root
+        except ValueError:                 # Windows: another drive
+            outside = True
+        if outside or '' in parts or '.' in parts or ':' in n or '\\' in n or n.casefold() in folders:
+            sys.exit('%s would land outside %s, or on a folder of another file; nothing written' % (n, out))
     if os.path.exists(out):
         # Only an older template is replaced, so a wrong OUT can't wipe some other folder.
         if not os.path.isfile(os.path.join(out, 'Metadata', 'project_settings.config')):
@@ -186,13 +206,43 @@ def write_3mf(files, out):
         open(p, 'wb').write(data)
 
 
-def settings(raw, swaps):
+def needed(z, path, name):
+    """The file name of the .3mf at path; stops with words when it has none (one from elsewhere)."""
+    if name not in z:
+        sys.exit('%s is not a .3mf a slicer wrote: it has no %s. Not opened' % (path, name))
+    return z[name]
+
+
+def text_of(z, path, name):
+    try:
+        return needed(z, path, name).decode()
+    except UnicodeDecodeError:
+        sys.exit("%s is not a .3mf a slicer wrote: its %s isn't UTF-8 text. Not opened" % (path, name))
+
+
+def settings_of(z, path):
+    """The project's settings as a dict, or stop with words for a file made to break the tool."""
+    try:
+        cfg = json.loads(text_of(z, path, 'Metadata/project_settings.config'))
+    except (ValueError, RecursionError):    # not JSON, or nested too deep to read
+        cfg = None
+    if not isinstance(cfg, dict) or not isinstance(cfg.get('filament_settings_id'), list):
+        sys.exit("%s is not a .3mf Bambu Studio wrote: its Metadata/project_settings.config isn't the "
+                 "settings Bambu Studio writes. Not opened" % path)
+    return cfg
+
+
+def settings(z, src, swaps):
+    cfg = settings_of(z, src)        # checked even when copied as is: a template the slicer can't read is no template
     if not swaps:
-        return raw
-    cfg = json.loads(raw)
+        return z['Metadata/project_settings.config']
     for n, other_path, m in swaps:
-        other = json.loads(read_3mf(other_path)['Metadata/project_settings.config'])
-        changed, skipped = swap_filament(cfg, n, other, m)
+        other = settings_of(read_3mf(other_path), other_path)
+        try:
+            changed, skipped = swap_filament(cfg, n, other, m)
+        except (TypeError, IndexError, AttributeError):   # a value of a kind Bambu Studio never writes
+            sys.exit("--filament %d=%s:%d: the two projects' filament settings don't line up as Bambu "
+                     "Studio writes them. Nothing written" % (n, other_path, m))
         print('filament %d is now %s from %s (filament %d): %d settings changed'
               % (n, cfg['filament_settings_id'][n - 1], other_path, m, len(changed)))
         if skipped:

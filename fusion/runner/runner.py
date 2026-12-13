@@ -79,6 +79,10 @@ def watch():
 
 def start(context):
     os.makedirs(REQUESTS, exist_ok=True)
+    try:
+        os.chmod(os.path.dirname(RUN), os.stat(os.path.dirname(RUN)).st_mode & 0o700)   # the kit's data folder: this user's only
+    except OSError:
+        pass
     ev = app.registerCustomEvent(EVENT)
     h = Handler()
     ev.add(h)

@@ -123,6 +123,9 @@ def gather():
     try:
         import PIL
         f['pillow'] = PIL.__version__
+        f['pillow_too_old'] = scad.pillow_too_old(PIL.__version__)
+        if f['pillow_too_old']:
+            f['pillow_install'] = scad.pillow_update(f['pillow_install'])
     except ImportError:
         f['pillow'] = None
     if f['fusion']:
@@ -179,8 +182,9 @@ def report(f, kit=KIT):
     lines.append('git: %s' % (f['git'] or 'not found'))
     if not f['git']:
         fixes.append('git: install it (on a Mac: xcode-select --install); it gets and updates the kit')
-    lines.append('Pillow: %s' % (f['pillow'] or 'not found'))
-    if not f['pillow']:
+    old = f['pillow'] and f.get('pillow_too_old')
+    lines.append('Pillow: %s' % (f['pillow'] + (', too old' if old else '') if f['pillow'] else 'not found'))
+    if not f['pillow'] or old:
         fixes.append('Pillow: %s; it takes pictures from OpenSCAD and crops pictures from Fusion' % f['pillow_install'])
 
     choice, problem = f['choice'], f.get('prefs_problem')

@@ -194,6 +194,7 @@ def main():
     if max(size) > MAX_SIDE:
         raise SystemExit('--size %s: at most %d pixels a side' % (a.size, MAX_SIDE))
     defines = scad.parse_defines(a.D)
+    scad.plain_folders(a.outdir)
     if a.camera:
         png = os.path.join(a.outdir, a.name + '.png')
         os.makedirs(a.outdir, exist_ok=True)

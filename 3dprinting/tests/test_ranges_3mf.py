@@ -53,6 +53,146 @@ class Ranges(Case):
         save_3mf(path, [n for n in order if n in files] + [n for n in files if n not in order], files)
         return orig, read_3mf(path)[1]
 
+    def test_R8_from_elsewhere(self):
+        """A project someone else made: a link where the update writes is never followed, and a zip
+        missing a slicer's files stops with words, not a traceback."""
+        path = self.copy('elsewhere')
+        d = os.path.dirname(path)
+        theirs = os.path.join(d, 'theirs.txt')
+        with open(theirs, 'w') as f:
+            f.write('mine')
+        # A link named like a fixed temporary file, next to the project.
+        os.symlink(theirs, path + '.tmp')
+        order, files = read_3mf(path)
+        save_3mf(path, order, files)
+        with open(theirs) as f:
+            self.assertEqual(f.read(), 'mine')
+        self.assertFalse(os.path.islink(path))
+        self.assertEqual(read_3mf(path)[1], files)
+        self.assertEqual([n for n in os.listdir(d) if n.endswith('.tmp') and n != 'elsewhere.3mf.tmp'], [])
+        # A backup name already taken by a link, even one to nothing, is skipped.
+        backups = os.path.join(d, '.backups')
+        for name in os.listdir(backups):
+            os.remove(os.path.join(backups, name))
+        import time
+        now = time.time()
+        for s in range(-1, 5):      # the second the backup is named for, whichever it turns out to be
+            stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(now + s))
+            os.symlink(os.path.join(d, 'gone.3mf'), os.path.join(backups, 'elsewhere-%s.3mf' % stamp))
+        b = save_3mf(path, order, files)
+        self.assertFalse(os.path.islink(b))
+        self.assertFalse(os.path.exists(os.path.join(d, 'gone.3mf')))   # never copied through one
+        # .backups itself a link: nothing is copied there and the project is left as it was.
+        shutil.rmtree(backups)
+        away = os.path.join(d, 'away')
+        os.mkdir(away)
+        os.symlink(away, backups)
+        before = open(path, 'rb').read()
+        with self.assertRaisesRegex(SystemExit, r"\.backups is a link, so the backup isn't made there"):
+            save_3mf(path, order, files)
+        self.assertEqual(os.listdir(away), [])
+        self.assertEqual(open(path, 'rb').read(), before)
+        os.remove(backups)                                  # a link to nothing gets the same words
+        os.symlink(os.path.join(d, 'nowhere'), backups)
+        with self.assertRaisesRegex(SystemExit, r"\.backups is a link, so the backup isn't made there"):
+            save_3mf(path, order, files)
+        self.assertFalse(os.path.lexists(os.path.join(d, 'nowhere')))
+        os.remove(backups)                                  # a file by that name
+        open(backups, 'w').close()
+        with self.assertRaisesRegex(SystemExit, r"can't make the backup folder .*\.backups .*isn't changed"):
+            save_3mf(path, order, files)
+        os.remove(backups)
+        self.assertEqual(open(path, 'rb').read(), before)
+        # A zip with no model or settings.
+        bare = os.path.join(d, 'bare.3mf')
+        import zipfile
+        with zipfile.ZipFile(bare, 'w') as z:
+            z.writestr('3D/3dmodel.model', '<model/>')
+        with self.assertRaisesRegex(SystemExit, r"bare.3mf is not a .3mf Bambu Studio wrote: it has no "
+                                    r"Metadata/model_settings.config, Metadata/project_settings.config"):
+            read_3mf(bare)
+
+    def test_R9_made_to_break(self):
+        """A .3mf made to break the tools: XML that never closes a tag (the patterns would take hours
+        over it), markup hidden in a comment or a declaration, settings that aren't JSON, or files
+        that read but lack what Bambu Studio writes. Each stops in seconds, with words, not a
+        traceback, and the project is left byte for byte as it was."""
+        import time, zipfile
+        from unittest import mock
+        import update_3mf as U
+
+        def crafted(name, changes):
+            path = self.copy('r9-' + name)
+            with zipfile.ZipFile(path) as z:
+                files = {n: z.read(n) for n in z.namelist()}
+            for n, f in changes.items():
+                files[n] = f(files[n].decode()).encode()
+            with zipfile.ZipFile(path, 'w') as z:
+                for n, data in files.items():
+                    z.writestr(n, data)
+            return path
+
+        ms, ps, mm = 'Metadata/model_settings.config', 'Metadata/project_settings.config', '3D/3dmodel.model'
+        refused = {
+            'open-tags': ({ms: lambda t: t.replace('</config>', '<object id="1">' * 200000)},
+                          r"model_settings.config isn't XML that reads"),
+            'comment': ({ms: lambda t: t.replace('<config>', '<config><!-- <object id="1"> -->')},
+                        r'model_settings.config holds a comment, a declaration or an instruction'),
+            'entities': ({mm: lambda t: t.replace('<model', '<!DOCTYPE m [<!ENTITY a "aaaaaaaaaa">'
+                                                  '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><model', 1)},
+                         r'3dmodel.model holds a comment, a declaration or an instruction'),
+            'instruction': ({ms: lambda t: t.replace('<config>', '<config><?x <object id="1"> ?>')},
+                            r'model_settings.config holds a comment'),
+            'not-json': ({ps: lambda t: t[:-3]}, r"project_settings.config isn't JSON"),
+            'json-list': ({ps: lambda t: '[%s]' % t}, r"project_settings.config isn't a JSON object"),
+            'json-deep': ({ps: lambda t: '[' * 200000 + ']' * 200000}, r"project_settings.config isn't JSON"),
+        }
+        for name, (changes, says) in refused.items():
+            with self.subTest(name):
+                path = crafted(name, changes)
+                sha = sha1(path)
+                start = time.time()
+                p = run([sys.executable, RANGES_PY, path], timeout=60)
+                self.assertLess(time.time() - start, 30)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertRegex(p.stderr, r'is not a \.3mf Bambu Studio wrote: its \S*' + says)
+                self.assertNotIn('Traceback', p.stderr)
+                self.assertEqual(sha1(path), sha)
+        # Files that read, but lack what the tools look for.
+        lacking = {
+            'no-name': ({ms: lambda t: re.sub(r'<metadata key="name" value="[^"]*"/>', '', t)}, 'AttributeError'),
+            'no-filaments': ({ps: lambda t: t.replace('"filament_settings_id"', '"x_filament_settings_id"')},
+                             'KeyError'),     # update_3mf doesn't read the filaments
+            'not-a-number': ({mm: lambda t: re.sub(r'transform="[^"]*"', 'transform="a b c"', t)}, 'ValueError'),
+        }
+        for name, (changes, kind) in lacking.items():
+            with self.subTest(name):
+                path = crafted(name, changes)
+                sha = sha1(path)
+                p = run([sys.executable, RANGES_PY, path], timeout=60)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertRegex(p.stderr, r'is not a \.3mf Bambu Studio wrote \(%s: .*\), so it is left as is' % kind)
+                self.assertNotIn('Traceback', p.stderr)
+                with mock.patch.object(R, 'refuse_if_slicer_open'), \
+                        mock.patch.object(sys, 'argv', [RANGES_PY, path, '--approved', 'test run', '--range', 'tall:10-15=2']), \
+                        self.assertRaisesRegex(SystemExit, r'so it is left as is'):
+                    R.main()
+                if name == 'no-filaments':
+                    continue
+                stl = write_stl(os.path.join(os.path.dirname(path), 'stl', 'tall.stl'), box(20, 20, 30))
+                with mock.patch.object(U, 'refuse_if_slicer_open'), \
+                        mock.patch.object(sys, 'argv', [U.__file__, path, '--approved', 'test run', stl]), \
+                        self.assertRaisesRegex(SystemExit, r'is not a \.3mf Bambu Studio wrote \(\w+: .*\), so it is left as is'):
+                    U.main()
+                self.assertEqual(sha1(path), sha)
+        # A FIFO named like a project holds no tool.
+        if hasattr(os, 'mkfifo'):
+            fifo = os.path.join(workdir('ranges-r9-fifo'), 'fifo.3mf')
+            os.mkfifo(fifo)
+            p = run([sys.executable, RANGES_PY, fifo], timeout=60)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("isn't a file, so it isn't a .3mf", p.stderr)
+
     def test_R1_heights_and_order(self):
         """The parts are listed in build item order with their heights over the plate."""
         files = read_3mf(self.base)[1]

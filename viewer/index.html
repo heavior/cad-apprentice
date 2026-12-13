@@ -4,11 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>viewer</title>
-<!-- No Content-Security-Policy here. One added later must allow: connect-src https://cdn.jsdelivr.net
-     (pins.js fetches the STEP reader and the 3D mouse library from it); script-src 'wasm-unsafe-eval'
-     (the STEP reader is WebAssembly) and blob: (the 3D mouse library runs from a Blob URL);
-     connect-src https://127.51.68.120:8181 (3Dconnexion's driver) and wss://127.51.68.120:* (the library then
-     talks to the driver on a port the driver picks). -->
+<!-- The Content-Security-Policy is a header, set in serve.py (POLICY), which says what each source
+     is for. It allows this import map by its hash, worked out from this file when the server starts. -->
 <script type="importmap">
 { "imports": {
   "three": "./three/three.module.min.js",

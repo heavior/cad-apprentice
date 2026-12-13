@@ -421,6 +421,11 @@ def main():
     ap.add_argument('--jobs', type=int)
     ap.add_argument('--timeout', type=float, default=scad.TIMEOUT)
     a = ap.parse_args()
+    # A project from elsewhere can ship a link where the document writes or deletes: stop before any.
+    project = os.path.dirname(os.path.abspath(a.scad))
+    scad.plain_folders(*(os.path.join(project, *d) for d in (('out',), ('stl',), ('stl', 'doc'), ('stl', 'doc', 'parts'),
+                                                              ('pictures',), ('pictures', 'range'))),
+                       files=[os.path.join(project, f) for f in ('README.md', 'decisions.md', 'view-style.json')])
     if a.check:
         probs = check(a.scad)
         for p in probs:

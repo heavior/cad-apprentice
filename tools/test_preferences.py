@@ -44,6 +44,20 @@ class Preferences(unittest.TestCase):
         self.assertEqual(self.text(), '{\n  "slicer": "/Applications/OrcaSlicer.app"\n}\n')
         self.assertEqual(os.listdir(self.data), ['preferences.json'], 'the .tmp file must be gone')
 
+    def test_put_keeps_the_data_folder_to_this_user(self):
+        os.makedirs(self.data, mode=0o755)
+        os.chmod(self.data, 0o755)
+        preferences.put('slicer', 'x')
+        self.assertEqual(os.stat(self.data).st_mode & 0o777, 0o700)
+
+    def test_the_first_save_makes_the_folder_private(self):
+        old = os.umask(0o022)
+        try:
+            preferences.put('slicer', 'x')
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(self.data).st_mode & 0o777, 0o700)
+
     def test_two_saves_at_once_keep_both_keys_and_a_whole_file(self):
         # Each save writes its own temp file, so saves in two threads never mix their bytes;
         # with the read-modify-write in each, the file is always whole JSON at the end.

@@ -58,12 +58,22 @@ def get(key):
     return load()[0].get(key)
 
 
+def private(folder):
+    """Takes the kit's data folder away from other users; the user's own rights stay as they are.
+    Skipped where that fails (and Windows ignores it: the folder is in the user's own profile there)."""
+    try:
+        os.chmod(folder, os.stat(folder).st_mode & 0o700)
+    except OSError:
+        pass
+
+
 def put(key, value):
     """Save one value and keep the rest. Raises Broken when the file isn't a JSON object (it is left
     as it is), or OSError when it can't be read or written, as under an agent's command limits."""
     values = read()
     values[key] = value
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
+    private(os.path.dirname(FILE))
     # A temp file of its own beside the real one, so two saves at once can't write into each other.
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(FILE), prefix='.preferences-', suffix='.tmp')
     try:

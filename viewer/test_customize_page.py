@@ -23,6 +23,7 @@ from pathlib import Path
 
 import customize
 import serve
+import testkey  # noqa: E402,F401  (the notes key in a temporary home)
 import test_viewer as tv
 from test_viewer import LOADED, HELPERS, stl_box
 

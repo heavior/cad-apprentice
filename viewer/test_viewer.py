@@ -39,6 +39,7 @@ from playwright.sync_api import sync_playwright
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import serve  # noqa: E402
+import testkey  # noqa: E402,F401  (the notes key in a temporary home)
 import make_sample  # noqa: E402
 
 SAMPLE = HERE / 'sample'
@@ -82,6 +83,7 @@ def tearDownModule():
     PW.stop()
     serve.LIBS = _LIBS[0]
     _LIBS[1].cleanup()
+    testkey.tearDownModule()   # no test touched the person's own key
 
 
 def sri(data, integrity):
@@ -136,11 +138,20 @@ def from_cache(route):
     route.fulfill(status=200, headers=ACAO, content_type=kind, body=data)
 
 
+# The browser only logs what the Content-Security-Policy blocks; this throws it, so each test's
+# pageerror check fails on it. (The STEP worker's own policy is checked by reading a STEP file.)
+CSP_THROWS = """document.addEventListener('securitypolicyviolation', (e) => setTimeout(() => {
+  throw new Error(`Content-Security-Policy blocked ${e.blockedURI || 'inline'} (${e.effectiveDirective})`);
+}));"""
+
+
 def new_context(**kw):
-    """A browser context as every test needs it: the 3D mouse driver blocked, jsDelivr from the cache."""
+    """A browser context as every test needs it: the 3D mouse driver blocked, jsDelivr from the cache,
+    and the page's policy violations thrown."""
     ctx = BROWSER.new_context(**kw)
     ctx.route(DRIVER, lambda r: r.abort())
     ctx.route(JSDELIVR, from_cache)
+    ctx.add_init_script(CSP_THROWS)
     return ctx
 
 
@@ -1298,6 +1309,25 @@ class StepReaderTest(Base):
         self.assertEqual((self.board()['name'], self.board()['bad']), ('Board (6)', None))
         self.assertEqual(self.cdn, ['https://cdn.jsdelivr.net/npm/' + PINS['step'][0]])
 
+    def test_the_policy_is_on_and_the_reader_runs_under_it(self):
+        self.open(routes=[self.jsdelivr(from_cache)])
+        self.assertEqual((self.board()['name'], self.board()['bad']), ('Board (6)', None))
+        got = self.ev("""async () => Promise.all(['./', 'step-worker.js'].map(async (u) =>
+          (await fetch(u)).headers.get('content-security-policy')))""")
+        self.assertEqual(got, [serve.POLICY, serve.WORKER_POLICY])
+
+    def test_what_the_policy_blocks_fails_the_test(self):
+        self.open()
+        self.ev("""() => {
+          new Image().src = 'https://example.invalid/x.png';
+          document.head.append(Object.assign(document.createElement('script'), { textContent: 'window.ran = 1' }));
+        }""")
+        self.page.wait_for_timeout(300)
+        self.assertIsNone(self.ev('() => window.ran ?? null'), 'an injected inline script doesn\'t run')
+        self.assertEqual(sorted(self.errors), ['Content-Security-Policy blocked https://example.invalid/x.png (img-src)',
+                                               'Content-Security-Policy blocked inline (script-src-elem)'])
+        self.errors.clear()
+
     def test_jsdelivr_out_of_reach_says_what_to_do(self):
         for answer in (lambda r: r.abort(), lambda r: r.fulfill(status=404, headers=ACAO, body='')):
             self.open(routes=[self.jsdelivr(answer)])
@@ -1947,7 +1977,9 @@ class NotesTest(Base):
             const b = await createImageBitmap(await item.getType('image/png')); return [item.types, b.width, b.height]; }''')
         self.assertEqual(clip, [['image/png'], *png_size(f.with_suffix('.png'))], 'the saved picture is on the clipboard')
         note = json.loads(f.read_text())
-        self.assertEqual(set(note), {'time', 'title', 'image', 'crop', 'camera', 'parts', 'params', 'geometry', 'marks', 'picture', 'marks_svg'})
+        self.assertEqual(set(note), {'time', 'title', 'image', 'crop', 'camera', 'parts', 'params', 'geometry', 'marks', 'picture',
+                                     'marks_svg', 'viewer_mark'})
+        self.assertTrue(testkey.customize.made_here(f), 'the viewer marks the note it saves as made here')
         self.assertEqual(note['title'], 'Sample: a plate with a post and an arm')
         self.assertEqual(note['params'], {'post_height': 44, 'arm_length': 50})
         self.assertIsNone(note['crop'])

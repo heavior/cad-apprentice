@@ -6,7 +6,7 @@ try:
     from PIL import Image, ImageOps
 except ImportError:
     raise SystemExit('trim_picture.py needs Pillow: brew install pillow with Homebrew\'s python3, '
-                     'else python3 -m pip install pillow')
+                     'else python3 -m pip install "pillow>=10,<13"')
 
 EDGE = 4  # Fusion draws a thin grey frame line at the picture's edge; it is not the model
 

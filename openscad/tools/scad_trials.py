@@ -407,6 +407,8 @@ def main():
     a = ap.parse_args()
     m = parse_mode(a.mode)
     base = scad.parse_defines(a.defines)
+    if not a.log:
+        scad.plain_folders(os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out'))
     log = scad.Log(a.log or os.path.join(os.path.dirname(os.path.abspath(a.scad)), 'out', 'trials.log'))
     t = Test(a.scad, log, a.jobs, a.timeout, a.stop or os.path.join(os.path.dirname(log.path), 'stop'), base=base)
     try:

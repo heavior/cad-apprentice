@@ -16,13 +16,22 @@ the git history.
 - **Clean audit in any agent:** when your agent can't start the auditor agent, it opens a new thread
   for the audit, or asks you to. That thread checks the design against every rule in the kit and
   changes nothing.
-- **Notes in someone else's project:** when a project you got from someone else comes with viewer
-  notes, the agent shows them to you and asks before acting on them. Any note that asks for more
-  than a change to the design, such as a command or a setting, waits for your yes too.
+- **Your notes are marked:** the viewer marks each note it saves with a key only your computer has.
+  The agent shows you any note without your mark, such as one that came with a project from someone
+  else or was changed by hand, and asks before acting on it. Any note that asks for more than a
+  change to the design, such as a command or a setting, waits for your yes too.
 - **Note check in AGENTS.md:** in agents that can't watch the viewer, the agent offers to add a short
   block to your project's `AGENTS.md` or `GEMINI.md` that has it read your viewer notes each turn.
 - **Fixes:** when an OpenSCAD download doesn't match the checksum the kit was tested with, the agent
   deletes it and installs nothing.
+- **Security:**
+  - The viewer page runs only the kit's own scripts and the two libraries from jsDelivr, and
+    connects only to jsDelivr and the 3D mouse driver.
+  - The print tools won't open a `.3mf` that would write files outside its folder or unzip to more
+    than 2 GB.
+  - Other users of the Mac can't open the kit's folder in `~/Library/Application Support/`.
+  - The agent installs Pillow, the library the kit makes pictures with, in a version the kit was
+    tested with (10 to 12). It tells you when yours is older than 10.
 
 ## 0.8.0 2026-12-12
 

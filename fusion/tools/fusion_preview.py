@@ -18,7 +18,7 @@ started, Fusion finishes it and the next preview waits for that.
 While it runs, OUTDIR/stage says where it is, for the panel: "queued <time>" once the request is in
 the runner's queue, "building <time>" once Fusion took it. The build's own log is OUTDIR/NAME.log.
 """
-import json, os, random, re, signal, sys, time
+import json, os, random, re, signal, stat, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fusion_outputs as fo
@@ -42,6 +42,19 @@ def read(f):
         return h.read()
 
 
+def project_text(f):
+    """A file of the project's, or '' when it's a link, a FIFO or another file that isn't plain. A
+    project from elsewhere can ship one: a link reaches outside the project, and reading a FIFO (a
+    file another program writes into as it's read) can wait forever. '' too when it can't be read:
+    a link refused here gives the person the same message as a file without the words looked for."""
+    try:
+        fd = os.open(f, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+        with open(fd, encoding='utf-8') as h:
+            return h.read() if stat.S_ISREG(os.fstat(fd).st_mode) else ''
+    except (OSError, ValueError):       # ValueError: not UTF-8
+        return ''
+
+
 def label(name):
     words = name.replace('_', ' ').strip()
     return words[:1].upper() + words[1:]
@@ -60,7 +73,7 @@ def params(target):
                 'error': 'no stl/params.json yet: run one normal round of %s (fusion_outputs.py run, '
                          'then collect), and the panel fills in' % name}
     try:
-        found = json.loads(read(f))['params']
+        found = json.loads(project_text(f))['params']
     except (OSError, ValueError, KeyError, TypeError):
         return {'params': [], 'short': 'Build it again in Fusion',
                 'error': 'stl/params.json is not readable; run a normal round of %s again' % name}
@@ -90,7 +103,7 @@ def entry_problem(target):
     if not os.path.isfile(mine):
         return ('Add the entry file', 'scripts/fusion/%s/ has no entry file %s.py: copy fusion/template/Entry.py there '
                 '(fusion_outputs.py new makes both)' % (name, name))
-    if MARK not in read(mine):
+    if MARK not in project_text(mine):
         return ('Update the entry file', 'scripts/fusion/%s/%s.py has no preview mode yet: bring it up to date from '
                 'fusion/template/Entry.py, then copy it to %s' % (name, name, os.path.dirname(theirs)))
     if not os.path.isfile(theirs):
@@ -100,7 +113,7 @@ def entry_problem(target):
         return ("Update Fusion's copy", "Fusion's copy of %s.py is older than the project's: copy scripts/fusion/%s/%s.py "
                 'to %s again' % (name, name, name, os.path.dirname(theirs)))
     code = [f for f in os.listdir(target) if f.endswith('.py') and f != name + '.py']
-    if not any(NOTE in read(os.path.join(target, f)) for f in code):
+    if not any(NOTE in project_text(os.path.join(target, f)) for f in code):
         return ('Add a preview mode', 'the build script never calls cad_apprentice.preview(): add the preview mode '
                 'as fusion/template/build.py has it')
     return None
@@ -234,7 +247,7 @@ def render(target, outdir, values):
         err = (str(r.get('error') or '').strip().splitlines() or ['the runner says ' + str(r.get('status'))])[-1]
         return {'ok': False, 'short': 'Script crashed in Fusion', 'error': 'the run failed in Fusion: ' + err}
     log = os.path.join(outdir, name + '.log')
-    lines = read(log).splitlines() if os.path.exists(log) else []
+    lines = project_text(log).splitlines() if os.path.exists(log) else []
     plain = [l.split(' ', 1)[1] if l[:2].isdigit() and ' ' in l else l for l in lines]
     if not any(l.strip() == 'DONE' for l in plain[-5:]):
         # The cause is the STOPPED line's own reason ("STOPPED: these values break the model: ..."),

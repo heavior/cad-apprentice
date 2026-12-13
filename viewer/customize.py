@@ -19,7 +19,8 @@ agent. The design is written only by Save, on the person's yes in its dialog (sa
 values they tick become the design file's defaults, and OpenSCAD's view.json keeps the values the saved
 parts were built with ("customize.built_with") until the agent's next round builds them again.
 """
-import hashlib, json, math, os, re, shutil, signal, subprocess, sys, threading, time
+import hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, threading, time
+import unicodedata
 from pathlib import Path
 
 import save_values
@@ -38,6 +39,28 @@ REBUILDERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_run.py',
 REBUILD_WAIT = 30 * 60   # seconds a Fusion rebuild retries while the agent's own run holds the design
 REBUILD_RETRY = 5        # seconds between those tries
 LOG_TAIL = 40            # lines of the build's log a failed rebuild note carries
+
+
+def data_folder(system=None, env=None):
+    """This computer's folder for the viewer's own files, outside the kit (an update replaces the
+    kit's folder): macOS ~/Library/Application Support, Linux $XDG_DATA_HOME or ~/.local/share,
+    Windows %LOCALAPPDATA%."""
+    system, env = system or platform.system(), os.environ if env is None else env
+    if system == 'Darwin':
+        base = Path.home() / 'Library' / 'Application Support'
+    elif system == 'Windows':
+        base = Path(env.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+    else:
+        base = Path(env.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
+    return base / 'cad-apprentice' / 'viewer'
+
+
+# Every note the viewer writes carries a mark made with a key only this computer's user has, so the
+# agent can tell the person's notes from ones that came with a project from someone else
+# (made_here). A tuple, so tests can point it elsewhere.
+KEY_FILE = (data_folder() / 'notes.key',)
+MARK = 'viewer_mark'
+PICTURE_MAX = 64 << 20   # bytes: a bigger picture or SVG beside a note means it wasn't made here
 BUSY_EVERY = 2           # seconds between looks at a round that holds the design
 MAX_TEXT = 1000          # characters in a text value with no max length of its own
 KEEP = 2                 # preview folders kept
@@ -63,10 +86,18 @@ class FileChanged(Exception):
         self.rows = rows
 
 
+def fusion_folder(d):
+    # True for a Fusion script folder (scripts/fusion/NAME) when neither it, scripts/fusion/ nor
+    # scripts/ is a link: one a project brings could aim the preview, and Save, at another of the
+    # person's designs.
+    return not any(p.is_symlink() for p in (d, d.parent, d.parent.parent)) and d.is_dir()
+
+
 def fusion_code(d):
     # The build code in a Fusion script folder: the .py beside the entry file (NAME.py) that has a
-    # preview mode, such as build.py or build_bridge.py. None when there is none.
-    if not d.is_dir():
+    # preview mode, such as build.py or build_bridge.py. None when there is none, or the folder is
+    # linked (fusion_folder).
+    if not fusion_folder(d):
         return None
     code = sorted(f for f in d.glob('*.py') if f.name != d.name + '.py' and f.is_file())
     return next((f for f in code if FUSION_MARK in read(f)), None)
@@ -107,7 +138,7 @@ def find(project, view=None):
                         'in scripts/fusion/%s/' % (name, name)}
             return {'kind': 'fusion', 'target': d, 'design': code.relative_to(project).as_posix(), 'code': code, 'built_with': None}
         return {'short': 'Fix view.json', 'why': 'view.json: "customize" needs "openscad" or "fusion"'}
-    scads = sorted(f for f in project.glob('*.scad') if f.is_file())
+    scads = sorted(f for f in project.glob('*.scad') if f.is_file() and not f.is_symlink())
     fusion = [(d, fusion_code(d)) for d in sorted(project.glob('scripts/fusion/*')) if SCRIPT.match(d.name)]
     fusion = [(d, f) for d, f in fusion if f is not None]
     if len(scads) + len(fusion) == 1:
@@ -118,7 +149,7 @@ def find(project, view=None):
     if not scads and not fusion:
         # A Fusion script with no preview mode yet: the agent adds one (fusion/template/build.py).
         bare = [d.name for d in sorted(project.glob('scripts/fusion/*'))
-                if SCRIPT.match(d.name) and d.is_dir() and any(f.name != d.name + '.py' for f in d.glob('*.py'))]
+                if SCRIPT.match(d.name) and fusion_folder(d) and any(f.name != d.name + '.py' for f in d.glob('*.py'))]
         if len(bare) == 1:
             return {'short': 'Add a preview mode', 'why': 'the Fusion script scripts/fusion/%s has no preview mode: add one as '
                     'fusion/template/build.py has it (cad_apprentice.preview(...)), then run a normal round' % bare[0]}
@@ -130,16 +161,18 @@ def find(project, view=None):
 
 
 def read(f):
+    # A link or a FIFO reads as nothing: a project from elsewhere could aim one at the person's files,
+    # or hold the viewer with one.
     try:
-        return f.read_text(encoding='utf-8')
-    except (OSError, UnicodeDecodeError):
+        return read_plain(f, errors='replace')
+    except OSError:
         return ''
 
 
 def inside(project, rel):
     try:
         f = (project / rel).resolve()
-    except (ValueError, OSError):
+    except (ValueError, OSError, RuntimeError):     # RuntimeError: a link loop, on Python 3.9
         return None
     return f if f.is_relative_to(project) else None
 
@@ -244,10 +277,51 @@ def show(x):
     return ('%d' % x) if float(x).is_integer() else ('%g' % x)
 
 
+NOTE_TEXT_MAX = 8 << 20   # bytes: a note's JSON, its picture left out (that is a file of its own)
+
+
+def read_plain(path, limit=NOTE_TEXT_MAX, errors='strict'):
+    """The text of path when it is a plain file of at most limit bytes, read without following a
+    link; OSError otherwise. A project from elsewhere can put a link, a FIFO or a device where a
+    note should be, and reading one of those could hang or read one of the person's own files."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+                 | getattr(os, 'O_BINARY', 0))
+    with os.fdopen(fd, 'rb') as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            raise OSError('%s is not a plain file, or is too big' % path)
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise OSError('%s is too big' % path)
+    return data.decode('utf-8', errors)
+
+
+def write_new(path, data):
+    """Writes data (text or bytes) to path, which must not be there yet. With O_EXCL the system
+    never follows a link at path, so a link a project brought into notes/ can't aim the write at
+    one of the person's files."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o666)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(data.encode('utf-8') if isinstance(data, str) else data)
+
+
+def write_part(path, data):
+    """write_new for a file written whole and then renamed: one left over, or brought by a project,
+    is removed first. Removing a link removes the link, not the file it points at."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    write_new(path, data)
+
+
 def make_notes(folder):
     """Makes notes/ when it isn't there. Made now, it was deleted while the viewer ran, and its list of
     read notes with it: start the list empty, so the next note counts as unread for whatever agent
     asks first. Everything that writes into notes/ makes it through here."""
+    if folder.is_symlink():     # a project from elsewhere could aim notes/ at one of the person's folders
+        raise OSError("%s is a link, so the viewer doesn't write notes there. Move it away and run this "
+                      "again" % folder)
     if folder.is_dir():
         return
     folder.mkdir(exist_ok=True)
@@ -260,15 +334,22 @@ def make_notes(folder):
 
 def claim(folder, base=None):
     """A free note name in folder, <date>_<time>[_n], held by a .claim file until done() lets it go:
-    two notes in the same second, from the page and from the Customizer, never share a name."""
+    two notes in the same second, from the page and from the Customizer, never share a name. Nor
+    does a note take a name notes/.had lists as handed out: a project can come with a .had that
+    lists names still to come, and the agent would never get those notes."""
     make_notes(folder)
     base = base or time.strftime('%Y-%m-%d_%H%M%S')
     name, n = base, 1
+    try:
+        had = set(read_plain(folder / '.had').split())
+    except (OSError, ValueError):       # none yet, or one hand_out will refuse
+        had = set()
     while True:
         try:
             with open(folder / (name + '.claim'), 'x'):
                 pass
-            if not any((folder / (name + ext)).exists() for ext in ('.json', '.png', '.svg')):
+            if (name + '.json' not in had
+                    and not any(os.path.lexists(folder / (name + ext)) for ext in ('.json', '.png', '.svg'))):
                 return name
             os.remove(folder / (name + '.claim'))
         except FileExistsError:
@@ -277,12 +358,130 @@ def claim(folder, base=None):
         name = '%s_%d' % (base, n)
 
 
+def private(folder):
+    """Takes a folder away from other users; the user's own rights stay. Skipped where that fails."""
+    try:
+        os.chmod(folder, os.stat(folder).st_mode & 0o700)
+    except OSError:
+        pass
+
+
+def note_key(make=False):
+    """The key that marks this computer's notes, as bytes; made on first use when make. None when
+    there's none and it can't be made (a read-only home, say): then no note counts as made here."""
+    f = KEY_FILE[0]
+    try:
+        return bytes.fromhex(f.read_text(encoding='ascii').strip()) or None
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return None
+    if not make:
+        return None
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        private(f.parent.parent)                  # the kit's data folder
+        private(f.parent)
+        # Written whole beside it, then linked in: a second process never reads half a key, and
+        # two that make one at once both end up with the winner's.
+        part = f.with_name('.%s.part-%d-%d' % (f.name, os.getpid(), threading.get_ident()))
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as h:
+            h.write(os.urandom(32).hex() + '\n')
+        try:
+            os.link(part, f)
+        except FileExistsError:
+            pass
+        except OSError:                           # no hard links on this disk
+            try:
+                os.rename(part, f) if not f.exists() else None
+            except OSError:
+                pass
+        finally:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+        return bytes.fromhex(f.read_text(encoding='ascii').strip()) or None
+    except (OSError, ValueError):
+        return None
+
+
+def signed_text(folder, name, note):
+    """What a note's mark is made from: the notes folder, the note's name, the note without its mark
+    and the hashes of its picture and SVG. None when it can't be: a picture that isn't the note's
+    own plain file beside it, or a note JSON can't write as it reads."""
+    files = {}
+    for key, ext in (('picture', '.png'), ('marks_svg', '.svg')):
+        if key not in note:
+            continue
+        if note[key] != name + ext:
+            return None
+        p = folder / (name + ext)
+        try:
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > PICTURE_MAX:
+                return None
+            files[key] = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            return None
+    try:
+        body = json.loads(json.dumps({k: v for k, v in note.items() if k != MARK}))
+        return json.dumps({'folder': folder_id(folder), 'name': name, 'note': body, 'files': files},
+                          sort_keys=True)
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+def folder_id(folder):
+    """The notes folder as the mark names it. On macOS and Windows a folder answers to its name in
+    any case and in either Unicode spelling, so the person's own notes stay theirs however the
+    project's path was typed."""
+    s = str(Path(folder).resolve())
+    return unicodedata.normalize('NFC', s).casefold() if sys.platform in ('darwin', 'win32') else s
+
+
+def mark(key, text):
+    return hmac.new(key, text.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def made_here(path):
+    """True when the note at path was written by a viewer on this computer, for this user and this
+    project folder, and nothing in it or its picture changed since."""
+    try:
+        raw = read_plain(path)
+        note = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return False
+    if not isinstance(note, dict) or not isinstance(note.get(MARK), str):
+        return False
+    # The file must be exactly what finish_note wrote. JSON readers differ on odd files (a key
+    # twice: Python keeps the last, a person reading it sees both), so the mark covers the text.
+    if raw != note_text(note):
+        return False
+    key = note_key()
+    text = key and signed_text(Path(path).parent, Path(path).stem, note)
+    # As bytes: compare_digest raises on a str with other than ASCII in it, and a note can hold any.
+    return bool(text) and hmac.compare_digest(note[MARK].encode('utf-8', 'replace'), mark(key, text).encode())
+
+
+def note_text(note):
+    """A note's file as the viewer writes it."""
+    return json.dumps(note, indent=1, ensure_ascii=False) + '\n'
+
+
 def finish_note(folder, name, note):
     """Writes the note's JSON last, under another name and then renamed, so whoever sees it
-    (--next-note) sees it whole; then lets the name's claim go. Returns the JSON's path."""
+    (--next-note) sees it whole; then lets the name's claim go. Marks it as made here (made_here).
+    Returns the JSON's path."""
     part = folder / (name + '.json.part')
+    note = {k: v for k, v in note.items() if k != MARK}     # one the page sent isn't the viewer's
+    key = note_key(make=True)
+    text = key and signed_text(folder, name, note)
+    if text:
+        note[MARK] = mark(key, text)
     try:
-        part.write_text(json.dumps(note, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        write_part(part, note_text(note))
         os.replace(part, folder / (name + '.json'))
     finally:
         try:
@@ -311,6 +510,8 @@ def fusion_running():
 
 
 def alive(pid):
+    if not 0 < pid < 2 ** 31:      # 0 and -1 name process groups; a huge one overflows os.kill
+        return False
     if os.name == 'nt':            # os.kill(pid, 0) would end the process there
         import ctypes
         k = ctypes.windll.kernel32
@@ -642,6 +843,8 @@ class Customizer:
                 skipped = save_values.write(d['kind'], f, values, {k: v for k, v in expect.items() if k in values})
             except save_values.Changed:
                 changed = True
+            except OSError as e:
+                raise BadValues("can't write %s: %s" % (d['design'], e.strerror or e))
             else:
                 changed = False
                 written = {k: v for k, v in values.items() if k not in skipped}
@@ -678,8 +881,8 @@ class Customizer:
         # round): a saved name keeps the value the parts on screen were built with, until the next round.
         f = self.project / 'view.json'
         try:
-            view = json.loads(f.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+            view = json.loads(read_plain(f))
+        except (OSError, ValueError, RecursionError):    # RecursionError: nested too deep to read
             return
         if not isinstance(view, dict):
             return
@@ -813,7 +1016,7 @@ class Customizer:
         text = p.stdout.decode('utf-8', 'replace')
         if log is not None:
             try:
-                text = log.read_text(encoding='utf-8', errors='replace') + '\n' + text
+                text = read_plain(log, errors='replace') + '\n' + text
             except OSError:
                 pass
         lines = [l.rstrip() for l in text.splitlines() if l.strip()]
@@ -993,7 +1196,14 @@ class Customizer:
                     self.started = self.started or time.time()
                     self.seq += 1
                 self.cv.wait(BUSY_EVERY)
-        out = self.folder()
+        try:
+            out = self.folder()
+        except OSError as e:
+            with self.cv:
+                self.last = {'ok': False, 'short': 'Preview failed', 'error': str(e)}
+                self.state, self.started, self.handled = 'idle', None, n
+                self.seq += 1
+            return
         cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
                '--values', json.dumps(values)]
         with self.cv:
@@ -1158,7 +1368,7 @@ class Customizer:
         if d['kind'] == 'openscad':
             f = d['target'].parent / 'out' / 'running'
             try:
-                pid = int(f.read_text().split()[0])
+                pid = int(read_plain(f, 100).split()[0])   # a project could ship a FIFO there
             except (OSError, ValueError, IndexError):
                 return ''
             return WAIT_AGENT if alive(pid) else ''
@@ -1247,21 +1457,37 @@ class Customizer:
 
     # ---- preview folders
 
-    def first_folder(self):
+    def preview_top(self):
+        """out/preview, or OSError when out/ or out/preview is a link. A project from elsewhere
+        could aim one at another folder, where the old previews would then be deleted."""
         top = self.project / 'out' / 'preview'
+        for f in (top.parent, top):
+            if f.is_symlink():
+                raise OSError("%s is a link, so the Customizer doesn't put previews there. Delete the "
+                              "link and try again" % f)
+        return top
+
+    def first_folder(self):
+        try:
+            top = self.preview_top()
+        except OSError:
+            return 0
         ns = [int(p.name) for p in top.glob('*') if p.name.isdigit()] if top.is_dir() else []
         return max(ns, default=0)
 
     def folder(self):
         self.n += 1
-        f = self.project / 'out' / 'preview' / str(self.n)
+        f = self.preview_top() / str(self.n)
         shutil.rmtree(f, ignore_errors=True)
         f.mkdir(parents=True)
         return f
 
     def old_folders(self, keep):
         """The preview folders past the newest KEEP (`keep` among them), to delete."""
-        top = self.project / 'out' / 'preview'
+        try:
+            top = self.preview_top()
+        except OSError:
+            return []
         old = sorted((p for p in top.glob('*') if p.name.isdigit() and p != keep), key=lambda p: int(p.name))
         return old[:max(0, len(old) - (KEEP - 1))]
 

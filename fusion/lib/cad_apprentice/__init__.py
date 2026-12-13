@@ -2818,7 +2818,7 @@ class Builder:
         bodies = [x for c in self.des.allComponents for x in c.bRepBodies]
         return (round(sum(x.volume for x in bodies) * 1000, 1), len(bodies), sum(x.faces.count for x in bodies))
 
-    # The parameter test (README § Fully parametric, tested design, rule TEST-4). Each trial sets
+    # The parameter test (README § Testing your design, rule TEST-4). Each trial sets
     # parameters and lets Fusion recompute. A new error or warning, a sketch that is no longer fully
     # constrained, a value Fusion refuses, or a problem from more(des) fails the trial. Then the old
     # values go back, and the design must come back the same: no new error, and size(des) as before.

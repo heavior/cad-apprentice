@@ -5,7 +5,7 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import json, os, subprocess, sys, unittest
 
-from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, TOOLS
+from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS
 import scad, scad_parts, scad_bundle, scad_trials, project_doc, mesh, stl_check
 
 TOP = '''/* [Size] */
@@ -18,6 +18,7 @@ def by(done, part, color):
     return next(t for t in done if t['part'] == part and t['color'] == color)
 
 
+@needs_pillow
 class Pictures(Folder):
     @needs_openscad
     def test_long_model_fills_the_end_view(self):
@@ -207,6 +208,7 @@ class Bundle(Folder):
 
 @needs_bosl2
 class Round(Folder):
+    @needs_pillow
     def test_round_on_the_template(self):
         p = self.template()
         r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],

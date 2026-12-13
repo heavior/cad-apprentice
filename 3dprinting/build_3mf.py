@@ -28,7 +28,7 @@ Usage:
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
-import argparse, os, re, struct, sys, tempfile, time, uuid, zipfile
+import argparse, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
 
 # Rows of a 3MF matrix (a point times it) that turn the named face down onto the plate.
@@ -41,6 +41,9 @@ DOWN = {
     '+z': [1, 0, 0, 0, -1, 0, 0, 0, -1],
 }
 GAP = 1.2  # Bambu Studio lays plates out one bed plus a fifth apart.
+# The most a .3mf may unzip to, in bytes. A big Bambu Studio project is a few hundred MB; a small
+# zip made to unpack into gigabytes is refused before it fills the memory.
+UNZIPPED_MAX = 2 << 30
 # A name in an XML attribute: & < > and " written as entities, and read back.
 QUOTE = {'"': '&quot;'}
 
@@ -53,6 +56,25 @@ def xml_text(value):
     return unescape(value, {'&quot;': '"', '&apos;': "'"})
 
 
+def zip_entries(z, path):
+    """The entries of the open .3mf Z, checked before any is read: a name must stay inside the folder
+    it would unpack into (no "..", ".", empty part, leading /, colon or backslash), and all of them together must unzip to
+    at most UNZIPPED_MAX. A .3mf from the web can be made to break either."""
+    infos = z.infolist()
+    for i in infos:
+        parts = i.filename.replace('\\', '/').split('/')
+        inner = parts[:-1] if i.filename.endswith(('/', '\\')) else parts
+        if (i.filename.startswith('/') or '..' in parts or ':' in i.filename   # a drive, or a Windows stream
+                or '\\' in i.filename                                         # a folder, on Windows
+                or not inner or '' in inner or '.' in inner):
+            sys.exit('%s holds a file named %r, which points outside the project. Not opened: '
+                     'this .3mf was not made by a slicer' % (path, i.filename))
+    if sum(i.file_size for i in infos) > UNZIPPED_MAX:
+        sys.exit('%s unzips to %.1f GB, more than the %d GB a .3mf may hold. Not opened'
+                 % (path, sum(i.file_size for i in infos) / 1e9, UNZIPPED_MAX >> 30))
+    return infos
+
+
 def bed_outline(settings):
     return [tuple(map(float, p.split('x'))) for p in re.search(r'"printable_area":\s*\[([^\]]*)\]', settings).group(1).replace('"', '').split(',')]
 
@@ -62,21 +84,40 @@ def bed_size(settings):
     return max(xs), max(ys)
 
 
+def plain_file(path, inside=False):
+    """Stops the run when PATH isn't a plain file: a FIFO would hold the tool until something writes
+    to it. A file INSIDE a project folder from elsewhere mustn't be a link either: one aimed at
+    another file would copy that file into the project this writes."""
+    try:
+        m = (os.lstat if inside else os.stat)(path).st_mode
+    except OSError as e:
+        sys.exit('%s: %s. Not opened' % (path, e.strerror or e))
+    if not stat.S_ISREG(m):
+        sys.exit("%s is a link, a FIFO or another file that isn't plain, so this doesn't use it. Not opened" % path)
+
+
 def read_settings(ref):
     """The global settings of a Bambu Studio project, checked before anything runs."""
     try:
         if os.path.isdir(ref):
             path = os.path.join(ref, 'Metadata', 'project_settings.config')
-            if not os.path.isfile(path):
+            if not os.path.lexists(path):
                 raise KeyError(path)
-            settings = open(path, 'rb').read().decode()
+            plain_file(path, inside=True)
+            with open(path, 'rb') as f:
+                settings = f.read().decode()
         else:
+            plain_file(ref)
             with zipfile.ZipFile(ref) as z:
+                zip_entries(z, ref)
                 settings = z.read('Metadata/project_settings.config').decode()
     except OSError as e:
         sys.exit('--settings-from %s: %s' % (ref, e.strerror or e))
     except zipfile.BadZipFile:
         sys.exit('--settings-from %s is not a .3mf (it is not a zip file)' % ref)
+    except UnicodeDecodeError:
+        sys.exit('--settings-from %s: its project_settings.config is not UTF-8 text, so it is not one '
+                 'Bambu Studio wrote' % ref)
     except KeyError:
         sys.exit('--settings-from %s has no Metadata/project_settings.config, so it is not a Bambu Studio '
                  'project and has no settings to copy' % ref)

@@ -55,6 +55,15 @@ def kit_file():
     return home() / 'Library' / 'Application Support' / 'cad-apprentice' / 'kit.txt'
 
 
+def private(folder):
+    """Takes the kit's data folder away from other users; the user's own rights stay as they are.
+    Skipped where that fails (and Windows ignores it: the folder is in the user's own profile there)."""
+    try:
+        os.chmod(folder, os.stat(folder).st_mode & 0o700)
+    except OSError:
+        pass
+
+
 def preferences_file():
     # The picks the kit's tools save (tools/preferences.py): the program and the slicer.
     return kit_file().with_name('preferences.json')
@@ -174,6 +183,7 @@ def read_kit_file():
 
 
 def write_kit_file(kit):
+    private(kit_file().parent)  # also for a kit.txt kept as it is, from before 1.0.0
     old = read_kit_file()
     if old and same(old, kit):
         print('kit.txt: %s' % old)
@@ -186,6 +196,7 @@ def write_kit_file(kit):
         return
     f = kit_file()
     f.parent.mkdir(parents=True, exist_ok=True)
+    private(f.parent)
     tmp = f.with_name('kit.txt.tmp')
     tmp.write_text(str(kit) + '\n')
     os.replace(tmp, f)

@@ -29,7 +29,7 @@ import json, re, sys
 
 from build_3mf import approved, xml_attr, xml_text
 from make_template import swap_filament
-from update_3mf import IDENTITY, apply, attrs, box, counts, local, mesh_verts, read_3mf, refuse_if_slicer_open, save_3mf
+from update_3mf import IDENTITY, apply, attrs, bambu_only, box, counts, local, mesh_verts, read_3mf, refuse_if_slicer_open, save_3mf
 
 import xml.etree.ElementTree as ET
 
@@ -234,17 +234,20 @@ def main():
     args = parse(sys.argv[1:])
     path = args['path']
     if not (args['filaments'] or args['ranges'] or args['clear']):
-        show(read_3mf(path)[1])
+        files = read_3mf(path)[1]
+        with bambu_only(path):
+            show(files)
         return
     approved(args['ok'])
     refuse_if_slicer_open(path)
     order, files = read_3mf(path)
     orig = dict(files)
-    want = change(files, args)
-    if files == orig:
-        print('nothing changed, %s is left as is' % path)
-        return
-    problems = check(files, orig, want)
+    with bambu_only(path):
+        want = change(files, args)
+        if files == orig:
+            print('nothing changed, %s is left as is' % path)
+            return
+        problems = check(files, orig, want)
     if problems:
         sys.exit('not saved, %s is left as is: the project does not read back right:\n  %s' % (path, '\n  '.join(problems)))
     # A new ranges file goes in after the model settings, where Bambu Studio puts it.

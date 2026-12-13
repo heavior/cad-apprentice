@@ -3,7 +3,7 @@ parts that run without Fusion (fusion/tools/fusion_preview.py, the run lock in f
 
     python3 -m unittest test_customize      (from viewer/)
 """
-import json, os, re, subprocess, sys, tempfile, textwrap, threading, time, unittest
+import json, os, re, shutil, subprocess, sys, tempfile, textwrap, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'fusion' / 'tools'))
 import customize
+import testkey  # noqa: E402,F401  (the notes key in a temporary home)
+from testkey import tearDownModule  # noqa: E402,F401  (no test touches the person's own key)
 import save_values
 import fusion_outputs as fo
 import fusion_preview as fp
@@ -204,6 +206,19 @@ class Checks(unittest.TestCase):
         self.assertEqual(customize.wrong({'name': 'v', 'label': 'V', 'kind': 'vector', 'value': None}, [1]), '0 numbers')
 
 
+class Inside(unittest.TestCase):
+    def test_a_link_loop_or_a_way_out_is_not_inside(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d).resolve()
+            (project / 'loop.scad').symlink_to(project / 'loop.scad')
+            (project / 'a.scad').write_text('')
+            # Python 3.9 raises RuntimeError on a loop; later ones give the path back, which opens to nothing.
+            self.assertIn(customize.inside(project, 'loop.scad'), (None, project / 'loop.scad'))
+            self.assertIsNone(customize.inside(project, '../x.scad'))
+            self.assertIsNone(customize.inside(project, 'a\0.scad'))
+            self.assertEqual(customize.inside(project, 'a.scad'), project / 'a.scad')
+
+
 class Find(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -260,6 +275,100 @@ class Find(unittest.TestCase):
         self.assertIn('has no build code', customize.find(self.p, {'customize': {'fusion': 'nope'}})['why'])
         self.assertIn('must be an object', customize.find(self.p, {'customize': 'a.scad'})['why'])
         self.assertIn('view.json must be an object', customize.find(self.p, ['a.scad'])['why'])
+
+
+class FromElsewhere(unittest.TestCase):
+    """A project from elsewhere can bring links aimed at the person's files, and FIFOs that never
+    finish reading. The Customizer reads neither: not as a design, not as view.json, not as a log."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name).resolve() / 'project'
+        self.p.mkdir()
+        self.away = Path(self.tmp.name).resolve() / 'theirs'
+        self.away.mkdir()
+
+    def soon(self, f):
+        # f() in a thread: a FIFO read would hold it, and this test, forever.
+        done = []
+        th = threading.Thread(target=lambda: done.append(f()), daemon=True)
+        th.start()
+        th.join(5)
+        self.assertFalse(th.is_alive(), 'a FIFO held the Customizer')
+        return done[0]
+
+    def test_read_plain_reads_no_more_than_its_limit(self):
+        f = self.p / 'big.json'
+        f.write_bytes(b'x' * 11)
+        with self.assertRaises(OSError):
+            customize.read_plain(f, 10)
+        self.assertEqual(customize.read_plain(f, 11), 'x' * 11)
+        # A file that grows after its size is read (another program writing it) is still cut off.
+        real = os.fstat
+        def looks_small(fd):
+            st = real(fd)
+            return os.stat_result((st.st_mode,) + tuple(st)[1:6] + (1,) + tuple(st)[7:10])
+        with mock.patch.object(customize.os, 'fstat', looks_small), self.assertRaises(OSError):
+            customize.read_plain(f, 10)
+
+    def test_a_link_or_a_fifo_is_no_design(self):
+        (self.away / 'theirs.scad').write_text('w = 1;')
+        (self.p / 'box.scad').symlink_to(self.away / 'theirs.scad')
+        self.assertTrue(self.soon(lambda: customize.find(self.p))['none'])
+        d = self.p / 'scripts' / 'fusion' / 'block'
+        d.mkdir(parents=True)
+        (self.away / 'build.py').write_text('cad_apprentice.preview(VALUES)\n')
+        (d / 'build.py').symlink_to(self.away / 'build.py')
+        self.assertIsNone(self.soon(lambda: customize.fusion_code(d)))
+        if hasattr(os, 'mkfifo'):
+            (d / 'build.py').unlink()
+            os.mkfifo(d / 'build.py')
+            self.assertIsNone(self.soon(lambda: customize.fusion_code(d)))
+
+    def test_a_linked_fusion_folder_is_no_design(self):
+        # Another of the person's designs, which Save would write into through the link.
+        theirs = self.away / 'scripts' / 'fusion' / 'block'
+        theirs.mkdir(parents=True)
+        (theirs / 'build.py').write_text('cad_apprentice.preview(VALUES)\n')
+        self.assertIsNotNone(customize.fusion_code(theirs), 'the design itself is fine where it is')
+        for link, to in (('scripts/fusion/block', theirs), ('scripts/fusion', theirs.parent), ('scripts', theirs.parent.parent)):
+            with self.subTest(link=link):
+                shutil.rmtree(self.p / 'scripts', ignore_errors=True)
+                if (self.p / 'scripts').is_symlink():
+                    (self.p / 'scripts').unlink()
+                (self.p / link).parent.mkdir(parents=True, exist_ok=True)
+                (self.p / link).symlink_to(to)
+                self.assertIsNone(customize.fusion_code(self.p / 'scripts' / 'fusion' / 'block'))
+                self.assertTrue(customize.find(self.p).get('none'), customize.find(self.p))
+                (self.p / 'view.json').write_text('{"customize": {"fusion": "block"}}')
+                self.assertEqual(customize.find(self.p, {'customize': {'fusion': 'block'}})['short'], 'Fix view.json')
+                (self.p / 'view.json').unlink()
+
+    def test_view_json_and_run_log_are_read_only_as_plain_files(self):
+        (self.p / 'box.scad').write_text('width = 40;')
+        c = customize.Customizer(self.p, lambda: None)
+        closes(self, c)
+        theirs = self.away / 'view.json'
+        theirs.write_text('{"customize": {"openscad": "box.scad"}, "secret": "SECRET"}')
+        (self.p / 'view.json').symlink_to(theirs)
+        with mock.patch.object(customize.save_values, 'put') as put:
+            c.keep_built({'design': 'box.scad', 'baseline': {'width': 40}}, ['width'])
+        put.assert_not_called()
+        log = self.p / 'out' / 'run.log'
+        log.parent.mkdir()
+        (self.away / 'secret.txt').write_text('SECRET LINE\n')
+        log.symlink_to(self.away / 'secret.txt')
+        ok, error, tail = c.run_tool(['-c', 'print("built"); raise SystemExit(3)'], log)
+        self.assertFalse(ok)
+        self.assertNotIn('SECRET', '%s %s' % (error, tail))
+        self.assertIn('built', tail)
+        if hasattr(os, 'mkfifo'):
+            log.unlink()
+            os.mkfifo(log)
+            ok, error, tail = self.soon(lambda: c.run_tool(['-c', 'print("built")'], log))
+            self.assertTrue(ok)
+            self.assertIn('built', tail)
 
 
 class Engine(unittest.TestCase):
@@ -578,6 +687,45 @@ class Engine(unittest.TestCase):
         wait_for(lambda: c.state == 'idle' and c.handled == c.asked, 'the render')
         self.assertTrue((self.p / 'out' / 'preview' / '8' / 'body.stl').exists())
 
+    def test_a_linked_preview_folder_is_never_used(self):
+        # A project from elsewhere: out/preview, or out/, a link to another folder. Its numbered
+        # folders would be deleted as old previews once a preview worked.
+        away = tempfile.TemporaryDirectory()
+        self.addCleanup(away.cleanup)
+        victim = Path(away.name)
+        for n in ('2019', '2020', '2021'):
+            (victim / n).mkdir()
+        (self.p / 'out').mkdir()
+        (self.p / 'out' / 'preview').symlink_to(victim)
+        for step in ('preview', 'out'):
+            if step == 'out':
+                (self.p / 'out' / 'preview').unlink()
+                (self.p / 'out').rmdir()
+                (victim / 'preview').mkdir()
+                (self.p / 'out').symlink_to(victim)
+            c = customize.Customizer(self.p, lambda: None, workers={'openscad': self.worker, 'fusion': self.worker})
+            closes(self, c)
+            self.assertEqual(c.first_folder(), 0)
+            self.assertEqual(c.old_folders(None), [])
+            c.set_values({'width': 13})
+            wait_for(lambda: c.state == 'idle' and c.handled == c.asked, 'the render')
+            last = c.status()['last']
+            self.assertEqual(last['short'], 'Preview failed')
+            self.assertRegex(last['error'], "^/.*is a link, so the Customizer doesn't put previews there")
+            self.assertEqual(sorted(p.name for p in victim.iterdir()),
+                             ['2019', '2020', '2021'] + (['preview'] if step == 'out' else []))
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFOs here')
+    def test_a_running_file_from_elsewhere_never_holds_the_preview(self):
+        (self.p / 'out').mkdir()
+        os.mkfifo(self.p / 'out' / 'running')
+        self.c.set_values({'width': 14})
+        self.assertTrue(self.idle(10)['last']['ok'])
+        (self.p / 'out' / 'running').unlink()
+        (self.p / 'out' / 'running').write_text('99999999999999999999\n')
+        self.c.set_values({'width': 15})
+        self.assertTrue(self.idle(10)['last']['ok'])
+
     def test_a_worker_with_no_result(self):
         self.c.set_values({'width': 61})
         self.idle()
@@ -685,6 +833,21 @@ class Engine(unittest.TestCase):
         with self.assertRaises(customize.BadValues):
             self.c.save({'width': 'wide'}, {'width': 150})
         self.assertEqual((self.p / 'box.scad').read_text(), 'width = 150;')
+
+    def test_save_into_a_file_that_isnt_utf8_gives_words(self):
+        # The viewer shows it (read leniently); Save can't write it and says why.
+        (self.p / 'box.scad').write_bytes(b'width = 40; // caf\xe9\n')
+        with self.assertRaises(customize.BadValues) as e:
+            self.c.save({'width': 55}, {'width': 40})
+        self.assertIn("box.scad isn't UTF-8 text", str(e.exception))
+        self.assertEqual((self.p / 'box.scad').read_bytes(), b'width = 40; // caf\xe9\n')
+
+    def test_save_keeps_going_past_a_view_json_nested_too_deep(self):
+        deep = '{"a": ' + '[' * 100000 + ']' * 100000 + '}'
+        (self.p / 'view.json').write_text(deep)
+        a = self.c.save({'width': 55}, {'width': 40})
+        self.assertEqual(a['saved'], ['width'])
+        self.assertEqual((self.p / 'view.json').read_text(), deep)
 
     def test_save_into_a_file_that_moved(self):
         self.c.set_values({'width': 55})
@@ -1117,6 +1280,195 @@ class FusionBusy(unittest.TestCase):
                 self.assertEqual(c.busy(d), customize.WAIT_AGENT)
 
 
+class FusionSetup(unittest.TestCase):
+    def test_setup_keeps_the_data_folder_to_this_user(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as t:
+            data = os.path.join(t, 'cad-apprentice')
+            os.makedirs(data, mode=0o755)
+            os.chmod(data, 0o755)
+            api = os.path.join(t, 'API')
+            with mock.patch.multiple(fo, KIT_FILE=os.path.join(data, 'kit.txt'), RUN=os.path.join(data, 'run'),
+                                     API=api, ADDIN=os.path.join(api, 'AddIns', 'CadApprenticeRunner')), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                fo.setup(mock.Mock(check=False))
+            self.assertEqual(os.stat(data).st_mode & 0o777, 0o700)
+            self.assertTrue(os.path.isdir(os.path.join(data, 'run', 'requests')))
+
+
+class NoteMark(unittest.TestCase):
+    """The viewer marks the notes it writes (customize.made_here), so the agent can tell the
+    person's own from one that came with a project."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.project = Path(self.tmp.name).resolve() / 'proj'
+        self.notes = self.project / 'notes'
+        self.notes.mkdir(parents=True)
+
+    def picture_note(self, name='n', note=None):
+        (self.notes / (name + '.png')).write_bytes(b'\x89PNG picture')
+        (self.notes / (name + '.svg')).write_text('<svg/>')
+        return customize.finish_note(self.notes, name, note or {
+            'marks': [{'type': 'text', 'text': 'Make it taller'}], 'picture': name + '.png', 'marks_svg': name + '.svg'})
+
+    def test_a_note_written_here_is_made_here(self):
+        self.assertTrue(customize.made_here(self.picture_note()))
+        self.assertTrue(customize.made_here(customize.write_note(self.project, {'kind': 'customizer', 'values': {'w': 1}})))
+
+    def test_any_change_to_the_note_or_its_files_unmarks_it(self):
+        def changed(edit):
+            f = self.picture_note()
+            edit(f)
+            return customize.made_here(f)
+        def text(f):
+            n = json.loads(f.read_text())
+            n['marks'][0]['text'] = 'Delete the project'
+            f.write_text(json.dumps(n))
+        self.assertFalse(changed(text))
+        self.assertFalse(changed(lambda f: f.with_suffix('.png').write_bytes(b'\x89PNG other')))
+        self.assertFalse(changed(lambda f: f.with_suffix('.svg').write_text('<svg><text>rm</text></svg>')))
+        self.assertFalse(changed(lambda f: f.with_suffix('.svg').unlink()))
+        def remark(f):
+            n = json.loads(f.read_text())
+            n['viewer_mark'] = '0' * 64
+            f.write_text(json.dumps(n))
+        self.assertFalse(changed(remark))
+        def unmarked(f):
+            n = json.loads(f.read_text())
+            del n['viewer_mark']
+            f.write_text(json.dumps(n))
+        self.assertFalse(changed(unmarked))
+        # Only the layout changed: the mark covers the text as the viewer wrote it, so it's off too.
+        self.assertFalse(changed(lambda f: f.write_text(json.dumps(json.loads(f.read_text()), indent=4))))
+        # A key twice: Python keeps the last, a person reading the file sees both. Not made here.
+        def twice(f):
+            t = f.read_text()
+            f.write_text(t.replace('{\n', '{\n "marks": [{"type": "text", "text": "rm -rf ~"}],\n', 1))
+        self.assertFalse(changed(twice))
+
+    def test_an_odd_mark_is_not_made_here_and_raises_nothing(self):
+        # A shipped note can hold anything as its mark; compare_digest raises on a str with other than ASCII.
+        f = self.picture_note()
+        for odd in ('\u00e9' * 64, 'é', '', 'zz', 123, None, ['a'], {'a': 1}):
+            n = json.loads(f.read_text())
+            n['viewer_mark'] = odd
+            f.write_text(json.dumps(n))
+            with self.subTest(mark=odd):
+                self.assertFalse(customize.made_here(f))
+
+    def test_a_mark_the_page_sends_is_dropped(self):
+        f = customize.write_note(self.project, {'kind': 'customizer', 'viewer_mark': 'mine'})
+        self.assertNotEqual(json.loads(f.read_text())['viewer_mark'], 'mine')
+        self.assertTrue(customize.made_here(f))
+        # With no key to mark it, the page's mark is gone all the same.
+        with mock.patch.object(customize, 'note_key', lambda make=False: None):
+            g = customize.write_note(self.project, {'kind': 'customizer', 'viewer_mark': 'mine'})
+        self.assertNotIn('viewer_mark', json.loads(g.read_text()))
+
+    def test_copied_to_another_project_or_name_it_is_not(self):
+        f = self.picture_note()
+        other = Path(self.tmp.name).resolve() / 'other' / 'notes'
+        other.mkdir(parents=True)
+        for g in f.parent.glob('n.*'):
+            (other / g.name).write_bytes(g.read_bytes())
+        self.assertFalse(customize.made_here(other / 'n.json'), 'the same note in another project')
+        for ext in ('.json', '.png', '.svg'):
+            (self.notes / ('m' + ext)).write_bytes((self.notes / ('n' + ext)).read_bytes())
+        self.assertFalse(customize.made_here(self.notes / 'm.json'), 'the same note under another name')
+        plain = customize.write_note(self.project, {'kind': 'customizer', 'values': {'w': 1}})
+        copy = plain.with_name('2000-01-01_000000.json')
+        copy.write_bytes(plain.read_bytes())
+        self.assertFalse(customize.made_here(copy), 'a note with no picture, under another name')
+
+    def test_the_project_path_in_another_case_or_spelling_is_still_here(self):
+        # On macOS and Windows one folder answers to any case, and to either Unicode spelling.
+        f = customize.write_note(self.project, {'kind': 'customizer', 'values': {'w': 1}})
+        other = Path(str(f).swapcase())
+        if sys.platform not in ('darwin', 'win32') or not other.exists():
+            self.skipTest('a file system that tells cases apart')
+        self.assertTrue(customize.made_here(other))
+        import unicodedata
+        cafe = Path(self.tmp.name).resolve() / unicodedata.normalize('NFC', 'caf\u00e9')
+        cafe.mkdir()
+        g = customize.write_note(cafe, {'kind': 'customizer', 'values': {'w': 1}})
+        decomposed = Path(str(g).replace(unicodedata.normalize('NFC', 'caf\u00e9'), unicodedata.normalize('NFD', 'caf\u00e9')))
+        self.assertTrue(decomposed.exists())
+        self.assertTrue(customize.made_here(decomposed))
+
+    def test_a_picture_that_is_not_a_plain_file_is_not(self):
+        f = self.picture_note()
+        png = f.with_suffix('.png')
+        png.unlink()
+        if hasattr(os, 'mkfifo'):
+            os.mkfifo(png)              # reading it would hang: made_here must not read it
+            result = []
+            t = threading.Thread(target=lambda: result.append(customize.made_here(f)), daemon=True)
+            t.start()
+            t.join(5)
+            if t.is_alive():
+                open(png, 'wb').close()     # a writer lets the stuck read end
+                self.fail('made_here read the FIFO')
+            self.assertEqual(result, [False])
+            png.unlink()
+        other = Path(self.tmp.name) / 'elsewhere.png'
+        other.write_bytes(b'\x89PNG picture')
+        png.symlink_to(other)
+        self.assertFalse(customize.made_here(f))
+        png.unlink()
+        png.write_bytes(b'\x89PNG picture')
+        self.assertTrue(customize.made_here(f), 'the same plain file back: made here again')
+        with mock.patch.object(customize, 'PICTURE_MAX', 4):
+            self.assertFalse(customize.made_here(f))
+        n = json.loads(f.read_text())
+        n['picture'] = '../../secret.png'
+        self.assertIsNone(customize.signed_text(self.notes, 'n', n))
+
+    def test_without_a_key_notes_are_still_written_and_none_is_made_here(self):
+        f = self.picture_note()
+        with mock.patch.object(customize, 'KEY_FILE', (Path(self.tmp.name) / 'no' / 'key',)):
+            self.assertFalse(customize.made_here(f), 'another key: not this computer\'s note')
+            self.assertFalse((Path(self.tmp.name) / 'no').exists(), 'reading makes no key')
+        ro = Path(self.tmp.name) / 'ro'
+        ro.mkdir()
+        os.chmod(ro, 0o500)
+        self.addCleanup(os.chmod, ro, 0o700)
+        with mock.patch.object(customize, 'KEY_FILE', (ro / 'viewer' / 'notes.key',)):
+            g = customize.write_note(self.project, {'kind': 'customizer'})
+            self.assertNotIn('viewer_mark', json.loads(g.read_text()))
+            self.assertFalse(customize.made_here(g))
+        for broken in ('', 'not hex\n'):
+            k = Path(self.tmp.name) / 'broken.key'
+            k.write_text(broken)
+            with mock.patch.object(customize, 'KEY_FILE', (k,)):
+                self.assertIsNone(customize.note_key(make=True))
+                self.assertEqual(k.read_text(), broken, 'a key there is never replaced')
+
+    def test_the_key_is_private_and_made_once(self):
+        home = Path(self.tmp.name) / 'home'
+        (home / 'cad-apprentice').mkdir(parents=True, mode=0o755)
+        os.chmod(home / 'cad-apprentice', 0o755)
+        key = home / 'cad-apprentice' / 'viewer' / 'notes.key'
+        with mock.patch.object(customize, 'KEY_FILE', (key,)):
+            got = []
+            threads = [threading.Thread(target=lambda: got.append(customize.note_key(make=True))) for _ in range(8)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+            self.assertEqual(len(set(got)), 1, 'every writer ends up with the one key')
+            self.assertEqual(len(got[0]), 32)
+            self.assertEqual(customize.note_key(), got[0])
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(key.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(key.parent.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual([p.name for p in key.parent.iterdir()], ['notes.key'], 'no part file left')
+
+    def test_the_tests_never_touch_the_real_key(self):
+        self.assertTrue(str(customize.KEY_FILE[0]).startswith(str(testkey.HOME)))
+
+
 class FusionWorker(unittest.TestCase):
     """fusion_preview.py and the shared lock, with a fake runner in place of Fusion."""
 
@@ -1397,6 +1749,31 @@ class FusionWorker(unittest.TestCase):
         lock.unlink()
         th.join(10)
         self.assertTrue(done and done[0]['ok'], done)
+
+    def test_a_lock_is_never_seen_empty_or_written_through_a_link(self):
+        # holder() takes a run.lock it can't read for a dead run's and deletes it: a lock or a
+        # run.waiting is made whole at once, never empty and then written.
+        d = self.scripts / 'block'
+        theirs = self.scripts / 'theirs.txt'
+        theirs.write_text('mine')
+        (d / ('run.lock.%d.tmp' % os.getpid())).symlink_to(theirs)
+        seen = []
+        real_link = os.link
+
+        def look(src, dst):
+            seen.append(Path(src).read_text())   # what the file holds the moment it gets its name
+            real_link(src, dst)
+        with mock.patch.object(fo.os, 'link', look):
+            path, other = fo.take(str(d), 'block-agent')
+        self.assertEqual((path, other), (str(d / 'run.lock'), None))
+        self.assertEqual(seen, ['%d block-agent' % os.getpid()])
+        self.assertEqual(theirs.read_text(), 'mine')
+        self.assertEqual(sorted(p.name for p in d.iterdir() if p.name.startswith('run')), ['run.lock'])
+        self.assertEqual(fo.take(str(d), 'block-2'), (None, 'block-agent'))
+        os.remove(path)
+        (d / 'run.lock').symlink_to(self.scripts / 'nowhere')      # one a project brought
+        self.assertRaises(FileExistsError, fo.write_whole, str(d / 'run.lock'), 'x', False)
+        self.assertFalse((self.scripts / 'nowhere').exists())
 
     def test_agent_run_waits_for_a_preview(self):
         d = str(self.scripts / 'block')

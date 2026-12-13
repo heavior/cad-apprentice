@@ -58,8 +58,16 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.linked('.agents/skills'), ['one', 'two'])
         self.assertEqual(self.linked('.claude/skills'), [])  # no ~/.claude: no Claude Code
         self.assertEqual(ci.kit_file().read_text(), '%s\n' % self.kit)
+        self.assertEqual(ci.kit_file().parent.stat().st_mode & 0o777, 0o700)   # the data folder: this user's only
         self.assertIn('version 1.2.3', out)
         self.assertIn(ci.NEXT, out)
+
+    def test_a_kit_txt_kept_as_it_is_still_makes_the_folder_private(self):
+        # An install from before 1.0.0 left the folder open to other users; kit.txt stays the same.
+        self.install()
+        ci.kit_file().parent.chmod(0o755)
+        self.install()
+        self.assertEqual(ci.kit_file().parent.stat().st_mode & 0o777, 0o700)
 
     def test_no_agent_found_links_for_codex(self):
         self.install()

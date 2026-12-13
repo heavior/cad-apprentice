@@ -26,8 +26,13 @@ class Changed(Exception):
 
 
 def text_of(f):
-    with open(f, encoding='utf-8', newline='') as h:
-        return h.read()
+    """The design file's text. OSError for one that isn't UTF-8 too: the viewer shows such a design
+    (it reads it leniently), and Save must then say why it can't write it."""
+    try:
+        with open(f, encoding='utf-8', newline='') as h:
+            return h.read()
+    except UnicodeDecodeError:
+        raise OSError("%s isn't UTF-8 text" % Path(f).name) from None
 
 
 def whole(v):

@@ -1,7 +1,8 @@
 """Tests for check.py: the one report of what the kit needs. Run from the kit folder:
 python3 -m unittest discover tools
 """
-import base64, hashlib, os, subprocess, sys, tempfile, unittest
+import base64, hashlib, os, subprocess, sys, tempfile, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -39,6 +40,24 @@ class Report(unittest.TestCase):
         self.assertIn('brew install pillow', fixes[2])
         self.assertIn('/kit/fusion/tools/fusion_outputs.py setup', fixes[3])
         self.assertIn('2026.10.11', fixes[4])
+
+    def test_gather_gives_an_old_pillow_the_update_its_install_needs(self):
+        # Installing again would leave Homebrew's old Pillow in place.
+        scad = check._module('openscad/tools', 'scad')
+        for version, advice in (('9.5.0', 'brew upgrade pillow'), ('11.0.0', 'brew install pillow')):
+            with self.subTest(version=version), \
+                    mock.patch.dict(sys.modules, {'PIL': types.SimpleNamespace(__version__=version)}), \
+                    mock.patch.object(scad, 'pillow_install', return_value='brew install pillow'):
+                f = check.gather()
+                self.assertEqual(f['pillow_install'], advice)
+
+    def test_an_old_pillow_is_one_fix_a_newer_one_none(self):
+        lines, fixes = check.report(facts(pillow='9.5.0', pillow_too_old=True), kit='/kit')
+        self.assertIn('Pillow: 9.5.0, too old', lines)
+        self.assertEqual([x.split(':')[0] for x in fixes], ['Pillow'])
+        lines, fixes = check.report(facts(pillow='13.0.0', pillow_too_old=False), kit='/kit')
+        self.assertIn('Pillow: 13.0.0', lines)
+        self.assertEqual(fixes, [])
 
     def test_only_the_chosen_program_needs_fixing(self):
         self.assertEqual(self.fixes(choice='fusion', openscad=None), [])

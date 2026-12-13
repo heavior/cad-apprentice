@@ -45,6 +45,11 @@ def has_openscad():
 
 needs_openscad = unittest.skipUnless(has_openscad(), 'OpenSCAD not found')
 needs_bosl2 = unittest.skipUnless(has_openscad() and scad.bosl2_version(), 'OpenSCAD or BOSL2 not found')
+try:
+    import PIL                          # the pictures and the view colors need it; the kit's check asks for it
+    needs_pillow = lambda test: test
+except ImportError:
+    needs_pillow = unittest.skip('Pillow is not installed')
 
 
 class Folder(unittest.TestCase):
