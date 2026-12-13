@@ -6,6 +6,8 @@ the git history.
 
 ## Unreleased
 
+## 0.8.0 2026-12-12
+
 - **Any compatible slicer:** the print project opens in the slicer you have. Bambu Studio and
   OrcaSlicer open parts, build plates and settings; PrusaSlicer and UltiMaker Cura open parts only.
   With several slicers, the agent asks which one to use.
