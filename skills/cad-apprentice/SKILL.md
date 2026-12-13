@@ -5,7 +5,7 @@ description: Design parts in Autodesk Fusion (Fusion 360) with the person, from 
 
 # cad-apprentice: CAD in Autodesk Fusion
 
-Every CAD and Fusion 360 task uses cad-apprentice: its design workflow, its rules and its library.
+Each design here follows cad-apprentice's workflow, rules and library.
 You design parts with the person from a Python build script. Fusion and the kit run on the person's
 Mac, so you need a shell and Python there.
 
@@ -55,8 +55,8 @@ skills alone, without the kit (for example `npx skills add`). If the folder abov
    `git -C <folder> checkout <that tag>` takes it. Write the folder's full path, with `~` expanded,
    as one line, to `~/Library/Application Support/cad-apprentice/kit.txt` (make its folder if
    needed), so the next session finds it. If that's blocked, give the person the command to run in
-   Terminal. An installed plugin carries the kit, so this is only for skills that came without it. Then go back to the skill that sent you here, or use the cad-apprentice-setup skill if
-   none did.
+   Terminal. An installed plugin carries the kit, so this is only for skills that came without it.
+   Then go back to the skill that sent you here, or use the cad-apprentice-setup skill if none did.
 
 - **Once per session,** check that Fusion uses this kit:
   `python3 <kit>/fusion/tools/fusion_outputs.py setup --check`. It changes nothing. If it says

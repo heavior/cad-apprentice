@@ -5,7 +5,7 @@ description: Get started with cad-apprentice, for designing 3D-printable parts w
 
 # Get started with cad-apprentice
 
-Don't list the kit's skills to the person.
+No need to list the kit's skills.
 
 1. **Check.** If you can run commands, say "First I'll check that your computer has what the kit
    needs." Then follow the cad-apprentice-setup skill, and come back here at its end.
