@@ -139,10 +139,15 @@ TESTED_OPENSCAD = '2026.10.11'
 TESTED_BOSL2 = '2.0.791'
 
 
-def pillow_install(prefix=None, stdlib=None):
+def pillow_install(prefix=None, stdlib=None, venv=None):
     """The command that installs Pillow for this python3. Homebrew's Python (and other Pythons marked
-    EXTERNALLY-MANAGED) refuse a plain pip install for the whole computer, so they get their own."""
+    EXTERNALLY-MANAGED) refuse a plain pip install for the whole computer, so they get their own. A
+    virtual environment takes pip, whatever Python it was made from."""
     import sysconfig
+    if venv is None:
+        venv = prefix is None and sys.prefix != sys.base_prefix
+    if venv:
+        return 'python3 -m pip install pillow'
     prefix = os.path.realpath(prefix or sys.prefix)
     stdlib = stdlib or sysconfig.get_path('stdlib')
     if not os.path.exists(os.path.join(stdlib, 'EXTERNALLY-MANAGED')):

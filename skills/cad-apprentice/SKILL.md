@@ -229,8 +229,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
   with the next round.
 - **Offline use:** when the person or the viewer asks for offline use (the viewer can't get the
-  STEP reader or the 3D mouse library from jsDelivr), follow the kit's README.md, "Offline or
-  behind a firewall".
+  STEP reader or the 3D mouse library from jsDelivr), follow the kit's README.md, "Running
+  skill offline".
 
 ## How a design goes
 

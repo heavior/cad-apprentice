@@ -20,8 +20,9 @@ The server listens on this computer only. In the project it reads only `view.jso
 `.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`
 and, for the Customizer's previews, `PROJECT_DIR/out/preview/`. It stops after an hour
 with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
-three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), so
-the page loads nothing from the internet and works offline. So does the STEP reader (below). When
+three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), and
+works offline. The STEP reader and the 3D mouse library come from jsDelivr when needed, or from
+offline copies ([Running skill offline](../README.md#running-skill-offline)). When
 there are no parts or `view.json` is wrong, the server doesn't start and prints why.
 
 ## In the agent app's panel

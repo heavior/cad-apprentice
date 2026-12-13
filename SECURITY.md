@@ -9,7 +9,7 @@ until it is fixed.
 
 ## What to know
 
-- **The kit runs only on your computer.** It has no server and no account
+- **The kit runs only on your computer.** It has no online server and no account
   ([PRIVACY.md](PRIVACY.md)).
 - **The runner add-in runs code.** It runs inside Fusion and runs every Python file named in a
   request in `~/Library/Application Support/cad-apprentice/run/requests/`. Anything that can write to that folder, or to

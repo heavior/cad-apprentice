@@ -149,7 +149,10 @@ def saved():
         return None, None
     if not isinstance(p, str) or not p.strip():
         return None, '"slicer" in %s is not an app path' % preferences.FILE
-    return os.path.expanduser(p), None     # a path written by hand may start with ~
+    p = os.path.expanduser(p)              # a path written by hand may start with ~
+    if MAC and not p.rstrip('/').lower().endswith('.app'):
+        return None, '"slicer" in %s is not an app path' % preferences.FILE
+    return p, None
 
 
 def ps_lines():
@@ -189,18 +192,11 @@ def same(path):
 def running(extra=()):
     """The known slicers that run now, and any app in EXTRA or the saved pick: a list of Running.
     Matches <Name>.app/Contents/MacOS/ in each program's path, so no program name is needed.
-    Raises CannotCheck when the process list or the saved pick can't be read, or off a Mac: the 3MF
-    tools and --open go on with a note then, --quit stops."""
+    Raises CannotCheck when the process list can't be read, off a Mac, or when the saved pick can't
+    be read and no known slicer runs: the 3MF tools and --open go on with a note then, --quit stops."""
     if not MAC:
         raise CannotCheck('the check works on a Mac only')
     mine, problem = saved()
-    if problem:
-        # The saved slicer may be one the kit doesn't know; without it the check could miss it.
-        raise CannotCheck('the saved slicer is unknown: %s' % problem,
-                          'with the person\'s OK, run it without your command limits; if it still '
-                          'can\'t read it, ask the person to fix or delete %s' % preferences.FILE
-                          if problem.startswith(preferences.CANT_READ)
-                          else 'ask the person to fix or delete %s' % preferences.FILE)
     apps = {same(os.path.expanduser(p)) for p in list(extra) + [mine] if p}
     out = []
     for pid, prog in ps_lines():
@@ -210,6 +206,13 @@ def running(extra=()):
             if known or same(app) in apps:
                 out.append(Running(pid, known[0] if known else describe(app).name, app))
                 break
+    if problem and not out:
+        # The saved slicer may be one the kit doesn't know; without it the check could miss it.
+        raise CannotCheck('the saved slicer is unknown: %s' % problem,
+                          'with the person\'s OK, run it without your command limits; if it still '
+                          'can\'t read it, ask the person to fix or delete %s' % preferences.FILE
+                          if problem.startswith(preferences.CANT_READ)
+                          else 'ask the person to fix or delete %s' % preferences.FILE)
     return out
 
 

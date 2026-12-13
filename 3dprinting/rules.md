@@ -35,8 +35,8 @@ Older ones don't open it.
   free).
 - **The save fails** (`not saved:`, as under an agent's command limits): use the pick for the rest of the session
   with `--app <app path>` on each open. Write it nowhere else. If the person chose among several,
-  give them once, in one line, the command the script printed, to run in Terminal or approve
-  when you ask. With one compatible slicer, say nothing: next time it's picked again. A
+  give them once, in one line, the command the script printed, to run in Terminal themselves, or
+  to approve when the agent runs it. With one compatible slicer, say nothing: next time it's picked again. A
   pick that is neither saved nor a slicer the script knows is invisible to its running check: ask
   the person to quit it before a `.3mf` edit.
 - **It can't tell what's running** (off a Mac, the process list can't be read, or

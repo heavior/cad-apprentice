@@ -20,9 +20,10 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
 4. **Show the person the report and the list, and ask once** whether to fix it all. Say in a few
    words what each fix does, above all the Fusion setup, which adds an add-in to Fusion. Lines marked
    "(optional)" are their pick. On their yes, do the whole list; leave out what they said no to.
-   Install nothing they didn't agree to. Things only the person can do (install Fusion, restart it)
-   go in one short note at the end.
-5. **Check again** with `tools/check.py`, then run each program's own check below. Tell the person
+   Install nothing they didn't agree to. How to do each fix is in the sections below. Something
+   only the person can do, like installing Fusion, goes in one short note at the end.
+5. **Check again** with `tools/check.py`. After a Fusion setup, ask the person to restart Fusion
+   first. Then run each program's own check below. Tell the person
    what you set up and whether the checks passed, and offer to start a design.
 
 ## Pick the program
@@ -38,9 +39,11 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
 2. **Save the answer:** `python3 <kit>/tools/cad.py --use fusion` (or `openscad`, or `both`). The
    design skills read it when a request names no program. With `both`, they ask once per design.
    If it prints `not saved:` (as under an agent's command limits), use the answer for this session and give the
-   person, once, the command it printed, to run in Terminal or approve when you ask.
+   person, once, the command it printed, to run in Terminal themselves, or to approve when you run it.
 
 ## Fusion
+
+How to do the Fusion fix from the list, and its check.
 
 1. **Read the kit's `SETUP.md`.** It says what setup writes and where.
 2. **What setup does,** to say when you ask (step 4 above): it writes the kit's folder to
@@ -57,7 +60,8 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
 
 ## OpenSCAD
 
-Nothing is installed inside OpenSCAD, so there is no add-in.
+How to do the OpenSCAD fixes from the list, and its check. Nothing is installed inside OpenSCAD,
+so there is no add-in.
 
 1. **Installing,** when the list has it: take the tested versions `openscad/README.md` § What you
    need names (OpenSCAD 2026.10.11 checked against its checksum, BOSL2 tag v2.0.791, in a library

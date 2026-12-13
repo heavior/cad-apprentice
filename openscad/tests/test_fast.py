@@ -297,12 +297,15 @@ class TestedVersions(unittest.TestCase):
             self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13/Frameworks', d), 'brew install pillow')
             self.assertEqual(scad.pillow_install('/usr/local/Cellar/python@3.12/3.12.1', d), 'brew install pillow')
             self.assertIn('apt install python3-pil', scad.pillow_install('/usr', d))
+            # A venv made from Homebrew's Python takes pip, though its stdlib is marked.
+            self.assertEqual(scad.pillow_install('/opt/homebrew/opt/python@3.13/Frameworks', d, venv=True),
+                             'python3 -m pip install pillow')
 
     def test_readme_names_the_same_versions(self):
         # The pins in openscad/README.md and the ones scad.py checks against must agree.
         text = (Path(TOOLS).parent / 'README.md').read_text(encoding='utf-8')
         self.assertIn('OpenSCAD-%s.dmg' % scad.TESTED_OPENSCAD, text)
-        self.assertIn('--branch v%s ' % scad.TESTED_BOSL2, text)
+        self.assertIn('tag v%s of' % scad.TESTED_BOSL2, text)
 
 
 class Layout(Folder):

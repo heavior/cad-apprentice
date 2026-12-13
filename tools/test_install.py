@@ -188,6 +188,23 @@ class Installer(unittest.TestCase):
         self.assertIn('stays at v1.2.3: it has changed files of yours', out)
         self.assertEqual((self.kit / 'skills/one/SKILL.md').read_text(), 'mine\n')
 
+    def test_a_kit_on_a_branch_with_your_changes_stays(self):
+        self.install('--agent', 'codex')                 # no release: it follows main
+        (self.kit / 'skills/one/SKILL.md').write_text('mine\n')
+        self.commit('1.3.0-wip', 'wip')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('stays at main: it has changed files of yours', out)
+        self.assertIn('version 1.2.3, branch main', out)
+        self.assertEqual((self.kit / 'skills/one/SKILL.md').read_text(), 'mine\n')
+
+    def test_a_branch_named_like_the_release_is_not_taken(self):
+        git(self.repo, 'tag', 'v1.2.3')
+        self.install('--agent', 'codex')
+        git(self.kit, 'branch', 'v1.3.0')               # a local branch with the release's name
+        self.release('1.3.0', 'three')
+        out = self.run_it('update', '--agent', 'codex')
+        self.assertIn('version 1.3.0 (was 1.2.3), release v1.3.0', out)
+
     def test_uninstall_removes_only_its_own_links(self):
         self.install('--agent', 'all')
         (self.home / '.agents/skills/mine').mkdir()

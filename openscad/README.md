@@ -28,11 +28,9 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2, and
   says when a version is older than the tested one.
 - **BOSL2, only for a design that includes it.** The kit was tested with **v2.0.791**; a new install
-  takes that tag, and a newer BOSL2 is fine too. Put it in an OpenSCAD library folder (on a Mac, `~/Documents/OpenSCAD/libraries/BOSL2`):
-
-  ```bash
-  git clone --branch v2.0.791 --depth 1 https://github.com/BelfrySCAD/BOSL2 ~/Documents/OpenSCAD/libraries/BOSL2
-  ```
+  takes that tag, and a newer BOSL2 is fine too. The agent puts tag v2.0.791 of
+  [BOSL2](https://github.com/BelfrySCAD/BOSL2) in an OpenSCAD library folder (on a Mac,
+  `~/Documents/OpenSCAD/libraries/BOSL2`) with `git clone`, after you say yes.
 
   The template uses plain OpenSCAD; a design that needs threads, gears or rounded 3D edges adds
   `include <BOSL2/std.scad>` (rule SCAD-23). MakerWorld and Thingiverse both have it.

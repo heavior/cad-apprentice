@@ -11,7 +11,9 @@ the git history.
   With several slicers, the agent asks which one to use.
 - **One setup check:** the agent checks everything the kit needs, shows you one list of what to
   fix, and fixes it all on your yes.
-- **Smaller kit:** the STEP reader and the 3D mouse library come from the jsDelivr CDN.
+- **Smaller kit:** the STEP reader and the 3D mouse library come from the jsDelivr CDN. An offline
+  copy of the 3D mouse library from an older kit is no longer used; the setup check says where it
+  goes now.
 - **Tested OpenSCAD and BOSL2:** the agent installs the versions the kit was tested with, OpenSCAD
   2026.10.11 and BOSL2 v2.0.791, and tells you when yours are older.
 - **Installs follow releases:** the installer and its `update` take the newest release instead of
@@ -19,8 +21,7 @@ the git history.
   release.
 - **Safer print project changes:** the agent won't change a project while a slicer has it open.
   Where it can't check, it changes the project and tells you.
-- **No design rules server:** the rules come with the kit, and the kit sends nothing anywhere
-  apart from the viewer's two optional downloads.
+- **No design rules server:** the rules come with the kit, so nothing goes to a rules server.
 - **"Operation not permitted" with Fusion:** when your agent blocks a folder or command Fusion
   needs, the agent says what to allow. The README lists them.
 

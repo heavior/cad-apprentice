@@ -458,7 +458,8 @@ shows you what it chose with the next iteration.
 ## Prerequisites, permissions and data
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)), apart from the viewer's two
-optional downloads from jsDelivr ([Online dependencies](#online-dependencies)).
+optional downloads from jsDelivr ([Online dependencies](#online-dependencies)) and the installs you
+agree to during setup.
 
 **Prerequisites:**
 
@@ -469,7 +470,8 @@ optional downloads from jsDelivr ([Online dependencies](#online-dependencies)).
   OpenSCAD and crop pictures from Fusion. Install it with `brew install pillow` if your `python3` is Homebrew's, else
   `python3 -m pip install pillow`; `python3 openscad/tools/scad.py` prints the one for your
   computer.
-- Bambu Studio or OrcaSlicer, only to print (the kit writes the `.3mf` itself).
+- A slicer, only to print: Bambu Studio, OrcaSlicer or another ([3dprinting/rules.md](3dprinting/rules.md)).
+  The kit writes the `.3mf` itself.
 - Internet for the viewer's two optional downloads ([Online dependencies](#online-dependencies)),
   or [offline copies](#running-skill-offline).
 
@@ -478,13 +480,16 @@ What the agent sets up: [SETUP.md](SETUP.md).
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
 your agent uses its own.
 
-**Commands the agent runs.** It asks you before it gets the kit, quits a slicer or points
-Fusion at the kit.
+**Commands the agent runs.** It asks you before it gets the kit, installs anything, quits a
+slicer or points Fusion at the kit.
 
 - None to update the kit: you update it the way you installed it. If the skills came without the
   kit (as with `npx skills add`), it gets the kit with `git clone` and `git checkout` of the newest
   release.
 - `python3 tools/check.py`, to check everything the kit needs and list what to fix.
+- To install what you agreed to: OpenSCAD from openscad.org, BOSL2 with `git clone` from GitHub,
+  Pillow with `brew` or `pip`, and the viewer's [offline copies](#running-skill-offline) from
+  jsDelivr.
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
 - `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project

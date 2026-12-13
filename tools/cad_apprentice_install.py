@@ -228,7 +228,7 @@ def follows(kit):
 
 
 def to_release(kit, tag):
-    git('-C', str(kit), 'checkout', '--quiet', tag)
+    git('-C', str(kit), 'checkout', '--quiet', '--detach', 'refs/tags/' + tag)   # never a branch of that name
 
 
 def need_git():
@@ -266,7 +266,7 @@ def install(a):
         sys.exit('%s is there and is not the kit. Pick another folder with --dir' % kit)
     else:
         print('cloning %s into %s' % (a.repo, kit))
-        git('clone', '--quiet', a.repo, str(kit))
+        git('clone', '--quiet', '--', a.repo, str(kit))
         tag = newest_release(kit)
         if tag:
             to_release(kit, tag)
@@ -297,7 +297,7 @@ def update(a):
     behind = tag and asks(kit, 'merge-base', '--is-ancestor', 'HEAD', tag)
     if tag and behind and clean:
         to_release(kit, tag)
-    elif was.startswith('branch '):
+    elif was.startswith('branch ') and clean:
         git('-C', str(kit), 'pull', '--ff-only', '--quiet')
     else:
         print('the kit stays at %s: %s' % (was.split(' ', 1)[1], 'it has changed files of yours; '

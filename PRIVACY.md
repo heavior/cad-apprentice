@@ -3,9 +3,10 @@
 cad-apprentice runs on your computer. It collects nothing and sends nothing to the kit's author or to
 anyone else. It has no account, no analytics and no tracking.
 
-The one exception: the viewer downloads two optional files from jsDelivr, a public store of
-files. Those requests carry your IP address, as any download does, and nothing of your
-design (below).
+The kit's own code goes online in one place: the viewer downloads two optional files from
+jsDelivr, a public store of files. Those requests carry your IP address, as any download does, and
+nothing of your design. Programs you agree to install during setup come from their own sites
+(below).
 
 ## In short
 
@@ -32,7 +33,8 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   sends the slicer nothing else.
 - **The viewer** stays on your computer. Its server listens on your computer only, and the page
   and the three.js library it uses come from that server, apart from the two files from jsDelivr below. The page also asks the 3Dconnexion
-  driver on your own computer for the 3D mouse, every few seconds.
+  driver on your own computer for the 3D mouse: every 5 seconds for the first minute, then every
+  30 seconds.
 - **jsDelivr** serves the viewer's two optional files: the STEP reader, when the viewer opens a
   STEP file, and 3Dconnexion's 3D mouse library, when the 3Dconnexion driver answers. Your browser
   asks for each once, then keeps it in its cache. It sends no cookies and no page address, only that it came
@@ -42,6 +44,9 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   goes to jsDelivr. The files: [Online dependencies](README.md#online-dependencies).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
+  yours is sent.
+- **Setup installs you agree to** come from their own sites: OpenSCAD from openscad.org, BOSL2 from
+  GitHub, Pillow from PyPI or Homebrew, and the viewer's offline copies from jsDelivr. Nothing of
   yours is sent.
 
 ## What stays on your computer

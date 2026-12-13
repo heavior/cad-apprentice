@@ -355,6 +355,20 @@ class S(SlicerCase):
         self.assertIn("note: can't tell whether a slicer is running", r.stdout)
         self.assertIn('ask the person to fix or delete %s' % self.prefs, r.stdout)
         self.assertNotIn('command limits', r.stdout)
+        # A known slicer that runs still stops it: the broken file only hides a saved one.
+        sha = sha1(proj)
+        orca = fake_app(os.path.join(self.tmp, 'anywhere'), 'OrcaSlicer', '2.5.3')
+        p = self.start(orca)
+        try:
+            self.assertEqual([x.name for x in slicer.running()], ['OrcaSlicer'])
+            r = subprocess.run([sys.executable, UPDATE, proj, '--approved', 'test run', stl], capture_output=True,
+                               text=True, env=self.env(), cwd=self.tmp, timeout=120)
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('OrcaSlicer (pid', r.stderr)
+            self.assertEqual(sha1(proj), sha, 'the file changed')
+        finally:
+            p.kill()
+            p.wait()
         # One that can't be read (as under an agent's command limits) isn't the file's fault: no "fix or delete".
         if os.geteuid() == 0:
             return  # root reads a file of mode 000

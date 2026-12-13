@@ -23,11 +23,7 @@ https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm
 It's the same package's file, byte for byte. Its SHA-256 is
 `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`
 (`sha256-MzkfydlOpchppnGEiL8KmkZCIrrJvcdk3+FpDO8oGVI=` in `../pins.js`), and the page uses it only
-when its bytes match. To check it yourself:
-
-```bash
-curl -sL https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm | shasum -a 256
-```
+when its bytes match.
 
 How to keep an offline copy: the kit's README, "Running skill offline".
 
