@@ -11,8 +11,9 @@ install    clones the kit into a folder (~/cad-apprentice unless --dir), checks 
            release, links each of its skills into
            each agent's skills folder, and writes the kit's folder to kit.txt, where the skills and
            Fusion find it. A kit.txt that already names another kit stays as it is. It installs
-           nothing inside Fusion or OpenSCAD: that is the agent's cad-apprentice-setup skill, which
-           asks first. Run again, it changes only what is missing.
+           nothing inside Fusion or OpenSCAD: that is the agent's job when you get started (the
+           cad-apprentice-start skill), and it asks first. Run again, it changes only what is
+           missing.
 update     moves the kit to the newest release, links any new skill and removes links to skills the
            kit no longer has. It moves only when nothing of yours is lost: no changed files and no
            commits of your own. A clone on a branch (an older install, which followed main) moves to
@@ -42,7 +43,7 @@ AGENTS = {
     'codex': ('Codex and other agents that read ~/.agents/skills', '.agents/skills', '.codex'),
 }
 NEXT = ('Next, in your agent (restart it first if it was open, so it finds the new skills):\n'
-        '  Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.')
+        '  Get started with cad-apprentice for [OpenSCAD | Fusion 360].')
 
 
 def home():

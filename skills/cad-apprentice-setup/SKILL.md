@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-setup
-description: Set up cad-apprentice for Autodesk Fusion (Fusion 360) or OpenSCAD on the person's computer, or check that it still works. It checks everything the kit needs in one report (python3, git, Pillow, Fusion, OpenSCAD and BOSL2, slicers, the viewer's offline copies), asks once and fixes the list. It asks the person which program to use and saves the choice. For Fusion it points Fusion at the kit, adds the runner add-in to Fusion and checks that the runner answers; for OpenSCAD it checks OpenSCAD (and BOSL2, which a design needs only when it includes it) with `scad.py`. Use when the person asks to set up or check cad-apprentice, or when another cad-apprentice skill finds Fusion isn't set up for the kit. To design a part, use the cad-apprentice skill.
+description: Set up cad-apprentice for Autodesk Fusion (Fusion 360) or OpenSCAD on the person's computer, or check that it still works. It checks everything the kit needs in one report (python3, git, Pillow, Fusion, OpenSCAD and BOSL2, slicers, the viewer's offline copies), asks once and fixes the list. It asks the person which program to use and saves the choice. For Fusion it points Fusion at the kit, adds the runner add-in to Fusion and checks that the runner answers; for OpenSCAD it checks OpenSCAD (and BOSL2, which a design needs only when it includes it) with `scad.py`. Use when the person asks to set up or check cad-apprentice, or when another cad-apprentice skill finds Fusion isn't set up for the kit. To get started (the check, how a design goes and a first design), use the cad-apprentice-start skill; to design a part, the cad-apprentice skill.
 ---
 
 # Set up cad-apprentice
@@ -23,8 +23,9 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
    Install nothing they didn't agree to. How to do each fix is in the sections below. Something
    only the person can do, like installing Fusion, goes in one short note at the end.
 5. **Check again** with `tools/check.py`. After a Fusion setup, ask the person to restart Fusion
-   first. Then run each program's own check below. Tell the person
-   what you set up and whether the checks passed, and offer to start a design.
+   first. Then run each program's own check below. Tell the person what you set up and whether the
+   checks passed. Then offer to start a design, unless the cad-apprentice-start skill sent you here:
+   go back to it instead.
 
 ## Pick the program
 

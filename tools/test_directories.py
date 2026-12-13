@@ -2,6 +2,7 @@
 
 Run from the kit folder: python3 -m unittest discover tools
 """
+import importlib.util
 import json
 import re
 import subprocess
@@ -199,6 +200,58 @@ class Skills(unittest.TestCase):
     def test_every_skill_is_named_as_its_folder(self):
         for name in sorted(self.skills):
             self.assertEqual(front_matter(KIT / 'skills' / name / 'SKILL.md').get('name'), name)
+
+
+class GettingStarted(unittest.TestCase):
+    """Every way in leads to the start skill, with the same first prompt."""
+
+    START = 'skills/cad-apprentice-start/SKILL.md'
+
+    def test_the_onboarding_skill_is_the_start_skill(self):
+        self.assertEqual(openai()['onboardingSkill'], './' + self.START)
+
+    def test_the_start_skill_is_short(self):
+        body = (KIT / self.START).read_text().split('\n---\n', 1)[1]
+        self.assertLess(len(body.split()), 550, 'the start skill runs on every first session: keep it short')
+
+    def test_one_first_prompt_everywhere(self):
+        readme = (KIT / 'README.md').read_text()
+        m = re.search(r'`/cad-apprentice:start` does the same\):\n\n *```\n *(.+)\n *```', readme)
+        self.assertTrue(m, 'README step 1 gives the first prompt after "`/cad-apprentice:start` does the same):"')
+        prompt = m.group(1).strip()
+        spec = importlib.util.spec_from_file_location('install', KIT / 'tools/cad_apprentice_install.py')
+        install = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(install)
+        self.assertEqual(install.NEXT.splitlines()[-1].strip(), prompt, "the installer's NEXT")
+        self.assertIn('[OpenSCAD | Fusion 360]', prompt)
+        self.assertEqual(openai()['interface']['defaultPrompt'][0],
+                         prompt.replace('[OpenSCAD | Fusion 360]', 'my CAD program'), 'the first starter prompt')
+
+    def test_every_command_is_a_skill(self):
+        commands = json.loads((KIT / '.claude-plugin/plugin.json').read_text())['commands']
+        self.assertEqual(commands['start']['source'], './' + self.START)
+        files = tracked()
+        for name, c in commands.items():
+            rel = PurePosixPath(c['source'][2:])
+            self.assertTrue(c['source'].startswith('./') and '..' not in rel.parts, name)
+            self.assertTrue((KIT / rel).is_file(), '%s: %s is not there' % (name, rel))
+            if files is not None:
+                self.assertIn(str(rel), files, '%s: %s is not committed' % (name, rel))
+            self.assertTrue(c.get('description', '').strip(), '%s: no description' % name)
+
+    def test_every_slash_command_in_the_docs_is_there(self):
+        commands = set(json.loads((KIT / '.claude-plugin/plugin.json').read_text())['commands'])
+        skills = {p.parent.name for p in KIT.glob('skills/*/SKILL.md')}
+        for doc in ['README.md', 'SETUP.md', *(p.relative_to(KIT).as_posix() for p in KIT.glob('skills/*/SKILL.md'))]:
+            if not (KIT / doc).is_file():
+                continue
+            for name in re.findall(r'/cad-apprentice:([\w-]+)', (KIT / doc).read_text()):
+                self.assertIn(name, commands | skills, '%s names /cad-apprentice:%s' % (doc, name))
+
+    def test_the_setup_skill_hands_back_to_start(self):
+        setup = (KIT / 'skills/cad-apprentice-setup/SKILL.md').read_text()
+        self.assertIn('cad-apprentice-start', front_matter(KIT / 'skills/cad-apprentice-setup/SKILL.md')['description'])
+        self.assertIn('unless the cad-apprentice-start skill sent you here', setup)
 
 
 if __name__ == '__main__':

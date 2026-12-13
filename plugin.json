@@ -21,7 +21,7 @@
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,
-      "onboardingSkill": "./skills/cad-apprentice-setup/SKILL.md",
+      "onboardingSkill": "./skills/cad-apprentice-start/SKILL.md",
       "interface": {
         "displayName": "CAD Apprentice",
         "shortDescription": "User-friendly CAD (3D design)",
@@ -42,7 +42,7 @@
         "privacyPolicyURL": "https://github.com/heavior/cad-apprentice/blob/main/PRIVACY.md",
         "termsOfServiceURL": "https://github.com/heavior/cad-apprentice/blob/main/LICENSE",
         "defaultPrompt": [
-          "Set up cad-apprentice for my CAD program and check that it works.",
+          "Get started with cad-apprentice for my CAD program.",
           "Design a small clip that pushes onto the edge of my desk and holds a charger cable, so it stops sliding to the floor.",
           "Get my design ready for my 3D printer."
         ],

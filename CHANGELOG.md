@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **Getting started:** right after installing, ask your agent to get started (in Claude Code,
+  `/cad-apprentice:start`). It checks that your computer has what the kit needs and sets up what's
+  missing. Then it shows you how a design goes and asks what you want to build, with a guided
+  example: a clip that holds a charger cable on the edge of your desk.
+- **The kit remembers where it is:** after `npx skills add`, the agent writes the folder it
+  downloaded the kit to into `kit.txt`, so the next session finds it.
 - **Clean audit outside Claude Code:** in apps that can't start the auditor agent, such as Codex,
   the agent opens a new thread for the audit, or asks you to. That thread checks the design against
   every rule in the kit and changes nothing.

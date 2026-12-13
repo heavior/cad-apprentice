@@ -52,7 +52,9 @@ skills alone, without the kit (for example `npx skills add`). If the folder abov
    put it (`~/cad-apprentice` if they don't mind). Only with their OK:
    `git clone https://github.com/heavior/cad-apprentice <folder>`, then put it on the newest
    release: `git -C <folder> tag --list 'v*' --sort=-v:refname` names it first, and
-   `git -C <folder> checkout <that tag>` takes it. Then use the cad-apprentice-setup skill.
+   `git -C <folder> checkout <that tag>` takes it. Write the folder's full path, as one line, to
+   `~/Library/Application Support/cad-apprentice/kit.txt` (make its folder if needed), so the next
+   session finds it. Then use the cad-apprentice-setup skill.
 
 - **Once per session,** check that Fusion uses this kit:
   `python3 <kit>/fusion/tools/fusion_outputs.py setup --check`. It changes nothing. If it says
@@ -91,7 +93,10 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 
 - **cad-apprentice-openscad:** design in OpenSCAD instead of Fusion, as one `.scad` file. Use it for
   any `.scad` design, or one meant for a Customize page on MakerWorld or Thingiverse.
-- **cad-apprentice-setup:** set up the kit for Fusion or OpenSCAD (BOSL2, `scad.py`), or check that it still works. Use it before the first design.
+- **cad-apprentice-start:** get started: the setup check, how a design goes and a first design,
+  with a guided example. Use it right after installing.
+- **cad-apprentice-setup:** set up the kit for Fusion or OpenSCAD (BOSL2, `scad.py`), or check that
+  it still works.
 - **cad-apprentice-test:** run the parameter test and fix what fails.
 - **cad-apprentice-print:** get an approved design ready to 3D print.
 - **cad-apprentice-fix:** find and fix why a run failed or never started.
