@@ -19,16 +19,18 @@
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,
+      "onboardingSkill": "./skills/cad-apprentice-setup/SKILL.md",
       "interface": {
         "displayName": "CAD Apprentice",
-        "shortDescription": "Design 3D parts in Fusion 360 or OpenSCAD",
+        "shortDescription": "3D parts in Fusion or OpenSCAD",
         "longDescription": "An AI agent designs a part with you in Autodesk Fusion or OpenSCAD and gets it ready for 3D printing. You ask, it builds and shows you pictures, you say what to change, until you approve. Each iteration is a saved version, and your own edits are kept. Needs Autodesk Fusion on your Mac, or OpenSCAD.",
         "developerName": "Evgeny Balashov",
         "category": "Creativity",
         "capabilities": [
           "Build 3D parts in Fusion 360 or OpenSCAD",
           "Show pictures of each iteration",
-          "Export STL files for 3D printing"
+          "Export STL files for 3D printing",
+          "Check a finished design against every rule"
         ],
         "websiteURL": "https://github.com/heavior/cad-apprentice",
         "supportURL": "https://github.com/heavior/cad-apprentice/issues",

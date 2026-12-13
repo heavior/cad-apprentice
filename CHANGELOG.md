@@ -6,6 +6,10 @@ the git history.
 
 ## Unreleased
 
+- **Clean audit in ChatGPT and Codex:** the check of a finished design against every rule now
+  runs in apps that can't start the auditor agent. The agent opens a new thread for it, or asks you
+  to.
+
 ## 0.8.0 2026-12-12
 
 - **Any compatible slicer:** the print project opens in the slicer you have. Bambu Studio and

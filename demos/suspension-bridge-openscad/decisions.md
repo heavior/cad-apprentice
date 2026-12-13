@@ -24,7 +24,7 @@ the person's earlier approved spec. Its numbers and sources are in
 - **Context:** the skill asks for a sketch the person checks before the build. The kit has no
   OpenSCAD tool that draws one.
 - **Options:** draw one by hand and wait; or use the Fusion demo's sketch
-  (`../suspension-bridge/sketches/1-tower-front.png`) and its gallery as the reference.
+  ([1-tower-front.png](../suspension-bridge/sketches/1-tower-front.png)) and its gallery as the reference.
 - **Reason:** the Fusion sketch and pictures already show the shape the person approved.
 - **Decision:** the Fusion sketch and gallery are the reference. Each round's pictures are compared
   with them.
@@ -95,7 +95,7 @@ the person's earlier approved spec. Its numbers and sources are in
 - **Options:** keep the sawtooth and accept flat-looking struts; or cut each flute as a V, so each
   one has two faces that catch the light differently.
 - **Reason:** the flutes are there to be seen. A V with the same pitch and depth shows in the
-  close-up (`pictures/close_tower.png`).
+  close-up ([close_tower.png](pictures/close_tower.png)).
 - **Decision:** V flutes, same pitch and depth shares as the Fusion demo.
 
 ## 9. The side cable ends inside the anchor block (2026-12-08 23:30, agent's call)

@@ -1,18 +1,22 @@
-# Makes the viewer's sample: a plate, a post and an arm of two bars, as binary STLs in mm.
+# Makes the viewer's sample: a plate, a post and an arm of two bars, as ASCII STLs in mm.
 # Run: python3 make_sample.py sample
 # step_assembly() writes a STEP assembly of colored boxes, like a circuit board's export; the tests use it.
-import json, math, struct, sys
+import json, math, sys
 from pathlib import Path
 
 def write(path, tris):
-    with open(path, 'wb') as f:
-        f.write(b'cad-apprentice viewer sample'.ljust(80, b' '))
-        f.write(struct.pack('<I', len(tris)))
-        for a, b, c in tris:
-            u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
-            n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]
-            l = math.sqrt(sum(x*x for x in n)) or 1
-            f.write(struct.pack('<12fH', *[x/l for x in n], *a, *b, *c, 0))
+    # ASCII, so the sample is readable text in the repository; the viewer reads ASCII and binary STLs.
+    out = ['solid cad-apprentice-viewer-sample']
+    for a, b, c in tris:
+        u = [b[i] - a[i] for i in range(3)]; v = [c[i] - a[i] for i in range(3)]
+        n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]
+        l = math.sqrt(sum(x*x for x in n)) or 1
+        out.append('  facet normal %r %r %r' % tuple(x/l for x in n))
+        out.append('    outer loop')
+        out += ['      vertex %r %r %r' % tuple(p) for p in (a, b, c)]
+        out += ['    endloop', '  endfacet']
+    out.append('endsolid cad-apprentice-viewer-sample')
+    Path(path).write_text('\n'.join(out) + '\n')
 
 def box(x0, y0, z0, x1, y1, z1):
     p = lambda i: (x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0)

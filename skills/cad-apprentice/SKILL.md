@@ -80,7 +80,8 @@ In the kit folder, read in this order:
    scripts and running them.
 6. Picking up an existing design: its `README.md`, `decisions.md` and script first (rule DOC-7).
 7. Once a design is approved for printing, use the cad-apprentice-print skill. Before publishing it,
-   ask for a clean audit by the cad-apprentice-auditor agent (`rules/audit.md`).
+   ask for a clean audit by the cad-apprentice-auditor agent, or with the cad-apprentice-audit skill
+   where your app can't start that agent (`rules/audit.md`).
 
 Give a project folder as a full path. Keep the person's design projects outside the kit folder.
 
