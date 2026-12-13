@@ -200,6 +200,10 @@ class SharedListingTexts(unittest.TestCase):
             self.assertEqual(self.claude[key], self.root[key], 'the two plugin.json files differ on %s' % key)
         self.assertEqual(self.claude['displayName'], self.ui['displayName'],
                          '.claude-plugin/plugin.json displayName is not the OpenAI displayName')
+        market = json.loads((KIT / '.agents/plugins/marketplace.json').read_text())
+        for plugin in market['plugins']:
+            self.assertEqual(plugin['category'], self.ui['category'],
+                             '.agents/plugins/marketplace.json category is not the OpenAI category')
 
     def test_the_marketplace_and_openai_hold_the_full_pitch(self):
         full = self.ui['longDescription']
