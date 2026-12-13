@@ -1,17 +1,20 @@
 # cad-apprentice
 
-Turn your agent into a human-friendly CAD environment.
+User-friendly CAD (3D design) inside your AI agent.
 
-Give it paper sketches and a general description → preview the result, draw your notes and share
-feedback in the built-in viewer → get a turn-key project for 3D printing.
+1. Give it paper sketches and a general description.
+2. Claude Code, Codex or another agent designs 3D-printable parts for you.
+3. Spin, measure and customize the 3D model in the built-in viewer, draw your notes on it.
+4. Agent tests and fixes the design.
+5. Agent builds a turn-key project for your 3D printer and keeps it up to date between iterations.
 
 - It knows CAD best practices and 3D printing design tricks, so you don't have to explain every
   detail.
 - It writes down your specs and decisions, and tracks version history, so you can pick up your work
   anytime in the future.
-- It tests designs and optimizes them for CAD performance, to create robust, future-proof designs.
 
-**Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
+**Supported CAD systems:** [OpenSCAD](openscad/README.md) - free and fast; Autodesk Fusion 360 -
+professional, with a full editor and timeline.
 
 **Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) ·
