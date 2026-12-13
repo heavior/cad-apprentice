@@ -11,9 +11,9 @@ new thread), you are the fresh agent: do the audit below, and don't hand it on.
 If you designed it, the audit isn't clean in this thread. Where your app can start a fresh agent or
 a new thread, start one and give it this skill, the design's project folder and the kit's folder,
 nothing else; in Claude Code that agent is cad-apprentice-auditor. Where it can't, tell the person
-to open a new thread and ask for the audit there, with the project folder's full path.
-Run it yourself in the thread that designed the part only if the person says so, and write at the
-top of the report that it isn't a clean audit.
+to open a new thread and ask for the audit there, with the project folder's full path. Run it
+yourself in the thread that designed the part only if the person says so, and write at the top of
+the report that it isn't a clean audit.
 
 **Find the kit:** the folder you were given; else the folder the person's guidelines name; else
 `${CLAUDE_PLUGIN_ROOT}`, or two folders up from this file; else the folder named in
