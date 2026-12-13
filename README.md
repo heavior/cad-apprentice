@@ -346,6 +346,7 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | Runner add-in | lets the agent start a Fusion script without clicking ▶ for you | [fusion/runner/](fusion/runner/) |
 | `fusion_outputs.py` | starts a new design from the template, checks a script, runs it, prints the log as it grows, collects pictures and STLs | [fusion_outputs.py](fusion/tools/fusion_outputs.py) |
 | Checks | `precheck.py` reads a script before Fusion does | [precheck.py](fusion/lib/cad_apprentice/precheck.py) |
+| `check.py` | checks everything the kit needs and lists what to fix | [tools/check.py](tools/check.py) |
 | `cad.py` | sees whether Fusion and OpenSCAD are installed and keeps the program you chose | [tools/cad.py](tools/cad.py) |
 | `slicer.py` | finds the slicers on your Mac, says which ones open the print project, keeps the one you chose, opens the project in it and quits it on your yes | [3dprinting/slicer.py](3dprinting/slicer.py) |
 | Installer | `cad-apprentice install`, `update`, `status` and `uninstall`, run with `uvx` straight from GitHub: clones the kit and links its skills for Codex and Claude Code | [tools/cad_apprentice_install.py](tools/cad_apprentice_install.py) |
@@ -483,6 +484,7 @@ Fusion at the kit.
 - None to update the kit: you update it the way you installed it. If the skills came without the
   kit (as with `npx skills add`), it gets the kit with `git clone` and `git checkout` of the newest
   release.
+- `python3 tools/check.py`, to check everything the kit needs and list what to fix.
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
 - `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project

@@ -346,7 +346,9 @@ def new(a):
     print('next: edit build.py, then run %s --mode new once; after that --mode saved' % a.name)
 
 
-def setup(a):
+def setup_state():
+    """(kit, used, same): this kit's folder, the folder kit.txt names (or None), and whether the
+    add-in in Fusion's AddIns folder is this kit's."""
     kit = os.path.dirname(KIT)
     used = open(KIT_FILE, encoding='utf-8').read().strip() if os.path.isfile(KIT_FILE) else None
     entry = os.path.join(KIT, 'runner', 'entry')
@@ -354,11 +356,23 @@ def setup(a):
     same = os.path.isdir(ADDIN) and all(os.path.isfile(os.path.join(ADDIN, f)) and
                                         open(os.path.join(ADDIN, f), 'rb').read() == open(os.path.join(entry, f), 'rb').read()
                                         for f in files)
+    return kit, used, same
+
+
+def set_up_for(kit, used, same):
+    """True when Fusion uses this kit: kit.txt names it and the add-in is this kit's."""
+    return bool(used) and os.path.realpath(used) == os.path.realpath(kit) and same
+
+
+def setup(a):
+    kit, used, same = setup_state()
+    entry = os.path.join(KIT, 'runner', 'entry')
+    files = ('CadApprenticeRunner.py', 'CadApprenticeRunner.manifest')
     if a.check:
         print('kit.txt: %s' % (used or 'not there'))
         print('this kit: %s' % kit)
         print('add-in: %s' % ('in place' if same else 'missing or out of date'))
-        if not used or os.path.realpath(used) != os.path.realpath(kit) or not same:
+        if not set_up_for(kit, used, same):
             sys.exit('Fusion is not set up for this kit; run setup, then restart Fusion')
         print('Fusion uses this kit')
         return

@@ -9,13 +9,9 @@ the git history.
 - **Any compatible slicer:** the print project opens in the slicer you have. Bambu Studio and
   OrcaSlicer open parts, build plates and settings; PrusaSlicer and UltiMaker Cura open parts only.
   With several slicers, the agent asks which one to use.
-- **Viewer offline:** keep copies of the STEP reader and the 3D mouse library on your computer, and
-  the viewer works with no network ("Running skill offline" in the README).
-- **3D mouse with no install:** the viewer gets 3Dconnexion's library when the driver answers. The
-  copy an older kit installed isn't used any more; you can delete `viewer/vendor/3dconnexionjs` in
-  the kit's data folder.
-- **Smaller kit:** the viewer gets the STEP reader the first time it opens a STEP file, so the kit
-  is 7.6 MB smaller.
+- **One setup check:** the agent checks everything the kit needs, shows you one list of what to
+  fix, and fixes it all on your yes.
+- **Smaller kit:** the STEP reader and the 3D mouse library come from the jsDelivr CDN.
 - **Tested OpenSCAD and BOSL2:** the agent installs the versions the kit was tested with, OpenSCAD
   2026.10.11 and BOSL2 v2.0.791, and tells you when yours are older.
 - **Installs follow releases:** the installer and its `update` take the newest release instead of

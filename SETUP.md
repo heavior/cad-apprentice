@@ -1,6 +1,10 @@
 # Setup
 
-First, which program: `python3 <kit>/tools/cad.py` says whether Fusion and OpenSCAD are installed
+To check everything the kit needs at once: `python3 <kit>/tools/check.py`. It reports python3,
+git, Pillow, Fusion, OpenSCAD and BOSL2, the slicers and the viewer's offline copies, and ends with
+what to fix. It changes nothing.
+
+Which program: `python3 <kit>/tools/cad.py` says whether Fusion and OpenSCAD are installed
 and which one you chose. `python3 <kit>/tools/cad.py --use openscad` (or `fusion`, or `both`) saves
 the choice as `cad` in `~/Library/Application Support/cad-apprentice/preferences.json` (a `cad.txt`
 there from an older kit still counts until then). The skills read it when you ask for a design
