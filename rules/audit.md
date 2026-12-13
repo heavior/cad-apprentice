@@ -3,7 +3,9 @@
 A clean audit of a finished design, by a fresh agent that didn't design it, so it isn't anchored on
 the designer's choices. Run it before a design is published, before a batch print of many copies, and
 whenever the person asks for an audit or a review. The kit's auditor agent is
-[agents/cad-apprentice-auditor.md](../agents/cad-apprentice-auditor.md). The index, the rules that win
+[agents/cad-apprentice-auditor.md](../agents/cad-apprentice-auditor.md); where the app can't start
+that agent, the [cad-apprentice-audit](../skills/cad-apprentice-audit/SKILL.md) skill runs the same
+audit. The index, the rules that win
 and the map of rule IDs are in [rules.md](../rules.md).
 
 Give the auditor only the project folder and the kit's folder, never the designer's conclusions.

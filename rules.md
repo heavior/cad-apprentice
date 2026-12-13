@@ -59,4 +59,4 @@ When two rules pull apart, the one higher in this list wins.
 | The part will be 3D printed (rule DESIGN-18) | PRINT too, from the first design round |
 | Picking up an existing design | Its `README.md`, `decisions.md` and script first (rule DOC-7) |
 | The design is approved and ready to print | BAMBU |
-| Before publishing or a batch print | AUDIT, run by the auditor agent ([agents/cad-apprentice-auditor.md](agents/cad-apprentice-auditor.md)) |
+| Before publishing or a batch print | AUDIT, run by the auditor agent ([agents/cad-apprentice-auditor.md](agents/cad-apprentice-auditor.md)), or by the [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md) skill where the app can't start that agent |

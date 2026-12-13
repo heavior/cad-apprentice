@@ -96,6 +96,8 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 - **cad-apprentice-print:** get an approved design ready to 3D print.
 - **cad-apprentice-fix:** find and fix why a run failed or never started.
 - **cad-apprentice-pictures:** take gallery pictures and close-ups of a finished design.
+- **cad-apprentice-audit:** the clean audit of a finished design, where your app can't start the
+  cad-apprentice-auditor agent.
 
 ## Start and run a design
 
