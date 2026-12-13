@@ -417,13 +417,14 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
    Change any range to fit what you need.
 3. **Customize it in the viewer.** Change parameters, see live updates, and save tuned values back
    into the design ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
-4. **Test the full range.** The agent tests the parameters within their ranges, checks that the
-   design builds, and fixes it as needed. The test is built to fail fast: quick checks first, and it
-   stops at the first one that fails. It checks:
+4. **Test the full range.** The agent tests the parameters within their ranges and checks that the
+   design builds. The test is built to fail fast: quick checks first, and it stops at the first one
+   that fails. It checks:
    - edge cases for each parameter;
    - small changes for each parameter;
    - extremes for all parameters at once;
    - random sets of values, when you ask.
+5. **Fix until it passes.** The agent fixes the design until it passes the parameter test.
 
    More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
    [openscad/README.md](openscad/README.md#the-parameter-test).
