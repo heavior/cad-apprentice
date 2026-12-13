@@ -38,8 +38,8 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   asks for each once, then keeps it in its cache. It sends no cookies and no page address, only that it came
   from a page on your own computer; jsDelivr sees your IP address and browser, as any website does
   ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
-  design is sent. With [offline copies](README.md#offline-or-behind-a-firewall) in place, nothing
-  goes to jsDelivr. The files: [What the viewer downloads](README.md#what-the-viewer-downloads).
+  design is sent. With [offline copies](README.md#running-skill-offline) in place, nothing
+  goes to jsDelivr. The files: [Online dependencies](README.md#online-dependencies).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
   yours is sent.

@@ -29,7 +29,7 @@ when its bytes match. To check it yourself:
 curl -sL https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm | shasum -a 256
 ```
 
-How to keep an offline copy: the kit's README, "Offline or behind a firewall".
+How to keep an offline copy: the kit's README, "Running skill offline".
 
 ## License
 

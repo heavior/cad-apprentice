@@ -50,8 +50,8 @@ FOLDER/.claude/launch.json (the Claude desktop app's preview pane): it adds or r
 named "cad-apprentice viewer" that runs this server for PROJECT_DIR, and keeps the other entries.
 With --attach URL the entry only points at a server already running at URL.
 
---lib-folder prints this computer's folder for the offline copies (README.md, "Offline or behind a
-firewall"). The server only reads it; the page checks each file's hash (pins.js).
+--lib-folder prints this computer's folder for the offline copies (README.md, "Running skill
+offline"). The server only reads it; the page checks each file's hash (pins.js).
 
 Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes into
 notes/, and the Customizer's previews into out/preview/; the saved parts are never written. The

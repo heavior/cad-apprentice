@@ -1,14 +1,14 @@
 // The two files the viewer gets from jsDelivr, each pinned to one version and its hash, and the one
 // way to get them: this computer's offline copy if there is one, else jsDelivr; either way the bytes
-// must match the hash below before anything uses them. README.md, "What the viewer downloads",
-// lists them; "Offline or behind a firewall" sets up the offline copies.
+// must match the hash below before anything uses them. README.md, "Online dependencies",
+// lists them; "Running skill offline" sets up the offline copies.
 //
 // A plain script, not a module: the STEP worker loads it with importScripts (occt-import-js.js is
 // a plain script, so the worker can't be a module) and the page with import. It sets self.cadPins.
 // To use your own build of a file, change its hash here (and put the file in the offline folder).
 (() => {
   const CDN = 'https://cdn.jsdelivr.net/npm/';
-  const ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Offline or behind a firewall' in README.md.";
+  const ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Running skill offline' in README.md.";
   const files = {
     step: {
       name: 'the STEP reader (occt-import-js.wasm)',

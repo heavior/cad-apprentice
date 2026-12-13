@@ -10,7 +10,7 @@ the git history.
   OrcaSlicer open parts, build plates and settings; PrusaSlicer and UltiMaker Cura open parts only.
   With several slicers, the agent asks which one to use.
 - **Viewer offline:** keep copies of the STEP reader and the 3D mouse library on your computer, and
-  the viewer works with no network ("Offline or behind a firewall" in the README).
+  the viewer works with no network ("Running skill offline" in the README).
 - **3D mouse with no install:** the viewer gets 3Dconnexion's library when the driver answers. The
   copy an older kit installed isn't used any more; you can delete `viewer/vendor/3dconnexionjs` in
   the kit's data folder.

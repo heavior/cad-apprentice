@@ -507,7 +507,7 @@ comes to the agent once, whichever it runs.
 The page talks to the 3Dconnexion driver (3DxWare) through 3Dconnexion's own browser library,
 3DconnexionJS 0.8.1. It isn't in the kit: when the driver answers, the page gets it from this
 computer's offline copy, or else from jsDelivr, and checks its hash first. More, and how to keep an offline copy: the kit's README,
-[What the viewer downloads](../README.md#what-the-viewer-downloads).
+[Online dependencies](../README.md#online-dependencies).
 
 The page asks the driver every 5 seconds for a minute, then every 30 seconds. Until it answers there
 is no dot and no download; someone with no 3D mouse never sees either. Once it answers, the page

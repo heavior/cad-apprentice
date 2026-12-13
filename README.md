@@ -457,19 +457,20 @@ shows you what it chose with the next iteration.
 ## Prerequisites, permissions and data
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)), apart from the viewer's two
-optional downloads from jsDelivr ([What the viewer downloads](#what-the-viewer-downloads)).
+optional downloads from jsDelivr ([Online dependencies](#online-dependencies)).
 
 **Prerequisites:**
 
 - Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes it).
 - `git` and `python3`.
 - An AI coding agent that can run commands: Claude Code, Codex or another.
-- [Pillow](https://python-pillow.org/), a picture library for Python, to crop the pictures and
-  shrink OpenSCAD's. Without it OpenSCAD designs get no pictures and Fusion's stay uncropped.
-  Install it with `brew install pillow` if your `python3` is Homebrew's, else
+- [Pillow](https://python-pillow.org/), an image library for Python, to take pictures from
+  OpenSCAD and crop pictures from Fusion. Install it with `brew install pillow` if your `python3` is Homebrew's, else
   `python3 -m pip install pillow`; `python3 openscad/tools/scad.py` prints the one for your
   computer.
 - Bambu Studio or OrcaSlicer, only to print (the kit writes the `.3mf` itself).
+- Internet for the viewer's two optional downloads ([Online dependencies](#online-dependencies)),
+  or [offline copies](#running-skill-offline).
 
 What the agent sets up: [SETUP.md](SETUP.md).
 
@@ -524,7 +525,7 @@ Without them, setup and runs stop with "Operation not permitted". OpenSCAD needs
 | `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `preferences.json`, the program you chose (Fusion, OpenSCAD or both) and your slicer (`cad.txt` from an older kit is still read); `run/`, run requests, results and the runner's log |
 | `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
 | your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
-| `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](#offline-or-behind-a-firewall) |
+| `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](#running-skill-offline) |
 | `~/Library/Application Support/cad-apprentice/viewer/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/` (on Linux under `~/.local/share/`) | the offline copy of the 3D mouse library, only if you set it up |
 | `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
 | the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
@@ -554,7 +555,7 @@ edits into the script; old versions stay in the history), or export STLs for pri
   itself, with the screen permission above.
 - When Fusion hangs inside a run, the agent tells you and asks before it quits Fusion.
 
-## What the viewer downloads
+## Online dependencies
 
 The viewer gets two optional libraries from [jsDelivr](https://www.jsdelivr.com/), a public CDN,
 the first time it needs each, and checks it against the hash in [viewer/pins.js](viewer/pins.js).
@@ -566,32 +567,36 @@ Without them the rest of the viewer works.
 | [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, 7.6 MB, LGPL 2.1 ([licenses](viewer/occt/README.md)) | reads STEP files, with each part's name and color | the viewer opens a STEP file |
 | 3DconnexionJS 0.8.1, 44 KB, [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt) | turns the model with a 3D mouse | 3Dconnexion's driver answers on your computer |
 
-## Offline or behind a firewall
+### Running skill offline
 
-Keep a copy of each library in the viewer's offline folder; the page looks there first.
-`python3 viewer/serve.py --lib-folder` prints the folder:
-`~/Library/Application Support/cad-apprentice/viewer/vendor` on macOS,
-`~/.local/share/cad-apprentice/viewer/vendor` on Linux,
-`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows.
+Ask your agent:
 
-Run these in the kit's folder, on macOS or Linux. Skip the 3D mouse lines if you have none.
-
-```bash
-D="$(python3 viewer/serve.py --lib-folder)"
-curl -fL --create-dirs -o "$D/occt-import-js@0.0.23/dist/occt-import-js.wasm" \
-  https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm
-shasum -a 256 "$D/occt-import-js@0.0.23/dist/occt-import-js.wasm"
-# must print 33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952
-curl -fL --create-dirs -o "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js" \
-  https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js
-shasum -a 384 "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js"
-# must print 7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc
+```
+Set up cad-apprentice to work offline.
 ```
 
-Behind a firewall, download the two files on a computer that can reach jsDelivr and copy them into
-the same paths. On Windows, `certutil -hashfile <file> SHA256` (or `SHA384`) prints the hash. Your
-agent can do this too, with your OK if it limits where its commands may write. A copy with the
-wrong hash is refused. To go back to jsDelivr, delete the copies.
+It keeps a copy of each library in the viewer's offline folder; the page looks there first.
+
+To do it by hand, find the offline folder: `~/Library/Application Support/cad-apprentice/viewer/vendor`
+on macOS, `~/.local/share/cad-apprentice/viewer/vendor` on Linux,
+`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows. Then:
+
+- Download
+  [occt-import-js.wasm](https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm)
+  into `occt-import-js@0.0.23/dist/` in that folder.
+- Download
+  [3dconnexion.module.min.js](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js)
+  into `@3dconnexion/3dconnexionjs@0.8.1/build/` in that folder, only if you have a 3D mouse.
+
+Behind a firewall, download them on a computer that can reach jsDelivr and copy them in. A copy with
+the wrong hash is refused:
+
+- `occt-import-js.wasm`, SHA-256:
+  `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`
+- `3dconnexion.module.min.js`, SHA-384:
+  `7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc`
+
+To go back to jsDelivr, delete the copies.
 
 ## Uninstall
 
@@ -649,7 +654,7 @@ with its license. It reads STEP files with
 Public License 2.1. Its loader is in `viewer/occt/`, unchanged, with their licenses and a link to
 their source ([viewer/occt/README.md](viewer/occt/README.md)); the library itself comes from
 jsDelivr as a separate file you can replace with your own build
-([What the viewer downloads](#what-the-viewer-downloads)). The rest of the kit
+([Online dependencies](#online-dependencies)). The rest of the kit
 stays under the MIT License. Its 3D mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in
 the kit: the viewer gets it from jsDelivr when the driver answers, under
 [3Dconnexion's SDK license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt):
