@@ -177,6 +177,49 @@ class OpenAIListing(unittest.TestCase):
         self.assertTrue(o['publication']['release_notes'].strip())
 
 
+class SharedListingTexts(unittest.TestCase):
+    """Listing texts that say the same thing hold the same words, so a new pitch is one text copied
+    to each place."""
+
+    maxDiff = None
+
+    def setUp(self):
+        self.claude = json.loads((KIT / '.claude-plugin/plugin.json').read_text())
+        self.root = json.loads((KIT / 'plugin.json').read_text())
+        self.market = json.loads((KIT / '.claude-plugin/marketplace.json').read_text())
+        self.ui = openai()['interface']
+
+    def tagline(self):
+        """The README's first paragraph under the title, its lines joined."""
+        text = (KIT / 'README.md').read_text()
+        self.assertTrue(text.startswith('# cad-apprentice\n\n'), 'README.md opens with its title')
+        return ' '.join(text.split('\n\n')[1].split())
+
+    def test_the_two_manifests_agree(self):
+        for key in ('description', 'keywords'):
+            self.assertEqual(self.claude[key], self.root[key], 'the two plugin.json files differ on %s' % key)
+        self.assertEqual(self.claude['displayName'], self.ui['displayName'],
+                         '.claude-plugin/plugin.json displayName is not the OpenAI displayName')
+
+    def test_the_marketplace_and_openai_hold_the_full_pitch(self):
+        full = self.ui['longDescription']
+        self.assertEqual(self.market['description'], full, 'marketplace.json description is not longDescription')
+        plugins = [p for p in self.market['plugins'] if p['name'] == self.root['name']]
+        self.assertEqual(len(plugins), 1, 'marketplace.json does not list %s once' % self.root['name'])
+        self.assertEqual(plugins[0]['description'], full, 'marketplace.json plugin description is not longDescription')
+
+    def test_every_listing_opens_with_the_readme_tagline(self):
+        line = self.tagline()
+        self.assertTrue(line[:1].isalnum(), 'the first paragraph under the README title is not the tagline: %r' % line)
+        for name, text in (('the Claude description', self.claude['description']),
+                           ('longDescription', self.ui['longDescription']),
+                           ('marketplace.json description', self.market['description'])):
+            self.assertTrue(text == line or text.startswith(line + ' '), '%s does not open with %r' % (name, line))
+        short = self.ui['shortDescription']
+        self.assertTrue(short == line or line.startswith(short + ' '),
+                        'shortDescription %r is not the start of %r' % (short, line))
+
+
 class Skills(unittest.TestCase):
     """Every skill is named where people and agents look for it, and every name there is a skill."""
 

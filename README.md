@@ -17,8 +17,8 @@ User-friendly CAD (3D design) inside your AI agent.
 professional, with a full editor and timeline.
 
 **Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
-[3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) ·
-[Fully parametric, tested design](#fully-parametric-tested-design) ·
+[Fully parametric, tested design](#fully-parametric-tested-design) · [3D printing](#3d-printing) ·
+[Supported Fusion 360 steps](#supported-fusion-360-steps) ·
 [Prerequisites and permissions](#prerequisites-and-permissions) · [Uninstall](#uninstall) ·
 [Contributing](#contributing) · [License and notices](#license-and-notices)
 
@@ -41,37 +41,37 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
   Show, fade or hide each part or group in the parts list.
+- **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
+  two of them, as in Fusion.
+- **Customize.** Tune the design's parameters with sliders and see the model update. Save the
+  values you like into the design, and the viewer builds the parts from them.
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
-- **Customize.** Tune the design's parameters with sliders and see the model update. Save the
-  values you like into the design, and the viewer builds the parts from them.
-- **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
-  two of them, as in Fusion.
 
 ![The viewer: a comment drawn on a tower, Measure giving the distance between two picks on the cables, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
-### Robust and fast parametric designs
+### Parametric, tested designs
 
 - **Parametric.** Every size is a named parameter or an expression, so you change any number in one
   place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design still builds, with no warnings ([Fully parametric, tested design](#fully-parametric-tested-design)).
+- **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
+  design the part checks it against every rule in the kit and changes nothing.
 - **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
   that would fail it halfway.
 - **Designs optimized for fast rendering.** The agent follows best practices for creating fast
   features, times each operation and reworks the slow steps, so iterations and tests run faster.
-- **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
-  design the part checks it against every rule in the kit and changes nothing.
 
 ### No-hassle 3D printing
 
+- **Kept up to date.** The agent builds a 3MF project for your slicer and swaps in the new parts
+  after each change. Your own settings in the slicer stay.
 - **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and assembly,
   so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
 - **Test prints.** The agent helps you make small test parts that check a fit, a tolerance or a
   thin wall before the full print.
-- **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
-  after each change. Your own settings in the slicer stay.
 - **Multicolor prints.** Each color is its own part with its own filament, checked so no two colors
   overlap.
 - **Height range modifiers.** Bands across the part's height in another color, with no split part.
@@ -167,11 +167,12 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    control the screen and to keep the laptop awake: click Allow
    ([permissions](#prerequisites-and-permissions)).
 
-4. **Iterate.** Each run comes with pictures and the [viewer](viewer/README.md), where you turn
-   the model and draw your notes on it. The viewer opens in a panel beside the chat when your agent
-   app has one, else in your browser, and shows each new round by itself. You can also reply with
-   what to change, draw on a picture, or edit the design yourself. Each iteration is saved as a
-   new version. The agent makes no print files and prints nothing until you say the design is right.
+4. **Iterate.** Each run comes with pictures and the [viewer](viewer/README.md), where you spin,
+   measure and customize the model and draw your notes on it. The viewer opens in a panel beside
+   the chat when your agent app has one, else in your browser, and shows each new round by itself.
+   You can also reply with what to change, draw on a picture, or edit the design yourself. Each
+   iteration is saved as a new version. The agent makes no print files and prints nothing until you
+   say the design is right.
 
    If a run fails and the agent doesn't fix it on its own:
 
@@ -185,10 +186,10 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    /cad-apprentice:fix
    ```
 
-5. **Optional: make the design robust.**
+5. **Test and fix the design.**
 
    ```
-   Follow the parameter testing guidelines, run the test, and debug the design as needed.
+   Run the parameter test on my design and fix what fails.
    ```
 
    Or, in Claude Code, call the skill:
@@ -200,7 +201,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    The agent fixes what breaks, or narrows a range no one will use, and shows you what it chose
    ([Fully parametric, tested design](#fully-parametric-tested-design)).
 
-6. **Optional: get it ready to print.**
+6. **Get it ready to print.**
 
    ```
    Make the 3D print project. Follow the 3D printing guidelines.
@@ -340,6 +341,31 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 
 Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
 
+## Fully parametric, tested design
+
+1. **Everything is a parameter.** Every size and number in the design is a named parameter or a
+   formula made from them. Change a number in one place, and the whole design follows.
+2. **Each parameter has a range.** For each parameter that is a plain value, not a formula, the
+   agent guesses a reasonable range: the lowest and highest values it is meant to take, and a step.
+   Change any range to fit what you need.
+3. **Customize it in the viewer.** Change parameters, see live updates, and save tuned values back
+   into the design ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
+4. **Test the full range.** The agent tests the parameters within their ranges and checks that the
+   design builds. The test is built to fail fast: quick checks first, and it stops at the first one
+   that fails. It checks:
+   - edge cases for each parameter;
+   - small changes for each parameter;
+   - extremes for all parameters at once;
+   - random sets of values, when you ask.
+5. **Fix until it passes.** The agent fixes the design until it passes the parameter test.
+
+   More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
+   [openscad/README.md](openscad/README.md#the-parameter-test).
+
+   ```
+   Run the parameter test on my design and fix what fails.
+   ```
+
 ## 3D printing
 
 Once you approve the design, the agent can build a 3D print project for it, a
@@ -389,31 +415,6 @@ The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/
 - **Anything else:** a custom step, and taking over a feature you made by hand.
 
 The full list with every option is in [lib/README.md](fusion/lib/README.md).
-
-## Fully parametric, tested design
-
-1. **Everything is a parameter.** Every size and number in the design is a named parameter or a
-   formula made from them. Change a number in one place, and the whole design follows.
-2. **Each parameter has a range.** For each parameter that is a plain value, not a formula, the
-   agent guesses a reasonable range: the lowest and highest values it is meant to take, and a step.
-   Change any range to fit what you need.
-3. **Customize it in the viewer.** Change parameters, see live updates, and save tuned values back
-   into the design ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
-4. **Test the full range.** The agent tests the parameters within their ranges and checks that the
-   design builds. The test is built to fail fast: quick checks first, and it stops at the first one
-   that fails. It checks:
-   - edge cases for each parameter;
-   - small changes for each parameter;
-   - extremes for all parameters at once;
-   - random sets of values, when you ask.
-5. **Fix until it passes.** The agent fixes the design until it passes the parameter test.
-
-   More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
-   [openscad/README.md](openscad/README.md#the-parameter-test).
-
-   ```
-   Run the parameter test on my design and fix what fails.
-   ```
 
 ## Prerequisites and permissions
 
