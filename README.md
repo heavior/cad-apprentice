@@ -337,7 +337,7 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | Picture tools | gallery pictures of a saved design, and trimming them | [gallery_shots.py](fusion/tools/gallery_shots.py), [trim_picture.py](fusion/tools/trim_picture.py) |
 | 3MF tools | make the print project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
-| Skill files | tell the agent to use the kit for every CAD task in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, gallery pictures, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
+| Skill files | tell the agent how to use the kit in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, gallery pictures, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 
 Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
 
@@ -465,7 +465,10 @@ What the agent sets up, the commands it runs, where it writes and what happens w
 3. **The kit's data folder,** `~/Library/Application Support/cad-apprentice/`.
 4. **The design folders:** delete each `<Name>` folder the kit made in
    `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/`.
-5. **Your own copy of the kit,** if you made one.
+5. **The viewer's block** in a project's `AGENTS.md` or `GEMINI.md`, if you let the agent add it:
+   delete the lines from `<!-- cad-apprentice viewer notes -->` to
+   `<!-- /cad-apprentice viewer notes -->`.
+6. **Your own copy of the kit,** if you made one.
 
 Your project folders and your designs in Fusion are yours. The kit leaves them; keep or delete them.
 

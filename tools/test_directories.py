@@ -80,7 +80,7 @@ class Files(unittest.TestCase):
                 text = b'\0' not in data
             except UnicodeDecodeError:
                 text = False
-            minified = text and f.endswith('.js') and max(map(len, data.splitlines()), default=0) > 1000
+            minified = text and f.endswith(('.js', '.mjs', '.cjs')) and max(map(len, data.splitlines()), default=0) > 1000
             if len(data) > 256 * 1024 or not text or minified:
                 found.add(f)
         self.assertEqual(sorted(found - set(HELD)), [],
@@ -92,6 +92,8 @@ class Files(unittest.TestCase):
         path = KIT / '.gitattributes'
         lines = path.read_text().splitlines() if path.exists() else []
         for line in lines:
+            if line.lstrip().startswith('#'):
+                continue
             for attr in line.split()[1:]:
                 name = attr.lstrip('-!').split('=', 1)[0]
                 if attr.startswith('-') or attr.startswith('!'):
@@ -188,7 +190,7 @@ class OpenAIListing(unittest.TestCase):
     def test_no_test_cases_and_no_server(self):
         # Left in plugin.json, test cases replace the reviewer's on every upload; the kit has no server.
         o = openai()
-        self.assertNotIn('test_cases', o.get('review', {}))
+        self.assertNotIn('review', o, 'a skills-only plugin leaves the review block out')
         self.assertFalse((KIT / 'mcp.json').exists() or (KIT / '.mcp.json').exists())
         self.assertTrue(o['publication']['release_notes'].strip())
 
@@ -217,6 +219,7 @@ class SharedListingTexts(unittest.TestCase):
         self.assertEqual(self.claude['displayName'], self.ui['displayName'],
                          '.claude-plugin/plugin.json displayName is not the OpenAI displayName')
         market = json.loads((KIT / '.agents/plugins/marketplace.json').read_text())
+        self.assertTrue(market['plugins'], '.agents/plugins/marketplace.json lists the plugin')
         for plugin in market['plugins']:
             self.assertEqual(plugin['category'], self.ui['category'],
                              '.agents/plugins/marketplace.json category is not the OpenAI category')
@@ -316,8 +319,7 @@ class GettingStarted(unittest.TestCase):
                 'plugin.json', 'tools/cad_apprentice_install.py',
                 *(p.relative_to(KIT).as_posix() for p in KIT.glob('skills/*/SKILL.md'))]
         for doc in docs:
-            if not (KIT / doc).is_file():
-                continue
+            self.assertTrue((KIT / doc).is_file(), '%s is gone: take it out of this list' % doc)
             for name in re.findall(r'/cad-apprentice:([\w-]+)', (KIT / doc).read_text(encoding='utf-8')):
                 self.assertIn(name, commands | skills, '%s names /cad-apprentice:%s' % (doc, name))
 
