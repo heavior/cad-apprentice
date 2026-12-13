@@ -246,7 +246,7 @@ class U(Case):
 
     @classmethod
     def setUpClass(cls):
-        busy = slicer_running()
+        busy = slicer_busy()
         if busy:
             raise unittest.SkipTest('a slicer is running (%s), and update_3mf.py refuses then' % busy[0][:80])
         d = workdir('u-base')

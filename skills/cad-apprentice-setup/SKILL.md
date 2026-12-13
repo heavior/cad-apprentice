@@ -24,8 +24,8 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
    you need, and Fusion comes from Autodesk. Installing is their call.
 4. **Save the answer:** `python3 <kit>/tools/cad.py --use fusion` (or `openscad`, or `both`). The
    design skills read it when a request names no program. With `both`, they ask once per design.
-   If it prints `not saved:` (as under a sandbox), use the answer for this session and give the
-   person, once, the command it printed, to run in Terminal or approve outside the sandbox.
+   If it prints `not saved:` (as under an agent's command limits), use the answer for this session and give the
+   person, once, the command it printed, to run in Terminal or approve when you ask.
 5. **Set up each program they picked,** below. Then tell the person what you set up and whether the
    checks passed, and offer to start a design.
 

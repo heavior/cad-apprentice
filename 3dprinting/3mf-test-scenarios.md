@@ -224,19 +224,20 @@ change the results, and `--quit` only ever reaches the fake `osascript`.
 - **S8–S14** The saved pick: `--use` by name and by path (an app folder only), keeping other keys; an app off the list
   by path; a name not found, a path not there, two copies of one name; a saved path gone; a broken
   `slicer` or a broken file counts as not set, and a set leaves it alone, but the running check
-  can't tell then and the update refuses, asking to fix or delete the file (an unreadable one asks
-  to run outside the sandbox instead); a data folder that
-  can't be written prints the command to run in Terminal; off a Mac.
+  can't tell then: the update goes on, with a note to fix or delete the file (an unreadable one
+  asks for the person's OK to run it instead); a data folder that can't be written prints the
+  command to run in Terminal; off a Mac.
 - **S15–S19** The running check: names each app, counts an app off the list only when saved or
-  asked about; a command line that only mentions a slicer doesn't count; fails closed when `ps`
+  asked about; a command line that only mentions a slicer doesn't count; says it can't tell when `ps`
   and `pgrep` both fail, when `ps` has no `/sbin/launchd` as pid 1 (the list may be partial, or
   show bare names), when `pgrep` finds no loginwindow or Dock, and off a Mac; `pgrep` when `ps`
   is refused (it reads whole command lines, so there a command line that names a slicer counts:
   it refuses more, never less); a saved path in another case still counts; `update_3mf.py` and
-  `ranges_3mf.py` refuse and leave the file as it was, with OrcaSlicer running, the saved app running, and no process list.
+  `ranges_3mf.py` refuse and leave the file as it was, with OrcaSlicer or the saved app running;
+  with no process list they update, with a note.
 - **S20–S24** `--open`: the saved slicer, `--app` by path or name, never changing the pick; nothing
   saved: none found, one compatible used (also when the saved one is gone), several asked; refuses
-  while a slicer runs or when it can't tell; a failed open prints the plain command; a slicer that
+  while a slicer runs, opens with a note when it can't tell; a failed open prints the plain command; a slicer that
   isn't compatible gets a note.
 - **S25–S31** `--quit`: nothing running; quit by app id, then checked again; one that won't quit
   is reported; an app with no app id; can't tell; two slicers running, both quit; a quit that

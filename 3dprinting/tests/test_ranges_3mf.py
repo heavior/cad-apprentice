@@ -148,9 +148,9 @@ class Ranges(Case):
         self.assertEqual(sha1(path), sha)
         p = run([sys.executable, RANGES_PY, path, '--approved', 'test run', '--filament', '2=%s:like=1' % PINK,
                  '--range', 'tall:10-15=2'])
-        if slicer_running():
+        if slicer_busy():
             self.assertNotEqual(p.returncode, 0)
-            self.assertRegex(p.stdout + p.stderr, "is running and may have|Can't tell whether a slicer is running")
+            self.assertIn("is running and may have", p.stdout + p.stderr)
             self.assertEqual(sha1(path), sha)
             self.skip_part('saving: a slicer is open, checked the refusal only')
             return

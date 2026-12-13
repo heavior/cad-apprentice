@@ -364,15 +364,15 @@ Once you approve the design, the agent can build a 3D print project for it, a
 [3MF](https://3mf.io/) file in Bambu Studio's format. So far the skill has been tested only with
 Bambu Studio. Which slicers open it:
 
-- **All of it** (plates, a filament per part, your settings): Bambu Studio and OrcaSlicer, and
+- **Parts, build plates, settings** (a filament per part, too): Bambu Studio and OrcaSlicer, and
   likely OrcaSlicer's forks (not tried): ElegooSlicer, Snapmaker Orca, Creality Print and Anycubic
   Slicer Next.
-- **The shapes only:** PrusaSlicer 2.7.3 and later, UltiMaker Cura 5.11 and later.
+- **Parts only:** PrusaSlicer 2.7.3 and later, UltiMaker Cura 5.11 and later.
 - **Not at all:** older PrusaSlicer and Cura, and SuperSlicer.
 
 The agent finds the slicers on your Mac and, if there are several, asks you once which to use.
-Under Claude Code's sandbox it asks your OK to run outside the sandbox before it opens or changes
-a print project, and it may ask for your slicer again each session.
+If your agent limits what its commands may run, it may ask your OK to open the print project, and
+ask for your slicer again each session.
 
 - **Creates the project.** Every part goes in with its count, filament and orientation.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
@@ -412,8 +412,6 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
 - **Tested on a Mac only.** Nothing here was run on Windows or Linux yet. All the scripting is
   cross-platform, though, so your agent should be able to set up the right environment easily.
-  The tools that update a print project after a design change run on a Mac only, since they first
-  check that no slicer has the project open.
 
 ## Testing your design
 
@@ -459,19 +457,22 @@ shows you what it chose with the next iteration.
 
 ## Prerequisites, permissions and data
 
-The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exceptions are the optional
-design rules server, if you connect it, and the viewer's two optional downloads from jsDelivr
-([What the viewer downloads](#what-the-viewer-downloads)). Your agent runs
-everything below on your computer, and only for the design you asked for.
+The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)), apart from the viewer's two
+optional downloads from jsDelivr ([What the viewer downloads](#what-the-viewer-downloads)).
 
-**Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
-it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. [Pillow](https://python-pillow.org/), a
-picture library for Python, to crop the pictures and shrink OpenSCAD's. Without it OpenSCAD designs
-get no pictures and Fusion's stay uncropped. Install it with `brew install pillow` if your
-`python3` is Homebrew's, else `python3 -m pip install pillow`; `python3 openscad/tools/scad.py`
-prints the one for your computer. Bambu Studio or OrcaSlicer, only to print (the kit writes the
-`.3mf` itself). What the agent
-sets up: [SETUP.md](SETUP.md).
+**Prerequisites:**
+
+- Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes it).
+- `git` and `python3`.
+- An AI coding agent that can run commands: Claude Code, Codex or another.
+- [Pillow](https://python-pillow.org/), a picture library for Python, to crop the pictures and
+  shrink OpenSCAD's. Without it OpenSCAD designs get no pictures and Fusion's stay uncropped.
+  Install it with `brew install pillow` if your `python3` is Homebrew's, else
+  `python3 -m pip install pillow`; `python3 openscad/tools/scad.py` prints the one for your
+  computer.
+- Bambu Studio or OrcaSlicer, only to print (the kit writes the `.3mf` itself).
+
+What the agent sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
 your agent uses its own.
@@ -589,7 +590,7 @@ shasum -a 384 "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.
 
 Behind a firewall, download the two files on a computer that can reach jsDelivr and copy them into
 the same paths. On Windows, `certutil -hashfile <file> SHA256` (or `SHA384`) prints the hash. Your
-agent can do this too; under Claude Code's sandbox it needs your OK to write there. A copy with the
+agent can do this too, with your OK if it limits where its commands may write. A copy with the
 wrong hash is refused. To go back to jsDelivr, delete the copies.
 
 ## Uninstall

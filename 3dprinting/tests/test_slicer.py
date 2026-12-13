@@ -167,13 +167,16 @@ class SlicerCase(Case):
         return p
 
     def project(self):
-        """A copy of the template project and one STL, for the update and ranges refusals."""
+        """A print project with one part, alpha, and its STL, for the update and ranges runs."""
         d = os.path.join(self.tmp, 'project')
         os.makedirs(d)
         p = os.path.join(d, 'p.3mf')
-        shutil.copyfile(TEMPLATE_3MF, p)
         stl = os.path.join(d, 'stl', 'alpha.stl')
         write_stl(stl, box(20, 20, 20))
+        r = build(p, [stl])
+        if r.returncode != 0:
+            raise RuntimeError('build failed: ' + r.stderr[-800:])
+        write_stl(stl, box(20, 20, 30))  # a changed part, so the update has something to write
         return p, stl
 
     def fake_bins(self, **scripts):
@@ -344,15 +347,15 @@ class S(SlicerCase):
         self.assertEqual(r.returncode, 1)
         self.assertTrue(r.stdout.startswith('not saved: '), r.stdout)
         self.assertEqual(text(self.prefs), '[]')
-        # The 3MF update refuses, and says to fix the file, not to leave the sandbox.
+        # The 3MF update goes on, and says to fix the file, not to lift the command limits.
         proj, stl = self.project()
-        sha = sha1(proj)
         r = subprocess.run([sys.executable, UPDATE, proj, '--approved', 'test run', stl], capture_output=True,
                            text=True, env=self.env(), cwd=self.tmp, timeout=120)
-        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn('Ask the person to fix or delete %s' % self.prefs, r.stderr)
-        self.assertEqual(sha1(proj), sha, 'the file changed')
-        # One that can't be read (as under a sandbox) isn't the file's fault: no "fix or delete".
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("note: can't tell whether a slicer is running", r.stdout)
+        self.assertIn('ask the person to fix or delete %s' % self.prefs, r.stdout)
+        self.assertNotIn('command limits', r.stdout)
+        # One that can't be read (as under an agent's command limits) isn't the file's fault: no "fix or delete".
         if os.geteuid() == 0:
             return  # root reads a file of mode 000
         self.save({'slicer': '/Applications/OrcaSlicer.app'})
@@ -363,7 +366,7 @@ class S(SlicerCase):
         finally:
             os.chmod(self.prefs, 0o644)
         self.assertIn("can't read", str(e.exception))
-        self.assertIn('outside the sandbox', e.exception.fix)
+        self.assertIn('without your command limits', e.exception.fix)
         self.assertIn('fix or delete', e.exception.fix)
 
     def test_S13_a_data_folder_that_cant_be_written(self):
@@ -396,12 +399,12 @@ class S(SlicerCase):
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn('Ask the person', r.stdout)
         self.assertEqual(os.listdir(self.log), [], 'open or osascript ran')
-        # The running check needs a Mac: off one it can't tell, so the 3MF tools refuse.
+        # The running check needs a Mac: off one it can't tell, so the 3MF tools go on with a note.
         slicer.MAC = False
         with self.assertRaises(slicer.CannotCheck) as e:
             slicer.running()
         self.assertIn('Mac only', str(e.exception))
-        self.assertIn('Mac only', e.exception.fix)
+        self.assertIsNone(e.exception.fix)
 
     # ---------- the running check ----------
 
@@ -476,8 +479,9 @@ class S(SlicerCase):
         self.assertIn(slicer.Running(str(p.pid), 'OrcaSlicer', orca), busy)
 
     def test_S19_update_and_ranges_refuse_and_name_the_slicer(self):
-        """update_3mf.py and ranges_3mf.py use the check: an OrcaSlicer, a saved app off the list,
-        and a process list that can't be read each stop them, and the file stays as it was."""
+        """update_3mf.py and ranges_3mf.py use the check: an OrcaSlicer or a saved app off the list
+        stops them, and the file stays as it was. A process list that can't be read doesn't: they
+        update, with a note."""
         proj, stl = self.project()
         sha = sha1(proj)
         update_cmd = [sys.executable, UPDATE, proj, '--approved', 'test run', stl]
@@ -487,8 +491,7 @@ class S(SlicerCase):
         self.save({'slicer': mystery})
         bins = self.fake_bins(ps=FAILING_PS, pgrep=FAILING_PGREP)
         for what, app, path_first, want in (('OrcaSlicer', orca, None, 'OrcaSlicer (pid'),
-                                            ('the saved app', mystery, None, 'Mystery (pid'),
-                                            ('no process list', None, bins, "Can't tell whether a slicer is running")):
+                                            ('the saved app', mystery, None, 'Mystery (pid')):
             p = self.start(app) if app else None
             try:
                 for cmd in (update_cmd, ranges_cmd):
@@ -503,6 +506,14 @@ class S(SlicerCase):
                 if p:
                     p.kill()
                     p.wait()
+        r = subprocess.run(update_cmd, capture_output=True, text=True, env=self.env(bins), cwd=self.tmp, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("note: can't tell whether a slicer is running", r.stdout)
+        self.assertIn("don't save there", r.stdout)
+        self.assertTrue(os.listdir(os.path.join(os.path.dirname(proj), '.backups')))
+        r = subprocess.run(ranges_cmd, capture_output=True, text=True, env=self.env(bins), cwd=self.tmp, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("note: can't tell whether a slicer is running", r.stdout)
 
     # ---------- --open ----------
 
@@ -566,7 +577,7 @@ class S(SlicerCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn('moved or removed', r.stdout)
 
-    def test_S22_open_refuses_while_a_slicer_runs_or_when_it_cant_tell(self):
+    def test_S22_open_refuses_while_a_slicer_runs(self):
         proj, _ = self.project()
         bambu = fake_app(self.apps, 'BambuStudio', '02.09.02.62')
         self.save({'slicer': bambu})
@@ -578,11 +589,12 @@ class S(SlicerCase):
         self.assertIn('already running: OrcaSlicer (pid %d)' % p.pid, r.stdout)
         self.assertIsNone(self.opened())
         p.kill(), p.wait()
+        # When it can't tell, it opens anyway, with a note.
         bins = self.fake_bins(open=FAKE_OPEN, ps=FAILING_PS, pgrep=FAILING_PGREP)
         r = self.cli('--open', proj, path_first=bins)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("can't tell whether a slicer is running", r.stdout)
-        self.assertIsNone(self.opened())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("note: can't tell whether a slicer is running", r.stdout)
+        self.assertIsNotNone(self.opened())
 
     def test_S23_open_that_fails_gives_the_plain_command(self):
         proj, _ = self.project()
@@ -592,7 +604,7 @@ class S(SlicerCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         out = r.stdout.splitlines()
         self.assertIn('not opened: LSOpenURLsWithRole() failed with error -10810', out)
-        self.assertIn('run this in Terminal, or approve it outside the sandbox: open -a %s %s'
+        self.assertIn('run this in Terminal, or let your agent run it with your OK: open -a %s %s'
                       % (shlex.quote(orca), shlex.quote(proj)), out)
         r = self.cli('--open', os.path.join(self.tmp, 'none.3mf'), '--app', orca, path_first=bins)
         self.assertEqual(r.returncode, 1)

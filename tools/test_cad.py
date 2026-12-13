@@ -88,7 +88,7 @@ class Cad(unittest.TestCase):
         self.assertEqual(open(self.prefs).read(), '{"cad": "fusion",')
 
     def test_a_data_folder_that_cant_be_written(self):
-        # The sandbox case: the folder is there but refuses writes.
+        # The command-limits case: the folder is there but refuses writes.
         os.makedirs(self.data)
         os.chmod(self.data, 0o555)
         r = self.run_tool('--use', 'openscad')

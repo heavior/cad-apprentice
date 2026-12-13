@@ -7,7 +7,7 @@ the git history.
 ## Unreleased
 
 - **Any compatible slicer:** the print project opens in the slicer you have. Bambu Studio and
-  OrcaSlicer open all of it; PrusaSlicer and UltiMaker Cura open the shapes only. With several
+  OrcaSlicer open parts, build plates and settings; PrusaSlicer and UltiMaker Cura open parts only. With several
   slicers, the agent asks which one to use.
 - **Viewer offline:** keep copies of the STEP reader and the 3D mouse library on your computer, and
   the viewer works with no network ("Offline or behind a firewall" in the README).
@@ -21,8 +21,8 @@ the git history.
 - **Installs follow releases:** the installer and its `update` take the newest release instead of
   the main branch, and `update` leaves a kit you changed alone. Older installs switch at the next
   release.
-- **Safer print project changes:** the agent won't change a project while a slicer has it open,
-  and asks you when it can't tell.
+- **Safer print project changes:** the agent won't change a project while a slicer has it open.
+  Where it can't check, it changes the project and tells you.
 - **"Operation not permitted" with Fusion:** when your agent blocks a folder or command Fusion
   needs, the agent says what to allow. The README lists them.
 

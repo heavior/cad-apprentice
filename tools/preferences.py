@@ -17,7 +17,7 @@ DATA = os.path.expanduser('~/Library/Application Support/cad-apprentice')
 FILE = os.path.join(DATA, 'preferences.json')
 
 
-CANT_READ = "can't read "  # how load() starts a problem that isn't the file's fault, as under a sandbox
+CANT_READ = "can't read "  # how load() starts a problem that isn't the file's fault, as under an agent's command limits
 
 
 class Broken(Exception):
@@ -26,7 +26,7 @@ class Broken(Exception):
 
 def read():
     """The saved values. Raises Broken when the file isn't a JSON object in UTF-8, or OSError when it
-    can't be read, as under a sandbox. A missing file is nothing saved yet."""
+    can't be read, as under an agent's command limits. A missing file is nothing saved yet."""
     try:
         with open(FILE, encoding='utf-8-sig') as f:  # -sig: a file saved with a BOM still reads
             text = f.read()
@@ -60,7 +60,7 @@ def get(key):
 
 def put(key, value):
     """Save one value and keep the rest. Raises Broken when the file isn't a JSON object (it is left
-    as it is), or OSError when it can't be read or written, as under a sandbox."""
+    as it is), or OSError when it can't be read or written, as under an agent's command limits."""
     values = read()
     values[key] = value
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
@@ -81,7 +81,7 @@ def put(key, value):
 
 def save_or_explain(key, value, command):
     """put(), or the lines that say why it wasn't saved and exit 1. COMMAND is the list that saves it
-    again; it is printed for the person to run in Terminal, where the sandbox doesn't apply."""
+    again; it is printed for the person to run in Terminal, where the agent's command limits don't apply."""
     try:
         put(key, value)
     except Broken as e:
@@ -89,5 +89,5 @@ def save_or_explain(key, value, command):
         sys.exit(1)
     except OSError as e:
         print('not saved: %s (%s)' % (e.strerror or e, getattr(e, 'filename', None) or FILE))
-        print('to keep it, run this in Terminal, or approve it outside the sandbox: %s' % shlex.join(command))
+        print('to keep it, run this in Terminal, or let your agent run it with your OK: %s' % shlex.join(command))
         sys.exit(1)

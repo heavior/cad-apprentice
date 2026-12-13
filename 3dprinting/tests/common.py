@@ -191,11 +191,16 @@ def update(project, stls, extra=()):
 
 def slicer_running():
     """One line for each slicer that runs (slicer.py's check, which update_3mf.py uses). When the
-    process list can't be read, one line that says so: the scripts refuse then too."""
+    process list can't be read, one line that says so: the scripts go on then, with a note."""
     try:
         return ['%s (pid %s) %s' % (r.name, r.pid, r.app) for r in slicer.running()]
     except slicer.CannotCheck as e:
         return ["can't tell whether a slicer is running: %s" % e]
+
+
+def slicer_busy():
+    """The slicers that run: what makes update_3mf.py and ranges_3mf.py refuse."""
+    return [l for l in slicer_running() if not l.startswith("can't tell")]
 
 
 SLICE_SUPPORTED = None

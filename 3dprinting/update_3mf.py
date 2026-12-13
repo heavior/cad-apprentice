@@ -22,8 +22,7 @@ Usage:
 - A part with no STL given is left alone and listed. So is an STL whose mesh hasn't changed.
 - When no STL changed, the file is not written at all.
 - Refuses while a slicer is running (any the kit knows, and the saved one; it may have the file
-  open), or when it can't tell (slicer.py),
-  and backs the file up first.
+  open). When it can't tell (slicer.py), it updates anyway and says so. Backs the file up first.
 - Refuses two STLs with the same file name: parts are matched by file name.
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
   count of objects, parts, copies or plates isn't the one expected.
@@ -153,13 +152,15 @@ def check_xml(files, orig, new_names):
 def refuse_if_slicer_open(path):
     """Stops the run while any slicer is running: every known one, and the saved pick (slicer.py).
     Writing under an open project loses the person's newest changes when they save it again. Any
-    running slicer counts: one they opened the file in has no path in its command line. When the
-    process list can't be read (as under a sandbox), it stops too."""
+    running slicer counts: one they opened the file in has no path in its command line. When it
+    can't tell (off a Mac, or the process list can't be read), it goes on and says so."""
     try:
         busy = slicer.running()
     except slicer.CannotCheck as e:
-        sys.exit("Can't tell whether a slicer is running (%s), so %s is left as is. %s."
-                 % (e, path, e.fix[0].upper() + e.fix[1:]))
+        print("note: can't tell whether a slicer is running (%s). Updating %s anyway, after a backup. "
+              "Tell the person: if a slicer has it open, don't save there; open the file again.%s"
+              % (e, path, ' To check next time: %s.' % e.fix if e.fix else ''))
+        return
     if busy:
         sys.exit('%s is running and may have %s open. Ask the person to save and quit it first.'
                  % (slicer.show_running(busy), path))

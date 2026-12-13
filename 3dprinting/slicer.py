@@ -16,10 +16,10 @@ its path once, with --use. The pick is the app's path, kept as "slicer" in
 
 --open FILE uses --app, else the saved pick, else the one compatible slicer found. With several and
 none saved it lists them and exits 2: ask the person. It refuses while any known slicer, or the
-saved one, runs (opening again starts another window) or when it can't tell.
+saved one, runs (opening again starts another window); when it can't tell, it opens with a note.
 --quit asks each running slicer to quit, by its bundle id, then checks again. Run it only after the
 person's yes. Off a Mac, --open and --quit say what to ask the person instead, and the running
-check always refuses.
+check can't tell.
 Plain Python, standard library only. Writes nothing but preferences.json, and only with --use.
 """
 import argparse, collections, os, plistlib, re, shlex, subprocess, sys, time, unicodedata
@@ -56,11 +56,11 @@ Running = collections.namedtuple('Running', 'pid name app')
 
 
 class CannotCheck(Exception):
-    """The process list or the saved pick can't be read (as under a sandbox), or it's not a Mac.
+    """The process list or the saved pick can't be read (as under an agent's command limits), or it's not a Mac.
     FIX says what to do."""
     def __init__(self, why, fix=None):
         Exception.__init__(self, why)
-        self.fix = fix or 'run it outside the sandbox, or ask the person to approve that'
+        self.fix = fix
 
 
 def key(name):
@@ -159,7 +159,7 @@ def ps_lines():
         r = subprocess.run(['ps', '-axwwo', 'pid=,comm='], capture_output=True, text=True, timeout=30)
         lines = [tuple(l.strip().split(None, 1)) for l in r.stdout.splitlines() if len(l.split(None, 1)) == 2]
         # A list that can see every process has launchd, pid 1, by its full path. One that only
-        # sees some (a sandbox may hide the others), or shows bare names, could miss a slicer.
+        # sees some (an agent's command limits may hide the others), or shows bare names, could miss a slicer.
         if r.returncode == 0 and ('1', '/sbin/launchd') in lines:
             return lines
         why.append('ps: %s' % ((r.stderr.strip().splitlines() or ['exit %d' % r.returncode]) if r.returncode
@@ -167,7 +167,7 @@ def ps_lines():
     except (OSError, subprocess.TimeoutExpired) as e:
         why.append('ps: %s' % e)
     # pgrep reads the list another way; it prints whole command lines, so it is only the fallback.
-    # Under Claude Code's sandbox both are refused (checked 2026-12-12). A logged-in Mac always
+    # Under Claude Code's command limits both are refused (checked 2026-12-12). A logged-in Mac always
     # runs loginwindow and the Dock, so a list without them may be partial.
     try:
         r = subprocess.run(['pgrep', '-lif', r'\.app/Contents/MacOS/'], capture_output=True, text=True, timeout=30)
@@ -189,17 +189,16 @@ def same(path):
 def running(extra=()):
     """The known slicers that run now, and any app in EXTRA or the saved pick: a list of Running.
     Matches <Name>.app/Contents/MacOS/ in each program's path, so no program name is needed.
-    Raises CannotCheck when the process list or the saved pick can't be read, or off a Mac:
-    callers must refuse then."""
+    Raises CannotCheck when the process list or the saved pick can't be read, or off a Mac: the 3MF
+    tools and --open go on with a note then, --quit stops."""
     if not MAC:
-        raise CannotCheck('the check works on a Mac only',
-                          'this tool runs on a Mac only: the person makes this change in the slicer')
+        raise CannotCheck('the check works on a Mac only')
     mine, problem = saved()
     if problem:
         # The saved slicer may be one the kit doesn't know; without it the check could miss it.
         raise CannotCheck('the saved slicer is unknown: %s' % problem,
-                          'run it outside the sandbox, or ask the person to approve that; if it fails '
-                          'there too, ask the person to fix or delete %s' % preferences.FILE
+                          'with the person\'s OK, run it without your command limits; if it still '
+                          'can\'t read it, ask the person to fix or delete %s' % preferences.FILE
                           if problem.startswith(preferences.CANT_READ)
                           else 'ask the person to fix or delete %s' % preferences.FILE)
     apps = {same(os.path.expanduser(p)) for p in list(extra) + [mine] if p}
@@ -253,7 +252,7 @@ def check_running(extra=()):
         return running(extra)
     except CannotCheck as e:
         print("can't tell whether a slicer is running (%s)" % e)
-        print(e.fix)
+        print(e.fix or "ask the person's OK to run it without your command limits")
         sys.exit(1)
 
 
@@ -333,7 +332,11 @@ def cmd_open(path, app):
     if not MAC:
         print('not opened: this opens apps on a Mac only. Ask the person to open %s in %s' % (path, s.path))
         sys.exit(1)
-    busy = check_running([s.path])
+    try:
+        busy = running([s.path])
+    except CannotCheck as e:
+        print("note: can't tell whether a slicer is running (%s), so it may open a second window" % e)
+        busy = []
     if busy:
         print('not opened: already running: %s. Opening again starts another window. Ask the person '
               'whether to quit it (slicer.py --quit after their yes), or let them open the file themselves.' % show_running(busy))
@@ -343,7 +346,7 @@ def cmd_open(path, app):
     r = subprocess.run(plain, capture_output=True, text=True)
     if r.returncode != 0:
         print('not opened: %s' % ((r.stderr.strip().splitlines() or ['open exit %d' % r.returncode])[-1]))
-        print('run this in Terminal, or approve it outside the sandbox: %s' % shlex.join(plain))
+        print('run this in Terminal, or let your agent run it with your OK: %s' % shlex.join(plain))
         sys.exit(1)
     print('opened: %s in %s' % (path, line(s)))
 

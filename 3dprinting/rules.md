@@ -33,16 +33,16 @@ Older ones don't open it.
 - **Only a likely or unknown one:** say it's not tried with the kit and ask before opening it.
 - **None:** build the `.3mf` anyway, say where it is, and name Bambu Studio and OrcaSlicer (both
   free).
-- **The save fails** (`not saved:`, as under a sandbox): use the pick for the rest of the session
+- **The save fails** (`not saved:`, as under an agent's command limits): use the pick for the rest of the session
   with `--app <app path>` on each open. Write it nowhere else. If the person chose among several,
   give them once, in one line, the command the script printed, to run in Terminal or approve
-  outside the sandbox. With one compatible slicer, say nothing: next time it's picked again. A
+  when you ask. With one compatible slicer, say nothing: next time it's picked again. A
   pick that is neither saved nor a slicer the script knows is invisible to its running check: ask
   the person to quit it before a `.3mf` edit.
-- **It can't tell what's running** (the process list can't be read, as under a sandbox): `--open`
-  and the scripts that change a `.3mf` refuse. Ask the person to approve the command outside the
-  sandbox. When `preferences.json` is broken they refuse too: ask the person to fix or delete it.
-  Off a Mac the check can't run, so they always refuse.
+- **It can't tell what's running** (off a Mac, the process list can't be read, or
+  `preferences.json` is broken): `--open` and the scripts that change a `.3mf` go on and print a
+  note. Pass its advice to the person once: if a slicer has the project open, don't save there, open
+  the file again; when the note says so, fix or delete `preferences.json`.
 - **Without the kit's scripts,** ask the person which slicer they use.
 
 ## The job
@@ -141,7 +141,8 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   stops it, with the list of names.
 
 - It refuses while a slicer runs (any the kit knows, and the saved one: a slicer doesn't show its
-  open file in its command line, so any one could hold it) or when it can't tell, and backs the old file up to `.backups/` next to it first (step 2).
+  open file in its command line, so any one could hold it). When it can't tell, it updates anyway
+  with a note. It backs the old file up to `.backups/` next to it first (step 2).
 - It refuses two STLs with the same file name: parts are matched by file name.
 - Before it saves, it reads back every file it changed and checks the part count. On a mismatch it
   stops and leaves the project as it was.
@@ -185,7 +186,7 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
   its rounds (the fender's clamp: the ring plus the 2 mm round).
 - The `.3mf` keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
   of the objects in `Metadata/model_settings.config`, not by object id.
-- It refuses while a slicer runs or when it can't tell, backs the file up to `.backups/`, and reads
+- It refuses while a slicer runs (when it can't tell, it goes on with a note), backs the file up to `.backups/`, and reads
   everything back before saving, as `update_3mf.py` does. It refuses bands that overlap, a slot the project doesn't
   have and a part it can't find, and warns on a band outside the part.
 - An `update_3mf.py` run keeps the bands: it never touches that file. If the part's height changes,

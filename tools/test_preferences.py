@@ -111,7 +111,7 @@ class Preferences(unittest.TestCase):
             values, problem = preferences.load()
             self.assertEqual(values, {})
             self.assertIn("can't read", problem)
-            # A read the sandbox refuses is no broken file: the person gets the command to run.
+            # A read the command limits refuse is no broken file: the person gets the command to run.
             out = io.StringIO()
             with redirect_stdout(out), self.assertRaises(SystemExit):
                 preferences.save_or_explain('slicer', '/Applications/OrcaSlicer.app', ['python3', 'x.py'])
