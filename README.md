@@ -14,9 +14,9 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 **Supported CAD systems:** [OpenSCAD](openscad/README.md), Autodesk Fusion 360.
 
 **Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
-[3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) · [Known limits](#known-limits) ·
+[3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) ·
 [Testing your design](#testing-your-design) ·
-[Prerequisites, permissions and data](#prerequisites-permissions-and-data) · [Uninstall](#uninstall) ·
+[Prerequisites and permissions](#prerequisites-and-permissions) · [Uninstall](#uninstall) ·
 [Contributing](#contributing) · [License and notices](#license-and-notices)
 
 ## Key features
@@ -183,7 +183,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 
    The agent builds the design and opens the viewer. Before the first run it may ask once to
    control the screen and to keep the laptop awake: click Allow
-   ([permissions](#prerequisites-permissions-and-data)).
+   ([permissions](#prerequisites-and-permissions)).
 
 4. **Iterate.** Each run comes with pictures and the [viewer](viewer/README.md), where you turn
    the model and draw your notes on it. The viewer opens in a panel beside the chat when your agent
@@ -408,11 +408,6 @@ The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/
 
 The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
-## Known limits
-
-- **Tested on a Mac only.** Nothing here was run on Windows or Linux yet. All the scripting is
-  cross-platform, though, so your agent should be able to set up the right environment easily.
-
 ## Testing your design
 
 Each parameter that is a plain value, not a formula, gets a range and a step in the build script:
@@ -455,11 +450,10 @@ fixes the design for those. For edge cases no one will use, it narrows the range
 the design more complex. A range you set yourself it doesn't narrow without asking. Either way it
 shows you what it chose with the next iteration.
 
-## Prerequisites, permissions and data
+## Prerequisites and permissions
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)), apart from the viewer's two
-optional downloads from jsDelivr ([Online dependencies](#online-dependencies)) and the installs you
-agree to during setup.
+optional downloads and the installs you agree to during setup.
 
 **Prerequisites:**
 
@@ -472,138 +466,21 @@ agree to during setup.
   computer.
 - A slicer, only to print: Bambu Studio, OrcaSlicer or another ([3dprinting/rules.md](3dprinting/rules.md)).
   The kit writes the `.3mf` itself.
-- Internet for the viewer's two optional downloads ([Online dependencies](#online-dependencies)),
-  or [offline copies](#running-skill-offline).
-
-What the agent sets up: [SETUP.md](SETUP.md).
+- Internet for two optional viewer libraries from jsDelivr, the STEP reader and the 3D mouse
+  library ([viewer/README.md](viewer/README.md#online-libraries)). To work without it, ask your
+  agent: "Set up cad-apprentice to work offline."
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
 your agent uses its own.
 
-**Commands the agent runs.** It asks you before it gets the kit, installs anything, quits a
-slicer or points Fusion at the kit.
-
-- None to update the kit: you update it the way you installed it. If the skills came without the
-  kit (as with `npx skills add`), it gets the kit with `git clone` and `git checkout` of the newest
-  release.
-- `python3 tools/check.py`, to check everything the kit needs and list what to fix.
-- To install what you agreed to: OpenSCAD from openscad.org, BOSL2 with `git clone` from GitHub,
-  Pillow with `brew` or `pip`, and the viewer's [offline copies](#running-skill-offline) from
-  jsDelivr.
-- `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
-  you chose.
-- `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project
-  (`open -a`), and to quit a slicer that has the project open (`osascript`). It checks
-  which slicers are running with `ps` or `pgrep`.
-- `python3` on the kit's tools: `fusion_outputs.py setup`, to point Fusion at the kit;
-  `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
-- For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
-  for each round and the parameter test, `project_doc.py`, `scad_pictures.py` and `scad_bundle.py`.
-  They call OpenSCAD from the command line; nothing is installed inside it.
-- `osascript`, to bring Fusion to the front when a run needs it there, and `pgrep -x 'Autodesk Fusion'`,
-  to see whether Fusion is open.
-- `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
-  `open` to open its page. The page is served on `127.0.0.1`, port 8770 to 8790, which only your
-  computer can reach. It also asks 3Dconnexion's driver, at `127.51.68.120:8181` on your computer,
-  whether a 3D mouse is there.
-- Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
-
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
 when the runner add-in doesn't answer, and keeping the laptop awake during runs. These are your agent's own permissions; the kit doesn't hold them. Runs stop when the laptop sleeps; if your agent can't keep it awake, do it yourself.
 
-**Permissions needed for Fusion.** If your agent limits where its commands may write or what they
-may run, allow these in its settings or when it asks:
+If your agent limits where its commands may write or what they may run, allow the folders and
+commands Fusion needs ([SETUP.md](SETUP.md#permissions-needed-for-fusion)).
 
-- writing to Fusion's `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/` folder: the
-  runner add-in in `AddIns/`, at setup, and each design's entry file, log and pictures in `Scripts/`;
-- writing to `~/Library/Application Support/cad-apprentice/`: `kit.txt` and the run requests and
-  results the runner add-in reads;
-- running `osascript`, to bring Fusion to the front, and `pgrep`, to see whether Fusion is open.
-
-Without them, setup and runs stop with "Operation not permitted". OpenSCAD needs none of these.
-
-**Where it writes**
-
-| Place | What |
-| --- | --- |
-| `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
-| `~/cad-apprentice/` (or the folder you named) | only if you ran the installer or the agent downloaded the kit: the kit, a git clone |
-| `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
-| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `preferences.json`, the program you chose (Fusion, OpenSCAD or both) and your slicer (`cad.txt` from an older kit is still read); `run/`, run requests, results and the runner's log |
-| `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
-| your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
-| `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](#running-skill-offline) |
-| `~/Library/Application Support/cad-apprentice/viewer/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/` (on Linux under `~/.local/share/`) | the offline copy of the 3D mouse library, only if you set it up |
-| `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
-| the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
-| your Autodesk cloud | the saved versions of the design the agent works on, saved by Fusion |
-
-**What the runner add-in does.** It runs inside Fusion and watches
-`~/Library/Application Support/cad-apprentice/run/requests/`. Each request file names a Python file,
-and the add-in runs it in Fusion. Anything that can write to that folder, or to the kit folder, can
-run code in Fusion, so keep both yours.
-
-**What it doesn't do without asking:** edit or save any Fusion design other than the one it is
-building, run a `clean` rebuild (it deletes what the script doesn't make, so the agent first writes your hand
-edits into the script; old versions stay in the history), or export STLs for printing and the 3MF project before you approve the design.
-
-**When something fails**
-
-- A check reads the build script before Fusion runs it and stops the run in seconds on a mistake
-  that would fail it halfway.
-- A step that runs past its time limit (2 seconds unless the script allows more) stops the run and
-  is named in the log. A preview in the viewer's Customizer goes on and names the step for the agent. On a slow computer, `Builder(step_seconds=...)` raises every limit at once.
-- `fusion_outputs.py run` exits 0 only when the log ends in `DONE` and no check after it failed.
-- If a feature breaks, the design goes back to the last saved version, so the next run starts from a
-  good design.
-- When the log gets no new line for 30 minutes, `run` stops waiting, and the agent tells you the step
-  and the Fusion call it got stuck in.
-- When the runner add-in doesn't answer, the agent starts the run from Fusion's Scripts dialog
-  itself, with the screen permission above.
-- When Fusion hangs inside a run, the agent tells you and asks before it quits Fusion.
-
-## Online dependencies
-
-The viewer gets two optional libraries from [jsDelivr](https://www.jsdelivr.com/), a public CDN,
-the first time it needs each, and checks it against the hash in [viewer/pins.js](viewer/pins.js).
-jsDelivr sees your IP address and browser, as any website does; nothing about your design is sent.
-Without them the rest of the viewer works.
-
-| Library | What it does | Loads when |
-|---|---|---|
-| [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, 7.6 MB, LGPL 2.1 ([licenses](viewer/occt/README.md)) | reads STEP files, with each part's name and color | the viewer opens a STEP file |
-| 3DconnexionJS 0.8.1, 44 KB, [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt) | turns the model with a 3D mouse | 3Dconnexion's driver answers on your computer |
-
-### Running skill offline
-
-Ask your agent:
-
-```
-Set up cad-apprentice to work offline.
-```
-
-It keeps a copy of each library in the viewer's offline folder; the page looks there first.
-
-To do it by hand, find the offline folder: `~/Library/Application Support/cad-apprentice/viewer/vendor`
-on macOS, `~/.local/share/cad-apprentice/viewer/vendor` on Linux,
-`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows. Then:
-
-- Download
-  [occt-import-js.wasm](https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm)
-  into `occt-import-js@0.0.23/dist/` in that folder.
-- Download
-  [3dconnexion.module.min.js](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js)
-  into `@3dconnexion/3dconnexionjs@0.8.1/build/` in that folder, only if you have a 3D mouse.
-
-Behind a firewall, download them on a computer that can reach jsDelivr and copy them in. A copy with
-the wrong hash is refused:
-
-- `occt-import-js.wasm`, SHA-256:
-  `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`
-- `3dconnexion.module.min.js`, SHA-384:
-  `7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc`
-
-To go back to jsDelivr, delete the copies.
+What the agent sets up, the commands it runs, where it writes and what happens when a run fails:
+[SETUP.md](SETUP.md).
 
 ## Uninstall
 
@@ -640,34 +517,8 @@ project. In the description, say what each change does and which design needed i
 
 ## License and notices
 
-cad-apprentice is free to use under the [MIT License](LICENSE). Privacy: [PRIVACY.md](PRIVACY.md).
+cad-apprentice is free to use under the [MIT License](LICENSE). It is independent of Autodesk and
+of the slicers' makers. Third-party code, its licenses and the trademarks: [NOTICE.md](NOTICE.md).
 
-cad-apprentice is made for use with Autodesk Fusion. It is independent of Autodesk, Inc., and is not
-made, endorsed or supported by Autodesk. Autodesk, Autodesk Fusion and Fusion 360 are registered
-trademarks or trademarks of Autodesk, Inc., and/or its subsidiaries and/or affiliates in the USA
-and/or other countries.
-
-Bambu Studio, OrcaSlicer, ElegooSlicer, Snapmaker Orca, Creality Print, Anycubic Slicer Next,
-PrusaSlicer, SuperSlicer and UltiMaker Cura are named only to say which slicers can open the 3D
-print project. cad-apprentice is independent of their makers, who don't sponsor or
-endorse it. Their names belong to their owners. The 3D print template
-(`3dprinting/template_3mf/`) holds printer, print and filament settings saved by Bambu Studio,
-with Bambu Lab's profile names.
-
-The viewer ships with [three.js](https://threejs.org/) 0.170.0 (MIT License), in `viewer/three/`
-with its license. It reads STEP files with
-[occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, built on
-[Open CASCADE Technology](https://dev.opencascade.org/) (OCCT), both under the GNU Lesser General
-Public License 2.1. Its loader is in `viewer/occt/`, unchanged, with their licenses and a link to
-their source ([viewer/occt/README.md](viewer/occt/README.md)); the library itself comes from
-jsDelivr as a separate file you can replace with your own build
-([Online dependencies](#online-dependencies)). The rest of the kit
-stays under the MIT License. Its 3D mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in
-the kit: the viewer gets it from jsDelivr when the driver answers, under
-[3Dconnexion's SDK license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt):
-3D input device development tools and related
-technology are provided under license from 3Dconnexion. © 3Dconnexion 1992 - 2025. All rights
-reserved.
-
-LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse
-this project. Other names are the trademarks of their owners.
+3D input device development tools and related technology are provided under license from
+3Dconnexion. © 3Dconnexion 1992 - 2025. All rights reserved.

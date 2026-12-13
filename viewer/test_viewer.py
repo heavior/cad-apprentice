@@ -56,7 +56,7 @@ PINS = {m[0]: (m[1], m[2]) for m in re.findall(r"(\w+): \{\s*name: '[^']*',\s*pa
 assert set(PINS) == {'step', 'mouse'}, PINS
 ACAO = {'Access-Control-Allow-Origin': '*'}       # as jsDelivr sends; without it the browser refuses the file
 # What the page says after naming a file it can't get.
-ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Running skill offline' in README.md."
+ASK = "Ask your agent to set up cad-apprentice for offline use, or follow 'Running offline' in viewer/README.md."
 NO_STEP_READER = ("the STEP reader isn't in the test cache (%s) and jsDelivr can't be reached to fill it"
                   % (CACHE / PINS['step'][0]))
 

@@ -48,3 +48,90 @@ runner add-in and each design's entry file read it.
 5. **Run a design:** `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode saved` (or `clean`,
    `new`, `check`). It checks the script, drops a request for the add-in, and prints the log as it
    grows. Without the add-in, run the entry file with ▶ in Fusion's Scripts dialog.
+
+## Commands the agent runs
+
+It asks you before it gets the kit, installs anything, quits a
+slicer or points Fusion at the kit.
+
+- None to update the kit: you update it the way you installed it. If the skills came without the
+  kit (as with `npx skills add`), it gets the kit with `git clone` and `git checkout` of the newest
+  release.
+- `python3 tools/check.py`, to check everything the kit needs and list what to fix.
+- To install what you agreed to: OpenSCAD from openscad.org, BOSL2 with `git clone` from GitHub,
+  Pillow with `brew` or `pip`, and the viewer's [offline copies](viewer/README.md#running-offline) from
+  jsDelivr.
+- `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
+  you chose.
+- `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project
+  (`open -a`), and to quit a slicer that has the project open (`osascript`). It checks
+  which slicers are running with `ps` or `pgrep`.
+- `python3` on the kit's tools: `fusion_outputs.py setup`, to point Fusion at the kit;
+  `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
+- For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
+  for each round and the parameter test, `project_doc.py`, `scad_pictures.py` and `scad_bundle.py`.
+  They call OpenSCAD from the command line; nothing is installed inside it.
+- `osascript`, to bring Fusion to the front when a run needs it there, and `pgrep -x 'Autodesk Fusion'`,
+  to see whether Fusion is open.
+- `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
+  `open` to open its page. The page is served on `127.0.0.1`, port 8770 to 8790, which only your
+  computer can reach. It also asks 3Dconnexion's driver, at `127.51.68.120:8181` on your computer,
+  whether a 3D mouse is there.
+- Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
+
+## Permissions needed for Fusion
+
+If your agent limits where its commands may write or what they
+may run, allow these in its settings or when it asks:
+
+- writing to Fusion's `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/` folder: the
+  runner add-in in `AddIns/`, at setup, and each design's entry file, log and pictures in `Scripts/`;
+- writing to `~/Library/Application Support/cad-apprentice/`: `kit.txt` and the run requests and
+  results the runner add-in reads;
+- running `osascript`, to bring Fusion to the front, and `pgrep`, to see whether Fusion is open.
+
+Without them, setup and runs stop with "Operation not permitted". OpenSCAD needs none of these.
+
+## Where it writes
+
+| Place | What |
+| --- | --- |
+| `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/CadApprenticeRunner` | a copy of the runner add-in's two small files, made at setup |
+| `~/cad-apprentice/` (or the folder you named) | only if you ran the installer or the agent downloaded the kit: the kit, a git clone |
+| `~/.agents/skills/`, `~/.claude/skills/` | only if you ran the installer: a link to each of the kit's skills |
+| `~/Library/Application Support/cad-apprentice/` | `kit.txt`, the kit's folder for Fusion and the skills, written at setup or by the installer; `preferences.json`, the program you chose (Fusion, OpenSCAD or both) and your slicer (`cad.txt` from an older kit is still read); `run/`, run requests, results and the runner's log |
+| `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/<Name>/` | the design's entry file, its manifest and `mode.txt`; each run's log, pictures and STLs. A new run first deletes the last run's `*.log`, `*.png`, `*.stl` and `probe_*.py` there |
+| your project folder | the build script or `.scad` file, pictures, STLs and the 3MF project; for OpenSCAD also `out/` (the run log, the last run and test, the picture scene, the passed versions), `stl/`, `README.md` (the project document) and `publish/`; for the viewer, `view.json` and `notes/` (your notes' pictures and marks; `.had`, the notes your agent has read; `.told.json`, the messages the page already showed you; `.server-<pid>`, while a viewer runs. Keep the dot files out of git.) |
+| `~/Library/Application Support/cad-apprentice/viewer/vendor/occt-import-js@0.0.23/dist/` (on Linux under `~/.local/share/`) | the offline copy of the STEP reader, only if you set up [offline use](viewer/README.md#running-offline) |
+| `~/Library/Application Support/cad-apprentice/viewer/vendor/@3dconnexion/3dconnexionjs@0.8.1/build/` (on Linux under `~/.local/share/`) | the offline copy of the 3D mouse library, only if you set it up |
+| `.claude/launch.json` in the folder your agent works in | in the Claude desktop app, an entry named `cad-apprentice viewer` that tells its preview pane how to start the viewer; your other entries are kept |
+| the clipboard | the picture of a note, when you click Save in the viewer (not in the Claude desktop app's panel, which doesn't let pages use the clipboard) |
+| your Autodesk cloud | the saved versions of the design the agent works on, saved by Fusion |
+
+## What the runner add-in does
+
+It runs inside Fusion and watches
+`~/Library/Application Support/cad-apprentice/run/requests/`. Each request file names a Python file,
+and the add-in runs it in Fusion. Anything that can write to that folder, or to the kit folder, can
+run code in Fusion, so keep both yours.
+
+## What it doesn't do without asking
+
+edit or save any Fusion design other than the one it is
+building, run a `clean` rebuild (it deletes what the script doesn't make, so the agent first writes your hand
+edits into the script; old versions stay in the history), or export STLs for printing and the 3MF project before you approve the design.
+
+## When something fails
+
+- A check reads the build script before Fusion runs it and stops the run in seconds on a mistake
+  that would fail it halfway.
+- A step that runs past its time limit (2 seconds unless the script allows more) stops the run and
+  is named in the log. A preview in the viewer's Customizer goes on and names the step for the agent. On a slow computer, `Builder(step_seconds=...)` raises every limit at once.
+- `fusion_outputs.py run` exits 0 only when the log ends in `DONE` and no check after it failed.
+- If a feature breaks, the design goes back to the last saved version, so the next run starts from a
+  good design.
+- When the log gets no new line for 30 minutes, `run` stops waiting, and the agent tells you the step
+  and the Fusion call it got stuck in.
+- When the runner add-in doesn't answer, the agent starts the run from Fusion's Scripts dialog
+  itself, with the screen permission ([README](README.md#prerequisites-and-permissions)).
+- When Fusion hangs inside a run, the agent tells you and asks before it quits Fusion.

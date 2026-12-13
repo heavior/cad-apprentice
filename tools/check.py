@@ -263,17 +263,17 @@ def report(f, kit=KIT):
             lines.append('viewer: %s, from jsDelivr when needed' % name)
         elif state == 'wrong':
             lines.append("viewer: %s, offline copy doesn't match its hash: %s" % (name, path))
-            fixes.append("viewer: download %s again, or delete it to use jsDelivr (README.md, Running skill offline)" % path)
+            fixes.append("viewer: download %s again, or delete it to use jsDelivr (viewer/README.md, Running offline)" % path)
         elif state == 'outside':
             lines.append("viewer: %s, offline copy is a link to a file outside the folder, which the viewer "
                          "won't use: %s" % (name, path))
-            fixes.append('viewer: put the file itself at %s, not a link (README.md, Running skill offline)' % path)
+            fixes.append('viewer: put the file itself at %s, not a link (viewer/README.md, Running offline)' % path)
         else:
             lines.append("viewer: %s, can't read %s" % (name, path))
             fixes.append("viewer: with the person's OK, run this check without your command limits")
     if f.get('old_mouse'):
         lines.append("viewer: an older kit's copy of the 3D mouse library, not used now: %s" % f['old_mouse'])
-        fixes.append("viewer (optional): if %s matches its hash in README.md, Running skill offline, move "
+        fixes.append("viewer (optional): if %s matches its hash in viewer/README.md, Running offline, move "
                      "it to %s; else delete it" % (f['old_mouse'], f.get('old_mouse_to') or 'the offline folder'))
     return lines, fixes
 

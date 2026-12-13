@@ -22,7 +22,7 @@ and, for the Customizer's previews, `PROJECT_DIR/out/preview/`. It stops after a
 with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
 three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), and
 works offline. The STEP reader and the 3D mouse library come from jsDelivr when needed, or from
-offline copies ([Running skill offline](../README.md#running-skill-offline)). When
+offline copies ([Running offline](#running-offline)). When
 there are no parts or `view.json` is wrong, the server doesn't start and prints why.
 
 ## In the agent app's panel
@@ -507,8 +507,8 @@ comes to the agent once, whichever it runs.
 
 The page talks to the 3Dconnexion driver (3DxWare) through 3Dconnexion's own browser library,
 3DconnexionJS 0.8.1. It isn't in the kit: when the driver answers, the page gets it from this
-computer's offline copy, or else from jsDelivr, and checks its hash first. More, and how to keep an offline copy: the kit's README,
-[Online dependencies](../README.md#online-dependencies).
+computer's offline copy, or else from jsDelivr, and checks its hash first. More, and how to keep an offline copy:
+[Online libraries](#online-libraries).
 
 The page asks the driver every 5 seconds for a minute, then every 30 seconds. Until it answers there
 is no dot and no download; someone with no 3D mouse never sees either. Once it answers, the page
@@ -535,6 +535,49 @@ last 300 moves the library asked for.
 
 3Dconnexion's credit line is in the kit's README, under
 [License and notices](../README.md#license-and-notices).
+
+## Online libraries
+
+The viewer gets two optional libraries from [jsDelivr](https://www.jsdelivr.com/), a public CDN,
+the first time it needs each, and checks it against the hash in [pins.js](pins.js).
+jsDelivr sees your IP address and browser, as any website does; nothing about your design is sent.
+Without them the rest of the viewer works.
+
+| Library | What it does | Loads when |
+|---|---|---|
+| [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, 7.6 MB, LGPL 2.1 ([licenses](occt/README.md)) | reads STEP files, with each part's name and color | the viewer opens a STEP file |
+| 3DconnexionJS 0.8.1, 44 KB, [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt) | turns the model with a 3D mouse | 3Dconnexion's driver answers on your computer |
+
+### Running offline
+
+Ask your agent:
+
+```
+Set up cad-apprentice to work offline.
+```
+
+It keeps a copy of each library in the viewer's offline folder; the page looks there first.
+
+To do it by hand, find the offline folder: `~/Library/Application Support/cad-apprentice/viewer/vendor`
+on macOS, `~/.local/share/cad-apprentice/viewer/vendor` on Linux,
+`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows. Then:
+
+- Download
+  [occt-import-js.wasm](https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm)
+  into `occt-import-js@0.0.23/dist/` in that folder.
+- Download
+  [3dconnexion.module.min.js](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js)
+  into `@3dconnexion/3dconnexionjs@0.8.1/build/` in that folder, only if you have a 3D mouse.
+
+Behind a firewall, download them on a computer that can reach jsDelivr and copy them in. A copy with
+the wrong hash is refused:
+
+- `occt-import-js.wasm`, SHA-256:
+  `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`
+- `3dconnexion.module.min.js`, SHA-384:
+  `7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc`
+
+To go back to jsDelivr, delete the copies.
 
 ## Files
 

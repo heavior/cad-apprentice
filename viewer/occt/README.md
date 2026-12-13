@@ -25,7 +25,7 @@ It's the same package's file, byte for byte. Its SHA-256 is
 (`sha256-MzkfydlOpchppnGEiL8KmkZCIrrJvcdk3+FpDO8oGVI=` in `../pins.js`), and the page uses it only
 when its bytes match.
 
-How to keep an offline copy: the kit's README, "Running skill offline".
+How to keep an offline copy: [Running offline](../README.md#running-offline) in the viewer's README.
 
 ## License
 

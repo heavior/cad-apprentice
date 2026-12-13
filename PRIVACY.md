@@ -40,8 +40,8 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   asks for each once, then keeps it in its cache. It sends no cookies and no page address, only that it came
   from a page on your own computer; jsDelivr sees your IP address and browser, as any website does
   ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
-  design is sent. With [offline copies](README.md#running-skill-offline) in place, nothing
-  goes to jsDelivr. The files: [Online dependencies](README.md#online-dependencies).
+  design is sent. With [offline copies](viewer/README.md#running-offline) in place, nothing
+  goes to jsDelivr. The files: [Online libraries](viewer/README.md#online-libraries).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
   yours is sent.
@@ -57,7 +57,7 @@ folder, and the viewer's notes there; `kit.txt`, `preferences.json` (the program
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and
 STLs); and a copy of the runner add-in in Fusion's AddIns folder. If you installed the plugin, your agent keeps a copy of it in its own plugin folder. If you ran the installer, it cloned the kit from GitHub into a folder you picked and linked its skills into the skills folder of each agent it found (`~/.agents/skills`, `~/.claude/skills`).
-[Prerequisites, permissions and data](README.md#prerequisites-permissions-and-data) lists every
+[Where it writes](SETUP.md#where-it-writes) lists every
 place.
 
 ## Contributing back

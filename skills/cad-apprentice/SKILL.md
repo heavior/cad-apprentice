@@ -60,7 +60,7 @@ skills alone, without the kit (for example `npx skills add`). If the folder abov
   use the cad-apprentice-setup skill.
 - **A Fusion command stops with "Operation not permitted"** or a permission error: it writes in
   Fusion's and the kit's folders outside the project, or runs `osascript` or `pgrep`. Ask the person
-  to allow it, and name what it needs from the README's "Permissions needed for Fusion".
+  to allow it, and name what it needs from SETUP.md's "Permissions needed for Fusion".
 - **Never update the kit yourself.** The kit changes only when the person updates it the way they
   installed it. If they ask how, point them to [How to start](../../README.md#how-to-start).
 
@@ -229,8 +229,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
   with the next round.
 - **Offline use:** when the person or the viewer asks for offline use (the viewer can't get the
-  STEP reader or the 3D mouse library from jsDelivr), follow the kit's README.md, "Running
-  skill offline".
+  STEP reader or the 3D mouse library from jsDelivr), follow the kit's viewer/README.md, "Running
+  offline".
 
 ## How a design goes
 

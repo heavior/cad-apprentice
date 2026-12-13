@@ -53,7 +53,7 @@ How to do the Fusion fix from the list, and its check.
 3. **Run setup:** `python3 <kit>/fusion/tools/fusion_outputs.py setup`. If it says an older add-in
    is in the AddIns folder, tell the person. If it stops with "Operation not permitted" or a
    permission error, your agent app keeps commands from writing outside the project: ask the person
-   to allow the command, and name the folders from the README's "Permissions needed for Fusion".
+   to allow the command, and name the folders from SETUP.md's "Permissions needed for Fusion".
 4. **Ask the person to restart Fusion,** so the add-in loads the kit.
 5. **Check the runner with `tests/ping.py`.** The request and where its result lands are in
    `fusion/tests/README.md`. It changes nothing.
