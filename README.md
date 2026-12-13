@@ -354,7 +354,6 @@ and [Thingiverse](https://www.thingiverse.com/thing:7447168).
 | 3MF tools | make the print project, put new meshes into it, and add colour bands by height | [build_3mf.py](3dprinting/build_3mf.py), [update_3mf.py](3dprinting/update_3mf.py), [ranges_3mf.py](3dprinting/ranges_3mf.py) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–33 | [openscad/](openscad/README.md) |
 | Skill files | tell the agent to use the kit for every CAD task in Fusion 360 or OpenSCAD: designing, setup, the parameter test, print prep, gallery pictures and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
-| Design rules server | the Fusion and 3D printing rules for agents that don't have the kit installed, over MCP, read-only; optional. The OpenSCAD rules aren't on it yet: they come with the kit | [mcp.json](mcp.json) |
 
 Every tool, its commands and options: [fusion/tools/README.md](fusion/tools/README.md).
 
@@ -477,17 +476,18 @@ What the agent sets up: [SETUP.md](SETUP.md).
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
 your agent uses its own.
 
-**Commands the agent runs**
+**Commands the agent runs.** It asks you before it gets the kit, quits a slicer or points
+Fusion at the kit.
 
-- None to update the kit. You install it, and you update it the same way; the agent never updates
-  it on its own. To get it: `git clone`, then `git checkout` of the newest release, only on your
-  yes, when the skills came without the kit (as with `npx skills add`).
+- None to update the kit: you update it the way you installed it. If the skills came without the
+  kit (as with `npx skills add`), it gets the kit with `git clone` and `git checkout` of the newest
+  release.
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
 - `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project
-  (`open -a`); on your yes, to quit a slicer that has the project open (`osascript`). It checks
+  (`open -a`), and to quit a slicer that has the project open (`osascript`). It checks
   which slicers are running with `ps` or `pgrep`.
-- `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
+- `python3` on the kit's tools: `fusion_outputs.py setup`, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
   for each round and the parameter test, `project_doc.py`, `scad_pictures.py` and `scad_bundle.py`.

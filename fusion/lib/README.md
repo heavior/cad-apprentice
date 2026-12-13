@@ -166,9 +166,7 @@ The Builder's other methods, for the end of a run and for checks:
 | `foreign()` | the timeline steps the library didn't make |
 | `size()`, `bodies()` | the bodies' volume and counts, and each body's size and place, compared after each trial |
 
-Every other public function and class has a comment above it in the code. The kit's MCP server
-([mcp.json](../../mcp.json)) lists them all in its `fusion-library-reference` rule set, made from that
-code.
+Every other public function and class has a comment above it in the code.
 
 ## How a run works
 
