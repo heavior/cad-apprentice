@@ -16,7 +16,7 @@ def write(path, tris):
         out += ['      vertex %r %r %r' % tuple(p) for p in (a, b, c)]
         out += ['    endloop', '  endfacet']
     out.append('endsolid cad-apprentice-viewer-sample')
-    Path(path).write_text('\n'.join(out) + '\n')
+    Path(path).write_text('\n'.join(out) + '\n', newline='\n')
 
 def box(x0, y0, z0, x1, y1, z1):
     p = lambda i: (x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0)

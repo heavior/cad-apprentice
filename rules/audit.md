@@ -5,8 +5,7 @@ the designer's choices. Run it before a design is published, before a batch prin
 whenever the person asks for an audit or a review. The kit's auditor agent is
 [agents/cad-apprentice-auditor.md](../agents/cad-apprentice-auditor.md); where the app can't start
 that agent, the [cad-apprentice-audit](../skills/cad-apprentice-audit/SKILL.md) skill runs the same
-audit. The index, the rules that win
-and the map of rule IDs are in [rules.md](../rules.md).
+audit. The index, the rules that win and the map of rule IDs are in [rules.md](../rules.md).
 
 Give the auditor only the project folder and the kit's folder, never the designer's conclusions.
 

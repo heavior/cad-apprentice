@@ -153,7 +153,7 @@ def pins_with(**hashes):
 
 
 def stl_box(x0, y0, z0, x1, y1, z1):
-    """A binary STL of a box, as make_sample.py writes them."""
+    """A binary STL of a box."""
     p = lambda i: (x1 if i & 1 else x0, y1 if i & 2 else y0, z1 if i & 4 else z0)
     quads = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
     tris = [t for q in quads for t in ((p(q[0]), p(q[1]), p(q[2])), (p(q[0]), p(q[2]), p(q[3])))]

@@ -6,9 +6,9 @@ the git history.
 
 ## Unreleased
 
-- **Clean audit in ChatGPT and Codex:** the check of a finished design against every rule now
-  runs in apps that can't start the auditor agent. The agent opens a new thread for it, or asks you
-  to.
+- **Clean audit in every agent:** a fresh agent that didn't design the part checks it against
+  every rule in the kit and changes nothing. Where your agent can't start one, it opens a new thread
+  for the audit, or asks you to.
 
 ## 0.8.0 2026-12-12
 

@@ -12,9 +12,13 @@ the person to open a new thread and ask for the audit there, with the project fo
 Run it yourself in the thread that designed the part only if the person says so, and write at the
 top of the report that it isn't a clean audit.
 
-Find the kit as the cad-apprentice skill's [Find the kit](../cad-apprentice/SKILL.md#find-the-kit)
-says. A folder is the kit only if it has `rules.md` and `rules/audit.md`. If you can't find it, say
-so and stop.
+If you didn't design this part (you were given the folders, or the person asked for the audit in a
+new thread), you are the fresh agent: do the audit below, and don't hand it on.
+
+**Find the kit:** the folder you were given; else `${CLAUDE_PLUGIN_ROOT}`, or two folders up from
+this file; else the folder named in `~/Library/Application Support/cad-apprentice/kit.txt`. A folder
+is the kit only if it has `rules.md` and `rules/audit.md`. If none is, say so and stop: don't
+download the kit or run setup.
 
 Read the kit's `rules.md`, then `rules/audit.md` whole, and follow it. It lists what to read, the
 audit's own rules (AUDIT-1–10), the verdict list and the report's form. Then read every rule file the

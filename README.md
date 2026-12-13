@@ -58,6 +58,8 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   that would fail it halfway.
 - **Designs optimized for fast rendering.** The agent follows best practices for creating fast
   features, times each operation and reworks the slow steps, so iterations and tests run faster.
+- **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
+  design the part checks it against every rule in the kit and changes nothing.
 
 ### No-hassle 3D printing
 

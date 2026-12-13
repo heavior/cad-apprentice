@@ -7,11 +7,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 KIT = Path(__file__).resolve().parent.parent
 IMAGES = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico')
+SAMPLE = KIT / 'viewer/sample'
 
 # Files a directory reviewer looks at by hand: a non-image file over 256 KiB, or a binary one. Each is
 # here on purpose; a new one fails the test below until it is added with its reason.
@@ -24,17 +26,36 @@ HELD = {
 }
 
 
+def git(*args):
+    return subprocess.run(['git', '-C', str(KIT), *args], capture_output=True, check=True).stdout
+
+
 def tracked():
-    """The files git tracks in the kit, or None when the kit isn't a git clone."""
+    """The files git tracks in the kit, or None when the kit isn't its own git clone."""
     try:
-        out = subprocess.run(['git', '-C', str(KIT), 'ls-files', '-z'], capture_output=True, check=True).stdout
+        top = git('rev-parse', '--show-toplevel').decode().strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return [f for f in out.decode().split('\0') if f and (KIT / f).is_file()]
+    if Path(top).resolve() != KIT:
+        return None  # the kit unpacked inside some other repository
+    return [f for f in git('ls-files', '-z').decode().split('\0') if f]
 
 
 def openai():
     return json.loads((KIT / 'plugin.json').read_text())['extensions']['com.openai']
+
+
+def front_matter(path):
+    """A SKILL.md's front matter as {key: value}, one line per key, as the kit writes it."""
+    text = path.read_text()
+    if not text.startswith('---\n'):
+        return {}
+    head = text[4:].split('\n---\n', 1)[0]
+    return dict(line.split(': ', 1) for line in head.splitlines() if ': ' in line)
+
+
+def skill_names(paths):
+    return {PurePosixPath(p).parts[1] for p in paths if re.fullmatch(r'skills/[^/]+/SKILL\.md', p)}
 
 
 class Files(unittest.TestCase):
@@ -43,32 +64,41 @@ class Files(unittest.TestCase):
     def setUp(self):
         self.files = tracked()
         if self.files is None:
-            self.skipTest('not a git clone')
+            self.skipTest('the kit is not its own git clone')
 
     def test_no_new_big_or_binary_file(self):
         found = set()
         for f in self.files:
             if f.lower().endswith(IMAGES):
                 continue
-            data = (KIT / f).read_bytes()
-            if len(data) > 256 * 1024 or b'\0' in data[:8192]:
+            # A file deleted here but still tracked is read from git, as a push would send it.
+            data = (KIT / f).read_bytes() if (KIT / f).is_file() else git('show', ':' + f)
+            try:
+                data.decode('utf-8')
+                text = b'\0' not in data
+            except UnicodeDecodeError:
+                text = False
+            if len(data) > 256 * 1024 or not text:
                 found.add(f)
         self.assertEqual(sorted(found - set(HELD)), [],
                          'new files a directory reviewer holds: make them text and small, or add them to HELD with why')
         self.assertEqual(sorted(set(HELD) - found), [], 'HELD lists files that are no longer held: take them out')
 
     def test_under_512_files(self):
-        self.assertLessEqual(len(self.files), 512)
+        self.assertLessEqual(len(self.files), 512, 'the Claude directory holds a plugin of over 512 files')
 
 
 class Sample(unittest.TestCase):
     """The viewer's sample is text, so the directories don't hold it as a binary."""
 
     def test_the_sample_stls_are_ascii(self):
-        stls = sorted((KIT / 'viewer/sample').rglob('*.stl'))
-        self.assertEqual(len(stls), 4)
+        stls = sorted(SAMPLE.rglob('*.stl'))
+        self.assertTrue(stls, 'no sample STLs')
         for f in stls:
-            text = f.read_bytes().decode('ascii')  # raises on any byte past ASCII
+            try:
+                text = f.read_bytes().decode('ascii')
+            except UnicodeDecodeError:
+                self.fail('%s is not ASCII: run make_sample.py viewer/sample' % f.relative_to(KIT))
             self.assertTrue(text.startswith('solid '), f)
             self.assertIn('endsolid', text.rstrip().splitlines()[-1], f)
             self.assertGreater(text.count('facet normal'), 0, f)
@@ -78,8 +108,7 @@ class Sample(unittest.TestCase):
             r = subprocess.run([sys.executable, str(KIT / 'viewer/make_sample.py'), d], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             made = {p.relative_to(d).as_posix(): p.read_bytes() for p in Path(d).rglob('*.stl')}
-        kept = {p.relative_to(KIT / 'viewer/sample').as_posix(): p.read_bytes()
-                for p in (KIT / 'viewer/sample').rglob('*.stl')}
+        kept = {p.relative_to(SAMPLE).as_posix(): p.read_bytes() for p in SAMPLE.rglob('*.stl')}
         self.assertEqual(sorted(made), sorted(kept))
         for name in kept:
             self.assertEqual(made[name], kept[name], '%s: run make_sample.py viewer/sample' % name)
@@ -90,35 +119,48 @@ class OpenAIListing(unittest.TestCase):
 
     def test_the_text_fields_fit(self):
         ui = openai()['interface']
-        self.assertLessEqual(len(ui['shortDescription']), 30)
-        self.assertLessEqual(len(ui['longDescription']), 4000)
+        self.assertLessEqual(len(ui['shortDescription']), 30, 'shortDescription is over 30 characters')
+        self.assertLessEqual(len(ui['longDescription']), 4000, 'longDescription is over 4000 characters')
         caps = ui['capabilities']
-        self.assertLessEqual(len(caps), 20)
+        self.assertIsInstance(caps, list)
+        self.assertLessEqual(len(caps), 20, 'over 20 capabilities')
         for c in caps:
-            self.assertTrue(c.strip())
-            self.assertLessEqual(len(c), 120, c)
+            self.assertTrue(c.strip(), 'an empty capability')
+            # 120 each, from OpenAI's submission form.
+            self.assertLessEqual(len(c), 120, 'capability over 120 characters: %r' % c)
 
     def test_the_starter_prompts_fit(self):
         prompts = openai()['interface'].get('defaultPrompt', [])
-        self.assertLessEqual(len(prompts), 3)
+        self.assertIsInstance(prompts, list, 'defaultPrompt is a list of prompts')
+        self.assertLessEqual(len(prompts), 3, 'over 3 starter prompts')
         seen = set()
         for p in prompts:
-            self.assertTrue(p.strip())
-            self.assertNotIn('\n', p)
-            self.assertLessEqual(len(p), 128, p)
-            self.assertNotRegex(p, r'(^|\s)@\w', 'no @mention in a starter prompt')
-            key = ' '.join(p.split()).casefold()
-            self.assertNotIn(key, seen, 'starter prompts must differ')
+            self.assertTrue(p.strip(), 'an empty starter prompt')
+            self.assertEqual(len(p.splitlines()), 1, 'a starter prompt is one line: %r' % p)
+            self.assertLessEqual(len(p), 128, 'starter prompt over 128 characters: %r' % p)
+            self.assertNotRegex(p, r'(?<![\w.])@[\w-]', 'no @mention in a starter prompt')
+            # Unique the way OpenAI compares them: Unicode-normalized, whitespace collapsed.
+            norm = ''.join(ch for ch in unicodedata.normalize('NFKC', p) if unicodedata.category(ch) != 'Cf')
+            key = ' '.join(norm.split()).casefold()
+            self.assertNotIn(key, seen, 'starter prompts must differ: %r' % p)
             seen.add(key)
 
-    def test_the_onboarding_skill_is_a_skill(self):
+    def test_the_onboarding_skill_is_a_packaged_skill(self):
         path = openai()['onboardingSkill']
-        self.assertTrue(path.startswith('./skills/') and path.endswith('/SKILL.md'), path)
-        f = KIT / path
-        self.assertTrue(f.is_file(), path)
-        head = f.read_text().split('---')[1]
-        self.assertRegex(head, r'(?m)^name: \S')
-        self.assertRegex(head, r'(?m)^description: \S')
+        self.assertTrue(path.startswith('./'), 'onboardingSkill is relative to the plugin root: %r' % path)
+        rel = PurePosixPath(path[2:])
+        self.assertNotIn('..', rel.parts, path)
+        self.assertRegex(str(rel), r'^skills/[^/]+/SKILL\.md$', path)
+        self.assertTrue((KIT / rel).is_file(), path)
+        files = tracked()
+        if files is not None:
+            self.assertIn(str(rel), files, '%s is not committed, so it is not in the plugin' % rel)
+        head = front_matter(KIT / rel)
+        self.assertRegex(head.get('name', ''), r'^[a-z0-9-]{1,64}$', '%s: name' % rel)
+        self.assertEqual(head['name'], rel.parts[1], '%s: its name is not its folder\'s' % rel)
+        desc = head.get('description', '').strip()
+        self.assertTrue(desc and desc[0] not in '>|', '%s: no description on its line' % rel)
+        self.assertLessEqual(len(desc), 1024, '%s: description over 1024 characters' % rel)
 
     def test_the_pictures_are_there(self):
         ui = openai()['interface']
@@ -135,20 +177,28 @@ class OpenAIListing(unittest.TestCase):
 
 
 class Skills(unittest.TestCase):
-    """Every skill is named where people and agents look for it."""
+    """Every skill is named where people and agents look for it, and every name there is a skill."""
 
-    def test_every_skill_is_in_the_readme_and_the_design_skill(self):
-        readme = (KIT / 'README.md').read_text()
-        row = next(l for l in readme.splitlines() if l.startswith('| Skill files |'))
+    def setUp(self):
+        files = tracked()
+        if files is None:
+            files = [p.relative_to(KIT).as_posix() for p in KIT.glob('skills/*/SKILL.md')]
+        self.skills = skill_names(files)
+
+    def test_the_readme_lists_every_skill(self):
+        rows = [l for l in (KIT / 'README.md').read_text().splitlines() if l.startswith('| Skill files |')]
+        self.assertEqual(len(rows), 1, 'README.md has one "| Skill files |" row')
+        self.assertEqual(set(re.findall(r'\(skills/([^/)]+)/SKILL\.md\)', rows[0])), self.skills)
+
+    def test_the_design_skill_lists_the_others(self):
         design = (KIT / 'skills/cad-apprentice/SKILL.md').read_text()
-        others = design.split('## The other skills')[1].split('\n## ')[0]
-        for f in sorted(KIT.glob('skills/*/SKILL.md')):
-            name = f.parent.name
-            self.assertIn('(skills/%s/SKILL.md)' % name, row, '%s: not in the README\'s Skill files row' % name)
-            if name != 'cad-apprentice':
-                self.assertIn('**%s:**' % name, others, '%s: not in the design skill\'s The other skills' % name)
-            head = f.read_text().split('---')[1]
-            self.assertIn('name: %s\n' % name, head, '%s: its name is not its folder\'s' % name)
+        self.assertIn('\n## The other skills\n', design, 'the design skill has a "## The other skills" section')
+        others = design.split('\n## The other skills\n')[1].split('\n## ')[0]
+        self.assertEqual(set(re.findall(r'^- \*\*([\w-]+):\*\*', others, re.M)), self.skills - {'cad-apprentice'})
+
+    def test_every_skill_is_named_as_its_folder(self):
+        for name in sorted(self.skills):
+            self.assertEqual(front_matter(KIT / 'skills' / name / 'SKILL.md').get('name'), name)
 
 
 if __name__ == '__main__':
