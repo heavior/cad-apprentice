@@ -12,7 +12,7 @@ says. If it isn't set up yet, use the cad-apprentice-setup skill first.
 
 In the kit folder:
 
-1. `README.md` § Testing your design: what the test does and how the person asks for it.
+1. `README.md` § Fully parametric, tested design: what the test does and how the person asks for it.
 2. `fusion/lib/README.md` § The parameter test: ranges, the stages, and the modes that pick them.
 3. `rules/testing.md` and `fusion/rules.md`, before you change the design. Follow them.
 

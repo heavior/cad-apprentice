@@ -15,7 +15,7 @@ feedback in the built-in viewer → get a turn-key project for 3D printing.
 
 **Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
 [3D printing](#3d-printing) · [Supported Fusion 360 steps](#supported-fusion-360-steps) ·
-[Testing your design](#testing-your-design) ·
+[Fully parametric, tested design](#fully-parametric-tested-design) ·
 [Prerequisites and permissions](#prerequisites-and-permissions) · [Uninstall](#uninstall) ·
 [Contributing](#contributing) · [License and notices](#license-and-notices)
 
@@ -53,7 +53,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 - **Parametric.** Every size is a named parameter or an expression, so you change any number in one
   place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
-  design still builds, with no warnings ([Testing your design](#testing-your-design)).
+  design still builds, with no warnings ([Fully parametric, tested design](#fully-parametric-tested-design)).
 - **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
   that would fail it halfway.
 - **Designs optimized for fast rendering.** The agent follows best practices for creating fast
@@ -216,7 +216,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    ```
 
    The agent fixes what breaks, or narrows a range no one will use, and shows you what it chose
-   ([Testing your design](#testing-your-design)).
+   ([Fully parametric, tested design](#fully-parametric-tested-design)).
 
 6. **Optional: get it ready to print.**
 
@@ -408,47 +408,36 @@ The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/
 
 The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
-## Testing your design
+## Fully parametric, tested design
 
-Each parameter that is a plain value, not a formula, gets a range and a step in the build script:
-the lowest and highest values it is meant to take, and how far apart the values are. The agent
-guesses each range when it makes the parameter, on the wide side, and keeps working. When the
-iteration is ready, it shows you the new ranges to review. Set a range yourself if you need the
-design to reach certain values.
+1. **Everything is a parameter.** Every size and number in the design is a named parameter or a
+   formula made from them. Change a number in one place, and the whole design follows.
+2. **Each parameter has a range.** For each parameter that is a plain value, not a formula, the
+   agent guesses a reasonable range: the lowest and highest values it is meant to take, and a step.
+   It shows you the new ranges with each iteration. Change any range to fit what you need; the
+   agent won't narrow a range you set without asking.
+3. **Customize it in the viewer.** The viewer's Customize panel gives each parameter a slider over
+   its range. Change the values, see the model rebuilt, and save the ones you like into the design
+   ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
+4. **Test the full range.** The parameter test sets parameters to values from their ranges and
+   checks that the design still builds with no errors or warnings. Then it puts the values back and
+   checks the design comes back the same. It is built to fail fast: quick stages first, and it stops
+   after the first stage that fails, so a broken design shows up in a few trials.
+   - **Extremes, one at a time:** each parameter alone at its lowest and its highest value. When an
+     end fails, the test finds the last value that works.
+   - **Small steps:** each parameter one step up and one step down from its current value.
+   - **Extremes, all at once:** all parameters at their lowest values, then all at their highest.
+   - **Random sets,** when you ask: a random value for every parameter at once, to find mixes the
+     other stages never try.
 
-The parameter test sets parameters to values from their ranges and checks that the design still
-builds with no errors or warnings. Then it puts the values back and checks the design comes back
-the same.
+   When a value fails, the agent fixes the design for values you would reasonably pick, and narrows
+   the range for edge cases no one will use. It shows you what it chose with the next iteration.
+   More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
+   [openscad/README.md](openscad/README.md#the-parameter-test).
 
-The test is built to fail fast. It runs in stages, quick ones first, and stops after the first
-stage that fails, so a broken design shows up in a few trials, not at the end of a long test.
-
-1. **Ends:** each parameter alone at its lowest and its highest value. When an end fails, the test
-   finds the last value that works, so you learn which values each parameter survives.
-2. **Steps:** each parameter one step up and one step down from its current value.
-3. **Extremes:** all parameters at their lowest values at once, then all at their highest.
-4. **Random sets,** when you ask: each run picks a random value for every parameter at once. This
-   finds mixes the other stages never try. The agent offers it once the first three pass.
-
-In OpenSCAD the test has the same stages. Its extremes also put each parameter at one end with the
-rest at the other, and a `night` run adds 200 random sets
-([openscad/README.md](openscad/README.md#the-parameter-test)).
-
-A full test can take a while. Ask your agent to run it, so it can find what breaks and improve the
-design:
-
-```
-Run the parameter test on my design and fix what fails.
-```
-
-To test only some parameters: "Test the `wall` and `height` parameters now."
-
-After the first three stages pass: "Run 50 random sets of parameters."
-
-When an end of a range fails, the agent decides. Values you would reasonably pick must work, so it
-fixes the design for those. For edge cases no one will use, it narrows the range rather than make
-the design more complex. A range you set yourself it doesn't narrow without asking. Either way it
-shows you what it chose with the next iteration.
+   ```
+   Run the parameter test on my design and fix what fails.
+   ```
 
 ## Prerequisites and permissions
 
