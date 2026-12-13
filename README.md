@@ -98,26 +98,11 @@ Code, with the plugin installed, you can call a skill by its short name instead,
 
 1. **Set up the skill, once.**
 
-   **Claude Code:** install the skill as a plugin, straight from this GitHub repository. Claude
-   Code then uses it for every CAD task.
+   **Claude Code:** install it as a plugin, straight from this GitHub repository:
 
    ```bash
    claude plugin marketplace add heavior/cad-apprentice
    claude plugin install cad-apprentice@cad-apprentice
-   ```
-
-   Then:
-
-   ```
-   Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
-   ```
-
-   Name one or both. The agent checks that it's installed and remembers your choice.
-
-   Or call the skill:
-
-   ```
-   /cad-apprentice:setup
    ```
 
    **Codex and other agents:** run the installer in a terminal. It needs
@@ -127,29 +112,13 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    uvx --from git+https://github.com/heavior/cad-apprentice@v0.7.0 cad-apprentice install
    ```
 
-   It clones the kit's newest release into `~/cad-apprentice` (`--dir` picks another folder) and
-   links its skills into the skills folder of each agent it finds: `~/.agents/skills` for Codex
-   (also when it finds none), and `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up with another
-   copy of the kit, that copy stays the one in use. Then, in your agent:
+   It clones the kit's newest release into `~/cad-apprentice` and links its skills for each agent it
+   finds. The same command with `update`, `status` or `uninstall` does what it says; `--help` lists
+   the options.
 
-   ```
-   Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
-   ```
-
-   The same command with `update` gets the newest release, unless you changed files in the kit,
-   `status` says what is installed where, and `uninstall` removes the links.
-
-   **Or with [`npx skills add`](https://github.com/vercel-labs/skills)**, the skills installer for
-   Codex, Claude Code, Cursor and dozens more agents:
-
-   ```bash
-   npx skills add -g heavior/cad-apprentice
-   ```
-
-   `-g` installs them for all your projects; without it, only for the folder you're in.
-
-   It installs the skills only. The first time you ask for a design, the agent offers to download
-   the kit, the rules and tools the skills need.
+   **Or with [`npx skills add -g heavior/cad-apprentice`](https://github.com/vercel-labs/skills),**
+   for Cursor and dozens more agents. The agent downloads the rest of the kit the first time you ask
+   for a design.
 
    **Or in plain words,** with any agent:
 
@@ -159,6 +128,14 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    skills/cad-apprentice-setup/SKILL.md to set it up for [OpenSCAD | Fusion 360], and check that it
    works.
    ```
+
+   Then, in your agent (in Claude Code, `/cad-apprentice:setup` does the same):
+
+   ```
+   Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
+   ```
+
+   Name one or both. The agent checks that it's installed and remembers your choice.
 
 2. **Describe the design.** Attach photos of a hand-drawn sketch, notes or reference pictures.
 
