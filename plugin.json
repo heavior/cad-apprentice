@@ -54,7 +54,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "First release of CAD Apprentice in the directory. User-friendly CAD (3D design) inside your AI agent.\n- Give it paper sketches and a general description; the agent designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion.\n- Right after install, the agent checks your computer and walks you through a first design.\n- Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it.\n- The agent tests every parameter across its range and fixes what breaks.\n- It builds a turn-key project for your 3D printer and keeps it up to date between iterations.\n- A clean audit checks a finished design against 185 rules.\n- Your specs, decisions and version history are written down, so you can pick up your work anytime.\n- Needs OpenSCAD (free) or Autodesk Fusion on a Mac."
+        "release_notes": "First release of CAD Apprentice in the directory. User-friendly CAD (3D design) inside your AI agent.\n- Give it paper sketches and a general description; the agent designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion.\n- Right after install, the agent checks your computer, shows how a design goes and offers a guided first design.\n- Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it.\n- The agent tests every parameter across its range and fixes what breaks.\n- It builds a turn-key project for your 3D printer and keeps it up to date between iterations.\n- A clean audit checks a finished design against 185 rules.\n- Your specs, decisions and version history are written down, so you can pick up your work anytime.\n- Needs OpenSCAD (free) or Autodesk Fusion on a Mac."
       }
     }
   }

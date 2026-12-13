@@ -122,15 +122,13 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    the options.
 
    **Or with [`npx skills add -g heavior/cad-apprentice`](https://github.com/vercel-labs/skills),**
-   for Cursor and dozens more agents. The agent downloads the rest of the kit the first time you ask
-   for a design.
+   for Cursor and dozens more agents. The agent downloads the rest of the kit when you get started.
 
    **Or in plain words,** with any agent:
 
    ```
    Clone https://github.com/heavior/cad-apprentice and read all the .md files in it. Add to your
-   main guidelines that every CAD task uses this skill's workflow, rules and tools. Then follow
-   skills/cad-apprentice-start/SKILL.md to get started.
+   main guidelines that every CAD task uses this skill's workflow, rules and tools.
    ```
 
    Then, in your agent (in Claude Code, `/cad-apprentice:start` does the same):

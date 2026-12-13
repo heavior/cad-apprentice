@@ -23,7 +23,7 @@
   "commands": {
     "start": {
       "source": "./skills/cad-apprentice-start/SKILL.md",
-      "description": "Check your computer, see how a design goes, and start your first design"
+      "description": "Check your computer, see how a design goes and start your first design"
     },
     "openscad": {
       "source": "./skills/cad-apprentice-openscad/SKILL.md",

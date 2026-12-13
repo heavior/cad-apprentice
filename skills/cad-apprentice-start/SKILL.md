@@ -7,15 +7,16 @@ description: Get started with cad-apprentice, for designing 3D-printable parts w
 
 Don't list the kit's skills to the person.
 
-1. **Check.** Say "First I'll check that your computer has what the kit needs." Then follow the
-   cad-apprentice-setup skill, but come back here instead of offering a design at its end.
-   - **No shell** (you can't run commands on their computer): say in one line that the kit needs
-     an agent that can. Show step 2 and ask nothing.
+1. **Check.** If you can run commands, say "First I'll check that your computer has what the kit
+   needs." Then follow the cad-apprentice-setup skill, and come back here at its end.
+   - **No shell:** say in one line that the kit needs an agent that can run commands. Show step 2
+     and ask nothing.
    - **Fusion needs a restart:** end the turn with only that ask. Next turn, check again, go on.
-   - **Stop only if no program they picked can run** (Fusion runs on a Mac only). Say what's
-     missing.
-   - **An optional fix:** don't ask about it now. Name it in one line, say they can ask for it
-     any time, and go on.
+   - **Stop only if no program they picked can run:** its check fails, or they said no to a
+     required fix (Fusion runs on a Mac only). Say what's missing and that they can say get
+     started again once it's there.
+   - **An optional fix:** don't ask now. Name it in one line, say they can ask for it any time,
+     and go on. Ask once about the rest.
 2. **How a design goes.** Show this on every run:
 
    > I'm here to design 3D parts for you.
@@ -37,19 +38,21 @@ Don't list the kit's skills to the person.
    > friction fit on the desk, and a hook the cable snaps into. I'll give you the desk's and the
    > cable's thickness."* Say *yes* to start it.
 
-4. **Design** with the cad-apprentice skill. A yes to the example starts the guided example.
+4. **Design** with the cad-apprentice skill (or cad-apprentice-openscad). A yes, or the example
+   in their own message, starts the guided example.
 
 ## The guided example
 
-Ask for the desk's and the cable's thickness in one question. Then design from: "Design me a
+Ask for the desk's and the cable's thickness in one question. With `both`, also ask which program,
+unless only one can run. Then design from: "Design me a
 C-shaped clip that pushes onto the edge of a <desk> mm desk with a friction fit and holds one
 <cable> mm cable in an open hook whose mouth is a little narrower than the cable, so the cable
 snaps in. Printed flat on its side with no supports. Show me your understanding first."
 
 As each step starts, say its line:
 - **Your understanding:** "This is the picture of how I understand it. Correct anything I got wrong."
-- **The first build:** "This is the viewer. Turn the part, measure it, or draw on it to tell me
-  what to change."
-- **The first change:** "Each round is a saved version, so we can go back."
+- **The first build:** "This is the viewer. Turn the part, tune its sizes, measure it or draw on it
+  to tell me what to change."
+- **The first change:** "Each change is saved as a version."
 
 The walkthrough ends at the first change.

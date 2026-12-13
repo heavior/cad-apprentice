@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice
-description: Design parts in Autodesk Fusion (Fusion 360) with the person, from a Python build script, with cad-apprentice's workflow, rules and library. Use for any Fusion 360 task, and for any CAD, 3D model or 3D-print design task that names no program. It checks the person's saved choice and hands OpenSCAD work to the cad-apprentice-openscad skill. Its sibling skills cover setup, the parameter test, print prep, gallery pictures, fixing a failed run and the clean audit. For OpenSCAD or a .scad file, use the cad-apprentice-openscad skill.
+description: Design parts in Autodesk Fusion (Fusion 360) with the person, from a Python build script, with cad-apprentice's workflow, rules and library. Use for any Fusion 360 task, and for any CAD, 3D model or 3D-print design task that names no program. It checks the person's saved choice and hands OpenSCAD work to the cad-apprentice-openscad skill. Its sibling skills cover getting started, setup, the parameter test, print prep, gallery pictures, fixing a failed run and the clean audit. For OpenSCAD or a .scad file, use the cad-apprentice-openscad skill.
 ---
 
 # cad-apprentice: CAD in Autodesk Fusion
@@ -46,15 +46,17 @@ A folder is the kit only if it has `fusion/tools/fusion_outputs.py`. Some instal
 skills alone, without the kit (for example `npx skills add`). If the folder above isn't the kit:
 
 1. Read `~/Library/Application Support/cad-apprentice/kit.txt`. If it names a folder that is the
-   kit, use it. Setup writes it.
+   kit, use it. Setup, the installer and a download write it.
 2. If not, tell the person the skills came without the kit, the folder with the rules, library and
    tools they need. Ask to download it from https://github.com/heavior/cad-apprentice and where to
    put it (`~/cad-apprentice` if they don't mind). Only with their OK:
    `git clone https://github.com/heavior/cad-apprentice <folder>`, then put it on the newest
    release: `git -C <folder> tag --list 'v*' --sort=-v:refname` names it first, and
-   `git -C <folder> checkout <that tag>` takes it. Write the folder's full path, as one line, to
-   `~/Library/Application Support/cad-apprentice/kit.txt` (make its folder if needed), so the next
-   session finds it. Then use the cad-apprentice-setup skill.
+   `git -C <folder> checkout <that tag>` takes it. Write the folder's full path, with `~` expanded,
+   as one line, to `~/Library/Application Support/cad-apprentice/kit.txt` (make its folder if
+   needed), so the next session finds it. If that's blocked, give the person the command to run in
+   Terminal. Then go back to the skill that sent you here, or use the cad-apprentice-setup skill if
+   none did.
 
 - **Once per session,** check that Fusion uses this kit:
   `python3 <kit>/fusion/tools/fusion_outputs.py setup --check`. It changes nothing. If it says
@@ -93,8 +95,8 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 
 - **cad-apprentice-openscad:** design in OpenSCAD instead of Fusion, as one `.scad` file. Use it for
   any `.scad` design, or one meant for a Customize page on MakerWorld or Thingiverse.
-- **cad-apprentice-start:** get started: the setup check, how a design goes and a first design,
-  with a guided example. Use it right after installing.
+- **cad-apprentice-start:** getting started, with the setup check, how a design goes and a first
+  design with a guided example. Use it right after installing.
 - **cad-apprentice-setup:** set up the kit for Fusion or OpenSCAD (BOSL2, `scad.py`), or check that
   it still works.
 - **cad-apprentice-test:** run the parameter test and fix what fails.

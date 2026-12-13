@@ -36,7 +36,7 @@ The CAD program and the kit run on the person's Mac, so you need a shell and Pyt
    is about speed and a tidy design you can keep editing by hand; OpenSCAD is free, the design is a
    script, and the kit is about a design that explains itself and a Customize page on MakerWorld or
    Thingiverse. If one isn't installed, say so: OpenSCAD's needs are in `openscad/README.md` § What
-   you need, and Fusion comes from Autodesk.
+   you need, and Fusion comes from Autodesk. Off a Mac, say the kit runs Fusion on a Mac only.
 2. **Save the answer:** `python3 <kit>/tools/cad.py --use fusion` (or `openscad`, or `both`). The
    design skills read it when a request names no program. With `both`, they ask once per design.
    If it prints `not saved:` (as under an agent's command limits), use the answer for this session and give the
