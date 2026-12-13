@@ -414,24 +414,17 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
    formula made from them. Change a number in one place, and the whole design follows.
 2. **Each parameter has a range.** For each parameter that is a plain value, not a formula, the
    agent guesses a reasonable range: the lowest and highest values it is meant to take, and a step.
-   It shows you the new ranges with each iteration. Change any range to fit what you need; the
-   agent won't narrow a range you set without asking.
-3. **Customize it in the viewer.** The viewer's Customize panel gives each parameter a slider over
-   its range. Change the values, see the model rebuilt, and save the ones you like into the design
-   ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
-4. **Test the full range.** The parameter test sets parameters to values from their ranges and
-   checks that the design still builds with no errors or warnings. Then it puts the values back and
-   checks the design comes back the same. It is built to fail fast: quick stages first, and it stops
-   after the first stage that fails, so a broken design shows up in a few trials.
-   - **Extremes, one at a time:** each parameter alone at its lowest and its highest value. When an
-     end fails, the test finds the last value that works.
-   - **Small steps:** each parameter one step up and one step down from its current value.
-   - **Extremes, all at once:** all parameters at their lowest values, then all at their highest.
-   - **Random sets,** when you ask: a random value for every parameter at once, to find mixes the
-     other stages never try.
+   Change any range to fit what you need.
+3. **Customize it in the viewer.** Change parameters, see live updates, and save tuned values back
+   into the design ([viewer](viewer/README.md#customize-change-the-parameters-and-see-the-model)).
+4. **Test the full range.** The agent tests the parameters within their ranges, checks that the
+   design builds, and fixes it as needed. The test is built to fail fast: quick checks first, and it
+   stops at the first one that fails. It checks:
+   - edge cases for each parameter;
+   - small changes for each parameter;
+   - extremes for all parameters at once;
+   - random sets of values, when you ask.
 
-   When a value fails, the agent fixes the design for values you would reasonably pick, and narrows
-   the range for edge cases no one will use. It shows you what it chose with the next iteration.
    More: [fusion/lib/README.md](fusion/lib/README.md#the-parameter-test),
    [openscad/README.md](openscad/README.md#the-parameter-test).
 
