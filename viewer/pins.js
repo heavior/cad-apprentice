@@ -1,7 +1,7 @@
 // The two files the viewer gets from jsDelivr, each pinned to one version and its hash, and the one
 // way to get them: this computer's offline copy if there is one, else jsDelivr; either way the bytes
-// must match the hash below before anything uses them. README.md, "What the viewer downloads, and
-// why it's safe", says why each is safe; "Offline or behind a firewall" sets up the offline copies.
+// must match the hash below before anything uses them. README.md, "What the viewer downloads",
+// lists them; "Offline or behind a firewall" sets up the offline copies.
 //
 // A plain script, not a module: the STEP worker loads it with importScripts (occt-import-js.js is
 // a plain script, so the worker can't be a module) and the page with import. It sets self.cadPins.

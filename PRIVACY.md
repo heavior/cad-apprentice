@@ -48,8 +48,7 @@ Apart from the design rules server below and the viewer's requests to jsDelivr, 
   from a page on your own computer; jsDelivr sees your IP address and browser, as any website does
   ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
   design is sent. With [offline copies](README.md#offline-or-behind-a-firewall) in place, nothing
-  goes to jsDelivr. Why each file is safe:
-  [What the viewer downloads](README.md#what-the-viewer-downloads-and-why-its-safe).
+  goes to jsDelivr. The files: [What the viewer downloads](README.md#what-the-viewer-downloads).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
   yours is sent.

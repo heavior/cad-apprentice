@@ -127,19 +127,17 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    uvx --from git+https://github.com/heavior/cad-apprentice@v0.7.0 cad-apprentice install
    ```
 
-   It clones the kit into `~/cad-apprentice` (`--dir` picks another folder) at its newest release,
-   not at whatever the main branch holds that day, and links its skills into the skills folder of
-   each agent it finds: `~/.agents/skills` for Codex (also when it finds none), and
-   `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up with another
+   It clones the kit's newest release into `~/cad-apprentice` (`--dir` picks another folder) and
+   links its skills into the skills folder of each agent it finds: `~/.agents/skills` for Codex
+   (also when it finds none), and `~/.claude/skills` for Claude Code without the plugin. If Fusion is already set up with another
    copy of the kit, that copy stays the one in use. Then, in your agent:
 
    ```
    Set up cad-apprentice for [OpenSCAD | Fusion 360] and check that it works.
    ```
 
-   The same command with `update` moves the kit to the newest release, and never over files you
-   changed; take the command from this README, which names the newest release. `status` says what
-   is installed where, and `uninstall` removes the links.
+   The same command with `update` gets the newest release, unless you changed files in the kit,
+   `status` says what is installed where, and `uninstall` removes the links.
 
    **Or with [`npx skills add`](https://github.com/vercel-labs/skills)**, the skills installer for
    Codex, Claude Code, Cursor and dozens more agents:
@@ -366,20 +364,15 @@ Once you approve the design, the agent can build a 3D print project for it, a
 [3MF](https://3mf.io/) file in Bambu Studio's format. So far the skill has been tested only with
 Bambu Studio. Which slicers open it:
 
-- **All of it** (plates, a filament per part, your settings): Bambu Studio and OrcaSlicer. Likely
-  OrcaSlicer's forks too, not tried: ElegooSlicer, Snapmaker Orca, Creality Print and Anycubic
+- **All of it** (plates, a filament per part, your settings): Bambu Studio and OrcaSlicer, and
+  likely OrcaSlicer's forks (not tried): ElegooSlicer, Snapmaker Orca, Creality Print and Anycubic
   Slicer Next.
 - **The shapes only:** PrusaSlicer 2.7.3 and later, UltiMaker Cura 5.11 and later.
 - **Not at all:** older PrusaSlicer and Cura, and SuperSlicer.
 
-The agent finds the slicers on your Mac. With one that opens all of it, it uses that one; with
-several, it asks you once and remembers.
-
-Under Claude Code's sandbox, the agent can't save your choice or read the list of running apps. It
-uses your slicer for that session and, if you chose among several, gives you a command to keep
-the choice. Before it opens or changes a print project, it asks your OK to run outside the
-sandbox, since it can't see whether your slicer is already open. If your sandbox settings also block reading the Applications folders or the
-kit's data folder, the agent can't find your slicers and asks you which one, each session.
+The agent finds the slicers on your Mac and, if there are several, asks you once which to use.
+Under Claude Code's sandbox it asks your OK to run outside the sandbox before it opens or changes
+a print project, and it may ask for your slicer again each session.
 
 - **Creates the project.** Every part goes in with its count, filament and orientation.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
@@ -419,9 +412,8 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 
 - **Tested on a Mac only.** Nothing here was run on Windows or Linux yet. All the scripting is
   cross-platform, though, so your agent should be able to set up the right environment easily.
-  One thing needs a Mac: the tools that change a print project after you edit the design check
-  that no slicer has it open, and that check works on a Mac only. Elsewhere they refuse, so make
-  those changes in the slicer.
+  The tools that update a print project after a design change run on a Mac only, since they first
+  check that no slicer has the project open.
 
 ## Testing your design
 
@@ -468,18 +460,17 @@ shows you what it chose with the next iteration.
 ## Prerequisites, permissions and data
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)). The exceptions are the optional
-design rules server, only if you connect it, and the viewer's two optional downloads from jsDelivr
-([What the viewer downloads](#what-the-viewer-downloads-and-why-its-safe)). Your agent runs
+design rules server, if you connect it, and the viewer's two optional downloads from jsDelivr
+([What the viewer downloads](#what-the-viewer-downloads)). Your agent runs
 everything below on your computer, and only for the design you asked for.
 
 **Prerequisites:** Autodesk Fusion or OpenSCAD (and BOSL2, only for a design that includes
-it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. [Pillow](https://python-pillow.org/), the
-common free picture library for Python: the kit's scripts use it to crop the design's pictures
-to the model and to shrink OpenSCAD's, which it draws four times too big so the edges come out
-smooth. Without it, OpenSCAD designs get no pictures and Fusion's stay uncropped; everything
-else works. Install it with `brew install pillow`
-if your `python3` is Homebrew's, else `python3 -m pip install pillow`
-(`python3 openscad/tools/scad.py` prints the one for your computer). A slicer that opens Bambu Studio projects, only to open and print the 3D print project: Bambu Studio or OrcaSlicer (the kit writes the `.3mf` itself). What the agent
+it), `git`, `python3`, and an AI coding agent that can run commands: Claude Code, Codex or another. [Pillow](https://python-pillow.org/), a
+picture library for Python, to crop the pictures and shrink OpenSCAD's. Without it OpenSCAD designs
+get no pictures and Fusion's stay uncropped. Install it with `brew install pillow` if your
+`python3` is Homebrew's, else `python3 -m pip install pillow`; `python3 openscad/tools/scad.py`
+prints the one for your computer. Bambu Studio or OrcaSlicer, only to print (the kit writes the
+`.3mf` itself). What the agent
 sets up: [SETUP.md](SETUP.md).
 
 **Authentication:** the kit has no account and no sign-in. Fusion uses your Autodesk account, and
@@ -492,10 +483,9 @@ your agent uses its own.
   yes, when the skills came without the kit (as with `npx skills add`).
 - `python3 tools/cad.py`, to see whether Fusion and OpenSCAD are installed, and to save which one
   you chose.
-- `python3 3dprinting/slicer.py`, to find your slicers and save which one you chose; with `--open`,
-  to open the print project in it (`open -a`); with `--quit`, only on your yes, to quit it before
-  the agent changes a project it may have open (`osascript`). It reads the list of running apps
-  (`ps`, or `pgrep` when `ps` is refused or its list looks cut short) to see whether a slicer is open.
+- `python3 3dprinting/slicer.py`, to find your slicers, save your choice and open the print project
+  (`open -a`); on your yes, to quit a slicer that has the project open (`osascript`). It checks
+  which slicers are running with `ps` or `pgrep`.
 - `python3` on the kit's tools: `fusion_outputs.py setup`, on your yes, to point Fusion at the kit;
   `fusion_outputs.py` to start, check, run and collect a design; the 3MF tools; and the tests.
 - For OpenSCAD: `python3` on `openscad/tools/`: `scad.py` to find OpenSCAD and BOSL2, `scad_run.py`
@@ -504,17 +494,16 @@ your agent uses its own.
 - `osascript`, to bring Fusion to the front when a run needs it there, and `pgrep -x 'Autodesk Fusion'`,
   to see whether Fusion is open.
 - `viewer/serve.py`, to show the design in the viewer, and your agent app's own preview panel or
-  `open` to open its page. It runs a small web server on your own computer only (`127.0.0.1`,
-  port 8770, or the next free one up to 8790); nothing outside your computer can reach it. The page also asks 3Dconnexion's driver, on your computer
-  (`127.51.68.120:8181`), whether a 3D mouse is there.
+  `open` to open its page. The page is served on `127.0.0.1`, port 8770 to 8790, which only your
+  computer can reach. It also asks 3Dconnexion's driver, at `127.51.68.120:8181` on your computer,
+  whether a 3D mouse is there.
 - Your design's build script, inside Fusion, through the runner add-in or the Scripts dialog.
 
 **Permissions it asks you for once:** control of the screen, to start a run from Fusion's Scripts dialog
 when the runner add-in doesn't answer, and keeping the laptop awake during runs. These are your agent's own permissions; the kit doesn't hold them. Runs stop when the laptop sleeps; if your agent can't keep it awake, do it yourself.
 
-**Permissions needed for Fusion.** Fusion runs only what sits in its own folders, so the Fusion
-side works outside your project folder. If your agent limits where its commands may write or what
-they may run, it asks you to allow these, or you allow them ahead in its settings:
+**Permissions needed for Fusion.** If your agent limits where its commands may write or what they
+may run, allow these in its settings or when it asks:
 
 - writing to Fusion's `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/` folder: the
   runner add-in in `AddIns/`, at setup, and each design's entry file, log and pictures in `Scripts/`;
@@ -522,9 +511,7 @@ they may run, it asks you to allow these, or you allow them ahead in its setting
   results the runner add-in reads;
 - running `osascript`, to bring Fusion to the front, and `pgrep`, to see whether Fusion is open.
 
-Without them, setup and runs stop with an error such as "Operation not permitted", and the agent
-says which one it needs. OpenSCAD needs none of these: its tools write in your project folder and
-the system's temporary folder.
+Without them, setup and runs stop with "Operation not permitted". OpenSCAD needs none of these.
 
 **Where it writes**
 
@@ -566,67 +553,25 @@ edits into the script; old versions stay in the history), or export STLs for pri
   itself, with the screen permission above.
 - When Fusion hangs inside a run, the agent tells you and asks before it quits Fusion.
 
-## What the viewer downloads, and why it's safe
+## What the viewer downloads
 
-Two files the viewer uses aren't in the kit. Each is optional, loads only when it's needed, and
-makes the viewer much better to use: the STEP reader shows a STEP file's parts with their names
-and colors, and the 3D mouse library lets you turn the model with a SpaceMouse. Without them the
-rest of the viewer works.
+The viewer gets two optional libraries from [jsDelivr](https://www.jsdelivr.com/), a public CDN,
+the first time it needs each, and checks it against the hash in [viewer/pins.js](viewer/pins.js).
+jsDelivr sees your IP address and browser, as any website does; nothing about your design is sent.
+Without them the rest of the viewer works.
 
-Both come from [jsDelivr](https://www.jsdelivr.com/), a public CDN that serves the files of npm
-packages, unless you keep [offline copies](#offline-or-behind-a-firewall). Your agent doesn't
-download them; the viewer's page does, in your browser.
-
-**The STEP reader,** `occt-import-js.wasm`, 7.6 MB.
-- **What it is:** [Open CASCADE Technology](https://dev.opencascade.org/), the open-source CAD
-  kernel, built for the browser by [occt-import-js](https://github.com/kovacsv/occt-import-js)
-  0.0.23. Both are under the GNU Lesser General Public License 2.1. Their licenses and source
-  links: [viewer/occt/](viewer/occt/README.md).
-- **When it loads:** when the viewer opens a STEP file. A design with only STL parts never loads it.
-- **Why it isn't in the kit:** it's over 5 MiB, the largest file Claude's plugin directory takes.
-- **What it can reach:** it runs in a web worker. A STEP file's bytes go in and shapes come out.
-  It can't open files and makes no network requests.
-- **The file:** https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm,
-  SHA-256 `33391fc9d94ea5c869a6718488bf0a9a464222bac9bdc764dfe1690cef281952`.
-
-**The 3D mouse library,** `3dconnexion.module.min.js`, 44 KB.
-- **What it is:** 3DconnexionJS 0.8.1, 3Dconnexion's own library for web pages. It talks to their
-  driver, which reads the 3D mouse.
-- **When it loads:** when 3Dconnexion's driver answers on your computer. The page asks the driver
-  at its loopback address (127.51.68.120, which never leaves the computer) every 5 seconds for a
-  minute, then every 30 seconds. No driver, no download.
-- **Why it isn't in the kit:** [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt)
-  lets you "distribute in object code form", but the license is "personal" and
-  "non-transferable", and you agree "to maintain the confidentiality" of its source code. A
-  JavaScript file is its source. So each person gets it from 3Dconnexion's own npm package, under
-  that license.
-- **What it can reach:** it runs in the page, like the viewer's own code. The version pinned here
-  talks only to the driver on your computer.
-- **The file:** https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js,
-  SHA-384 `7ee71851e4ffb1758ccd382f22113a34bc8c217077a3f6d5c9d8307b2f7d8aec10992b0ee4f4070475db9bfed068fcbc`.
-
-**Why it's that file and no other.** Each address names the version, and npm never lets a name and
-version be published twice: once used, it "can never be reused"
-([npm's docs](https://docs.npmjs.com/cli/v11/commands/npm-unpublish)). The kit holds each file's
-hash, in [viewer/pins.js](viewer/pins.js). Before anything runs, the page checks the bytes against
-that hash, from jsDelivr and from an offline copy alike, and refuses a file that doesn't match.
-
-**What leaves your computer.** One request to cdn.jsdelivr.net for each file, the first time it's
-needed. After that the browser's cache answers, for up to a year. The request carries no cookies
-and no page address, only that it came from a page on your own computer. jsDelivr sees your IP address and your browser's name, as any
-website does ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing
-about your design goes with it. With an offline copy in place, nothing goes to jsDelivr.
-
-When a file can't be had, the viewer names it and says what to do: ask your agent to set up
-offline use, or follow the next section.
+| Library | What it does | Loads when |
+|---|---|---|
+| [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23, 7.6 MB, LGPL 2.1 ([licenses](viewer/occt/README.md)) | reads STEP files, with each part's name and color | the viewer opens a STEP file |
+| 3DconnexionJS 0.8.1, 44 KB, [3Dconnexion's license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt) | turns the model with a 3D mouse | 3Dconnexion's driver answers on your computer |
 
 ## Offline or behind a firewall
 
-With no network, or when a firewall blocks jsDelivr, keep a copy of each file in the viewer's
-offline folder. The page looks there first. `python3 viewer/serve.py --lib-folder` prints the
-folder: `~/Library/Application Support/cad-apprentice/viewer/vendor` on macOS,
-`~/.local/share/cad-apprentice/viewer/vendor` on Linux, `%LOCALAPPDATA%\cad-apprentice\viewer\vendor`
-on Windows.
+Keep a copy of each library in the viewer's offline folder; the page looks there first.
+`python3 viewer/serve.py --lib-folder` prints the folder:
+`~/Library/Application Support/cad-apprentice/viewer/vendor` on macOS,
+`~/.local/share/cad-apprentice/viewer/vendor` on Linux,
+`%LOCALAPPDATA%\cad-apprentice\viewer\vendor` on Windows.
 
 Run these in the kit's folder, on macOS or Linux. Skip the 3D mouse lines if you have none.
 
@@ -643,11 +588,9 @@ shasum -a 384 "$D/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.
 ```
 
 Behind a firewall, download the two files on a computer that can reach jsDelivr and copy them into
-the same paths. On Windows, `certutil -hashfile <file> SHA256` (or `SHA384`) prints the hash.
-
-You run these, or ask your agent to. Under Claude Code's sandbox, writing into that folder needs
-your OK to run outside the sandbox. A copy whose hash doesn't match is refused: the viewer names
-the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the copies.
+the same paths. On Windows, `certutil -hashfile <file> SHA256` (or `SHA384`) prints the hash. Your
+agent can do this too; under Claude Code's sandbox it needs your OK to write there. A copy with the
+wrong hash is refused. To go back to jsDelivr, delete the copies.
 
 ## Uninstall
 
@@ -655,9 +598,8 @@ the file and doesn't fall back to jsDelivr. To go back to jsDelivr, delete the c
    - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
    - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v0.7.0 cad-apprentice uninstall`
-     removes the skill links, `kit.txt` and `preferences.json` (a `cad.txt` from an older kit
-     stays until step 3). Then delete the kit folder (`~/cad-apprentice` unless you
-     picked another).
+     removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
+     (`~/cad-apprentice` unless you picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
      too, if the agent downloaded it.
    - Another agent: remove it the way you added it.
@@ -706,7 +648,7 @@ with its license. It reads STEP files with
 Public License 2.1. Its loader is in `viewer/occt/`, unchanged, with their licenses and a link to
 their source ([viewer/occt/README.md](viewer/occt/README.md)); the library itself comes from
 jsDelivr as a separate file you can replace with your own build
-([What the viewer downloads](#what-the-viewer-downloads-and-why-its-safe)). The rest of the kit
+([What the viewer downloads](#what-the-viewer-downloads)). The rest of the kit
 stays under the MIT License. Its 3D mouse support uses 3Dconnexion's 3DconnexionJS, which isn't in
 the kit: the viewer gets it from jsDelivr when the driver answers, under
 [3Dconnexion's SDK license](https://cdn.jsdelivr.net/npm/@3dconnexion/3dconnexionjs@0.8.1/LicenseAgreementSDK.txt):

@@ -15,9 +15,8 @@ npm's checksum for the package (`occt-import-js-0.0.23.tgz`), sha512:
 
 ## The library itself, from jsDelivr
 
-The library itself, `occt-import-js.wasm` (7.6 MB), isn't in the kit: it's over the 5 MiB a plugin
-directory takes. The page gets it when a STEP file is opened, from this computer's offline copy if
-there is one, else from
+The library itself, `occt-import-js.wasm` (7.6 MB), isn't in the kit. The page gets it when a STEP
+file is opened, from this computer's offline copy if there is one, else from
 
 https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm
 
@@ -30,8 +29,7 @@ when its bytes match. To check it yourself:
 curl -sL https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.wasm | shasum -a 256
 ```
 
-Why it's safe, and how to keep an offline copy: the kit's README, "What the viewer downloads, and
-why it's safe" and "Offline or behind a firewall".
+How to keep an offline copy: the kit's README, "Offline or behind a firewall".
 
 ## License
 
