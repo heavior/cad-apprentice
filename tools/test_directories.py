@@ -16,10 +16,11 @@ KIT = Path(__file__).resolve().parent.parent
 IMAGES = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico')
 SAMPLE = KIT / 'viewer/sample'
 
-# Files a directory reviewer looks at by hand: a non-image file over 256 KiB, or a binary one. Each is
-# here on purpose; a new one fails the test below until it is added with its reason.
+# Files a directory reviewer looks at by hand: a non-image file over 256 KiB, a binary one, or minified
+# JavaScript. Each is here on purpose; a new one fails the test below until it is added with its reason.
 HELD = {
     'viewer/three/three.module.min.js': 'three.js, the viewer\'s 3D library, kept in the kit',
+    'viewer/occt/occt-import-js.js': 'the STEP reader\'s loader, the npm package\'s file unchanged (viewer/occt/README.md)',
     'viewer/test_data/measure/fillet2.stl': 'a binary STL the Measure tests read as a binary STL',
     'viewer/test_data/measure/fillet3.stl': 'the same',
     'viewer/test_data/measure/part24.stl': 'the same',
@@ -79,11 +80,25 @@ class Files(unittest.TestCase):
                 text = b'\0' not in data
             except UnicodeDecodeError:
                 text = False
-            if len(data) > 256 * 1024 or not text:
+            minified = text and f.endswith('.js') and max(map(len, data.splitlines()), default=0) > 1000
+            if len(data) > 256 * 1024 or not text or minified:
                 found.add(f)
         self.assertEqual(sorted(found - set(HELD)), [],
                          'new files a directory reviewer holds: make them text and small, or add them to HELD with why')
         self.assertEqual(sorted(set(HELD) - found), [], 'HELD lists files that are no longer held: take them out')
+
+    def test_no_attribute_rewrites_content(self):
+        """The Claude directory refuses a .gitattributes that changes files on checkout or export."""
+        path = KIT / '.gitattributes'
+        lines = path.read_text().splitlines() if path.exists() else []
+        for line in lines:
+            for attr in line.split()[1:]:
+                name = attr.lstrip('-!').split('=', 1)[0]
+                if attr.startswith('-') or attr.startswith('!'):
+                    continue  # turning an attribute off changes nothing
+                self.assertNotIn(name, ('text', 'eol', 'crlf', 'filter', 'ident', 'working-tree-encoding',
+                                        'export-ignore', 'export-subst'),
+                                 '.gitattributes: %r rewrites files, which the Claude directory refuses' % line)
 
     def test_under_512_files(self):
         self.assertLessEqual(len(self.files), 512, 'the Claude directory holds a plugin of over 512 files')
@@ -131,7 +146,8 @@ class OpenAIListing(unittest.TestCase):
             self.assertLessEqual(len(c), 120, 'capability over 120 characters: %r' % c)
 
     def test_the_starter_prompts_fit(self):
-        prompts = openai()['interface'].get('defaultPrompt', [])
+        self.assertIn('defaultPrompt', openai()['interface'], 'the OpenAI listing has starter prompts')
+        prompts = openai()['interface']['defaultPrompt']
         self.assertIsInstance(prompts, list, 'defaultPrompt is a list of prompts')
         self.assertLessEqual(len(prompts), 3, 'over 3 starter prompts')
         seen = set()
@@ -258,45 +274,61 @@ class GettingStarted(unittest.TestCase):
         self.assertEqual(openai()['onboardingSkill'], './' + self.START)
 
     def test_the_start_skill_is_short(self):
-        body = (KIT / self.START).read_text().split('\n---\n', 1)[1]
+        text = (KIT / self.START).read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('---\n') and '\n---\n' in text, 'the start skill has front matter')
+        body = text.split('\n---\n', 1)[1]
         self.assertLess(len(body.split()), 550, 'the start skill runs on every first session: keep it short')
 
     def test_one_first_prompt_everywhere(self):
-        readme = (KIT / 'README.md').read_text()
-        m = re.search(r'`/cad-apprentice:start` does the same\):\n\n *```\n *(.+)\n *```', readme)
+        readme = (KIT / 'README.md').read_text(encoding='utf-8')
+        m = re.search(r'`/cad-apprentice:start`\s+does\s+the\s+same\):\s*```\w*\r?\n *(.+?)\r?\n *```', readme)
         self.assertTrue(m, 'README step 1 gives the first prompt after "`/cad-apprentice:start` does the same):"')
         prompt = m.group(1).strip()
         spec = importlib.util.spec_from_file_location('install', KIT / 'tools/cad_apprentice_install.py')
         install = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(install)
         self.assertEqual(install.NEXT.splitlines()[-1].strip(), prompt, "the installer's NEXT")
+        self.assertIn('defaultPrompt', openai()['interface'], 'the OpenAI listing has starter prompts')
         self.assertEqual(openai()['interface']['defaultPrompt'][0], prompt, 'the first starter prompt')
 
     def test_every_command_is_a_skill(self):
         commands = json.loads((KIT / '.claude-plugin/plugin.json').read_text())['commands']
+        self.assertIn('start', commands, '.claude-plugin/plugin.json has a start command')
         self.assertEqual(commands['start']['source'], './' + self.START)
         files = tracked()
         for name, c in commands.items():
             rel = PurePosixPath(c['source'][2:])
-            self.assertTrue(c['source'].startswith('./') and '..' not in rel.parts, name)
+            self.assertTrue(c['source'].startswith('./') and '..' not in rel.parts,
+                            '%s: its source starts with ./ and stays inside the kit' % name)
+            self.assertRegex(str(rel), r'^skills/[^/]+/SKILL\.md$', '%s: its source is a skill' % name)
             self.assertTrue((KIT / rel).is_file(), '%s: %s is not there' % (name, rel))
+            self.assertEqual(front_matter(KIT / rel).get('name'), rel.parent.name,
+                             "%s: the skill's name is its folder's" % name)
             if files is not None:
                 self.assertIn(str(rel), files, '%s: %s is not committed' % (name, rel))
             self.assertTrue(c.get('description', '').strip(), '%s: no description' % name)
 
     def test_every_slash_command_in_the_docs_is_there(self):
-        commands = set(json.loads((KIT / '.claude-plugin/plugin.json').read_text())['commands'])
+        manifest = (KIT / '.claude-plugin/plugin.json').read_text(encoding='utf-8')
+        commands = set(json.loads(manifest)['commands'])
         skills = {p.parent.name for p in KIT.glob('skills/*/SKILL.md')}
-        for doc in ['README.md', 'SETUP.md', *(p.relative_to(KIT).as_posix() for p in KIT.glob('skills/*/SKILL.md'))]:
+        docs = ['README.md', 'SETUP.md', 'CHANGELOG.md', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json',
+                'plugin.json', 'tools/cad_apprentice_install.py',
+                *(p.relative_to(KIT).as_posix() for p in KIT.glob('skills/*/SKILL.md'))]
+        for doc in docs:
             if not (KIT / doc).is_file():
                 continue
-            for name in re.findall(r'/cad-apprentice:([\w-]+)', (KIT / doc).read_text()):
+            for name in re.findall(r'/cad-apprentice:([\w-]+)', (KIT / doc).read_text(encoding='utf-8')):
                 self.assertIn(name, commands | skills, '%s names /cad-apprentice:%s' % (doc, name))
 
     def test_the_setup_skill_hands_back_to_start(self):
-        setup = (KIT / 'skills/cad-apprentice-setup/SKILL.md').read_text()
+        setup = ' '.join((KIT / 'skills/cad-apprentice-setup/SKILL.md').read_text(encoding='utf-8').split())
         self.assertIn('cad-apprentice-start', front_matter(KIT / 'skills/cad-apprentice-setup/SKILL.md')['description'])
-        self.assertIn('unless the cad-apprentice-start skill sent you here', setup)
+        self.assertIn('unless the cad-apprentice-start skill sent you here: go back to it instead', setup)
+
+    def test_the_start_skill_sends_to_setup_and_back(self):
+        start = ' '.join((KIT / self.START).read_text(encoding='utf-8').split())
+        self.assertIn('follow the cad-apprentice-setup skill, and come back here', start)
 
 
 if __name__ == '__main__':
