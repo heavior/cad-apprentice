@@ -2,7 +2,7 @@
   "name": "cad-apprentice",
   "displayName": "CAD Apprentice",
   "version": "0.8.0",
-  "description": "Human-friendly CAD, fast: an AI agent designs a part with you in Autodesk Fusion or OpenSCAD, with pictures each iteration, a saved version per iteration and your own edits kept.",
+  "description": "User-friendly CAD (3D design) inside your AI agent. Give it paper sketches and a general description, and it designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion. Spin, measure and customize the 3D model in the built-in viewer. The agent tests and fixes the design, and keeps a turn-key project for your 3D printer up to date.",
   "author": {
     "name": "Evgeny Balashov",
     "url": "https://github.com/heavior"
@@ -12,6 +12,8 @@
   "license": "MIT",
   "keywords": [
     "cad",
+    "3d-design",
+    "3d-models",
     "fusion-360",
     "autodesk-fusion",
     "openscad",

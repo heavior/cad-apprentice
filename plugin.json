@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cad-apprentice",
   "version": "0.8.0",
-  "description": "Human-friendly CAD, fast: an AI agent designs a part with you in Autodesk Fusion or OpenSCAD, with pictures each iteration, a saved version per iteration and your own edits kept.",
+  "description": "User-friendly CAD (3D design) inside your AI agent. Give it paper sketches and a general description, and it designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion. Spin, measure and customize the 3D model in the built-in viewer. The agent tests and fixes the design, and keeps a turn-key project for your 3D printer up to date.",
   "author": {
     "name": "Evgeny Balashov",
     "url": "https://github.com/heavior"
@@ -10,6 +10,8 @@
   "license": "MIT",
   "keywords": [
     "cad",
+    "3d-design",
+    "3d-models",
     "fusion-360",
     "autodesk-fusion",
     "openscad",
@@ -22,22 +24,27 @@
       "onboardingSkill": "./skills/cad-apprentice-setup/SKILL.md",
       "interface": {
         "displayName": "CAD Apprentice",
-        "shortDescription": "3D parts in Fusion or OpenSCAD",
-        "longDescription": "An AI agent designs a part with you in Autodesk Fusion or OpenSCAD and gets it ready for 3D printing. You ask, it builds and shows you pictures, you say what to change, until you approve. Each iteration is a saved version, and your own edits are kept. Needs Autodesk Fusion on your Mac, or OpenSCAD.",
+        "shortDescription": "User-friendly CAD (3D design)",
+        "longDescription": "User-friendly CAD (3D design) inside your AI agent. Give it paper sketches and a general description. Claude Code, Codex or another agent designs 3D-printable parts for you. Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it. The agent tests and fixes the design, then builds a turn-key project for your 3D printer and keeps it up to date between iterations. It knows CAD best practices and 3D printing design tricks, so you don't have to explain every detail. It writes down your specs and decisions, and tracks version history, so you can pick up your work anytime in the future. Supported CAD systems: OpenSCAD, free and fast; Autodesk Fusion 360 (on a Mac), professional, with a full editor and timeline.",
         "developerName": "Evgeny Balashov",
         "category": "Creativity",
         "capabilities": [
-          "Build 3D parts in Fusion 360 or OpenSCAD",
-          "Show pictures of each iteration",
-          "Export STL files for 3D printing",
-          "Check a finished design against every rule"
+          "Design 3D-printable parts from paper sketches and a general description",
+          "Spin, measure and customize the 3D model in the built-in viewer",
+          "Draw your notes on the 3D model for the agent",
+          "Test and fix the design across every parameter",
+          "Build a turn-key project for your 3D printer and keep it up to date between iterations",
+          "Write down your specs and decisions, and track version history",
+          "Work in OpenSCAD (free and fast) or Autodesk Fusion (a full editor and timeline)"
         ],
         "websiteURL": "https://github.com/heavior/cad-apprentice",
         "supportURL": "https://github.com/heavior/cad-apprentice/issues",
         "privacyPolicyURL": "https://github.com/heavior/cad-apprentice/blob/main/PRIVACY.md",
         "termsOfServiceURL": "https://github.com/heavior/cad-apprentice/blob/main/LICENSE",
         "defaultPrompt": [
-          "Set up cad-apprentice for my CAD program and check that it works."
+          "Set up cad-apprentice for my CAD program and check that it works.",
+          "Design a small clip that pushes onto the edge of my desk and holds a charger cable, so it stops sliding to the floor.",
+          "Get my design ready for my 3D printer."
         ],
         "brandColor": "#1F4E85",
         "composerIcon": "./assets/icon.png",
@@ -47,7 +54,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "0.8.0 opens the print project in any compatible slicer, checks everything the kit needs in one setup check, and makes the kit smaller: the STEP reader and the 3D mouse library load from a CDN. Installs follow releases. CAD Apprentice is curated best practices for designing parts in Autodesk Fusion or OpenSCAD and getting them ready for 3D printing. The plugin's skills let an agent build the part with you in Fusion on your Mac, or in OpenSCAD."
+        "release_notes": "First release of CAD Apprentice in the directory. User-friendly CAD (3D design) inside your AI agent.\n- Give it paper sketches and a general description; the agent designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion.\n- Right after install, the agent checks your computer and walks you through a first design.\n- Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it.\n- The agent tests every parameter across its range and fixes what breaks.\n- It builds a turn-key project for your 3D printer and keeps it up to date between iterations.\n- A clean audit checks a finished design against 185 rules.\n- Your specs, decisions and version history are written down, so you can pick up your work anytime.\n- Needs OpenSCAD (free) or Autodesk Fusion on a Mac."
       }
     }
   }
