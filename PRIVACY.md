@@ -40,7 +40,8 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   asks for each once, then keeps it in its cache. It sends no cookies and no page address, only that it came
   from a page on your own computer; jsDelivr sees your IP address and browser, as any website does
   ([jsDelivr's privacy policy](https://www.jsdelivr.com/terms/privacy-policy)). Nothing of your
-  design is sent. With [offline copies](viewer/README.md#running-offline) in place, nothing
+  design is sent. Both files are optional: without them the viewer works, with no STEP files and no
+  3D mouse. With [offline copies](viewer/README.md#running-offline) in place, nothing
   goes to jsDelivr. The files: [Online libraries](viewer/README.md#online-libraries).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
 - **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
@@ -53,7 +54,7 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
 folder, and the viewer's notes there; `kit.txt`, `preferences.json` (the program and the slicer you chose; an older kit's `cad.txt` is still read), run requests, logs and, if you set them up, the viewer's offline copies in
-`~/Library/Application Support/cad-apprentice/`; in the Claude desktop app, the viewer's entry in
+`~/Library/Application Support/cad-apprentice/`; on your yes, in agents with no way to watch the viewer (Codex, for one), a short block in your project's `AGENTS.md` or `GEMINI.md` with the command that reads your viewer notes; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and
 STLs); and a copy of the runner add-in in Fusion's AddIns folder. If you installed the plugin, your agent keeps a copy of it in its own plugin folder. If you ran the installer, it cloned the kit from GitHub into a folder you picked and linked its skills into the skills folder of each agent it found (`~/.agents/skills`, `~/.claude/skills`).

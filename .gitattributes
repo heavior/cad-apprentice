@@ -1,2 +1,2 @@
 viewer/three/** linguist-vendored
-viewer/sample/**/*.stl text eol=lf
+viewer/sample/**/*.stl -text

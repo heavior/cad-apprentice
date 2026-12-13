@@ -22,7 +22,8 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-33), for looking up; the s
   | Mac | [OpenSCAD-2026.10.11.dmg](https://files.openscad.org/snapshots/OpenSCAD-2026.10.11.dmg) | `79fe93d09169c1f6d1fbb68320a8f1cdded2383d504088ad241a435ffd3431df` |
   | Linux | [OpenSCAD-2026.10.11-x86_64.AppImage](https://files.openscad.org/snapshots/OpenSCAD-2026.10.11-x86_64.AppImage) | `35b7248e033563cbb6dc0dbe562ef37deeca13bc98de27f64ec9126f13ecad0c` |
 
-  `shasum -a 256 <file>` prints the file's checksum. Homebrew's `openscad@snapshot` gives the newest
+  `shasum -a 256 <file>` prints the file's checksum; check it against this table. On a mismatch,
+  delete the download, install nothing and tell the person. Homebrew's `openscad@snapshot` gives the newest
   snapshot instead. The tools find OpenSCAD on the `PATH` or at
   `/Applications/OpenSCAD.app`; set `OPENSCAD=/path/to/openscad` to pick another.
   `python3 openscad/tools/scad.py` prints the one it found, its version, its backend and BOSL2, and

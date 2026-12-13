@@ -13,8 +13,10 @@ User-friendly CAD (3D design) inside your AI agent.
 - It writes down your specs and decisions, and tracks version history, so you can pick up your work
   anytime in the future.
 
-**Supported CAD systems:** [OpenSCAD](openscad/README.md) - free and fast; Autodesk Fusion 360 -
-professional, with a full editor and timeline.
+**Supported CAD systems:** [OpenSCAD](openscad/README.md) - free and fast; Autodesk Fusion 360 (on a
+Mac) - professional, with a full editor and timeline.
+
+**Needs** an agent that can run commands on your computer, such as Claude Code or Codex.
 
 **Contents:** [Key features](#key-features) · [Built-in 3D viewer](#built-in-3d-viewer) · [How to start](#how-to-start) · [Demos](#demo-golden-gate-bridge-in-fusion-360) · [What's in it](#whats-in-it) ·
 [Fully parametric, tested design](#fully-parametric-tested-design) · [3D printing](#3d-printing) ·
@@ -449,7 +451,8 @@ What the agent sets up, the commands it runs, where it writes and what happens w
 ## Uninstall
 
 1. **The skills,** the way you added them:
-   - The plugin in Claude Code: `claude plugin uninstall cad-apprentice@cad-apprentice`, then
+   - The plugin in Claude Code: remove it in `/plugin`. If you added it from this repository,
+     `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
    - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v0.8.0 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
@@ -468,8 +471,8 @@ Your project folders and your designs in Fusion are yours. The kit leaves them; 
 
 ## Contributing
 
-The agent is told to improve the library as it works on your design: a new step type or a helper
-that other designs could use goes into the library, not into your design's script. If your agent
+When your design needs a new step type or a helper that other designs could use, the agent writes it
+in your design's script and tells you. In your own copy of the kit, it goes into the library. If your agent
 added something useful, please consider contributing it back to this repository; how is in
 [CONTRIBUTING.md](CONTRIBUTING.md). Give your agent this prompt:
 

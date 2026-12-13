@@ -24,7 +24,8 @@ says.
 6. **Run it again in the same mode** and read the log and the pictures.
 7. **Tell the person** in a line what broke and what you changed.
 
-A failure that cost time in a new way goes into `fusion/lib/README.md` § Faster iterations.
+A failure that cost time in a new way goes into `fusion/lib/README.md` § Faster iterations, only in
+the person's own copy of the kit (see Evolving the library).
 
 ## OpenSCAD
 
