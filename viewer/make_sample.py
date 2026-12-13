@@ -191,7 +191,7 @@ if __name__ == '__main__':
     write(out / 'stl' / 'post.stl', cylinder(-20, 0, 6, 50, 8))
     write(out / 'stl' / 'arm' / 'bar.stl', box(-20, -5, 38, 30, 5, 46))
     write(out / 'stl' / 'arm' / 'hook.stl', box(24, -5, 22, 30, 5, 38))
-    (out / 'view.json').write_text(json.dumps({
+    (out / 'view.json').write_bytes((json.dumps({
         'title': 'Sample: a plate with a post and an arm',
         'parts': [
             {'name': 'Plate 80 × 50 × 6', 'stl': 'stl/plate.stl', 'color': '#b9bec4'},
@@ -199,4 +199,4 @@ if __name__ == '__main__':
             {'name': 'Arm', 'children': [
                 {'name': 'Bar', 'stl': 'stl/arm/bar.stl', 'color': '#d9a441'},
                 {'name': 'Hook', 'stl': 'stl/arm/hook.stl', 'color': '#7fa66a'}]}],
-        'params': {'post_height': 44, 'arm_length': 50}}, indent=1) + '\n')
+        'params': {'post_height': 44, 'arm_length': 50}}, indent=1) + '\n').encode('utf-8'))

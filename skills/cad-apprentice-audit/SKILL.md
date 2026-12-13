@@ -8,10 +8,10 @@ description: The cad-apprentice clean audit of a finished design in Autodesk Fus
 If you didn't design this part (you were given the folders, or the person asked for the audit in a
 new thread), you are the fresh agent: do the audit below, and don't hand it on.
 
-If you designed it, the audit isn't clean in this thread. Where your app can start a
-fresh agent or a new thread, start one and give it this skill, the design's project folder and the
-kit's folder, nothing else; in Claude Code that agent is cad-apprentice-auditor. Where it can't, tell
-the person to open a new thread and ask for the audit there, with the project folder's full path.
+If you designed it, the audit isn't clean in this thread. Where your app can start a fresh agent or
+a new thread, start one and give it this skill, the design's project folder and the kit's folder,
+nothing else; in Claude Code that agent is cad-apprentice-auditor. Where it can't, tell the person
+to open a new thread and ask for the audit there, with the project folder's full path.
 Run it yourself in the thread that designed the part only if the person says so, and write at the
 top of the report that it isn't a clean audit.
 
@@ -24,8 +24,8 @@ Read the kit's `rules.md`, then `rules/audit.md` whole, and follow it. It lists 
 audit's own rules (AUDIT-1–10), the verdict list and the report's form. Then read every rule file the
 index's Files table lists, the ones the verdict list doesn't name included.
 
-- **Use only the paths you were given.** Don't ask the designer what they meant or read their
-  conclusions. The project's files and the kit's rules are the evidence.
+- **For the design, use only its project folder.** Don't ask the designer what they meant or read
+  their conclusions. The project's files and the kit's rules are the evidence.
 - **Change nothing** (rule AUDIT-3). No edits, no files written outside a temporary folder, no runs
   in Fusion, no `scad_run.py` in the project folder (a copy in a temporary folder is fine), no saves
   in the slicer.
