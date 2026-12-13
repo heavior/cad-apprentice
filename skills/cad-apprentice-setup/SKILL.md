@@ -65,7 +65,7 @@ How to do the OpenSCAD fixes from the list, and its check. Nothing is installed 
 so there is no add-in.
 
 1. **Installing,** when the list has it: take the tested versions `openscad/README.md` § What you
-   need names (OpenSCAD 2026.10.11 checked against its checksum, BOSL2 tag v2.0.791, in a library
+   need names (OpenSCAD 2026.10.11 checked against the kit's checksum, BOSL2 tag v2.0.791, in a library
    folder). A newer one the person already has, or updates to later, is fine: don't replace it.
    BOSL2 is needed only by a design that includes it.
 2. **Check it renders:** copy `<kit>/openscad/template/design.scad` into a scratch folder and run

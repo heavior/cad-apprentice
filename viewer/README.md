@@ -477,8 +477,7 @@ notes under a `project PATH:` line. With several it takes none, since another ag
 on one of them: it lists each project, how many notes it has unread and the command that takes them.
 
 So the agent doesn't forget to run it in a long chat, it offers to write it into the instruction
-file it reads each turn (`AGENTS.md` for Codex and most others, `GEMINI.md` for Gemini CLI), and
-does on your yes:
+file it reads each turn (`AGENTS.md` for Codex and most others, `GEMINI.md` for Gemini CLI):
 
 ```bash
 python3 viewer/serve.py PROJECT_DIR --remember-in PROJECT_DIR/AGENTS.md

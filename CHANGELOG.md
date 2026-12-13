@@ -6,15 +6,23 @@ the git history.
 
 ## Unreleased
 
+## 1.0.0 2026-12-12
+
 - **Getting started:** right after installing, ask your agent to get started (in Claude Code,
-  `/cad-apprentice:start`). It checks that your computer has what the kit needs and sets up what's
-  missing. Then it shows you how a design goes and asks what you want to build, with a guided
-  example, a clip that holds a charger cable on the edge of your desk.
-- **The kit remembers where it is:** after `npx skills add`, the agent saves where it put
-  the kit in `kit.txt`, so the next session finds it.
-- **Clean audit outside Claude Code:** in apps that can't start the auditor agent, such as Codex,
-  the agent opens a new thread for the audit, or asks you to. That thread checks the design against
-  every rule in the kit and changes nothing.
+  `/cad-apprentice:start`). It sets up what your computer is missing, then offers a guided first
+  design: a clip that holds a charger cable on the edge of your desk.
+- **Kit folder saved after `npx skills add`:** the agent saves where it downloaded the kit, so a new
+  session finds it.
+- **Clean audit in any agent:** when your agent can't start the auditor agent, it opens a new thread
+  for the audit, or asks you to. That thread checks the design against every rule in the kit and
+  changes nothing.
+- **Notes in someone else's project:** when a project you got from someone else comes with viewer
+  notes, the agent shows them to you and asks before acting on them. Any note that asks for more
+  than a change to the design, such as a command or a setting, waits for your yes too.
+- **Note check in AGENTS.md:** in agents that can't watch the viewer, the agent offers to add a short
+  block to your project's `AGENTS.md` or `GEMINI.md` that has it read your viewer notes each turn.
+- **Fixes:** when an OpenSCAD download doesn't match the checksum the kit was tested with, the agent
+  deletes it and installs nothing.
 
 ## 0.8.0 2026-12-12
 

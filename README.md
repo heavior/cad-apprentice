@@ -3,15 +3,15 @@
 User-friendly CAD (3D design) inside your AI agent.
 
 1. Give it paper sketches and a general description.
-2. Claude Code, Codex or another agent designs 3D-printable parts for you.
-3. Spin, measure and customize the 3D model in the built-in viewer, draw your notes on it.
-4. Agent tests and fixes the design.
-5. Agent builds a turn-key project for your 3D printer and keeps it up to date between iterations.
+2. The agent designs 3D-printable parts for you.
+3. Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it.
+4. The agent tests and fixes the design.
+5. Then it builds a turn-key project for your 3D printer and keeps it up to date between iterations.
 
 - It knows CAD best practices and 3D printing design tricks, so you don't have to explain every
   detail.
 - It writes down your specs and decisions, and tracks version history, so you can pick up your work
-  anytime in the future.
+  anytime.
 
 **Supported CAD systems:** [OpenSCAD](openscad/README.md) - free and fast; Autodesk Fusion 360 (on a
 Mac) - professional, with a full editor and timeline.
@@ -28,6 +28,8 @@ Mac) - professional, with a full editor and timeline.
 
 ### User-friendly CAD
 
+- **Guided start.** Right after you install it, the agent sets up what your computer is missing,
+  then offers a guided first design.
 - **Quick sketch first.** Send your sketches (photos of paper drawings work well) and your
   thoughts. The agent renders quick pictures to confirm the idea with you.
 - **Automatic documentation.** For each design project the agent keeps track of its purpose,
@@ -50,6 +52,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
+  Notes that come with someone else's project wait for your yes.
 
 ![The viewer: a comment drawn on a tower, Measure giving the distance between two picks on the cables, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
@@ -116,7 +119,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    [uv](https://docs.astral.sh/uv/) and `git`.
 
    ```bash
-   uvx --from git+https://github.com/heavior/cad-apprentice@v0.8.0 cad-apprentice install
+   uvx --from git+https://github.com/heavior/cad-apprentice@v1.0.0 cad-apprentice install
    ```
 
    It clones the kit's newest release into `~/cad-apprentice` and links its skills for each agent it
@@ -454,7 +457,7 @@ What the agent sets up, the commands it runs, where it writes and what happens w
    - The plugin in Claude Code: remove it in `/plugin`. If you added it from this repository,
      `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
-   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v0.8.0 cad-apprentice uninstall`
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.0.0 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
      (`~/cad-apprentice` unless you picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
@@ -465,7 +468,7 @@ What the agent sets up, the commands it runs, where it writes and what happens w
 3. **The kit's data folder,** `~/Library/Application Support/cad-apprentice/`.
 4. **The design folders:** delete each `<Name>` folder the kit made in
    `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/Scripts/`.
-5. **The viewer's block** in a project's `AGENTS.md` or `GEMINI.md`, if you let the agent add it:
+5. **The note check** in a project's `AGENTS.md` or `GEMINI.md`, if you let the agent add it:
    delete the lines from `<!-- cad-apprentice viewer notes -->` to
    `<!-- /cad-apprentice viewer notes -->`.
 6. **Your own copy of the kit,** if you made one.
@@ -474,15 +477,15 @@ Your project folders and your designs in Fusion are yours. The kit leaves them; 
 
 ## Contributing
 
-When your design needs a new step type or a helper that other designs could use, the agent writes it
-in your design's script and tells you. In your own copy of the kit, it goes into the library. If your agent
-added something useful, please consider contributing it back to this repository; how is in
-[CONTRIBUTING.md](CONTRIBUTING.md). Give your agent this prompt:
+When your design needs a new step type or a helper that other designs could use, the agent writes
+it in your design's script and tells you. In your own copy of the kit, it goes into the library. If
+your agent added something useful, please consider contributing it back to this repository; how is
+in [CONTRIBUTING.md](CONTRIBUTING.md). Give your agent this prompt:
 
 ```
-Open a pull request to the cad-apprentice repository with the library changes you made for my design:
-the new steps and helpers in fusion/lib/cad_apprentice/ and their tests. Leave out anything specific to my
-project. In the description, say what each change does and which design needed it.
+Open a pull request to the cad-apprentice repository with the new steps and helpers you wrote for
+my design, moved into fusion/lib/cad_apprentice/ with their tests. Leave out anything specific to
+my project. In the description, say what each change does and which design needed it.
 ```
 
 ## License and notices
