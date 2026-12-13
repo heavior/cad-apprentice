@@ -13,7 +13,9 @@ Don't list the kit's skills to the person.
      an agent that can. Show step 2 and ask nothing.
    - **Fusion needs a restart:** end the turn with only that ask. Next turn, check again, go on.
    - **Stop only if no program they picked can run** (Fusion runs on a Mac only). Say what's
-     missing. A no to an optional fix doesn't stop you.
+     missing.
+   - **An optional fix:** don't ask about it now. Name it in one line, say they can ask for it
+     any time, and go on.
 2. **How a design goes.** Show this on every run:
 
    > I'm here to design 3D parts for you.

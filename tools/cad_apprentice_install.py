@@ -43,7 +43,7 @@ AGENTS = {
     'codex': ('Codex and other agents that read ~/.agents/skills', '.agents/skills', '.codex'),
 }
 NEXT = ('Next, in your agent (restart it first if it was open, so it finds the new skills):\n'
-        '  Get started with cad-apprentice for [OpenSCAD | Fusion 360].')
+        '  Get started with cad-apprentice.')
 
 
 def home():

@@ -59,7 +59,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.linked('.claude/skills'), [])  # no ~/.claude: no Claude Code
         self.assertEqual(ci.kit_file().read_text(), '%s\n' % self.kit)
         self.assertIn('version 1.2.3', out)
-        self.assertIn('Get started with cad-apprentice for', out)
+        self.assertIn('Get started with cad-apprentice.', out)
 
     def test_no_agent_found_links_for_codex(self):
         self.install()

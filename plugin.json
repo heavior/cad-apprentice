@@ -42,7 +42,7 @@
         "privacyPolicyURL": "https://github.com/heavior/cad-apprentice/blob/main/PRIVACY.md",
         "termsOfServiceURL": "https://github.com/heavior/cad-apprentice/blob/main/LICENSE",
         "defaultPrompt": [
-          "Get started with cad-apprentice for my CAD program.",
+          "Get started with cad-apprentice.",
           "Design a small clip that pushes onto the edge of my desk and holds a charger cable, so it stops sliding to the floor.",
           "Get my design ready for my 3D printer."
         ],

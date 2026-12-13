@@ -130,17 +130,17 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    ```
    Clone https://github.com/heavior/cad-apprentice and read all the .md files in it. Add to your
    main guidelines that every CAD task uses this skill's workflow, rules and tools. Then follow
-   skills/cad-apprentice-start/SKILL.md to get started with [OpenSCAD | Fusion 360].
+   skills/cad-apprentice-start/SKILL.md to get started.
    ```
 
    Then, in your agent (in Claude Code, `/cad-apprentice:start` does the same):
 
    ```
-   Get started with cad-apprentice for [OpenSCAD | Fusion 360].
+   Get started with cad-apprentice.
    ```
 
-   Name one or both. The agent checks that your computer has what the kit needs and sets up what's
-   missing. Then it shows you how a design goes and asks what you want to build.
+   The agent asks which CAD program you use, checks that your computer has what the kit needs and
+   sets up what's missing. Then it shows you how a design goes and asks what you want to build.
 
 2. **Describe the design.** Attach photos of a hand-drawn sketch, notes or reference pictures.
 

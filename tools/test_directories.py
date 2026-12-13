@@ -223,9 +223,7 @@ class GettingStarted(unittest.TestCase):
         install = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(install)
         self.assertEqual(install.NEXT.splitlines()[-1].strip(), prompt, "the installer's NEXT")
-        self.assertIn('[OpenSCAD | Fusion 360]', prompt)
-        self.assertEqual(openai()['interface']['defaultPrompt'][0],
-                         prompt.replace('[OpenSCAD | Fusion 360]', 'my CAD program'), 'the first starter prompt')
+        self.assertEqual(openai()['interface']['defaultPrompt'][0], prompt, 'the first starter prompt')
 
     def test_every_command_is_a_skill(self):
         commands = json.loads((KIT / '.claude-plugin/plugin.json').read_text())['commands']
