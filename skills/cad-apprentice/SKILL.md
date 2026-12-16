@@ -138,7 +138,9 @@ use. Open it with the first round, and listen for notes from then on.
 
 Follow the workflow in the kit's README.md and the rules:
 
-1. Show your understanding first: a picture of the idea and your questions, before any CAD.
+1. Show your understanding first: a picture of the idea and your questions, before any CAD. When
+   the part works with real objects, name the ones you'll model beside it and the sizes you need
+   them to measure or confirm (rules DESIGN-27, DESIGN-28).
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.
 3. Iterate with pictures and the viewer, both every round. Each iteration is a saved version.
    Keep the person's own edits.

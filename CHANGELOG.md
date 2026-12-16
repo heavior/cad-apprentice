@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **The things a part works with are modelled too:** a bracket comes with the two pieces it joins,
+  a fender with the bike's fork, a holder with what it holds, as simple see-through shapes kept out
+  of every print. You see how they fit and where they clash. Their real sizes are parameters that
+  drive both the part and the objects, and the agent lists the sizes it needs you to measure or
+  confirm (rules DESIGN-27, DESIGN-28).
+
 - **The viewer is its own skill:** `cad-apprentice-viewer` opens the viewer for "show me", "a preview"
   or "let me see it", and starts the command that hears the notes you leave there. The other skills
   send your agent to it, so a print session listens for notes too. In Claude Code:

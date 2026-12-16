@@ -134,3 +134,23 @@ parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets) are in
   Locate each part from the part it touches, not through a chain of parts, so small errors don't
   add up. No adjusting at assembly: it fits by design. The fit's size itself still comes from the
   person or a test piece (rule DESIGN-13).
+
+## The things it works with
+
+For a part that fits, holds, clamps or touches real objects: a bracket between two boards, a fender
+on a bike fork, a holder and what it holds.
+
+- DESIGN-27. **Model the things it works with too.** Next to the part, model the real objects it
+  meets, so the person sees how they fit together and where they clash: the two boards a bracket
+  joins, the fork a fender bolts to, the phone a stand holds. Simple shapes are enough (boxes,
+  cylinders, the main offsets), as long as they give a true picture at the spots that matter. Put
+  them in their own component or module named "(do not print)", see-through, never in an STL or a
+  print project. Show them from the first round, and check the part against them in the log: the
+  gaps and the overlaps where they meet.
+- DESIGN-28. **The person's real sizes drive the design.** Each size of a real object the part depends
+  on is a named parameter, for the part and for the object model alike: the fork's leg gap, the
+  board's thickness, the phone's width. The part's shape follows from them, so the person types in
+  what they measured and both the part and the object change. A size the person gave says so in its
+  comment. A size you picked says "not measured" (rule BASIC-10), and you list it for them to measure
+  or confirm: in your understanding before the first round, and again with each round until they
+  have, with where to put the ruler.
