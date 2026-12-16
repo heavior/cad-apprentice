@@ -147,6 +147,31 @@ WORKER_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsa
                  "connect-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'")
 
 
+
+def driver_state(host='127.51.68.120', port=8181, wait=1.0):
+    """'none' (no 3Dconnexion driver here), 'hung' (its address is on this computer and its port takes
+    no connection) or 'up'. The driver adds the address to this computer; a port that neither refuses
+    nor answers in a second is a driver that has stopped answering."""
+    probe = socket.socket()
+    try:
+        probe.bind((host, 0))
+    except OSError:
+        return 'none'
+    finally:
+        probe.close()
+    s = socket.socket()
+    s.settimeout(wait)
+    try:
+        s.connect((host, port))
+        return 'up'
+    except socket.timeout:
+        return 'hung'
+    except OSError:
+        return 'none'
+    finally:
+        s.close()
+
+
 class BadInput(Exception):
     """view.json or a note can't be used; the message says why, for the person and the agent."""
 
@@ -977,6 +1002,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, self.customizer.status())
         if path == '/told.json':
             return self.send_json(200, read_told(self.project))
+        if path == '/driver-state':
+            # The page can't tell a driver that is switched off from one that is on but not answering:
+            # both fail to load. Only this computer can.
+            return self.send_json(200, {'state': driver_state()})
         if path == '/notes-status':
             # The page's badge: notes no agent has taken yet.
             new = unread(self.project) or []

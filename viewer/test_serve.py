@@ -2,6 +2,7 @@
 import base64
 import http.client
 import json
+import socket
 import shutil
 import os
 import shlex
@@ -828,6 +829,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.srv.last_request, 123.0, '/alive kept the server from its idle stop')
         self.req('GET', '/scene.json')
         self.assertNotEqual(self.srv.last_request, 123.0)
+
+    def test_driver_state_tells_a_missing_driver_from_one_that_answers(self):
+        self.assertEqual(serve.driver_state('203.0.113.9'), 'none')          # not an address of this computer
+        with socket.socket() as ls:
+            ls.bind(('127.0.0.1', 0))
+            ls.listen(1)
+            self.assertEqual(serve.driver_state('127.0.0.1', ls.getsockname()[1]), 'up')
+        with socket.socket() as gone:
+            gone.bind(('127.0.0.1', 0))
+            port = gone.getsockname()[1]
+        self.assertEqual(serve.driver_state('127.0.0.1', port), 'none')      # nothing listens: refused
+        code, data = self.req('GET', '/driver-state')
+        self.assertEqual(code, 200)
+        self.assertIn(json.loads(data)['state'], ('none', 'hung', 'up'))
 
     def test_live_servers_keeps_ours_and_drops_the_dead(self):
         serve.start_had(self.project)

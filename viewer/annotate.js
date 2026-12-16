@@ -51,7 +51,8 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const FONT = (size) => `600 ${size}px Helvetica, Arial, sans-serif`;
 const measure = document.createElement('canvas').getContext('2d');
-function textWidth(text, size) { measure.font = FONT(size); return measure.measureText(text).width; }
+function textWidth(text, size) { measure.font = FONT(size); return Math.max(...String(text).split('\n').map((l) => measure.measureText(l).width)); }
+const LINE = 1.15;   // a text's line height, in letter heights
 
 // A mark's SVG, in picture pixels.
 function markSvg(m) {
@@ -80,14 +81,14 @@ function markSvg(m) {
   if (m.type === 'ellipse') return `<ellipse cx="${r1(x + bw / 2)}" cy="${r1(y + bh / 2)}" rx="${r1(bw / 2)}" ry="${r1(bh / 2)}" ${line}/>`;
   if (m.type === 'text') {
     // A white edge keeps the words readable over any part.
-    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${esc(m.text)}</text>`;
+    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${m.text.split('\n').map((l, i) => `<tspan x="${r1(m.at[0])}" dy="${i ? r1(m.size * LINE) : 0}">${esc(l || '\u00a0')}</tspan>`).join('')}</text>`;
   }
   return '';
 }
 
 // The box around a mark, in picture px.
 export function bbox(m) {
-  if (m.type === 'text') return { x: m.at[0], y: m.at[1], w: textWidth(m.text, m.size), h: m.size * 1.15 };
+  if (m.type === 'text') return { x: m.at[0], y: m.at[1], w: textWidth(m.text, m.size), h: m.size * LINE * m.text.split('\n').length };
   const pts = m.type === 'pen' ? m.points : [m.from, m.to];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
@@ -1021,13 +1022,18 @@ export class Annotate {
   // A box to type in, over the spot; index: the text mark it replaces, or null for a new one.
   askText(mark, index) {
     this.commitText();
-    const input = el('input', { className: 'atext', value: mark.text });
-    const fit = () => { input.style.width = `${(textWidth(input.value || 'M', mark.size) + mark.size) / this.k}px`; };
+    const input = el('textarea', { className: 'atext', value: mark.text, rows: 1, spellcheck: false });
+    const fit = () => {
+      const lines = input.value.split('\n');
+      input.rows = lines.length;
+      input.style.width = `${(textWidth(input.value || 'M', mark.size) + mark.size) / this.k}px`;
+    };
     Object.assign(input.style, { left: `${mark.at[0] / this.k}px`, top: `${mark.at[1] / this.k}px`, color: mark.color, fontSize: `${mark.size / this.k}px` });
     fit();
     input.oninput = fit;
     input.onkeydown = (ev) => {
-      if (ev.key === 'Enter') { ev.preventDefault(); this.commitText(); }
+      if (ev.key === 'Enter' && ev.shiftKey) { /* a line break, in the box */ }
+      else if (ev.key === 'Enter') { ev.preventDefault(); this.commitText(); }
       else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); this.commitText(true); }
     };
     input.onblur = () => this.commitText();

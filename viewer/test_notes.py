@@ -691,6 +691,16 @@ class UndoTest(Note):
         self.undo()
         self.assertEqual(self.marks(), before)
 
+    def test_shift_enter_breaks_the_line_inside_the_text_box(self):
+        self.write(A, 'first', enter=False)
+        self.key('Shift+Enter')
+        self.page.keyboard.type('second')
+        self.key('Enter')                                    # Enter alone still keeps the text
+        m = self.marks()
+        self.assertEqual(len(m), 1)
+        self.assertEqual(m[0]['text'], 'first\nsecond')
+        self.assertEqual(self.page.locator('svg text tspan').count(), 2)
+
     def test_undo_a_text_edit(self):
         self.write(A, 'first')
         self.click((405, 158))                               # with Text on, a click on a text edits it

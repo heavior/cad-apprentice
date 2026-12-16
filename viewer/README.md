@@ -529,6 +529,11 @@ from 2014, and nothing says it can talk to a web page, so the 3D mouse likely do
 
 The dot shows once the driver answers, even with no 3D mouse plugged in: the library can't tell.
 Each state leads with what to do: update the driver, restart the computer, or set up the library.
+A driver that is running but takes no connection (its port neither refuses nor answers, as after days
+of running) can't be told from no driver by the page: both fail to load. The page asks the viewer's
+server, `GET /driver-state`, which tries the driver's port from this computer in a second: a
+refused port or an address this computer doesn't have is no driver; a port that takes no
+connection shows "driver not responding, restart your computer".
 An out-of-date driver opens its note on its own, once per version; the others wait for a click on
 the dot. The server keeps what was shown in the project's `notes/.told.json`. Driver versions and
 reasons go to the browser's console, not the note.
