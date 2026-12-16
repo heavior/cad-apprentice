@@ -154,34 +154,3 @@ on a bike fork, a holder and what it holds.
   comment. A size you picked says "not measured" (rule BASIC-10), and you list it for them to measure
   or confirm: in your understanding before the first round, and again with each round until they
   have, with where to put the ruler.
-
-## A press fit around a round part
-
-For a part that holds a round object by pressing on its side: a holder around a lid, a cup, a
-bottle, a tube. Springy arms reach in from a ring and press on the object.
-
-- DESIGN-29. **The main size is the diameter where the arms touch.** The arms press on one band of
-  the object's height, so that is where the diameter is measured. A real round object has more than
-  one diameter: a rolled brim, ribs, threads, a lip, and it may not be quite round. Never take the
-  widest rim unless the arms press right there. Ask for the diameter at the height the arms
-  will touch; for an object that isn't round, its smallest and largest there. Model the object with
-  those diameters at their real heights (rule DESIGN-27), and check in the log that every arm tip
-  reaches into the object at the height where the arm is.
-- DESIGN-30. **Four settings make the fit, and the arm length follows from them.**
-  - the measured diameter (rule DESIGN-29);
-  - the squeeze: how far each arm tip reaches inside the measured diameter. More is tighter;
-  - the gap from one arm's tip to the next arm's root;
-  - the number of arms.
-
-  The arm length is never set by hand: around the ring, length = π × diameter ÷ count − gap − the
-  arm's root width. Also leave room behind each arm to bend: the space between the arm and the wall
-  is more than the squeeze plus the object's out-of-round, with some spare. Check the arm's
-  bend (strain ≈ 3 × thickness × bend ÷ (2 × length²)) against the material, with a margin: for
-  PLA keep it under 1 %. The squeeze is a guess until a test print (rule DESIGN-13).
-- DESIGN-31. **A thin object needs a different arm.** On a small diameter, arms laid around the
-  ring come out short. When the length from rule DESIGN-30 is too short to spring at the squeeze
-  (the strain goes over the limit), fewer arms won't save it: pick another arm shape and say why
-  in the log. For example: arms that run along the object's axis, like a collet's fingers, whose
-  length comes from the height; a split ring that bends as a whole; or short ribs that are
-  crushed a little, when the squeeze is small.
-

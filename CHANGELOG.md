@@ -6,10 +6,6 @@ the git history.
 
 ## Unreleased
 
-- **A press fit around a round part:** a holder that grips a lid, a cup or a tube by its side
-  now starts from the diameter where its arms touch, measured at that height, not the widest rim.
-  The squeeze, the gap between arms and the number of arms set the arm length, and a thin object
-  gets a different arm shape (rules DESIGN-29 to DESIGN-31).
 - **The things a part works with are modelled too:** a bracket comes with the two pieces it joins,
   a fender with the bike's fork, a holder with what it holds, as simple see-through shapes kept out
   of every print. You see how they fit and where they clash. Their real sizes are parameters that
