@@ -6,6 +6,14 @@ the git history.
 
 ## Unreleased
 
+- **The viewer is its own skill:** `cad-apprentice-viewer` opens the viewer for "show me", "a preview"
+  or "let me see it", and starts the command that hears the notes you leave there. The other skills
+  send your agent to it, so a print session listens for notes too. In Claude Code:
+  `/cad-apprentice:viewer`. The "send your agent this sentence" badge names it.
+- **Text notes can have several lines:** Shift+Enter in a text box breaks the line; Enter keeps it.
+- **A stuck 3D mouse driver is shown:** a 3Dconnexion driver that is running but not answering used
+  to hide the 3D mouse dot. The viewer now shows it, and says to restart your computer.
+
 ## 1.0.0 2026-12-12
 
 - **Getting started:** right after installing, ask your agent to get started (in Claude Code,

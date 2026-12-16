@@ -2132,7 +2132,7 @@ class UnseenTest(Base):
 
     def test_badge_shows_late_gives_the_words_and_goes_once_taken(self):
         self.ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
-        cmd = 'Use the cad-apprentice skill: read my notes in the 3D viewer for the project in /my project, and keep listening for new ones.'
+        cmd = 'Use the cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in /my project, and keep listening for new ones.'
         now = {'unseen': 2, 'oldest_s': 3, 'prompt': cmd, 'command': 'python3 /kit/viewer/serve.py "/my project" --unread'}
         page = self.open(routes=[('**/notes-status', lambda r: r.fulfill(
             status=200, content_type='application/json', body=json.dumps(now)))])

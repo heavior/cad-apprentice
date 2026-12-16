@@ -45,6 +45,10 @@
       "source": "./skills/cad-apprentice-fix/SKILL.md",
       "description": "Find and fix why a run failed or never started"
     },
+    "viewer": {
+      "source": "./skills/cad-apprentice-viewer/SKILL.md",
+      "description": "Open the 3D viewer to see the design, and hear the notes you leave there"
+    },
     "pictures": {
       "source": "./skills/cad-apprentice-pictures/SKILL.md",
       "description": "Take gallery pictures of a finished design"

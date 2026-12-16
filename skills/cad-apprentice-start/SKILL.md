@@ -51,8 +51,8 @@ snaps in. Printed flat on its side with no supports. Show me your understanding 
 
 As each step starts, say its line:
 - **Your understanding:** "This is the picture of how I understand it. Correct anything I got wrong."
-- **The first build:** "This is the viewer. Turn the part, tune its sizes, measure it or draw on it
-  to tell me what to change."
+- **The first build (cad-apprentice-viewer skill):** "This is the viewer. Turn the part, tune its
+  sizes, measure it or draw on it to tell me what to change."
 - **The first change:** "Each change is saved as a version."
 
 The walkthrough ends at the first change.

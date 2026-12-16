@@ -1567,7 +1567,7 @@ class Customizer:
                  "Changed from the design file's values: %s." % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())) +
                 ('' if not out else " Outside the design's limits, by the person's choice: %s." %
                  ', '.join('%s (the design wants %s)' % (k, w) for k, w in out.items())),
-                'what_to_do': 'See the skill, Show the design in the viewer: take these notes quietly until the '
+                'what_to_do': 'See the cad-apprentice-viewer skill: take these notes quietly until the '
                               'person speaks. Saving is theirs: the panel has a Save button.'}
         try:
             f = write_note(self.project, note)

@@ -27,6 +27,12 @@ the kit folder and follow them. In short:
 
 The 3MF tools are listed in `fusion/tools/README.md` § 3MF tools.
 
+## The viewer
+
+When the person asks to see the design, or has the viewer open (or a note from it), use the
+[cad-apprentice-viewer](../cad-apprentice-viewer/SKILL.md) skill: it opens the viewer and hears the
+notes they leave there. Read what they left before you export or build the print project.
+
 ## OpenSCAD
 
 - `python3 <kit>/openscad/tools/scad_run.py <name>.scad stl` writes one STL per part and one per

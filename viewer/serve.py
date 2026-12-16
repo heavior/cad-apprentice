@@ -688,7 +688,7 @@ def note_lines(project, paths):
 def unread_prompt(project):
     """What the person pastes into an agent's chat: words they can read, not a command to run. The
     skill it names says how each agent reads the notes and keeps listening for more."""
-    return ('Use the cad-apprentice skill: read my notes in the 3D viewer for the project in %s, '
+    return ('Use the cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in %s, '
             'and keep listening for new ones.' % Path(project).resolve())
 
 

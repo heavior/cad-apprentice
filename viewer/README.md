@@ -29,7 +29,7 @@ there are no parts or `view.json` is wrong, the server doesn't start and prints 
 
 The page can show in a panel beside the chat instead of the browser, so the person sees each
 round next to the agent's message. Each agent app does it its own way; the skill tells the agent
-which to use (`skills/cad-apprentice/SKILL.md`, "Show the design in the viewer").
+which to use (`skills/cad-apprentice-viewer/SKILL.md`).
 
 - **Apps that start servers from `.claude/launch.json`** (the Claude desktop app's preview pane):
   `python3 viewer/serve.py PROJECT_DIR --launch-json FOLDER` adds an entry named
@@ -262,7 +262,7 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   note of kind `customizer` with the changed values to `notes/`; **Tell my agent** writes it at once,
   and Save writes one with what it saved.
   A failed build writes one with the error. The agent gets them from `--next-note` like any note
-  (skill, "Show the design in the viewer").
+  (the cad-apprentice-viewer skill).
 
 **OpenSCAD** builds with `openscad/tools/scad_preview.py`: each part and color as in a round, with the
 values given as `-D`, up to 2 minutes per part, several parts at a time.
@@ -504,7 +504,7 @@ Any agent also sees notes in two other places:
   them read; the agent still runs the command.
 - A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
   hasn't seen". Clicking it shows a sentence with a Copy button, for the person to send the agent:
-  "Use the cad-apprentice skill: read my notes in the 3D viewer for the project in PATH, and keep
+  "Use the cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in PATH, and keep
   listening for new ones." The skill tells each agent its own way to keep listening (`--watch`, or
   `--unread` each turn). When an agent takes them, the badge
   says "Your agent has them" and goes. The page reads the count from `/notes-status`.
