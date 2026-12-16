@@ -844,6 +844,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn(json.loads(data)['state'], ('none', 'hung', 'up'))
 
+    def test_a_hung_driver_leaves_the_agent_one_note_without_a_command(self):
+        with mock.patch.object(serve, 'driver_state', return_value='hung'):
+            for _ in range(2):
+                said = json.loads(self.req('GET', '/driver-state')[1])
+                self.assertEqual((said['state'], said['waiting']), ('hung', True), 'the agent has first go')
+            with mock.patch.object(serve, 'DRIVER_GRACE', 0):
+                self.assertFalse(json.loads(self.req('GET', '/driver-state')[1])['waiting'])
+        notes = sorted((self.project / 'notes').glob('*.json'))
+        self.assertEqual(len(notes), 1, 'one note per run of the server')
+        note = json.loads(notes[0].read_text())
+        self.assertEqual(note['kind'], 'driver_hung')
+        self.assertNotIn('killall', json.dumps(note))
+
     def test_live_servers_keeps_ours_and_drops_the_dead(self):
         serve.start_had(self.project)
         ours = serve.mark_server(self.project, self.port)

@@ -154,7 +154,7 @@ export function startSpaceMouse(view, dot, pop) {
   // What to tell the person: one thing to do, first. Version numbers and reasons go to the console.
   function state() {
     if (s.ready) return 'ok';
-    if (s.driver?.hung) return 'hung';
+    if (s.driver?.hung) return s.driver.waiting ? 'fixing' : 'hung';   // the agent has first go (serve.py)
     if (!s.driver?.ok) return 'none';              // no driver (yet): say nothing
     if (s.libError) return 'bad';
     if (s.error) return s.driver.version && olderThan(s.driver.version, DRIVER_TESTED) ? 'old' : 'stuck';
@@ -162,11 +162,20 @@ export function startSpaceMouse(view, dot, pop) {
   }
 
   const get = link(DRIVERS_PAGE, 'Download the latest');
+  // A driver that is running but not answering: on a Mac its server can be restarted alone, with no reboot.
+  const mac = /Mac/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+  const HUNG = mac
+    ? '<b>Restart the 3Dconnexion driver.</b> It is running but not answering.' +
+      '<br><br>Ask your agent, or paste this in Terminal:' +
+      '<br><code>killall 3DxNLServer; sleep 1; open -a /Applications/3Dconnexion/3DxNLServer/3DxNLServer.app</code>' +
+      '<br>The 3D mouse connects again in a few seconds. If that does not help, restart your computer.'
+    : '<b>Restart your computer.</b> The 3Dconnexion driver is running but not answering.';
   const SAY = {   // state: dot colour, its tip, the popup's line
     ok: ['ok', '3D mouse: ready', ['ok', '<b>Ready.</b> Push or twist the 3D mouse to move the view.']],
     old: ['warn', '3D mouse: update its driver', ['fix', `<b>Your 3Dconnexion driver is out of date.</b> ${get}.`]],
     stuck: ['warn', '3D mouse: driver not responding', ['fix', '<b>Restart your computer.</b> The 3Dconnexion driver is on but not responding.']],
-    hung: ['warn', '3D mouse: driver not responding', ['fix', '<b>Restart your computer.</b> The 3Dconnexion driver is running but not answering.']],
+    hung: ['warn', '3D mouse: driver not responding', ['fix', HUNG]],
+    fixing: ['warn', '3D mouse: driver not responding', ['', '<b>The 3Dconnexion driver is running but not answering.</b> Your agent has been told and may restart it. If nothing changes in a few minutes, this message will say what to do.']],
     wait: ['wait', '3D mouse: connecting…', ['', 'Connecting to your 3D mouse…']],
   };
 
@@ -181,9 +190,10 @@ export function startSpaceMouse(view, dot, pop) {
     box.title = title;
     const html = `<p class="${c}">${h}</p>`;
     if (html !== s.html) pop.innerHTML = s.html = html;
-    // An old driver has a sure fix: its note opens unasked, once per project and driver version.
+    // An old driver has a sure fix, and a hung one has had its time with the agent: its note opens
+    // unasked, once per project and driver version (or hang).
     // The server keeps what was told, notes/.told.json.
-    const once = st === 'old' ? s.driver.version : null;
+    const once = st === 'old' ? s.driver.version : st === 'hung' ? s.driver.since : null;
     const key = `3dmouse-${st}`;
     if (once && s.told && s.told[key] !== once) {
       s.told[key] = once;
@@ -211,7 +221,8 @@ export function startSpaceMouse(view, dot, pop) {
     if (!s.driver.ok) {   // off, or on and not answering? Only the viewer's server, on this computer, can tell.
       try {
         const r = await fetch('driver-state', { cache: 'no-store' });
-        if ((await r.json()).state === 'hung') s.driver = { ok: false, hung: true };
+        const d = await r.json();
+        if (d.state === 'hung') s.driver = { ok: false, hung: true, waiting: !!d.waiting, since: d.since };
       } catch { /* no answer: it counts as off */ }
     }
     if (s.driver.version) console.info('3D mouse: driver version', numbers(s.driver.version), '(tested with', DRIVER_TESTED + ')');

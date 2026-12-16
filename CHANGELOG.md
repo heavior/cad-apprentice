@@ -17,8 +17,11 @@ the git history.
   send your agent to it, so a print session listens for notes too. In Claude Code:
   `/cad-apprentice:viewer`. The "send your agent this sentence" badge names it.
 - **Text notes can have several lines:** Shift+Enter in a text box breaks the line; Enter keeps it.
-- **A stuck 3D mouse driver is shown:** a 3Dconnexion driver that is running but not answering used
-  to hide the 3D mouse dot. The viewer now shows it, and says to restart your computer.
+- **A stuck 3D mouse driver is handled:** a 3Dconnexion driver that is running but not answering used
+  to hide the 3D mouse dot. The viewer now leaves your agent a note, and the dot turns amber. The
+  agent asks before restarting the driver (on a Mac, with no reboot). After 3 minutes with no fix, the
+  viewer tells you what to do: the command to paste in Terminal on a Mac, restart your computer
+  elsewhere.
 
 ## 1.0.0 2026-12-12
 

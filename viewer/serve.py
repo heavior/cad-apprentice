@@ -148,6 +148,9 @@ WORKER_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsa
 
 
 
+DRIVER_GRACE = 180       # seconds the agent has to restart a hung 3D mouse driver before the page says so
+
+
 def driver_state(host='127.51.68.120', port=8181, wait=1.0):
     """'none' (no 3Dconnexion driver here), 'hung' (its address is on this computer and its port takes
     no connection) or 'up'. The driver adds the address to this computer; a port that neither refuses
@@ -1005,7 +1008,14 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/driver-state':
             # The page can't tell a driver that is switched off from one that is on but not answering:
             # both fail to load. Only this computer can.
-            return self.send_json(200, {'state': driver_state()})
+            state = driver_state()
+            if state != 'hung':
+                self.server.driver_hung_at = None         # a later hang is told again
+                return self.send_json(200, {'state': state})
+            since = self.tell_driver_hung()
+            # The agent gets DRIVER_GRACE seconds to deal with it before the page tells the person.
+            return self.send_json(200, {'state': 'hung', 'since': str(int(since)),
+                                        'waiting': time.time() - since < DRIVER_GRACE})
         if path == '/notes-status':
             # The page's badge: notes no agent has taken yet.
             new = unread(self.project) or []
@@ -1037,6 +1047,25 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         self.path = '/' + PAGE[path]
         super().do_GET()
+
+    def tell_driver_hung(self):
+        """Leaves the agent one note, once per run of this server, that the 3D mouse driver is not
+        answering. The note carries no command: the viewer skill holds it, and asks the person first."""
+        since = self.server.__dict__.get('driver_hung_at')
+        if since:
+            return since
+        since = self.server.driver_hung_at = time.time()
+        try:
+            f = customize.write_note(self.project, {
+                'kind': 'driver_hung',
+                'text': 'The 3D mouse does not work in the viewer: the 3Dconnexion driver is running on this '
+                        'computer but not answering.',
+                'what_to_do': 'See "The 3D mouse driver" in the cad-apprentice-viewer skill: ask the person '
+                              'before restarting it.'})
+            print('note saved: %s' % f, flush=True)
+        except OSError as e:
+            print('driver note not written: %s' % e, flush=True)
+        return since
 
     def send_lib(self, rel):
         for lib in LIBS:
