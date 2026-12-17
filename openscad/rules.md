@@ -120,7 +120,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     A large `$fn` for the whole file makes a 3 mm hole as heavy as a big ring: in a test, 21 rings
     with holes at `$fn = 200` gave a 7.9 MB STL, and 1.7 MB with
     `$fa = 6; $fs = 0.4`. Set `$fn` only on one shape that needs an exact side count; a multiple of 4
-    keeps flats on the axes.
+    keeps flats on the axes. These are for the rounds and the viewer; `scad_run.py … stl`, for the
+    `.3mf`, renders at print detail (`$fa = 1; $fs = 0.1`). A `$fs` or `$fa` set inside a module
+    stays as it is there, so set detail at the top unless a shape needs its own.
   - No `minkowski()`. In a test, a plate with 16 holes rendered in 0.07 s, and in 3.5 s once rounded
     with a 1 mm sphere. Round in 2D with OpenSCAD's `offset()` (rule SCAD-22), or with BOSL2's
     `rounding=` on a 3D edge (rule SCAD-31).

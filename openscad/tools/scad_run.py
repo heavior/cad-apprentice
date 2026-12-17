@@ -10,8 +10,9 @@ MODE:
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
   night                a round, then all three stages and 200 random sets, the random stage held to
                        15 minutes (after random sets that failed, the same seed again until it passes)
-  stl                  the parts and colors to STL with their checks, no pictures, and the
-                       command that builds the .3mf print project
+  stl                  the parts and colors to STL for printing, at print detail ($fa = 1, $fs = 0.1:
+                       a large circle gets 360 sides, not 60), with their checks, no pictures, and the
+                       command that builds the .3mf print project. -D $fa=… or -D $fs=… sets your own
   changed              what changed in the .scad since the last round that passed (a diff)
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
@@ -137,6 +138,11 @@ def failed_seed(out):
     return test.get('seed')
 
 
+# The detail of the STLs for printing (stl mode): curves as fine as a printer can show. The design's own
+# $fa = 6; $fs = 0.4 (rule SCAD-13) give a large circle 60 sides, flats a viewer and a big print show.
+PRINT_DETAIL = [('$fa', 1), ('$fs', 0.1)]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('scad')
@@ -244,7 +250,12 @@ def main():
         for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.endswith('.stl'):
                 os.remove(os.path.join(d, f))
-    done = scad_parts.export(path, stl, defines, timeout=a.timeout, jobs=a.jobs, lay=lay)
+    # The print files get fine curves; a round for the viewer keeps the design's own fast ones.
+    given = {k for k, _ in defines}
+    fine = [(k, v) for k, v in PRINT_DETAIL if mode == 'stl' and k not in given]
+    if fine:
+        log('print detail: %s' % ', '.join('%s = %s' % (k, scad.literal(v)) for k, v in fine))
+    done = scad_parts.export(path, stl, defines + fine, timeout=a.timeout * (4 if fine else 1), jobs=a.jobs, lay=lay)
     for r in done:
         what = r['part'] + (' in %s' % r['color'] if r['color'] else '')
         if r.get('empty'):

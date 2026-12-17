@@ -200,7 +200,10 @@ hash doesn't match the script or a section is missing; `--no-pictures` skips the
 ## Printing
 
 `scad_run.py design.scad stl` checks the parts and prints the `build_3mf.py` command for the
-`.3mf` print project, one object per part, one filament slot per color. Then follow
+`.3mf` print project, one object per part, one filament slot per color. It renders at print detail,
+`$fa = 1; $fs = 0.1`, in place of the design's fast `$fa = 6; $fs = 0.4`: a 100 mm circle gets 360
+sides, not 60, and the STL is about 5 times larger. `-D '$fs=…'` or `-D '$fa=…'` sets your own. A
+round writes the fast STLs again, so build the `.3mf` right after `stl`. Then follow
 `3dprinting/rules.md` as for any design.
 
 ## Publishing on MakerWorld or Thingiverse

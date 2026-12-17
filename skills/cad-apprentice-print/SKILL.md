@@ -37,6 +37,8 @@ notes they leave there. Read what they left before you export or build the print
 
 - `python3 <kit>/openscad/tools/scad_run.py <name>.scad stl` writes one STL per part and one per
   color in `stl/`, checks them, and prints the `build_3mf.py` command for the `.3mf` print project.
-  Run it with the person's words in `--approved`.
+  Run it with the person's words in `--approved`. It renders at print detail (`$fa = 1; $fs = 0.1`,
+  so a large circle gets 360 sides, not the round's 60), and a round after it writes coarse STLs
+  again: build the `.3mf` right after `stl`, never from a round's STLs.
 - The filaments are the design's `colors` list. A part that prints as more than one piece is in
   its `pieces` list.

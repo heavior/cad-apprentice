@@ -6,6 +6,9 @@ the git history.
 
 ## Unreleased
 
+- **Print STLs at print detail:** `scad_run.py … stl`, the step before the `.3mf`, renders with
+  `$fa = 1; $fs = 0.1`, so a large circle gets 360 sides, not 60. Rounds and the viewer keep the
+  design's fast `$fa = 6; $fs = 0.4`. `-D '$fs=…'` sets your own.
 - **Measure shows a whole circle's diameter:** a round edge that closes, or the wall of a hole or a
   post, leads with its diameter; an arc or a fillet keeps its radius. The other one is under Advanced.
 - **The Customizer shows every part's parameters:** a design that includes files of its own (a fit
