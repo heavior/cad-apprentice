@@ -6,6 +6,8 @@ the git history.
 
 ## Unreleased
 
+- **Measure shows a whole circle's diameter:** a round edge that closes, or the wall of a hole or a
+  post, leads with its diameter; an arc or a fillet keeps its radius. The other one is under Advanced.
 - **The Customizer shows every part's parameters:** a design that includes files of its own (a fit
   scene that pulls in the part) shows their parameters too, and Save writes each value into the file
   that sets it. Before, OpenSCAD's own Customizer dropped them, and agents copied the parameters

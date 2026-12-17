@@ -381,6 +381,7 @@ function pick(m, kind, id) {
     for (let i = 0; i < e.pairs.length; i += 2) { const p = P(m, e.pairs[i]), q = P(m, e.pairs[i + 1]); tris.push([p, q, q]); }
     const out = { kind, id, shape: e.kind, tris, rows: { length: e.exactLength ?? e.length }, approx: e.kind === 'curve' ? ['length'] : [] };
     if (e.kind === 'line') { const ends = e.verts.filter((v) => e.pairs.filter((x) => x === v).length === 1).map((v) => P(m, v)); out.point = ends[0]; out.dir = unit(sub(ends[1], ends[0])); }
+    out.full = e.kind === 'circle';   // a whole circle: the panel leads with its diameter
     if (e.kind === 'arc' || e.kind === 'circle') Object.assign(out, { centre: e.centre, radius: e.radius, rows: { ...out.rows, radius: e.radius, diameter: 2 * e.radius, centre: e.centre } });
     return out;
   }
@@ -392,6 +393,7 @@ function pick(m, kind, id) {
     else if (border.some((e) => e.kind === 'arc' || e.kind === 'circle' || e.kind === 'curve')) out.approx.push('area');   // a flat face with a round border: the area is the facets'
   } else if (f.kind === 'cylinder') {
     Object.assign(out, { point: f.centre, dir: f.axis, radius: f.radius, sag: sag(m, f, (p) => len(cross(sub(p, f.centre), f.axis))), rows: { radius: f.radius, diameter: 2 * f.radius, area: areas(m).cylArea(f), loop: out.rows.loop } });
+    out.full = !border.some((e) => e.kind === 'line' || e.kind === 'arc');   // a whole round wall (a hole, a post), not a fillet's strip
     if (border.some((e) => e.kind === 'curve')) out.approx.push('area');   // a wall cut on a slant or by another round face: the unrolled border is a curve, drawn with straight pieces
   } else if (f.kind === 'sphere') {
     Object.assign(out, { centre: f.centre, radius: f.radius, sag: sag(m, f, (p) => len(sub(p, f.centre))), rows: { radius: f.radius, diameter: 2 * f.radius, area: areas(m).sphArea(f), loop: out.rows.loop } });

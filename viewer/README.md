@@ -144,9 +144,10 @@ click the tool again, D, or × to close it. Closing drops the picks.
 - **Rows.** Each pick takes one row: `1) Edge · deck ........ Length 6 mm`, the part's name cut
   short when it doesn't fit. A second size that goes with the first, like an arc's radius, gets a
   row under it. Two picks add `Result: ........ Distance 1 mm`.
-- **One pick** shows an edge's length, and an arc's or a round wall's radius. The tag 1 marks it
-  on the model. With Advanced open: a corner's X, Y and Z, an arc's diameter and center, a face's
-  area and loop length (the length of its border).
+- **One pick** shows an edge's length, an arc's radius, and a whole circle's diameter: a round
+  edge that closes, or the wall of a hole or a post. The tag 1 marks it on the model. With Advanced
+  open: a corner's X, Y and Z, the other of radius and diameter, an arc's center, a face's area and
+  loop length (the length of its border).
 - **Two picks** show the shortest distance between them, drawn as a line on the model, and the
   angle between two flat faces or straight edges. With Advanced open: the distance between two
   parallel planes, the center distance of two round things with the least and the most, and the X,
@@ -159,8 +160,8 @@ click the tool again, D, or × to close it. Closing drops the picks.
 - **≈** before a value means it's close, not exact: the part is made of flat triangles there (a
   ball's area, the distance to a round wall made of flat strips).
 - **Advanced** shows the full list under a "Selection 1" heading for each pick, with the sizes
-  above and **Precision**, the decimals from 0 to 8. Length, radius, distance and angle always
-  show. The browser remembers Advanced and Precision. Click a value to copy it.
+  above and **Precision**, the decimals from 0 to 8. Length, radius (diameter for a whole
+  circle), distance and angle always show. The browser remembers Advanced and Precision. Click a value to copy it.
 - **↺** next to × (or Esc) drops the picks, like Customize's ↺; Esc again closes the tool.
 - A part that changes on disk, moves, or is hidden or made see-through drops the picks: "The part
   changed. Pick again." A scaled part can't be measured.

@@ -20,6 +20,8 @@ const RESULTS = {
 const PRECISION = 'measure-precision';       // the browser's store: decimals shown, 0 to 8
 const ALL = 'measure-all';                   // the browser's store: '1' while every row shows
 const MAIN = new Set(['length', 'radius', 'distance', 'angle']); // the rows always shown; Advanced shows the rest and Precision
+// A whole circle (a round edge, a hole's or a post's wall) leads with its diameter, the size it's made to; a part of one, its radius.
+const FULL = new Set(['length', 'diameter']);
 
 // A number as shown: never "-0.000" (a value that rounds to zero has no sign).
 const fmt = (v, p) => { const t = v.toFixed(p); return Number(t) === 0 ? (0).toFixed(p) : t; };
@@ -367,14 +369,14 @@ export class Measure {
     this.show();
   }
 
-  row(key, [name, unit], value, approx) {
+  row(key, [name, unit], value, approx, main = MAIN) {
     const p = this.precision, nums = Array.isArray(value) ? value.map((v) => fmt(v, p)).join(', ') : fmt(value, p);
     const b = el('button', { className: 'm-val', type: 'button', textContent: `${approx ? '≈ ' : ''}${nums} ${unit}`, title: 'Copy' });
     b.dataset.value = Array.isArray(value) ? value.join(',') : String(value);
     b.dataset.copy = nums;
     const r = el('div', { className: 'm-row' }, el('span', { textContent: name }), b);
     r.dataset.key = key;
-    if (!MAIN.has(key)) r.classList.add('m-extra');
+    if (!main.has(key)) r.classList.add('m-extra');
     return r;
   }
 
@@ -391,9 +393,10 @@ export class Measure {
       const name = this.all ? `Selection ${i + 1} · ` : `${i + 1}) `;
       s.append(el('div', { className: 'm-title', textContent: `${name}${KIND[p.kind]} · `, title: p.path }, el('span', { className: 'm-part', textContent: p.path })));
       if (p.kind === 'corner') { ['x', 'y', 'z'].forEach((k, j) => s.append(this.row(k, ROWS[k], r.position[j], ap('position')))); return; }
-      for (const k of ['length', 'radius', 'diameter', 'area', 'loop', 'centre']) {
+      const keys = info.full ? ['length', 'diameter', 'radius', 'area', 'loop', 'centre'] : ['length', 'radius', 'diameter', 'area', 'loop', 'centre'];
+      for (const k of keys) {
         if (r[k] === undefined || (k === 'loop' && info.shape === 'sphere')) continue;    // a ball has no border
-        s.append(this.row(k, ROWS[k], r[k], ap(k)));
+        s.append(this.row(k, ROWS[k], r[k], ap(k), info.full ? FULL : MAIN));
       }
     });
     const s = this.sections[2], r = this.result;

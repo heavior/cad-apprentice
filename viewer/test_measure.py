@@ -48,6 +48,7 @@ CHECK_PAIR = r'''async (url) => {
   const cubeEdge = edge((e) => e.kind === 'line' && e.verts.every((v) => near(P(v)[2], 10) && near(P(v)[0], 20)));
   row('post: radius', post.rows.radius, 6); row('post: area', post.rows.area, 2 * Math.PI * 6 * 14); row('post: loop length', post.rows.loop, 2 * 2 * Math.PI * 6);
   row('post top (a disc): area', postTop.rows.area, Math.PI * 36); row('post top: centre z', postTop.rows.centre[2], 20);
+  row('post: a whole circle', post.full, true); row('hole: a whole circle', hole.full, true); row('hole rim: a whole circle', rim.full, true);
   row('hole rim: length', rim.rows.length, 2 * Math.PI * 4); row('hole rim: centre x', rim.rows.centre[0], 15);
   row('ball: area', ball.rows.area, 4 * Math.PI * 64, 0.01); row('plate top: area marked as from facets', top.approx.includes('area'), true);
   row('cube top: area', cubeTop.rows.area, 100); row('cube top: loop length', cubeTop.rows.loop, 40); row('cube edge: length', cubeEdge.rows.length, 10);
@@ -126,7 +127,7 @@ class CoreTest(Base):
 
     def test_2_every_check_of_the_probe(self):
         r = self.ev(CHECK_PAIR, 'project/measure/part64.stl')
-        self.assertEqual(len(r['rows']), 56)
+        self.assertEqual(len(r['rows']), 59)
         for row in r['rows']:
             self.assertTrue(row['ok'], '%s: got %s, want %s' % (row['name'], row['got'], row['want']))
 
@@ -145,6 +146,13 @@ class CoreTest(Base):
         three = [f['radius'] for f in self.faces('fillet3.stl')['faces'] if f['kind'] == 'cylinder']
         self.assertTrue(any(abs(r - 3) < 1e-4 for r in three), three)
         self.assertTrue(any(abs(r - 2.5) < 1e-4 for r in three), three)
+        # The fillet is a strip of a round wall, so it leads with its radius; the hole is a whole one, its diameter.
+        full = self.ev('''async (url) => {
+          const { analyse, stlSoup, pick } = await import(new URL('measure-core.js', location.href).href);
+          const m = analyse(stlSoup(await (await fetch(url)).arrayBuffer()));
+          return m.faces.map((f, i) => f.kind === 'cylinder' ? [Math.round(f.radius * 10) / 10, pick(m, 'face', i).full] : null).filter(Boolean).sort(); }''',
+                       'project/measure/fillet3.stl')
+        self.assertEqual(full, [[2.5, True], [3, False]])
 
 
 # ---------------------------------------------------------------------------------------------
@@ -367,6 +375,8 @@ class OnePickTest(Tool):
         self.on()
         clear = lambda: self.page.click('#m-clear')
         self.pick([-14.3, -5.66, 30], POST)
+        # A whole round wall leads with its diameter; the radius waits under Advanced.
+        self.assertEqual(self.ev("() => [...document.querySelectorAll('#m-sel1 .m-row:not(.m-extra)')].map((r) => r.dataset.key)"), ['diameter'])
         self.assertNear(self.value(0, 'radius'), 8, 1e-6)
         self.assertNear(self.value(0, 'diameter'), 16, 1e-6)
         self.assertNear(self.value(0, 'area'), 2211.68, 0.01)
@@ -379,10 +389,11 @@ class OnePickTest(Tool):
         self.assertNear(self.value(0, 'radius'), 8, 1e-6)
         self.assertNear(self.value(0, 'diameter'), 16, 1e-6)
         self.assertNear(self.value(0, 'centre'), [-20, 0, 50], 1e-6)
-        # Length shares the title's line; the radius takes the row below it.
+        # Length shares the title's line; a whole circle's diameter takes the row below it.
         top = lambda q: self.ev('(q) => Math.round(document.querySelector(q).getBoundingClientRect().top)', q)
         self.assertLess(abs(top('#m-sel1 .m-row[data-key="length"]') - top('#m-sel1 .m-title')), 6)
-        self.assertGreater(top('#m-sel1 .m-row[data-key="radius"]'), top('#m-sel1 .m-title') + 10)
+        self.assertGreater(top('#m-sel1 .m-row[data-key="diameter"]'), top('#m-sel1 .m-title') + 10)
+        self.assertEqual(self.ev("() => [...document.querySelectorAll('#m-sel1 .m-row:not(.m-extra)')].map((r) => r.dataset.key)"), ['length', 'diameter'])
         self.no_approx(0)
         clear()
         self.pick([-20, 0, 50], POST)
