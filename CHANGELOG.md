@@ -6,6 +6,10 @@ the git history.
 
 ## Unreleased
 
+- **`settings_3mf.py` sets print settings Bambu Studio keeps:** it writes the value and marks the
+  setting changed from the preset (`different_settings_to_system`, in the process, filament or
+  printer entry), then reads both back. A value written without the mark goes back to the preset
+  when the file opens. Rule BAMBU-8 now says to use it.
 - **Print STLs at print detail:** `scad_run.py … stl`, the step before the `.3mf`, renders with
   `$fa = 1; $fs = 0.1`, so a large circle gets 360 sides, not 60. Rounds and the viewer keep the
   design's fast `$fa = 6; $fs = 0.4`. `-D '$fs=…'` sets your own.

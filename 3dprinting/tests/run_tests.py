@@ -150,6 +150,7 @@ def main():
     # R runs with a slicer open too: it saves through its functions, and checks the command
     # line's refusal when it can't save through it.
     out['rows'] += run(['test_ranges_3mf'], log, out)
+    out['rows'] += run(['test_settings_3mf'], log, out)
     # U only with no slicer running: update_3mf.py refuses then (§ 1).
     busy = slicer_running()
     if busy:

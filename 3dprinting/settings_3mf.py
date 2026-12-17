@@ -1,0 +1,191 @@
+"""Print settings in a Bambu-format .3mf, set so Bambu Studio keeps them.
+
+Bambu Studio keeps the project's settings in Metadata/project_settings.config, and in the same file
+the list of settings the person changed from the presets: different_settings_to_system, one entry for
+the process, one per filament, one for the printer, each the key names joined with ";". A setting
+that isn't on that list is read back from the preset when the project opens, so a value written
+only into the settings is lost (seen 2026-12-16: a brim, speeds and accelerations set in the file
+didn't show in the slicer). This writes both. See 3dprinting/rules.md, rule BAMBU-8.
+
+Usage:
+  python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf
+      lists the settings marked as changed from the presets, with their values. Changes nothing.
+  python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf --approved "<their words>" [--filament N] KEY=VALUE ...
+
+KEY=VALUE      one setting, by Bambu Studio's name for it (brim_width=5, sparse_infill_density=100%,
+               hot_plate_temp=65). A value that starts with "[" is a JSON list and replaces the whole list.
+--filament N   a filament setting (a bed or nozzle temperature, a flow ratio) goes to filament N only
+               (from 1); without it, to every filament.
+--approved     the person's words asking for these settings, as in build_3mf.py. Required for a change.
+
+- Which entry a setting belongs to (process, filament, printer) comes from the slicer's own profiles;
+  one in neither the filament nor the printer profiles is a process setting. A name the project
+  doesn't hold yet is written, with a line saying to check it.
+- A process or printer setting kept as a list (one value per nozzle type) gets the value in every place.
+- Refuses while a slicer is running, backs the file up first, changes only project_settings.config,
+  and reads every value and mark back before saving.
+"""
+import argparse, glob, json, os, sys
+
+from build_3mf import approved
+from make_template import is_filament_key, profile_folders
+from update_3mf import bambu_only, read_3mf, refuse_if_slicer_open, save_3mf
+
+SETTINGS = 'Metadata/project_settings.config'
+MARKS = 'different_settings_to_system'
+_PRINTER_KEYS = None
+
+
+def printer_keys():
+    """Every setting a printer (machine) profile can hold, from the slicer's profiles; empty without them."""
+    global _PRINTER_KEYS
+    if _PRINTER_KEYS is None:
+        _PRINTER_KEYS = set()
+        for folder in profile_folders():
+            for f in glob.glob(os.path.join(folder, '*', 'machine', '**', '*.json'), recursive=True):
+                try:
+                    with open(f) as fh:
+                        _PRINTER_KEYS |= set(json.load(fh))
+                except (OSError, ValueError, TypeError):
+                    pass
+            if _PRINTER_KEYS:
+                break
+        _PRINTER_KEYS -= {'name', 'inherits', 'from', 'setting_id', 'instantiation', 'type', 'version',
+                          'description', 'include'}
+    return _PRINTER_KEYS
+
+
+def kind(key):
+    if is_filament_key(key):
+        return 'filament'
+    return 'printer' if key in printer_keys() else 'process'
+
+
+def marks(cfg):
+    """The changed-settings list as sets: [process, filament 1, ..., printer]."""
+    count = len(cfg['filament_settings_id'])
+    d = cfg.get(MARKS)
+    if not isinstance(d, list) or len(d) != count + 2:
+        d = [''] * (count + 2)    # missing or not the shape Bambu Studio writes: start it fresh
+    return [set(x for x in str(s).split(';') if x) for s in d]
+
+
+def set_settings(cfg, values, filament=None):
+    """Sets each KEY to VALUE in the project settings and marks it changed in the right entry.
+    values: [(key, value)], value a string or a list. filament: a slot from 1, or None for all.
+    Returns lines saying what changed."""
+    count = len(cfg['filament_settings_id'])
+    if filament is not None and not 1 <= filament <= count:
+        sys.exit('--filament %d: this project has %d filament%s' % (filament, count, '' if count == 1 else 's'))
+    m, said = marks(cfg), []
+    for key, value in values:
+        k = kind(key)
+        old = cfg.get(key)
+        if k == 'filament':
+            slots = [filament] if filament else list(range(1, count + 1))
+            if isinstance(value, list):
+                cfg[key] = [str(v) for v in value]
+            elif isinstance(old, list) and old and len(old) % count == 0:
+                w = len(old) // count
+                new = list(old)
+                for n in slots:
+                    new[(n - 1) * w:n * w] = [str(value)] * w
+                cfg[key] = new
+            else:
+                cfg[key] = [str(value)] * count
+            for n in slots:
+                m[n].add(key)
+            where = 'filament %s' % ', '.join(map(str, slots))
+        else:
+            if isinstance(value, list):
+                cfg[key] = [str(v) for v in value]
+            elif isinstance(old, list):
+                cfg[key] = [str(value)] * max(len(old), 1)
+            else:
+                cfg[key] = str(value)
+            m[0 if k == 'process' else -1].add(key)
+            where = k
+        if old is None:
+            where += '; new to this project: check the name is one Bambu Studio uses'
+        said.append('%s: %s -> %s (%s)' % (key, json.dumps(old), json.dumps(cfg[key]), where))
+    cfg[MARKS] = [';'.join(sorted(s)) for s in m]
+    return said
+
+
+def check(cfg, values, filament):
+    """Every value and mark as asked; the problems, or []."""
+    m, count, bad = marks(cfg), len(cfg['filament_settings_id']), []
+    for key, value in values:
+        v, k = cfg.get(key), kind(key)
+        want = [str(x) for x in value] if isinstance(value, list) else str(value)
+        if isinstance(value, list):
+            ok = v == want
+        elif isinstance(v, list):
+            if k == 'filament' and filament:
+                w = len(v) // count
+                ok = v[(filament - 1) * w:filament * w] == [want] * w
+            else:
+                ok = all(x == want for x in v)
+        else:
+            ok = v == want
+        slots = ([filament] if filament else range(1, count + 1)) if k == 'filament' else [0 if k == 'process' else count + 1]
+        if not ok:
+            bad.append('%s is %s, not %s' % (key, json.dumps(v), json.dumps(want)))
+        if any(key not in m[s] for s in slots):
+            bad.append('%s is not marked changed' % key)
+    return bad
+
+
+def parse(items):
+    out = []
+    for it in items:
+        key, sep, value = it.partition('=')
+        if not sep or not key.strip():
+            sys.exit('%s: write KEY=VALUE, like brim_width=5' % it)
+        value = value.strip()
+        if value.startswith('['):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                sys.exit('%s: a value that starts with "[" is a JSON list, like ["220","230"]' % it)
+        out.append((key.strip(), value))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('project')
+    ap.add_argument('settings', nargs='*', metavar='KEY=VALUE')
+    ap.add_argument('--filament', type=int)
+    ap.add_argument('--approved', default='')
+    a = ap.parse_args()
+    path = a.project
+    if not a.settings:
+        files = read_3mf(path)[1]
+        with bambu_only(path):
+            cfg = json.loads(files[SETTINGS])
+            names = ['process'] + ['filament %d' % n for n in range(1, len(cfg['filament_settings_id']) + 1)] + ['printer']
+            for name, keys in zip(names, marks(cfg)):
+                print('%s: %s' % (name, ', '.join('%s = %s' % (k, json.dumps(cfg.get(k))) for k in sorted(keys)) or 'as the preset'))
+        return
+    values = parse(a.settings)
+    approved(a.approved)
+    refuse_if_slicer_open(path)
+    order, files = read_3mf(path)
+    with bambu_only(path):
+        cfg = json.loads(files[SETTINGS])
+        for line in set_settings(cfg, values, a.filament):
+            print(line)
+        files[SETTINGS] = json.dumps(cfg, indent=4, ensure_ascii=False) + '\n'
+        bad = check(json.loads(files[SETTINGS]), values, a.filament)
+    if bad:
+        sys.exit('not saved: ' + '; '.join(bad))
+    backup = save_3mf(path, order, files)
+    bad = check(json.loads(read_3mf(path)[1][SETTINGS]), values, a.filament)
+    if bad:
+        sys.exit('saved, but reading it back: %s. The old file is %s' % ('; '.join(bad), backup))
+    print('saved %s (backup %s); every value and mark read back' % (path, backup))
+
+
+if __name__ == '__main__':
+    main()

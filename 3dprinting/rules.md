@@ -93,10 +93,23 @@ Then rules BAMBU-3–7, in order:
     no trademarks in the name (rule DESIGN-11).
 - BAMBU-8. **Every print setting the person names goes into the `.3mf` the same turn** (infill,
   walls, supports, layer height, a pause at a layer for a magnet or nut: rules PRINT-11,
-  PRINT-16), not only into a README or a listing. Then read it back from
-  `Metadata/project_settings.config`, or the part's own settings, before saying the project is
-  ready. A rear fender came out at 15% infill after the person asked for 100%, because the 100% was
-  only written down (2026-12-04).
+  PRINT-16), not only into a README or a listing. Set a project setting with `settings_3mf.py`,
+  never by editing `Metadata/project_settings.config` by hand: Bambu Studio keeps only the settings
+  marked changed in that file's `different_settings_to_system` (one entry for the process, one per
+  filament, one for the printer) and puts the preset's value back for the rest when it opens the
+  file. The script writes the value and the mark, and reads both back. A rear fender came out at 15%
+  infill after the person asked for 100%, because the 100% was only written down (2026-12-04); a
+  brim, speeds and accelerations written into the file without the mark never showed in the slicer
+  (2026-12-16).
+
+```
+python3 <kit>/3dprinting/settings_3mf.py <project>/<p>.3mf      # what is changed from the presets
+python3 <kit>/3dprinting/settings_3mf.py <project>/<p>.3mf --approved "<their words>" brim_width=5 outer_wall_speed=150
+python3 <kit>/3dprinting/settings_3mf.py <project>/<p>.3mf --approved "<their words>" --filament 2 hot_plate_temp=65
+```
+
+  A filament setting without `--filament` goes to every filament. Like `update_3mf.py`, it refuses
+  while a slicer is running and backs the file up first.
 
 ## Updating the 3MF after the design changes
 
@@ -291,7 +304,8 @@ It writes no plate pictures; Bambu Studio draws them when it opens the file (oth
 checked).
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
-`build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`.
+`build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`; `settings_3mf.py` has its own,
+`tests/test_settings_3mf.py`.
 
 ## Open questions
 

@@ -19,6 +19,9 @@ the kit folder and follow them. In short:
   choice down in the project README.
 - **After the first build, update the `.3mf`, never rebuild it.** The person's own settings in the
   slicer must survive a new design iteration.
+- **Print settings through `settings_3mf.py`** (rule BAMBU-8), never by editing
+  `project_settings.config`: a setting not marked changed from the preset goes back to the preset
+  when Bambu Studio opens the file.
 - **Which slicer:** `python3 <kit>/3dprinting/slicer.py` lists the slicers on the Mac and the saved
   pick; the rules' "Which slicer" section says when to ask.
 - **Do it all from the shell.** Open the `.3mf` once at the end with
