@@ -52,6 +52,10 @@
     "pictures": {
       "source": "./skills/cad-apprentice-pictures/SKILL.md",
       "description": "Take gallery pictures of a finished design"
+    },
+    "research": {
+      "source": "./skills/cad-apprentice-research/SKILL.md",
+      "description": "Research a real object before modelling it: sources, pictures, sizes, parts and features"
     }
   }
 }

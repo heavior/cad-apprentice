@@ -6,6 +6,13 @@ the git history.
 
 ## Unreleased
 
+- **Research skill (`cad-apprentice-research`):** before modelling a real object, the agent
+  searches official sources first and then the rest, ranks each by trust and tags its kind, saves
+  pictures (git-ignored: they are other people's), estimates sizes from things of known size, and
+  writes a numbered list of parts and features (moving, lit, effects, textures, close-ups) as the
+  spec a builder starts from. `tools/research_frames.py` turns a video link into still frames and
+  captions and deletes the video; `tools/research_page.py` checks the research and writes a
+  research page.
 - **Declared fits, both ways:** the squeeze is per side and at least 0.1 mm, and a fit drawn far
   shallower than declared (under a third) fails like one drawn too deep. Fusion's fit check refuses
   a body still named `Body1` or two bodies with one name (rule DESIGN-1).

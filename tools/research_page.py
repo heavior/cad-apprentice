@@ -1,0 +1,235 @@
+"""Checks a research folder and writes its page, for the research skill.
+
+  python3 <kit>/tools/research_page.py <research folder>
+
+Reads sources.md and spec.md (formats: skills/cad-apprentice-research/SKILL.md), reports what is
+wrong (duplicate ids, unknown parts or sources, bad trust, missing files, an estimate trusted better
+than 4), and writes index.html in the folder: one self-contained file, no scripts, no web requests,
+pictures by relative path. The page is written even when there are problems. Exit 0 clean,
+1 problems found, 2 a file is missing. Plain Python, standard library only.
+"""
+import html, os, re, sys
+
+sys.dont_write_bytecode = True
+IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
+
+
+def _value(text):
+    text = text.strip()
+    if text.startswith('[') and text.endswith(']'):
+        return [x.strip() for x in text[1:-1].split(',') if x.strip()]
+    return text
+
+
+def parse(text):
+    """-> (header, sections). header: the `key: value` lines before the first entry or `## `.
+    sections: {name: {'entries': [dict], 'lines': [str]}}; entries before any `## ` are under ''."""
+    header, sections, cur, entry = {}, {'': {'entries': [], 'lines': []}}, '', None
+    for raw in text.splitlines():
+        if raw.startswith('## '):
+            cur = raw[3:].strip()
+            sections.setdefault(cur, {'entries': [], 'lines': []})
+            entry = None
+            continue
+        m = re.match(r'- id:\s*(.*)$', raw)
+        if m:
+            entry = {'id': m.group(1).strip()}
+            sections[cur]['entries'].append(entry)
+            continue
+        if raw.startswith('- '):
+            entry = None
+            sections[cur]['lines'].append(raw[2:].strip())
+            continue
+        m = re.match(r'(\s*)([A-Za-z_][\w-]*):\s*(.*)$', raw)
+        if m and m.group(1) and entry is not None:
+            entry[m.group(2)] = _value(m.group(3))
+        elif m and not m.group(1) and cur == '' and entry is None:
+            header[m.group(2)] = _value(m.group(3))
+    return header, sections
+
+
+def as_list(v):
+    return v if isinstance(v, list) else ([v] if v else [])
+
+
+def trust_of(v):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if 1 <= n <= 5 else None
+
+
+def problems_in(sources, spec, folder):
+    """A list of plain-English problems."""
+    bad = []
+    src = sources[1]['']['entries']
+    parts = spec[1].get('Parts', {}).get('entries', [])
+    feats = spec[1].get('Features', {}).get('entries', [])
+    sizes = spec[1].get('Sizes', {}).get('entries', [])
+    seen = {}
+    for kind, items in (('source', src), ('part', parts), ('feature', feats), ('size', sizes)):
+        for e in items:
+            if not e['id']:
+                bad.append('a %s has no id' % kind)
+            elif e['id'] in seen:
+                bad.append('duplicate id %s' % e['id'])
+            seen[e['id']] = kind
+    for e in src:
+        if not e.get('link'):
+            bad.append('source %s has no link' % e['id'])
+        if not e.get('trust'):
+            bad.append('source %s has no trust' % e['id'])
+        elif trust_of(e['trust']) is None:
+            bad.append('source %s: trust %r is not 1 to 5' % (e['id'], e['trust']))
+    for e in feats:
+        if e.get('part') not in {p['id'] for p in parts}:
+            bad.append('feature %s: part %r is not a known part' % (e['id'], e.get('part', '')))
+    source_ids = {e['id'] for e in src}
+    for e in sizes:
+        if e.get('from') != 'estimate' and e.get('from') not in source_ids:
+            bad.append('size %s: from %r is neither a source nor estimate' % (e['id'], e.get('from', '')))
+        t = trust_of(e.get('trust'))
+        if t is None:
+            bad.append('size %s: trust %r is not 1 to 5' % (e['id'], e.get('trust', '')))
+        elif e.get('from') == 'estimate' and t < 4:
+            bad.append('size %s: an estimate cannot have trust better than 4 (has %d)' % (e['id'], t))
+    for kind, items, keys in (('source', src, ('files',)), ('part', parts, ('refs', 'closeup')),
+                              ('feature', feats, ('refs',))):
+        for e in items:
+            for k in keys:
+                for f in as_list(e.get(k)):
+                    if not os.path.isfile(os.path.join(folder, f)):
+                        bad.append('%s %s: %s %s does not exist' % (kind, e['id'], k, f))
+    return bad
+
+
+CSS = '''body{font:15px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:16px;color:#222}
+h1{margin-bottom:4px}h2{margin-top:32px;border-bottom:2px solid #ddd;padding-bottom:4px}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}
+th{background:#f3f3f3}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px}dt{font-weight:600}dd{margin:0}
+.part{border:1px solid #ccc;border-radius:6px;padding:8px 14px;margin:14px 0}.feat{margin:8px 0 8px 12px;padding-left:10px;border-left:3px solid #ccc}
+.pics a{display:inline-block;margin:3px}.pics img{height:110px;border:1px solid #bbb;vertical-align:top}
+.trust1,.trust2{color:#157f2b}.trust4,.trust5{color:#a33}.muted{color:#777}
+.problems{background:#fff0f0;border:1px solid #d99;padding:6px 14px}'''
+
+
+def e(x):
+    return html.escape(str(x), quote=True)
+
+
+def pics(files):
+    out = []
+    for f in as_list(files):
+        href = e(f.replace(os.sep, '/'))
+        if f.lower().endswith(IMAGES):
+            out.append('<a href="%s"><img src="%s" alt="%s" loading="lazy"></a>' % (href, href, href))
+        else:
+            out.append('<a href="%s">%s</a>' % (href, href))
+    return '<div class="pics">%s</div>' % ''.join(out) if out else ''
+
+
+def link(url, label):
+    if re.match(r'https?://', url or ''):
+        return '<a href="%s">%s</a>' % (e(url), e(label))
+    return e(label)
+
+
+def trust_cell(t):
+    n = trust_of(t)
+    return '<span class="trust%s">%s</span>' % (n or '', e(t))
+
+
+def build(folder):
+    """-> (html, problems, counts)"""
+    with open(os.path.join(folder, 'sources.md'), encoding='utf-8') as f:
+        sources = parse(f.read())
+    with open(os.path.join(folder, 'spec.md'), encoding='utf-8') as f:
+        spec = parse(f.read())
+    bad = problems_in(sources, spec, folder)
+    head = spec[0]
+    src = sources[1]['']['entries']
+    sec = lambda n: spec[1].get(n, {'entries': [], 'lines': []})
+    parts, feats, sizes = sec('Parts')['entries'], sec('Features')['entries'], sec('Sizes')['entries']
+    gaps = sec('Gaps')['lines'] + [x['id'] for x in sec('Gaps')['entries']]
+    known = {x['id'] for x in src}
+    h = []
+    h.append('<h1>%s</h1>' % e(head.get('object', 'Research')))
+    h.append('<dl>%s</dl>' % ''.join('<dt>%s</dt><dd>%s</dd>' % (e(k), e(head.get(k, '')))
+                                    for k in ('also_called', 'purpose', 'units', 'axes') if head.get(k)))
+    if bad:
+        h.append('<div class="problems"><b>Problems found</b><ul>%s</ul></div>' % ''.join('<li>%s</li>' % e(b) for b in bad))
+    h.append('<h2>Overall sizes</h2>')
+    rows = []
+    for z in sizes:
+        frm = z.get('from', '')
+        frm_html = '<a href="#%s">%s</a>' % (e(frm), e(frm)) if frm in known else e(frm)
+        rows.append('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+            e(z['id']), e(z.get('what', '')), e(z.get('value', '')), frm_html, trust_cell(z.get('trust', '')), e(z.get('how', ''))))
+    h.append('<table><tr><th>What</th><th>Value</th><th>From</th><th>Trust</th><th>How</th></tr>%s</table>' % ''.join(rows))
+    h.append('<h2>Parts and features</h2>')
+    part_ids = {p['id'] for p in parts}
+    def feat_html(x):
+        return ('<div class="feat" id="%s"><b>%s</b> %s <span class="muted">%s, level %s</span><br>%s%s</div>' % (
+            e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('level', '')),
+            e(x.get('says', '')), pics(x.get('refs'))))
+    for p in parts:
+        h.append('<div class="part" id="%s"><h3>%s %s</h3><div class="muted">%s</div>%s' % (
+            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), pics(p.get('refs'))))
+        if p.get('closeup'):
+            h.append('<div class="muted">Close-ups</div>' + pics(p['closeup']))
+        h.append(''.join(feat_html(x) for x in feats if x.get('part') == p['id']))
+        h.append('</div>')
+    loose = [x for x in feats if x.get('part') not in part_ids]
+    if loose:
+        h.append('<div class="part"><h3>Features with no known part</h3>%s</div>' % ''.join(feat_html(x) for x in loose))
+    h.append('<h2>Gaps</h2><ul>%s</ul>' % ''.join('<li>%s</li>' % e(g) for g in gaps))
+    h.append('<h2>Sources</h2>')
+    def key(s):
+        return (_int(s.get('pass')), _int(s.get('trust')))
+    rows = []
+    for s in sorted(src, key=key):
+        rows.append('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+            e(s['id']), e(s['id']), e(s.get('pass', '')), e(s.get('kind', '')), trust_cell(s.get('trust', '')),
+            link(s.get('link'), s.get('title') or s.get('link') or s['id']) + (' at %s' % e(s['time']) if s.get('time') else ''),
+            e(s.get('read', '')), e(s.get('gives', '')), pics(s.get('files'))))
+    h.append('<table><tr><th>Id</th><th>Pass</th><th>Kind</th><th>Trust</th><th>Title</th><th>Read</th><th>Gives</th><th>Pictures</th></tr>%s</table>' % ''.join(rows))
+    page = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Research: %s</title>'
+            '<style>%s</style></head><body>\n%s\n</body></html>\n') % (e(head.get('object', '')), CSS, '\n'.join(h))
+    counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
+              'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
+                                                  for f in as_list(x.get(k))})}
+    return page, bad, counts
+
+
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 99
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print('usage: research_page.py <research folder>')
+        return 2
+    folder = argv[0]
+    for name in ('sources.md', 'spec.md'):
+        if not os.path.isfile(os.path.join(folder, name)):
+            print('%s not found in %s' % (name, folder))
+            return 2
+    page, bad, c = build(folder)
+    path = os.path.join(folder, 'index.html')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(page)
+    for b in bad:
+        print('problem: ' + b)
+    print('wrote %s' % path)
+    print('%d sources, %d pictures, %d parts, %d features, %d sizes, %d gaps, %d problems' % (
+        c['sources'], c['pictures'], c['parts'], c['features'], c['sizes'], c['gaps'], len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
