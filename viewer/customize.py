@@ -833,7 +833,7 @@ class Customizer:
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
                                 (s['last'] and not s['last'].get('ok')))}
 
-    def into(self, d, names):
+    def into(self, d, names, path=False):
         # The names of the files Save writes these values into: the design's, or a file it includes
         # that sets one (a fit scene's part). The design's own first.
         try:
@@ -841,7 +841,10 @@ class Customizer:
         except OSError:
             files = set()
         mine = Path(self.file_of(d)).resolve()
-        return [Path(d['design']).name] * (not files or mine in files) + sorted(f.name for f in files if f != mine)
+        # path: each as a path from the project (../part.scad), for the agent's note; else its name.
+        say = (lambda f: os.path.relpath(f, self.project.resolve())) if path else (lambda f: f.name)
+        return [d['design'] if path else Path(d['design']).name] * (not files or mine in files) + \
+            sorted(say(f) for f in files if f != mine)
 
     def save(self, values, expect):
         """Writes the values the person ticked into the design file. expect {name: the file's value
@@ -917,9 +920,10 @@ class Customizer:
 
     def save_note(self, d, saved, agent, rebuild=False):
         words = lambda rows: ', '.join('%s %s -> %s' % (k, json.dumps(r['from']), json.dumps(r['to'])) for k, r in rows.items())
+        into = ' and '.join(self.into(d, list(saved), path=True))    # a fit scene's part values go to the part's file
         note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'], 'asked': True,
                 'saved': saved, **({'not_written': agent} if agent else {}),
-                'text': ('The person saved values from the viewer\'s Customizer into %s: %s.' % (d['design'], words(saved))
+                'text': ('The person saved values from the viewer\'s Customizer into %s: %s.' % (into, words(saved))
                          if saved else 'The person asked to save values from the viewer\'s Customizer into %s.' % d['design']) +
                         (' The panel could not write these, so they are yours to change: %s.' % words(agent) if agent else ''),
                 'what_to_do': ('The viewer is rebuilding the parts from the saved values: wait for its "rebuild" note '

@@ -819,6 +819,12 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.c.into(d, ['arm_t']), ['part.scad'])
         self.assertEqual(self.c.into(d, ['width', 'arm_t']), ['box.scad', 'part.scad'])
         self.assertEqual(self.c.into(d, []), ['box.scad'])
+        sub = self.p / 'fit'
+        sub.mkdir()
+        (sub / 'fit.scad').write_text('include <../part.scad>\n')
+        f = {'kind': 'openscad', 'target': sub / 'fit.scad', 'design': 'fit/fit.scad'}
+        self.assertEqual(self.c.into(f, ['arm_t'], path=True), ['part.scad'])
+        self.assertEqual(self.c.into(f, [], path=True), ['fit/fit.scad'])
 
     def test_save_writes_the_file_and_renders_nothing(self):
         self.c.set_values({'width': 55, 'text': 'hey'})
