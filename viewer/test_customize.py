@@ -811,6 +811,15 @@ class Engine(unittest.TestCase):
         with self.assertRaises(customize.BadValues):
             self.c.save_rows(values={'width': 'wide'})
 
+    def test_save_names_the_files_it_writes(self):
+        # A fit scene's part sliders save into the part's file: the dialog says so, not the scene's name.
+        (self.p / 'part.scad').write_text('arm_t = 1.4;\n')
+        (self.p / 'box.scad').write_text('include <part.scad>\nwidth = 40;\n')
+        d = {'kind': 'openscad', 'target': self.p / 'box.scad', 'design': 'box.scad'}
+        self.assertEqual(self.c.into(d, ['arm_t']), ['part.scad'])
+        self.assertEqual(self.c.into(d, ['width', 'arm_t']), ['box.scad', 'part.scad'])
+        self.assertEqual(self.c.into(d, []), ['box.scad'])
+
     def test_save_writes_the_file_and_renders_nothing(self):
         self.c.set_values({'width': 55, 'text': 'hey'})
         self.idle()

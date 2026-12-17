@@ -619,7 +619,9 @@ export class Customize {
   fillSave(a, news) {
     const g = this.dlg;
     g.rows = a.rows;
-    g.file.replaceChildren('Pick the parameters to save to ', el('strong', { textContent: a.design }), '.');
+    // The files these values go into: the design's, or the part a fit scene includes.
+    const into = (a.into?.length ? a.into : [a.design]).flatMap((f, i) => [i ? ' and ' : '', el('strong', { textContent: f })]);
+    g.file.replaceChildren('Pick the parameters to save to ', ...into, '.');
     const warn = [news,
       a.busy ? 'Your agent is building right now. Saving changes the file mid-build.' : '',
       a.rebuilding ? 'The parts are rebuilding from your last save. Saving now builds them once more after.' : '',
@@ -667,7 +669,7 @@ export class Customize {
       this.take(a);
       const n = a.saved.length, k = a.agent.length;
       // With values left for the agent, its round builds the parts; else the viewer rebuilds them now.
-      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.design ?? 'the design file'}. ${a.rebuilding ? 'Rebuilding the parts…' : 'Your agent rebuilds the parts next.'}` : '',
+      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.into?.length ? a.into.join(' and ') : (a.design ?? 'the design file')}. ${a.rebuilding ? 'Rebuilding the parts…' : 'Your agent rebuilds the parts next.'}` : '',
         k ? `${k} parameter${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
       this.setOpen(false);
     } catch (e) {

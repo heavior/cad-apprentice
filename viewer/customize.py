@@ -827,11 +827,21 @@ class Customizer:
                          'file': file, 'yours': mine[k], 'why': why.get(k), 'outside': outside(p, mine[k])})
         with self.cv:
             rebuilding = self.rebuilding
-        return {'rows': rows, 'design': d['design'], 'busy': '' if rebuilding else self.busy(d),
+        return {'rows': rows, 'design': d['design'], 'into': self.into(d, [r['name'] for r in rows]), 'busy': '' if rebuilding else self.busy(d),
                 'rebuilding': rebuilding,
                 'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
                                 (s['last'] and not s['last'].get('ok')))}
+
+    def into(self, d, names):
+        # The names of the files Save writes these values into: the design's, or a file it includes
+        # that sets one (a fit scene's part). The design's own first.
+        try:
+            files = {Path(f).resolve() for f in save_values.owners(d['kind'], self.file_of(d), names).values()}
+        except OSError:
+            files = set()
+        mine = Path(self.file_of(d)).resolve()
+        return [Path(d['design']).name] * (not files or mine in files) + sorted(f.name for f in files if f != mine)
 
     def save(self, values, expect):
         """Writes the values the person ticked into the design file. expect {name: the file's value
@@ -879,6 +889,7 @@ class Customizer:
                 self.spawn_rebuild(d)
         out = self.status()
         out['saved'] = sorted(written)
+        out['into'] = self.into(d, sorted(written))
         out['agent'] = sorted(skipped)
         out['note'] = note.relative_to(self.project).as_posix() if note else None
         out['rebuilding'] = rebuild
