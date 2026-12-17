@@ -582,6 +582,22 @@ class ServerTest(unittest.TestCase):
         self.assertIn(shlex.quote(str(self.project)), r[2])
         self.assertEqual(len(serve.unread(self.project)), 1, 'a round lists, it hands nothing out')
 
+    def test_round_report_names_a_note_a_listener_took_during_the_round(self):
+        # A --next-note left running with & took the person's note mid-round, and nobody read its
+        # output: the round's log is the last place the note shows (2026-12-16).
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        start = time.time() - 60
+        old = serve.note_files(self.project / 'notes')[0]
+        os.utime(old, (start - 60, start - 60))      # from before the round: not listed
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        serve.next_notes(self.project, 0)            # the listener nobody reads
+        self.assertEqual(serve.round_report(self.project), [])
+        r = serve.round_report(self.project, since=start)
+        self.assertTrue(r[0].startswith('viewer notes a listener took while this round ran (1)'), r)
+        self.assertRegex(r[1], r'^  note notes/.+\.json \(picture\)')
+        self.assertNotIn(old.name, r[1])
+
     def test_notes_status_counts_what_no_agent_took(self):
         serve.start_had(self.project)
         code, data = self.req('GET', '/notes-status')

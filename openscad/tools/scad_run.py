@@ -383,7 +383,7 @@ def main():
                                                    '; '.join(scad.CRASHES[:5])))
     # Notes from the viewer the agent hasn't taken: an agent that can't hear the viewer as it works
     # still learns of them here, at the end of each round.
-    for line in (serve.round_report(project) if serve else ['viewer notes not checked: %s' % SERVE_ERROR]):
+    for line in (serve.round_report(project, since=t0) if serve else ['viewer notes not checked: %s' % SERVE_ERROR]):
         log(line)
     log('time: %s, all %.0f s' % (', '.join('%s %.1f s' % t for t in times), time.time() - t0))
     for f in failed:

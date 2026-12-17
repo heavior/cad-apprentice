@@ -64,6 +64,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     computer gets a line of its own after its path, starting with two spaces. Start it again after each. If it exits
     with code 1 and "no new note" (no note came for an hour; `--wait` sets that time), start it
     again.
+  - **One listener, and only one you hear:** never start `--next-note` or `--watch` with `&`, in a
+    subshell, or into a file: a listener hands out the note when it prints it, so one whose
+    output nobody reads takes the note for good. A round's log names the notes a listener took
+    while it ran; read any you haven't seen.
   - **Neither** (Codex, for one): don't start `--watch` or `--next-note` in the
     background, since nothing would read them. At the start of each of your turns while the viewer
     is open, run `python3 <kit>/viewer/serve.py PROJECT_DIR --unread`: it prints the same lines

@@ -804,16 +804,26 @@ def remember_in(file, folder):
     return f
 
 
-def round_report(project):
+def round_report(project, since=None):
     """For a round's last lines: the notes the agent hasn't had, listed but not handed out (the
-    viewer runs rounds itself, and their log isn't the agent's). [] when there are none."""
+    viewer runs rounds itself, and their log isn't the agent's). With since (the round's start, a
+    time.time()), also the notes a listener took while the round ran: a listener whose output nobody
+    reads (started with & or into a file) takes a note for good, and this is the last place it
+    shows. [] when there are none."""
     try:
-        new = unread(Path(project))
-        if not new:
-            return []
-        return (['viewer notes your agent hasn\'t had (%d):' % len(new)] +
-                ['  ' + l for l in note_lines(Path(project), new)] +
-                ['take them with: %s' % unread_command(project)])
+        project = Path(project)
+        new = unread(project)
+        lines = []
+        if new:
+            lines += (['viewer notes your agent hasn\'t had (%d):' % len(new)] +
+                      ['  ' + l for l in note_lines(project, new)] +
+                      ['take them with: %s' % unread_command(project)])
+        if since is not None and new is not None:
+            taken = [f for f in note_files(project / 'notes') if f not in new and f.stat().st_mtime >= since]
+            if taken:
+                lines += (['viewer notes a listener took while this round ran (%d); read any you '
+                           'haven\'t seen:' % len(taken)] + ['  ' + l for l in note_lines(project, taken)])
+        return lines
     except Exception as e:  # noqa: BLE001 - never fails a round
         return ['viewer notes not checked: %s' % e]
 

@@ -6,6 +6,7 @@ the git history.
 
 ## Unreleased
 
+- The viewer: an OpenSCAD round's log also names the notes a listener took while the round ran. A `--next-note` started with `&` or into a file took the person's note, and the agent never saw it. The viewer skill now says: one listener, and only one you hear.
 - **Names say what a part does, never its color:** "Lid band clip", not "Pink ring" (rule
   DESIGN-1).
 
