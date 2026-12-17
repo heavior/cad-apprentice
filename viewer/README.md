@@ -320,6 +320,9 @@ with its colors as children when it has more than one (`openscad/README.md`).
 - `hidden: true` starts a part, or a whole group, hidden.
 - `see_through: true` starts a part, or a whole group, see-through (a window, a cover over the
   works). `hidden` wins when both are set.
+- `fits` (optional) are pairs drawn pressing into each other on purpose, as
+  `[{"parts": ["arms", "post"], "mm": 0.3}]`: each part's row says `fits post`, so the overlap in the
+  view reads as the design. OpenSCAD rounds write them from the design's `FIT` echoes (rule DESIGN-29).
 - `params` (optional) are the design's key values. The page doesn't show them; each note carries
   them, so you know which version the person drew on.
 

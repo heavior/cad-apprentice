@@ -157,7 +157,9 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `2 separate pieces, expected 1` | Bodies that should touch don't, or a cut split the part. Overlap by `eps`. A part meant to print apart, or a sealed hollow (its inside surface counts as a piece), goes in `pieces` |
 | `its colors add up to ... but the part is ...` | Something is not inside `paint()`, or is painted in a color not in `colors` |
 | `X and Y share N mm³` | Two colors overlap. Cut one from the other (rule SCAD-7) |
-| `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear (rule SCAD-7) |
+| `parts X and Y share N mm³, about D mm deep` | One part sits inside another where they are in "all". Cut a socket in one for the other, or move it clear. If they press together on purpose, declare the fit: `echo("FIT", "X", "Y", squeeze)` (rules SCAD-7, DESIGN-29) |
+| `parts X and Y are a declared fit … but no longer press into each other` | A declared fit lost its grip: something shrank or moved a part. Put the squeeze back; never clear a fit to pass (rule DESIGN-29) |
+| `deeper than their declared fit` | More than the fit presses in: find what else of one part sits in the other |
 | `took over its time limit` | Too slow. Rule SCAD-13: `$fa`/`$fs`, no `minkowski()`, `render()` on repeated pieces |
 | `SLOW FOR TESTS: part X takes N s` | Over about 2 s a part. Not a failure, but the parameter test renders the part once per set, so `check` takes minutes. Make it quicker first (rule SCAD-13) |
 | `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-13). Make it quicker before publishing |

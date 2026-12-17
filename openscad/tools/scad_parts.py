@@ -295,18 +295,57 @@ def overlap_problems(done, workdir, timeout=scad.TIMEOUT, jobs=None):
     return out
 
 
-def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None):
+FIT_DEEP = 1.5      # a fit's shared space may run this many times its declared depth (+ TOUCH_MM) on average
+
+
+def declared_fits(view, lay=None):
+    """The fits the design declares with echo("FIT", "part", "part", mm): parts meant to press into each
+    other where they sit in "all" (a press fit, arms that bend round a post), mm being how deep, such as
+    the squeeze. Returns ({(a, b): mm} with a < b, [problem lines]). Read from the "all" view's runs, so at
+    the round's values."""
+    parts = set((lay or {}).get('parts') or [t['part'] for t in view])
+    found, probs = {}, []
+    for t in view:
+        if not t['result'].ok or not hasattr(t['result'], 'echoes'):
+            continue
+        for e in scad.echoes(t['result'], 'FIT'):
+            ok = (len(e) >= 3 and isinstance(e[0], str) and isinstance(e[1], str) and e[0] != e[1]
+                  and e[0] in parts and e[1] in parts and isinstance(e[2], (int, float))
+                  and not isinstance(e[2], bool) and e[2] > 0)
+            if not ok:
+                line = ('echo("FIT", %s) is not a fit: write echo("FIT", "part", "other part", mm) with two '
+                        'different parts from parts and how deep they press in, above 0 (rule SCAD-7)'
+                        % ', '.join(json.dumps(x) for x in e))
+                if line not in probs:
+                    probs.append(line)
+                continue
+            found[tuple(sorted(e[:2]))] = float(e[2])
+    return found, probs
+
+
+def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, notes=None, lay=None):
     """Every pair of parts where they sit in the "all" view, intersected: problem lines for each pair
     sharing over OVERLAP_MM3 and more than TOUCH_MM deep, or one the check couldn't run (rule SCAD-7).
-    Parts printed apart that share space in "all" don't fit together."""
+    Parts printed apart that share space in "all" don't fit together.
+    A declared fit (declared_fits; fits overrides) is the other way round: its two parts must press into
+    each other, no deeper than FIT_DEEP times its depth. A fit lost is a problem, so clearing the overlap
+    never fixes it. notes, a list, gets a line for each fit that holds."""
     by = {}
     for t in view:
         if t['result'].ok and t['part'] != 'all':
             by.setdefault(t['part'], []).append(t)
+    probs = []
+    if fits is None:
+        fits, probs = declared_fits(view, lay)
+    for a, b in sorted(fits):
+        if a not in by or b not in by:
+            probs.append('the fit of %s and %s can\'t be checked: %s isn\'t in the "all" view (rule SCAD-7)'
+                         % (a, b, b if a in by else a))
     pairs = list(itertools.combinations(sorted(by), 2))
 
     def one(x):
         a, b = x
+        fit = fits.get(x)
         fd, w = tempfile.mkstemp(suffix='.scad', dir=workdir)
         os.close(fd)
         imp = lambda ts: 'union() { %s }' % ' '.join('import(%s);' % json.dumps(os.path.abspath(t['stl'])) for t in ts)
@@ -316,26 +355,44 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None):
         try:
             r = scad.run(w, out, timeout=timeout)
             if r.empty:
-                return None
-            if not r.ok:
-                return 'could not check whether parts %s and %s overlap: %s (rule SCAD-7)' % (a, b, r.why())
-            v = abs(mesh.volume(out))
-            # How deep the shared space goes on average: a slab d deep has volume d·A/2 for surface A.
-            # Parts that only touch (an eps into each other) share a thin skin, below what a printer makes.
-            ar = mesh.area(out)
-            deep = 2 * v / ar if ar else 0.0
-            if v > OVERLAP_MM3 and deep > TOUCH_MM:
-                return ('parts %s and %s share %.2f mm³, about %.2f mm deep, where they sit in "all": printed '
-                        'apart they would not fit, printed together the slicer gives that space to one of them. '
-                        'Cut a socket in one for the other, or move it clear (rule SCAD-7)' % (a, b, v, deep))
-            return None
+                v = deep = 0.0
+            elif not r.ok:
+                return 'could not check whether parts %s and %s overlap: %s (rule SCAD-7)' % (a, b, r.why()), None
+            else:
+                v = abs(mesh.volume(out))
+                # How deep the shared space goes on average: a slab d deep has volume d·A/2 for surface A.
+                # Parts that only touch (an eps into each other) share a thin skin, below what a printer makes.
+                ar = mesh.area(out)
+                deep = 2 * v / ar if ar else 0.0
+            clash = v > OVERLAP_MM3 and deep > TOUCH_MM
+            if fit is None:
+                if clash:
+                    return ('parts %s and %s share %.2f mm³, about %.2f mm deep, where they sit in "all": printed '
+                            'apart they would not fit, printed together the slicer gives that space to one of them. '
+                            'Cut a socket in one for the other, or move it clear. If they are meant to press '
+                            'together (a press fit, arms that bend round a post), declare it: '
+                            'echo("FIT", "%s", "%s", squeeze) (rule SCAD-7)' % (a, b, v, deep, a, b)), None
+                return None, None
+            if not clash:
+                return ('parts %s and %s are a declared fit (%.2f mm) but no longer press into each other where '
+                        'they sit in "all": the grip is gone. Never clear a declared fit to pass a check; set its '
+                        'depth, or drop the FIT echo if the design changed (rule SCAD-7)' % (a, b, fit)), None
+            if deep > FIT_DEEP * fit + TOUCH_MM:
+                return ('parts %s and %s share %.2f mm³, about %.2f mm deep where they sit in "all": deeper than '
+                        'their declared fit of %.2f mm, so more than the fit presses in. Find what else of one '
+                        'sits in the other (rule SCAD-7)' % (a, b, v, deep, fit)), None
+            return None, ('fit: %s and %s press %.2f mm into each other on average, declared %.2f mm, as '
+                          'designed (rule SCAD-7)' % (a, b, deep, fit))
         finally:
             for f in (w, out):
                 if os.path.exists(f):
                     os.remove(f)
 
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
-        return [x for x in ex.map(one, pairs) if x]
+        res = list(ex.map(one, pairs))
+    if notes is not None:
+        notes += [n for _, n in res if n]
+    return probs + [x for x, _ in res if x]
 
 
 def command_3mf(done, out3mf, approved='<their words>', lay=None):

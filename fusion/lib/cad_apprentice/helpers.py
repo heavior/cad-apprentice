@@ -4,6 +4,7 @@
 import os, re, struct
 import adsk.core, adsk.fusion
 from . import slow, timeline_items, TooSlow
+from .fits import check as fit_check
 
 
 # ---------- Numbers and points ----------
@@ -210,6 +211,28 @@ def overlaps(bodies, tol=1e-6, others=None):
         if x.volume > tol:
             found.append((a.name, b.name, x.volume))
     return found
+
+
+def part_overlaps(bodies, fits=None):
+    # Each pair of parts where they sit (bodies as seen from the top, occurrence.bRepBodies), checked
+    # against the declared fits ({('arms', 'post'): mm}, see fits.py): returns (problems, notes).
+    # Undeclared pairs must not overlap; each declared fit must press in, about as deep as declared.
+    tb = adsk.fusion.TemporaryBRepManager.get()
+    box = boxes(bodies)
+    shared = []
+    for i in range(len(bodies)):
+        for j in range(i + 1, len(bodies)):
+            a, b = bodies[i], bodies[j]
+            mm3 = deep = 0.0
+            if boxes_meet(box[i], box[j]):
+                x = tb.copy(a)
+                if not tb.booleanOperation(x, tb.copy(b), adsk.fusion.BooleanTypes.IntersectionBooleanType):
+                    raise Exception('part_overlaps: Fusion could not intersect %s and %s' % (a.name, b.name))
+                if x.volume > 1e-9:
+                    mm3 = x.volume * 1000                                  # cm³ to mm³
+                    deep = 2 * x.volume / x.area * 10 if x.area else 0.0   # cm to mm
+            shared.append((a.name, b.name, mm3, deep))
+    return fit_check(shared, fits, [x.name for x in bodies])
 
 
 def loose_pieces(des, names=None):

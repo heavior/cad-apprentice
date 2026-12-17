@@ -191,6 +191,10 @@ are DESIGN-1–28 in [rules/design.md](../rules/design.md); design for 3D printi
     tool, so the two touch with no gap and never overlap. Where two colors overlap, the slicer picks
     one. Check that `helpers.overlaps(bodies)` returns nothing for bodies of different colors. Export
     one STL per color (rule BAMBU-4).
+  - **Parts that print apart don't overlap where they sit, except a declared fit.** Check them with
+    `helpers.part_overlaps(bodies, fits={("arms", "post"): squeeze})`, bodies as seen from the top. It
+    returns (problems, notes): an undeclared overlap is a problem, and so is a declared fit that no
+    longer presses in. Log the notes (rule DESIGN-29).
   - Every part that joins another uses the same drawn joint (rule DESIGN-17).
 
 ## Sketches

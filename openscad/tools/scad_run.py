@@ -89,8 +89,13 @@ def view_json(project, title, view, lay, params, scad_file, defines):
             parts.append({'name': name, 'children': [item(t['color'], t) for t in ts]})
         elif ts:
             parts.append(item(name, ts[0]))
+    # Declared fits (echo("FIT", ...)): the viewer names each by its parts, so an overlap there reads
+    # as the design, not a clash.
+    fits = [{'parts': list(k), 'mm': mm} for k, mm in sorted(scad_parts.declared_fits(view, lay)[0].items())]
     data = {'title': title, 'parts': parts, 'params': params,
             'customize': {'openscad': os.path.relpath(scad_file, project), 'built_with': dict(defines)}}
+    if fits:
+        data['fits'] = fits
     with open(os.path.join(project, 'view.json'), 'w', encoding='utf8') as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
         f.write('\n')
@@ -314,9 +319,12 @@ def main():
             if not t['result'].ok:
                 log('PROBLEM: the "all" view of %s: %s' % (t['part'], t['result'].why()))
                 failed.append('the "all" view of %s: %s' % (t['part'], t['result'].why()))
-        for p in scad_parts.part_overlaps(view, out, timeout=a.timeout, jobs=a.jobs):
+        fit_notes = []
+        for p in scad_parts.part_overlaps(view, out, timeout=a.timeout, jobs=a.jobs, notes=fit_notes, lay=lay):
             log('PROBLEM: ' + p)
             failed.append(p)
+        for n in fit_notes:
+            log(n)
         step('view', s)
     if mode != 'stl' and not failed and a.no_pictures:
         log('pictures: not drawn (--no-pictures)')

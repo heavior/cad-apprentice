@@ -51,7 +51,8 @@ When the person is there, these come first:
 1. Show your understanding before any code: a picture of the idea (a hand sketch, or a rough first
    round of plain shapes, shown as a draft) and your questions. When the part works with real
    objects, name the ones you'll model beside it and the sizes you need them to measure or confirm
-   (rules DESIGN-27, DESIGN-28).
+   (rules DESIGN-27, DESIGN-28). Parts that press or bend into each other on purpose get an
+   `echo("FIT", …)`; never shrink one to pass the overlap check (rule DESIGN-29).
 2. Iterate with pictures and the viewer, both every round: the pictures in `pictures/`, and the
    viewer, opened without being asked with the first round that passes (a failed round writes no `view.json`; the last good one stays, so reopen the viewer only after a round passes). Open it with the
    [cad-apprentice-viewer](../cad-apprentice-viewer/SKILL.md) skill, which also starts the command that hears the person's notes;

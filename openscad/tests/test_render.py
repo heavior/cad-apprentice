@@ -139,6 +139,55 @@ class Checks(Folder):
         self.assertIn('parts base and peg share 32.00 mm³', found[0])
         self.assertIn('rule SCAD-7', found[0])
 
+    def fit_design(self, squeeze, declare='echo("FIT", "clip", "post", squeeze);', extra=''):
+        # A clip whose two arms press 'squeeze' mm into a post on each side, as built (they bend on fitting).
+        body = (declare + '\n'
+                'in_part("clip") paint("white") { translate([0, 0, 0]) cube([3, 10, 10]); '
+                'translate([13, 0, 0]) cube([3, 10, 10]); }\n'
+                'in_part("post") paint("white") translate([3 - squeeze, 2, 0]) cube([10 + 2 * squeeze, 6, 10]);\n'
+                + extra)
+        top = TOP + 'squeeze = %s; // [0:0.1:1]\n' % squeeze
+        p = self.write('d.scad', design(top, body, parts='"clip", "post"',
+                                        colors='["clip", ["white"]], ["post", ["white"]]'))
+        view = scad_parts.export_view(p, os.path.join(self.dir, 'view'))
+        notes = []
+        return scad_parts.part_overlaps(view, self.dir, notes=notes), notes
+
+    def test_a_declared_fit_passes(self):
+        # Arms that bend round a post overlap it as drawn: declared, that's the design, not a clash.
+        found, notes = self.fit_design(0.3)
+        self.assertEqual(found, [])
+        self.assertEqual(len(notes), 1, notes)
+        self.assertRegex(notes[0], r'^fit: clip and post press 0\.\d\d mm into each other on average, declared 0\.30 mm')
+
+    def test_view_json_names_the_declared_fits(self):
+        # The viewer marks each fit by its parts, so the overlap there reads as the design.
+        self.fit_design(0.3)
+        view = scad_parts.export_view(os.path.join(self.dir, 'd.scad'), os.path.join(self.dir, 'view'))
+        self.assertEqual(scad_parts.declared_fits(view)[0], {('clip', 'post'): 0.3})
+
+    def test_an_undeclared_fit_says_how_to_declare_it(self):
+        found, _ = self.fit_design(0.3, declare='')
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('echo("FIT", "clip", "post", squeeze)', found[0])
+
+    def test_a_fit_cleared_to_pass_the_check_fails(self):
+        # The agent shrank the post until nothing overlapped: the arms no longer grip it.
+        found, notes = self.fit_design(0, declare='echo("FIT", "clip", "post", 0.3);')
+        self.assertEqual(notes, [])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('no longer press into each other', found[0])
+
+    def test_a_fit_deeper_than_declared_fails(self):
+        found, _ = self.fit_design(0.3, declare='echo("FIT", "clip", "post", 0.3);',
+                                   extra='in_part("post") paint("white") translate([-1, 2, 0]) cube([3, 6, 10]);')
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('deeper than their declared fit of 0.30 mm', found[0])
+
+    def test_a_fit_echo_that_names_no_part_is_a_problem(self):
+        found, _ = self.fit_design(0.3, declare='echo("FIT", "clip", "pin", squeeze);')
+        self.assertTrue(any('is not a fit' in x for x in found), found)
+
     def test_one_color_part_painted_another_color(self):
         # One color in colors, so the part is exported whole; the paint check still catches a computed color.
         body = 'in_part("box") paint(str("bl", "ue")) cube([width, 10, 10]);'

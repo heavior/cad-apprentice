@@ -87,6 +87,8 @@ meet most:
 - `RANGE TOO WIDE: name works from A to B`: fix the design for values a person would pick, or
   narrow the range.
 - `THIN (under 0.4 mm)`: a `WALL` echo under the nozzle width.
+- `fit: A and B press … as designed`: a declared fit holds. A fit that `no longer press`es in is a
+  problem: put its squeeze back, never clear a fit to pass (rule DESIGN-29).
 - `THIN (measured, under 0.32 mm)`: a spot on the part's mesh that thin, echo or not. The README's
   Printing table gives these measured sizes; never claim a minimum size by hand.
 - `near the nozzle (measured, 0.32 to 0.40 mm)`: spots under the nozzle width but over the THIN

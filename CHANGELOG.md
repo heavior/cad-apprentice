@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Declared fits:** parts drawn pressing into each other on purpose (a press fit, arms that bend
+  round a post) no longer fail the overlap check and get "fixed" away. Declare each with its squeeze,
+  `echo("FIT", "arms", "post", squeeze)` in OpenSCAD or `helpers.part_overlaps(bodies, fits=...)` in
+  Fusion: that pair must then overlap about that deep, and a fit that no longer presses in fails. The
+  viewer marks each part's fit (rule DESIGN-29).
 - **The agent marks viewer notes read itself:** `serve.py PROJECT --read NAME…`. Handed out by a listener isn't read any more: until the agent marks a note, every round's log and `--unread` list it again, and after 10 minutes the page's badge counts it. A `--next-note` started with `&` into a file had taken the person's note, and the agent never saw it. The viewer skill now also says: one listener, and only one you hear. Projects from before keep what they had as read.
 - **Names say what a part does, never its color:** "Lid band clip", not "Pink ring" (rule
   DESIGN-1).

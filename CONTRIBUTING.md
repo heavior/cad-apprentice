@@ -43,8 +43,9 @@ what the person using the kit can do now, or what no longer goes wrong.
 
 - **Without Fusion,** from the kit folder:
   `python3 fusion/lib/cad_apprentice/test_precheck.py`,
-  `python3 fusion/lib/cad_apprentice/test_ranges.py` and
-  `python3 fusion/lib/cad_apprentice/test_thin.py`.
+  `python3 fusion/lib/cad_apprentice/test_ranges.py`,
+  `python3 fusion/lib/cad_apprentice/test_thin.py` and
+  `python3 fusion/lib/cad_apprentice/test_fits.py`.
 - **Library changes,** in Fusion through the runner add-in: the tests in
   [fusion/tests/README.md](fusion/tests/README.md). They run in throwaway designs.
 - **`tools/cad.py`, `tools/check.py` and the installer:** `python3 -m unittest discover tools`.

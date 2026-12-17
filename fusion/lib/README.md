@@ -328,6 +328,12 @@ and inside `more=` for each trial, and return only the real problems from `more=
 never fails a trial. `watch.summary()` logs how many checks had thin parts and the thinnest one.
 Tests: `python3 <kit>/fusion/lib/cad_apprentice/test_thin.py`.
 
+**Declared fits** (`helpers.part_overlaps(bodies, fits={("arms", "post"): mm})`, rule DESIGN-29): every
+pair of parts where they sit, intersected. Undeclared pairs must not share more than a touch; each
+declared fit must press in, no deeper on average than 1.5 times its depth. Returns (problems, notes),
+a note for each fit that holds. The judging is in `fits.py`, plain Python. Tests:
+`python3 <kit>/fusion/lib/cad_apprentice/test_fits.py`.
+
 ## When a run fails
 
 Read the log from the bottom. Its last line says how the run ended; the lines above say what led

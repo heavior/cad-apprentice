@@ -78,6 +78,11 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   the slicer gives the shared space to one of them. Cut a socket in one for the other, or move it
   clear. Parts may touch: the kit intersects each pair of parts once per round, at the round's values, and
   fails shared space deeper than 0.05 mm on average, so an `eps` of contact passes.
+  **A fit drawn pressing in on purpose** (a press fit, arms that bend round a post) is declared at the
+  top of the file with how deep it presses: `echo("FIT", "arms", "post", squeeze);`. For that pair the
+  check turns round: they must share space, no deeper on average than 1.5 times the squeeze (plus
+  0.05 mm), and the log says `fit: arms and post press … as designed`. A declared fit that no longer
+  presses in fails; never clear one to pass the check (rule DESIGN-29).
 - SCAD-8. **A part's colors add up to the part.** The kit checks that the volumes of a part's color
   meshes add up to the whole part's volume. A body left unpainted shows in every color's export; a
   color missing from `colors` drops out of the print. For printing at home, the kit loads one STL per

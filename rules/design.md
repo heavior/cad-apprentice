@@ -157,3 +157,12 @@ on a bike fork, a holder and what it holds.
   comment. A size you picked says "not measured" (rule BASIC-10), and you list it for them to measure
   or confirm: in your understanding before the first round, and again with each round until they
   have, with where to put the ruler.
+- DESIGN-29. **A fit that presses or bends is declared, never cleared.** Some parts are drawn
+  pressing into each other on purpose: a peg a little wider than its hole, arms that bend round a
+  post as it goes in. As drawn they overlap, and the overlap check would flag them. Declare each such
+  pair with how deep it presses in (the squeeze, a Fit parameter, rule DESIGN-26), and the check turns
+  round for that pair: it must overlap, about that deep, and a fit that no longer presses in fails.
+  Never shrink, move or open a part to clear a declared fit; change its squeeze, or drop the
+  declaration only when the design no longer has that fit. OpenSCAD: `echo("FIT", "arms", "post",
+  squeeze);` at the top of the file (rule SCAD-7). Fusion: `helpers.part_overlaps(bodies,
+  fits={("arms", "post"): squeeze})`.

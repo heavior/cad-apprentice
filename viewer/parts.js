@@ -413,6 +413,13 @@ export class Parts {
         fold.onclick = () => { this.folded.has(node.path) ? this.folded.delete(node.path) : this.folded.add(node.path); this.draw(); };
         el.append(fold);
       }
+      // A declared fit: two parts drawn pressing into each other on purpose (a press fit, arms that bend
+      // round a post), so the overlap in the view is the design, not a clash.
+      if (depth === 0) for (const f of this.data?.fits ?? []) {
+        const other = f.parts?.[0] === node.name ? f.parts[1] : f.parts?.[1] === node.name ? f.parts[0] : null;
+        if (other != null) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `fits ${other}`,
+          title: `Drawn ${f.mm} mm into ${other} on purpose: a press fit, or a part that bends when they go together` }));
+      }
       if (node.loading) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: typeof node.loading === 'string' ? node.loading : 'loading…' }));
       if (node.error) el.append(Object.assign(document.createElement('span'), { className: 'bad', textContent: '!', title: node.error }));
       if (!node.children && node.state === 'hidden' && node.size > BIG && !node.obj)
