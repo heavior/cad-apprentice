@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **Real-object rules (DESIGN-30, DESIGN-33) and skills:** from the SR-10 job. The scale is checked
+  before tracing (camera distance, centreline anchors, two features agreeing across views), photos are
+  tagged by airframe, the trace ends at its last station, and a noted disagreement blocks modelling.
+  Each region is checked in rear and 3/4 views too, cuts and paint against their face, details from
+  two views, using fast per-region close-ups before the full export.
+
 - **`tools/trace.py`:** the tracing for a real object (rules DESIGN-30, DESIGN-33) is a kit tool. A
   small `trace/config.json` per project holds the photo scales; `trace` masks and traces the outlines
   in mm, `tables` writes smooth section tables for the model, `check` lays them over the photos, and

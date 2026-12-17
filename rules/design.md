@@ -184,7 +184,14 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   seen from the side, the plan, sections at many stations along the body (width, height, where the
   widest line sits, how round or flat each section is), and the outline of every wing, fin or blade.
   The trace is laid back over each photo, and those overlays are checked before any modelling. The
-  builder works from those tables, never from numbers read by eye. The kit's `tools/trace.py` does
+  builder works from those tables, never from numbers read by eye. Before tracing, the scale is
+  checked: the photo's perspective (the camera's distance), the scale anchored on centreline
+  features (a near wing tip is magnified), and at least two features measured in both the side and
+  plan views and agreeing. Sizes come only from the target airframe or object (each photo is tagged
+  by it; another model's photos give topology only). The trace ends exactly at the last measured
+  station and holds no value past its data. A disagreement noted between sources (plan against side
+  length) blocks modelling that region until it is resolved. Section shapes are checked in an
+  end-on view (front or rear), not only the profiles. The kit's `tools/trace.py` does
   the tracing, the tables and the overlays from a small per-project config. Why: on 2026-12-17 a whole night
   went into a jet trainer with cockpits, stickers and gear, built on an outline never checked against
   one photo; the person found "not a single accurate detail" and all of it was rebuilt.
@@ -203,7 +210,12 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   already the smooth lofted skin through the traced sections (rule DESIGN-31), and each detail is
   already copied from its close-up (rule DESIGN-32). Every round renders the model in the same views
   at the same scale as the photos and lays it over them; the person sees those overlays with the
-  round (`tools/trace.py model` draws them and scores the match). A long run the person doesn't watch builds the shape and shows its overlays before it
+  round (`tools/trace.py model` draws them and scores the match). Side and top are not enough: each
+  region is also checked in a rear or front view and one 3/4 view (an intake, a nozzle and a tail
+  length can look right in side and top and be wrong there), and each detail is built only when two
+  views agree. After any cut or paint layer, a close-up of the face it sits on shows it stays inside
+  that face. The loop is fast close-up renders of one region (the model cut to a box, 3 to 5 fixed
+  cameras, seconds); the full export comes only at the end. A long run the person doesn't watch builds the shape and shows its overlays before it
   spends time on anything inside or small (a cockpit, gear, instruments, stickers), and skips slow
   checks the goal doesn't need, such as wall thickness on a model they said won't be printed.
 - DESIGN-34. **The agent that hands out the work checks it early.** When one agent (or the person's

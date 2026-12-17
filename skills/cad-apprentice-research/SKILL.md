@@ -115,9 +115,13 @@ The stage between research and modelling (rule DESIGN-30). Its output is `shape.
 builder needs to make the final model on the first try, smooth and accurate (rule DESIGN-33). A
 builder never reads a body size off a photo by eye.
 
+0. **Tag each picture by airframe** (the exact object the person wants). Sizes come only from that
+   one; photos of another variant or a mockup show topology only.
 1. **Pick the tracing pictures:** the most square-on side, top (or bottom) and front pictures,
    the least perspective, longest lens. For each, a known size to scale it (the length, the span, a
-   wheel), and its pixels at both ends.
+   wheel), and its pixels at both ends. Anchor on centreline features, not a near wing tip that
+   perspective magnifies, estimate the camera's distance, and measure at least two features in
+   both views: they must agree before tracing.
 2. **Trace with the kit's tool**, `tools/trace.py`, run as
    `uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND research/`.
    Write `trace/config.json` first (the header of the tool says every field): the two photos, each
@@ -142,7 +146,9 @@ builder never reads a body size off a photo by eye.
    no picture shows is "guess".
 6. **Check the trace:** draw the traced outlines back over each photo, and look at every overlay
    yourself. A line off the photo's edge is fixed in the script, never by hand in the table.
-   Note where the photos disagree with each other (perspective, a bank, a lens) and which one won.
+   Note where the photos disagree with each other (perspective, a bank, a lens) and which one won;
+   a disagreement left open blocks modelling that region. Check the sections in a front or rear
+   view too. The trace ends at the last measured station and holds nothing past it.
 7. **Write `shape.md`:** the tables (or a pointer to `trace/shape.scad` and the config that made
    it), the scale of each picture, what was bridged or guessed, and the overlays' file names.
    Offer the overlays to the person with the research page; nothing waits for them, but the
