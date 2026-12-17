@@ -195,8 +195,7 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
 - **The values.** One long list of groups that fold. OpenSCAD: a group per Customizer tab, in file
   order, then the Hidden values that have a range under **More**. A design that includes files of
   its own (a fit scene that pulls in the part, `include <../part.scad>`) shows their parameters too,
-  each in its place, with the file that sets it under its name; Save writes each value into that
-  file. OpenSCAD's own Customizer leaves an included file's out; libraries such as BOSL2 never show. Fusion: the favorites in
+  each in its place, as if they were its own; Save writes each value into the file that sets it. OpenSCAD's own Customizer leaves an included file's out; libraries such as BOSL2 never show. Fusion: the favorites in
   **Parameters**, the rest in **More**. A group starts open unless it is More or its name says
   "optional" (`/* [Deck (optional)] */`); the person's own fold or unfold is kept for the next
   visit to that project, and a folded group's head says how many of its values were changed. Each value gets its control: a slider with a

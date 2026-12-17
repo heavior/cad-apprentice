@@ -100,8 +100,6 @@ def params(path):
         else:
             continue                  # a hidden value with no range, or the kit's own names
         q['unit'], q['help'] = unit_of(q['help'])
-        if os.path.abspath(p['file']) != os.path.abspath(path):
-            q['file'] = os.path.relpath(p['file'], os.path.dirname(os.path.abspath(path)))
         out.append(q)
     return out
 
