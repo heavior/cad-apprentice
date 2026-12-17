@@ -37,6 +37,20 @@ p, _ = fits.check([], {('arms', 'pin'): 0.3}, names)
 expect(len(p) == 1 and 'no part named pin' in p[0], 'a fit naming no part fails')
 p, _ = fits.check([('arms', 'post', 12.0, 0.28)], {('arms', 'post'): 0}, names)
 expect(len(p) == 1 and 'is not a fit' in p[0], 'a fit 0 mm deep fails')
+# Far shallower than declared: the fit slipped mostly out, or was declared across the diameter.
+p, _ = fits.check([('arms', 'post', 0.8, 0.06)], {('arms', 'post'): 1.0}, names)
+expect(len(p) == 1 and 'far less than their declared fit of 1.00 mm' in p[0], 'a fit far shallower than declared fails')
+# A sliver (an arm tip in a post) averages about 2/3 of its deepest point: that passes.
+p, _ = fits.check([('arms', 'post', 4.0, 0.2)], {('arms', 'post'): 0.3}, names)
+expect(p == [], 'a sliver fit at 2/3 of its declared depth passes')
+# A squeeze under 0.1 mm is a touch, not a fit: said as such, not as "the grip is gone".
+p, _ = fits.check([('arms', 'post', 0.5, 0.05)], {('arms', 'post'): 0.05}, names)
+expect(len(p) == 1 and 'at least 0.1' in p[0], 'a squeeze under 0.1 mm is refused as a fit')
+# Bodies go by name: Fusion's default name, or one name twice, is a problem.
+p, _ = fits.check([], None, ['Body1', 'post'])
+expect(len(p) == 1 and "Fusion's default" in p[0], 'a body still named Body1 is a problem')
+p, _ = fits.check([], None, ['arm', 'arm', 'post'])
+expect(len(p) == 1 and "two bodies are named 'arm'" in p[0], 'two bodies with one name is a problem')
 
 print('%d failed' % len(fails) if fails else 'all passed')
 sys.exit(1 if fails else 0)

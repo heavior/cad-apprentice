@@ -184,6 +184,16 @@ class Checks(Folder):
         self.assertEqual(len(found), 1, found)
         self.assertIn('deeper than their declared fit of 0.30 mm', found[0])
 
+    def test_a_fit_far_shallower_than_declared_fails(self):
+        # Drawn 0.3 mm in, declared 1 mm: the check bounds the depth from below too.
+        found, _ = self.fit_design(0.3, declare='echo("FIT", "clip", "post", 1);')
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('far less than their declared fit of 1.00 mm', found[0])
+
+    def test_a_squeeze_under_a_tenth_is_not_a_fit(self):
+        found, _ = self.fit_design(0.3, declare='echo("FIT", "clip", "post", 0.05);')
+        self.assertTrue(any('at least 0.1 mm' in x for x in found), found)
+
     def test_a_fit_echo_that_names_no_part_is_a_problem(self):
         found, _ = self.fit_design(0.3, declare='echo("FIT", "clip", "pin", squeeze);')
         self.assertTrue(any('is not a fit' in x for x in found), found)

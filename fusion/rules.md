@@ -194,7 +194,9 @@ are DESIGN-1–28 in [rules/design.md](../rules/design.md); design for 3D printi
   - **Parts that print apart don't overlap where they sit, except a declared fit.** Check them with
     `helpers.part_overlaps(bodies, fits={("arms", "post"): squeeze})`, bodies as seen from the top. It
     returns (problems, notes): an undeclared overlap is a problem, and so is a declared fit that no
-    longer presses in. Log the notes (rule DESIGN-29).
+    longer presses in. Log the notes (rule DESIGN-29). It goes by body name, so every body has a name
+    of its own that says what it does: a default `Body1`, or two bodies with one name, is a problem
+    too (rule DESIGN-1).
   - Every part that joins another uses the same drawn joint (rule DESIGN-17).
 
 ## Sketches

@@ -15,6 +15,9 @@ rules that win and the map of rule IDs are in [rules.md](../rules.md).
   Every name you make (parts, bodies, components, modules, parameters, files) says what the thing
   does, in words a person reads at a glance: "Lid band clip", not "Pink ring" or "part_b". Never
   name a part after its color or filament: colors change between prints, the job doesn't.
+  A color's own name is fine where it names the color: the `colors` list, `paint("red")`, a Fusion
+  appearance, and the per-color STL the kit makes from them (`lid_red.stl`: the part, then its
+  color). The part's own name still says its job.
 
 ## Parameters
 
@@ -162,6 +165,8 @@ on a bike fork, a holder and what it holds.
   post as it goes in. As drawn they overlap, and the overlap check would flag them. Declare each such
   pair with how deep it presses in (the squeeze, a Fit parameter, rule DESIGN-26), and the check turns
   round for that pair: it must overlap, about that deep, and a fit that no longer presses in fails.
+  The squeeze is per side: how far one surface goes into the other, so a 10.4 mm peg in a 10 mm hole
+  is 0.2, not 0.4. It is at least 0.1 mm; less is a touch a printer can't make.
   Never shrink, move or open a part to clear a declared fit; change its squeeze, or drop the
   declaration only when the design no longer has that fit. OpenSCAD: `echo("FIT", "arms", "post",
   squeeze);` at the top of the file (rule SCAD-7). Fusion: `helpers.part_overlaps(bodies,

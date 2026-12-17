@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **Declared fits, both ways:** the squeeze is per side and at least 0.1 mm, and a fit drawn far
+  shallower than declared (under a third) fails like one drawn too deep. Fusion's fit check refuses
+  a body still named `Body1` or two bodies with one name (rule DESIGN-1).
+- **Viewer notes:** the agent settles every unread note before it starts or stops the viewer.
+- **DESIGN-1:** a color's name is fine where it names the color (`colors`, `paint()`, the per-color
+  STL).
 - **Review fixes:** Save writes a name two included files set into the later one, the value OpenSCAD
   uses. `settings_3mf.py` refuses one value for a list of different values (a bed outline), a marks
   list of an unknown shape (it used to start it fresh and drop every mark), and running without

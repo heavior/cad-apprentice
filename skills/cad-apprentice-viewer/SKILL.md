@@ -86,6 +86,12 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   it again, and after 10 minutes the page's badge counts it. That way a note a listener took while
   you weren't looking is never lost.
 
+  **Before you start the viewer, and again before you stop it, go through the notes one more
+  time:** run `--unread` and settle each note it lists. Act on it, ask the person about it, or
+  mark it read when it is done or no longer counts (an older Customizer note a newer one
+  replaced, a note you already acted on). Say in one line what you did with each. The badge
+  counts a note by when it was made, so a note left unread there keeps nagging the person.
+
   However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
   haven't had or haven't marked read, and the commands for them: take them before you report the
   round. A note nobody took for 8 s puts a badge in the page with a sentence for the person to send you: "Use the

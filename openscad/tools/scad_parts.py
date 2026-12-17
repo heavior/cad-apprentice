@@ -296,6 +296,8 @@ def overlap_problems(done, workdir, timeout=scad.TIMEOUT, jobs=None):
 
 
 FIT_DEEP = 1.5      # a fit's shared space may run this many times its declared depth (+ TOUCH_MM) on average
+FIT_SHALLOW = 3.0   # ...and no shallower than its depth over this (a sliver averages ~2/3 of its deepest point)
+FIT_MIN = 0.1       # a squeeze below this is a touch: under what a printer makes, and the check can't see it
 
 
 def declared_fits(view, lay=None):
@@ -311,11 +313,12 @@ def declared_fits(view, lay=None):
         for e in scad.echoes(t['result'], 'FIT'):
             ok = (len(e) >= 3 and isinstance(e[0], str) and isinstance(e[1], str) and e[0] != e[1]
                   and e[0] in parts and e[1] in parts and isinstance(e[2], (int, float))
-                  and not isinstance(e[2], bool) and e[2] > 0)
+                  and not isinstance(e[2], bool) and e[2] >= FIT_MIN)
             if not ok:
                 line = ('echo("FIT", %s) is not a fit: write echo("FIT", "part", "other part", mm) with two '
-                        'different parts from parts and how deep they press in, above 0 (rule SCAD-7)'
-                        % ', '.join(json.dumps(x) for x in e))
+                        'different parts from parts and how deep they press in per side, at least %g mm '
+                        '(less is a touch a printer can\'t make) (rule SCAD-7)'
+                        % (', '.join(json.dumps(x) for x in e), FIT_MIN))
                 if line not in probs:
                     probs.append(line)
                 continue
@@ -381,6 +384,11 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
                 return ('parts %s and %s share %.2f mm³, about %.2f mm deep where they sit in "all": deeper than '
                         'their declared fit of %.2f mm, so more than the fit presses in. Find what else of one '
                         'sits in the other (rule SCAD-7)' % (a, b, v, deep, fit)), None
+            if deep < fit / FIT_SHALLOW:
+                return ('parts %s and %s press only about %.2f mm into each other where they sit in "all", far '
+                        'less than their declared fit of %.2f mm: the grip is mostly gone, or the squeeze was given '
+                        'across the diameter (it is per side). Set the depth they really press in (rule SCAD-7)'
+                        % (a, b, deep, fit)), None
             return None, ('fit: %s and %s press %.2f mm into each other on average, declared %.2f mm, as '
                           'designed (rule SCAD-7)' % (a, b, deep, fit))
         finally:
