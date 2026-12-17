@@ -134,13 +134,13 @@ def owners(kind, f, names):
         return out
     import scad_params
     left = [k for k, v in places(kind, text_of(f), list(names)).items() if isinstance(v, str)]
+    # Every included file in order, a later one over an earlier: OpenSCAD uses the last value, so
+    # when two included files set a name, Save writes the later one, the one that counts.
     for g in scad_params.includes(f):
-        if not left:
-            break
         here = places(kind, text_of(g), left)
-        for k in [k for k in left if here[k] != NOT_SET]:
-            out[k] = g
-            left.remove(k)
+        for k in left:
+            if here[k] != NOT_SET:
+                out[k] = g
     return out
 
 

@@ -301,14 +301,15 @@ def main():
     thin_s = time.time() - s_thin
     s += thin_s  # the time line shows the thin check on its own
     probs = scad_parts.problems(done)
-    probs += scad_parts.overlap_problems(done, out, timeout=a.timeout, jobs=a.jobs)
+    probs += scad_parts.overlap_problems(done, out, timeout=a.timeout * (4 if fine else 1), jobs=a.jobs)
     for p in probs:
         log('PROBLEM: ' + p)
         failed.append(p)
     slow = max(done, key=lambda r: r['result'].seconds)
     log('slowest part: %s%s, %.1f s' % (slow['part'], ' in %s' % slow['color'] if slow['color'] else '',
                                         slow['result'].seconds))
-    for r in done:
+    # Print detail is slower by design and neither a Customize site nor the parameter test uses it.
+    for r in (done if not fine else []):
         if r['color'] is None and r['result'].seconds > SLOW_PART_S:
             log('SLOW: part %s takes %.0f s; over %d s a Customize site may give up (one MakerWorld design timed out at about 16 s, rule SCAD-13)'
                 % (r['part'], r['result'].seconds, SLOW_PART_S))

@@ -1160,6 +1160,17 @@ class SaveValues(unittest.TestCase):
         with self.assertRaises(save_values.Changed):
             save_values.write('openscad', self.f, {'arm_t': 1.0}, {'arm_t': 1.4})
 
+    def test_a_name_two_included_files_set_is_written_to_the_later_one(self):
+        # OpenSCAD uses the last value, so the earlier file's line does nothing: Save writes the later.
+        d = Path(self.tmp.name)
+        (d / 'a.scad').write_text('wall = 2;\n')
+        (d / 'b.scad').write_text('wall = 3;\n')
+        self.put('include <a.scad>\ninclude <b.scad>\n')
+        self.assertEqual(save_values.file_values('openscad', self.f, ['wall']), ({'wall': 3}, {}))
+        self.assertEqual(save_values.write('openscad', self.f, {'wall': 4}, {'wall': 3}), {})
+        self.assertEqual((d / 'b.scad').read_text(), 'wall = 4;\n')
+        self.assertEqual((d / 'a.scad').read_text(), 'wall = 2;\n')
+
     def test_a_bad_read_back_restores_the_file(self):
         self.put('a = 150;\n')
         real = save_values.places

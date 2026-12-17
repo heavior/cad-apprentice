@@ -28,7 +28,7 @@ KEY=VALUE      one setting, by Bambu Studio's name for it (brim_width=5, sparse_
 import argparse, glob, json, os, sys
 
 from build_3mf import approved
-from make_template import is_filament_key, profile_folders
+from make_template import filament_keys, is_filament_key, profile_folders
 from update_3mf import bambu_only, read_3mf, refuse_if_slicer_open, save_3mf
 
 SETTINGS = 'Metadata/project_settings.config'
@@ -56,17 +56,31 @@ def printer_keys():
 
 
 def kind(key):
-    if is_filament_key(key):
+    if not profiles_found():
+        sys.exit('Bambu Studio\'s profiles were not found, so which settings belong to a filament is '
+                 'unknown; a mark in the wrong entry gets the preset\'s value back. Install Bambu Studio '
+                 'or set the setting in the slicer.')
+    # filament_colour and a few more are per filament but not in the filament profiles.
+    if is_filament_key(key) or key.startswith('filament_'):
         return 'filament'
     return 'printer' if key in printer_keys() else 'process'
+
+
+def profiles_found():
+    return len(filament_keys()) > 1 and bool(printer_keys())
 
 
 def marks(cfg):
     """The changed-settings list as sets: [process, filament 1, ..., printer]."""
     count = len(cfg['filament_settings_id'])
     d = cfg.get(MARKS)
-    if not isinstance(d, list) or len(d) != count + 2:
-        d = [''] * (count + 2)    # missing or not the shape Bambu Studio writes: start it fresh
+    if d is None:
+        d = [''] * (count + 2)
+    elif not isinstance(d, list) or len(d) != count + 2:
+        # Starting it fresh would drop every earlier mark, and those settings go back to the preset.
+        sys.exit('%s has %s entries, not %d (process, %d filaments, printer): not a shape this tool '
+                 'knows; set the setting in the slicer' % (MARKS, len(d) if isinstance(d, list) else 'no list of',
+                                                          count + 2, count))
     return [set(x for x in str(s).split(';') if x) for s in d]
 
 
@@ -87,6 +101,9 @@ def set_settings(cfg, values, filament=None):
                 cfg[key] = [str(v) for v in value]
             elif isinstance(old, list) and old and len(old) % count == 0:
                 w = len(old) // count
+                if w > 1 and any(len(set(old[(n - 1) * w:n * w])) > 1 for n in slots):
+                    sys.exit('%s holds different values in one filament\'s entries (%s): give the whole '
+                             'list as JSON, %s=[...]' % (key, json.dumps(old), key))
                 new = list(old)
                 for n in slots:
                     new[(n - 1) * w:n * w] = [str(value)] * w
@@ -100,6 +117,11 @@ def set_settings(cfg, values, filament=None):
             if isinstance(value, list):
                 cfg[key] = [str(v) for v in value]
             elif isinstance(old, list):
+                # A list of one value per nozzle type takes the value for each; a list whose entries
+                # differ (a bed outline, a matrix) is not one value, so it needs the whole list.
+                if len(set(old)) > 1:
+                    sys.exit('%s is a list of different values (%s): give the whole list as JSON, %s=[...]'
+                             % (key, json.dumps(old), key))
                 cfg[key] = [str(value)] * max(len(old), 1)
             else:
                 cfg[key] = str(value)

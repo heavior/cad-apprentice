@@ -5,6 +5,7 @@ The functions run in this process on a copy, so they run with a slicer open; the
 refuses while one runs.
 """
 import json, os, shutil, sys, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
@@ -57,6 +58,31 @@ class Settings(Case):
         cfg = self.cfg()
         cfg['brim_width'] = '8'      # what a script that edits only the value does
         self.assertEqual(S.check(cfg, [('brim_width', '8')], None), ['brim_width is not marked changed'])
+
+    def test_one_value_into_a_list_of_different_values_is_refused(self):
+        # The bed outline is four corners: one value copied into each would break the bed.
+        cfg = self.cfg()
+        before = json.dumps(cfg, sort_keys=True)
+        with self.assertRaises(SystemExit) as e:
+            S.set_settings(cfg, [('printable_area', '0x0')])
+        self.assertIn('give the whole list as JSON', str(e.exception))
+        self.assertEqual(json.dumps(cfg, sort_keys=True), before)
+
+    def test_a_marks_list_of_another_shape_is_refused_not_wiped(self):
+        cfg = self.cfg()
+        cfg[S.MARKS] = ['enable_support', '']
+        with self.assertRaises(SystemExit):
+            S.set_settings(cfg, [('brim_width', '8')])
+
+    def test_no_profiles_refuses(self):
+        # Without Bambu Studio's profiles a filament setting can't be told from a process one.
+        with mock.patch.object(S, 'profiles_found', return_value=False):
+            with self.assertRaises(SystemExit) as e:
+                S.set_settings(self.cfg(), [('hot_plate_temp', '65')])
+        self.assertIn('profiles were not found', str(e.exception))
+
+    def test_filament_colour_is_a_filament_setting(self):
+        self.assertEqual(S.kind('filament_colour'), 'filament')
 
     def test_saved_file_reads_back(self):
         d = workdir('settings-save')

@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Review fixes:** Save writes a name two included files set into the later one, the value OpenSCAD
+  uses. `settings_3mf.py` refuses one value for a list of different values (a bed outline), a marks
+  list of an unknown shape (it used to start it fresh and drop every mark), and running without
+  Bambu Studio's profiles; `filament_colour` counts as a filament setting. Print-detail rounds give
+  the overlap check the longer timeout and skip the SLOW warnings, which are about fast renders.
 - **`settings_3mf.py` sets print settings Bambu Studio keeps:** it writes the value and marks the
   setting changed from the preset (`different_settings_to_system`, in the process, filament or
   printer entry), then reads both back. A value written without the mark goes back to the preset
