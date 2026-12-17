@@ -74,8 +74,9 @@ These rules come from fixing that.
   any warning as a failure, not only an error: Fusion keeps a warned feature in the timeline, so it
   looks fine until someone opens it. A full test takes a while, so pick what fits:
   - The first rounds, until the person approves the shape: only quick checks. The round builds at
-    the defaults with its own log checks, and nothing more; no parameter test, not even one
-    parameter's. The person is waiting on the pictures, and the shape will still change.
+    the defaults with its own log checks, plus at most a quick check of the parameter it changed,
+    across a narrow range. No full test: the person is waiting on the pictures, and the shape will
+    still change.
   - A new or changed parameter, once the shape is approved: try that one alone, `check:name`, when
     it lands.
   - The full test: after a batch of changes has piled up, or before calling a design done.

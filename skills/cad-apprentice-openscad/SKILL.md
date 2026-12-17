@@ -56,8 +56,8 @@ When the person is there, these come first:
    viewer, opened without being asked with the first round that passes (a failed round writes no `view.json`; the last good one stays, so reopen the viewer only after a round passes). Open it with the
    [cad-apprentice-viewer](../cad-apprentice-viewer/SKILL.md) skill, which also starts the command that hears the person's notes;
    `view.json` is written by each round, so don't edit it by hand.
-   Until the person approves the shape, a round is a build at the defaults and no parameter test
-   (rule TEST-4).
+   Until the person approves the shape, a round is a build at the defaults, plus at most a quick
+   check of the changed parameter across a narrow range (rule TEST-4).
 3. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
 4. Fits come from a test print on their printer.
 5. When they ask for the parameter test, use the cad-apprentice-test skill.

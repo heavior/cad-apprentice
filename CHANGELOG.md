@@ -6,8 +6,9 @@ the git history.
 
 ## Unreleased
 
-- **Faster first rounds:** until you approve the shape, a round only builds at the default sizes,
-  with no parameter test, so the pictures come back sooner. A part made for one thing you measured
+- **Faster first rounds:** until you approve the shape, a round builds at the default sizes and
+  at most quick-checks the changed size across a narrow range, with no full parameter test, so the
+  pictures come back sooner. A part made for one thing you measured
   gets a narrow range around your size instead of a wide one (rule TEST-4).
 
 - **The things a part works with are modelled too:** a bracket comes with the two pieces it joins,
