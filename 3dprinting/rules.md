@@ -109,7 +109,9 @@ python3 <kit>/3dprinting/settings_3mf.py <project>/<p>.3mf --approved "<their wo
 ```
 
   A filament setting without `--filament` goes to every filament. Like `update_3mf.py`, it refuses
-  while a slicer is running and backs the file up first.
+  while a slicer is running and backs the file up first. It ends with the values to expect in the
+  slicer, by where they show (process, filament N with its preset name, printer): pass those lines
+  on when the file is reopened, so the person can check each one without having to ask.
 
 ## Updating the 3MF after the design changes
 

@@ -136,6 +136,34 @@ def check(cfg, values, filament):
     return bad
 
 
+def shown(v):
+    # One value as the slicer shows it: a list of one repeated value as that value.
+    if isinstance(v, list):
+        return v[0] if v and len(set(v)) == 1 else ' / '.join(map(str, v))
+    return str(v)
+
+
+def expect(cfg, values, filament):
+    """What the person should see once the slicer opens the file, by where it shows: the lines to
+    pass on, so they can check each value without asking (rule BAMBU-8)."""
+    count, out = len(cfg['filament_settings_id']), {}
+    for key, _ in values:
+        k, v = kind(key), cfg.get(key)
+        if k == 'filament':
+            w = len(v) // count if isinstance(v, list) and v and len(v) % count == 0 else 0
+            for n in ([filament] if filament else range(1, count + 1)):
+                one = v[(n - 1) * w:n * w] if w else v
+                out.setdefault('filament %d (%s)' % (n, cfg['filament_settings_id'][n - 1]), []).append(
+                    '%s = %s' % (key, shown(one)))
+        else:
+            where = 'process' if k == 'process' else 'printer'
+            name = cfg.get('print_settings_id' if k == 'process' else 'printer_settings_id', '')
+            out.setdefault('%s (%s)' % (where, name), []).append(
+                '%s = %s' % (key, shown(v)))
+    return ['expect in Bambu Studio, each marked as changed from its preset:'] + \
+        ['  %s: %s' % (w, ', '.join(s)) for w, s in out.items()]
+
+
 def parse(items):
     out = []
     for it in items:
@@ -185,6 +213,8 @@ def main():
     if bad:
         sys.exit('saved, but reading it back: %s. The old file is %s' % ('; '.join(bad), backup))
     print('saved %s (backup %s); every value and mark read back' % (path, backup))
+    for line in expect(json.loads(read_3mf(path)[1][SETTINGS]), values, a.filament):
+        print(line)
 
 
 if __name__ == '__main__':

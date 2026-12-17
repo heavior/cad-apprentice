@@ -39,6 +39,9 @@ class Settings(Case):
         self.assertTrue(all('hot_plate_temp' not in m[n] for n in range(1, count)), 'only the filament asked for')
         self.assertTrue(all(v == '6000' for v in cfg['default_acceleration']), 'every nozzle type')
         self.assertEqual(cfg['hot_plate_temp'][count - 1], '65')
+        lines = S.expect(cfg, values, count)
+        self.assertTrue(any(l.strip().startswith('process') and 'brim_width = 8' in l for l in lines), lines)
+        self.assertTrue(any(l.strip().startswith('filament %d' % count) and 'hot_plate_temp = 65' in l for l in lines), lines)
         # What was marked before stays marked.
         self.assertTrue({'enable_support', 'sparse_infill_pattern'} <= m[0])
 
