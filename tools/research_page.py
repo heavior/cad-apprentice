@@ -109,7 +109,7 @@ h1{margin-bottom:4px}h2{margin-top:32px;border-bottom:2px solid #ddd;padding-bot
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}
 th{background:#f3f3f3}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px}dt{font-weight:600}dd{margin:0}
 .part{border:1px solid #ccc;border-radius:6px;padding:8px 14px;margin:14px 0}.feat{margin:8px 0 8px 12px;padding-left:10px;border-left:3px solid #ccc}
-.pics a{display:inline-block;margin:3px}.pics img{height:110px;border:1px solid #bbb;vertical-align:top}
+.pics figure{display:inline-block;margin:3px;vertical-align:top;max-width:220px}.pics img{height:110px;border:1px solid #bbb}.pics figcaption{font-size:12px;color:#555}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}.box:target{display:block}.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box .shut{position:absolute;inset:0}.box p{position:relative}
 .trust1,.trust2{color:#157f2b}.trust4,.trust5{color:#a33}.muted{color:#777}
 .problems{background:#fff0f0;border:1px solid #d99;padding:6px 14px}'''
 
@@ -118,14 +118,45 @@ def e(x):
     return html.escape(str(x), quote=True)
 
 
-def pics(files):
+# Which source each picture came from: set by build() from sources.md, read by pics().
+OWNER = {}
+BOXES = []
+
+
+def owner_of(f, by_id):
+    """The source entry a picture belongs to: listed in its files, or named by its S-number."""
+    f = f.replace(os.sep, '/')
+    if f in OWNER:
+        return OWNER[f]
+    m = re.match(r'(S\d+)-', os.path.basename(f))
+    return by_id.get(m.group(1)) if m else None
+
+
+def credit(s):
+    """'S03, trust 2: <title linked to its page>' for a picture's caption."""
+    if not s:
+        return '<span class="trust5">source unknown</span>'
+    title = link(s.get('link'), s.get('title') or s.get('link') or s['id'])
+    when = ' at %s' % e(s['time']) if s.get('time') else ''
+    return '<a href="#%s">%s</a>, trust %s: %s%s' % (e(s['id']), e(s['id']), trust_cell(s.get('trust', '')), title, when)
+
+
+def pics(files, by_id=None):
+    """Thumbnails: a click opens the picture large, with its source, on the same page."""
+    by_id = by_id or {}
     out = []
     for f in as_list(files):
         href = e(f.replace(os.sep, '/'))
+        cap = credit(owner_of(f, by_id))
         if f.lower().endswith(IMAGES):
-            out.append('<a href="%s"><img src="%s" alt="%s" loading="lazy"></a>' % (href, href, href))
+            n = 'pic%d' % (len(BOXES) + 1)
+            BOXES.append('<div class="box" id="%s"><a class="shut" href="#_" title="close"></a>'
+                         '<p><img src="%s" alt="%s"></p><p>%s<br>%s · <a href="%s" target="_blank">open the file</a>'
+                         ' · <a href="#_">close</a></p></div>' % (n, href, href, href, cap, href))
+            out.append('<figure><a href="#%s"><img src="%s" alt="%s" loading="lazy"></a><figcaption>%s</figcaption></figure>'
+                       % (n, href, href, cap))
         else:
-            out.append('<a href="%s">%s</a>' % (href, href))
+            out.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>' % (href, href, cap))
     return '<div class="pics">%s</div>' % ''.join(out) if out else ''
 
 
@@ -153,6 +184,17 @@ def build(folder):
     parts, feats, sizes = sec('Parts')['entries'], sec('Features')['entries'], sec('Sizes')['entries']
     gaps = sec('Gaps')['lines'] + [x['id'] for x in sec('Gaps')['entries']]
     known = {x['id'] for x in src}
+    by_id = {x['id']: x for x in src}
+    OWNER.clear()
+    BOXES.clear()
+    for s in src:
+        for f in as_list(s.get('files')):
+            OWNER.setdefault(f.replace(os.sep, '/'), s)
+    for x in parts + feats:
+        for k in ('refs', 'closeup'):
+            for f in as_list(x.get(k)):
+                if not owner_of(f, by_id):
+                    bad.append('%s: picture %s comes from no source (list it in a source\'s files)' % (x['id'], f))
     h = []
     h.append('<h1>%s</h1>' % e(head.get('object', 'Research')))
     h.append('<dl>%s</dl>' % ''.join('<dt>%s</dt><dd>%s</dd>' % (e(k), e(head.get(k, '')))
@@ -172,12 +214,12 @@ def build(folder):
     def feat_html(x):
         return ('<div class="feat" id="%s"><b>%s</b> %s <span class="muted">%s, level %s</span><br>%s%s</div>' % (
             e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('level', '')),
-            e(x.get('says', '')), pics(x.get('refs'))))
+            e(x.get('says', '')), pics(x.get('refs'), by_id)))
     for p in parts:
         h.append('<div class="part" id="%s"><h3>%s %s</h3><div class="muted">%s</div>%s' % (
-            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), pics(p.get('refs'))))
+            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), pics(p.get('refs'), by_id)))
         if p.get('closeup'):
-            h.append('<div class="muted">Close-ups</div>' + pics(p['closeup']))
+            h.append('<div class="muted">Close-ups</div>' + pics(p['closeup'], by_id))
         h.append(''.join(feat_html(x) for x in feats if x.get('part') == p['id']))
         h.append('</div>')
     loose = [x for x in feats if x.get('part') not in part_ids]
@@ -192,10 +234,10 @@ def build(folder):
         rows.append('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
             e(s['id']), e(s['id']), e(s.get('pass', '')), e(s.get('kind', '')), trust_cell(s.get('trust', '')),
             link(s.get('link'), s.get('title') or s.get('link') or s['id']) + (' at %s' % e(s['time']) if s.get('time') else ''),
-            e(s.get('read', '')), e(s.get('gives', '')), pics(s.get('files'))))
+            e(s.get('read', '')), e(s.get('gives', '')), pics(s.get('files'), by_id)))
     h.append('<table><tr><th>Id</th><th>Pass</th><th>Kind</th><th>Trust</th><th>Title</th><th>Read</th><th>Gives</th><th>Pictures</th></tr>%s</table>' % ''.join(rows))
     page = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Research: %s</title>'
-            '<style>%s</style></head><body>\n%s\n</body></html>\n') % (e(head.get('object', '')), CSS, '\n'.join(h))
+            '<style>%s</style></head><body>\n%s\n%s\n</body></html>\n') % (e(head.get('object', '')), CSS, '\n'.join(h), '\n'.join(BOXES))
     counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))})}

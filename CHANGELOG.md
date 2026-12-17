@@ -12,7 +12,8 @@ the git history.
   writes a numbered list of parts and features (moving, lit, effects, textures, close-ups) as the
   spec a builder starts from. `tools/research_frames.py` turns a video link into still frames and
   captions and deletes the video; `tools/research_page.py` checks the research and writes a
-  research page.
+  research page, where every picture names its source and opens large on a click. Videos are
+  searched for the angles photos miss.
 - **Declared fits, both ways:** the squeeze is per side and at least 0.1 mm, and a fit drawn far
   shallower than declared (under a third) fails like one drawn too deep. Fusion's fit check refuses
   a body still named `Body1` or two bodies with one name (rule DESIGN-1).

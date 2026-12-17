@@ -37,11 +37,15 @@ object is a reference to look at, never a file you load into the build.
    lights) when they haven't said; their answer goes in `spec.md` as `purpose`.
 2. **Pass 1: official sources.** The maker's own pages, drawings and documents; an encyclopedia
    article (read it in the object's own language too); a museum's page; for a film prop, frames
-   from the film or its official clips. Search in every name from step 1.
+   from the film or its official clips, and the maker's own videos. Search in every name from
+   step 1, for pictures and for videos separately.
 3. **Pass 2: everything else.** Owners' and visitors' photos, show and museum photos, forum
    threads, news and trade press, videos, other people's replicas and models. Keep going until
    each part has pictures from at least two sides, or the searches stop turning up new pictures.
    A site that refuses automated reading stays unread: list it in the gaps, never work around it.
+   **Search videos too, not only photos:** walk-arounds, show and museum footage, test runs or
+   flights, news reports, reviews. They show angles photos miss, often the only ones of a cockpit,
+   an inside, the back or a moving part in motion.
 4. **Record every source** in `sources.md` as you read it, with its pass, kind and trust (the
    scale is below), the link, the date read and what it gives. A source that only repeats another
    adds nothing: skip it. The same picture often turns up in several places: keep one copy, under
@@ -52,14 +56,16 @@ object is a reference to look at, never a file you load into the build.
    view (front, side, top, three-quarter, close-up) and whether it is square-on from far away:
    only those are good for measuring ratios. Some image hosts refuse a browser's User-Agent from a
    script and want a plain client name instead; try that before giving up on a picture.
-6. **Videos:** run the frame tool on the link. It keeps still frames and captions and deletes the
+6. **Videos:** for every part with fewer than two sides in pictures, or no close-up, look for a
+   video that shows it, and pull frames at the times it is on screen. Run the frame tool on the link. It keeps still frames and captions and deletes the
    video:
 
    ```
    python3 <kit>/tools/research_frames.py <video link> --out <project>/research/references --id S07 [--at 0:12,1:30] [--scenes 0.35] [--max 40]
    ```
 
-   It picks frames at scene changes, plus any times you give, and prints one line per frame for
+   It picks frames at scene changes, plus any times you give (read the captions file and the
+   scene frames first, then run it again with `--at` on the moments that show the part you need), and prints one line per frame for
    `sources.md`. Look at the frames, keep the useful ones, delete the rest. One video is one
    source entry: its `files` list holds the frames you kept, and `time` the time of the first.
    Run the tool rather than checking for `yt-dlp` yourself: it also finds it through `uvx`, and
@@ -75,7 +81,9 @@ object is a reference to look at, never a file you load into the build.
    1 the overall shape, 2 the large features, 3 small detail. Give every part a close-up where
    one exists. A moving part says what moves and how far (it becomes a parameter in the build).
    A lit part says the light's color and whether it blinks.
-9. **Gaps.** List what no source shows: a hidden side, an inside, a size with no source and
+9. **Check the angles, then the gaps.** For each part, list the views you have (front, side,
+   top, back, three-quarter, close-up, inside). A part short of two sides or a close-up sends you
+   back to step 3 or 6 once more. Then list what no source shows: a hidden side, an inside, a size with no source and
    nothing to estimate it from. The builder guesses those, and the spec says so.
 10. **Write `spec.md`,** then the page:
 
@@ -84,7 +92,10 @@ object is a reference to look at, never a file you load into the build.
     ```
 
     It checks the two files (ids, references, files that exist) and writes `index.html`. Fix what
-    it reports. Offer the page in the app's preview pane, as the cad-apprentice-viewer skill opens
+    it reports. **Every picture on the page names its source,** and a click opens it large with
+    that source and a link to the page it came from. So every picture belongs to a source: it is
+    in that source's `files`, or its name starts with the source's id. The tool reports a picture
+    that comes from no source. Offer the page in the app's preview pane, as the cad-apprentice-viewer skill opens
     the viewer, and go on without waiting.
 11. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
     sure they are, the biggest gaps.

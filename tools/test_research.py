@@ -155,6 +155,27 @@ class Page(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("neither a source nor estimate", out)
 
+    def test_every_picture_opens_large_with_its_source(self):
+        folder = make_folder(self.tmp)
+        run_page(folder)
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
+        figures = re.findall(r'<figure>(.*?)</figure>', page, re.S)
+        self.assertTrue(figures)
+        for fig in figures:
+            box = re.match(r'<a href="#(pic\d+)"><img ', fig)
+            self.assertTrue(box, fig)
+            self.assertIn('<div class="box" id="%s">' % box.group(1), page)
+            self.assertRegex(fig, r'<figcaption><a href="#S0[12]">S0[12]</a>, trust ')
+        self.assertNotIn('source unknown', page)
+
+    def test_a_picture_from_no_source_is_reported(self):
+        spec = SPEC.replace('references/S01-01-top.png', 'references/found.png', 1)
+        folder = make_folder(self.tmp, spec=spec, pictures=('S01-01-top.png', 'S02-01-nose.png', 'found.png'))
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('references/found.png comes from no source', out)
+
     def test_missing_files_exit_2(self):
         code, _ = run_page(self.tmp)
         self.assertEqual(code, 2)
