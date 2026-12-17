@@ -152,9 +152,11 @@ Follow the workflow in the kit's README.md and the rules:
    Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
-A model of a real object is traced from its photos, outline first: overlays of the model on the
-side, top and front photos, approved by the person, before any detail (rules DESIGN-30 to
-DESIGN-32).
+A model of a real object is built from a shape spec traced from its photos before any modelling
+(the cad-apprentice-research skill, § Trace the shape). The first build is already the accurate,
+smooth final shape, never a low-fidelity draft; every round shows overlays on the side, top and
+front photos; and an agent that hands the build to another checks the first overlay itself (rules
+DESIGN-30 to DESIGN-34).
 
 ## Evolving the library
 

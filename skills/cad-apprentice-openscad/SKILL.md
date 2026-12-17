@@ -49,7 +49,7 @@ loops.
 When the person is there, these come first:
 
 1. Show your understanding before any code: a picture of the idea (a hand sketch, or a rough first
-   round of plain shapes, shown as a draft) and your questions. When the part works with real
+   round of plain shapes, shown as a draft; never for a copy of a real object, see below) and your questions. When the part works with real
    objects, name the ones you'll model beside it and the sizes you need them to measure or confirm
    (rules DESIGN-27, DESIGN-28). Parts that press or bend into each other on purpose get an
    `echo("FIT", …)`; never shrink one to pass the overlap check (rule DESIGN-29).
@@ -63,10 +63,15 @@ When the person is there, these come first:
 4. Fits come from a test print on their printer.
 5. When they ask for the parameter test, use the cad-apprentice-test skill.
 
-**A model of a real object** (a plane, a car, a monument) is traced from its photos, outline first:
-overlays of the model on the side, top and front photos, approved by the person, before any cockpit,
-gear or other detail. Its body is one smooth lofted surface, and each detail comes from a picture
-that shows it (rules DESIGN-30 to DESIGN-32). A long unattended run keeps that order too.
+**A model of a real object** (a plane, a car, a monument) starts from the research's shape spec:
+outlines and sections traced from the photos by a script, before any modelling (the
+cad-apprentice-research skill, § Trace the shape). No spec yet: trace first. The first build is the
+final one, as accurate as the spec allows: one smooth lofted body through the traced sections,
+airfoils with rounded tips, each detail from the picture that shows it. No low-fidelity round.
+Every round shows overlays of the model on the side, top and front photos, and the shape is approved
+before time goes into a cockpit, gear or other small parts. An agent that hands the build to
+another agent or a long run reads the first overlay itself and sends back a bad one at once
+(rules DESIGN-30 to DESIGN-34).
 
 ## Other jobs
 

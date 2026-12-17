@@ -117,7 +117,8 @@ without asking:
 
 When the person is there, these come before speed:
 
-1. Before any code: a picture of the idea (a sketch, or a rough first round of plain shapes) and
+1. Before any code: a picture of the idea (a sketch, or a rough first round of plain shapes; for a
+   copy of a real object, the shape spec traced from its photos instead, rule DESIGN-30) and
    your questions.
 2. Every iteration: the pictures, and the viewer (`<kit>/viewer/README.md`).
 3. Fits (a snap, a grip, a hole for a screw) are set from a test print on the person's printer, not

@@ -177,17 +177,16 @@ on a bike fork, a holder and what it holds.
 For a model of something that exists: a plane, a car, a monument, a prop. Its shape comes from the
 pictures in the research folder (the cad-apprentice-research skill), not from memory.
 
-- DESIGN-30. **Trace the photos, outline first, and show the overlays before any detail.** Start
-  with the square-on pictures: side, top (or bottom) and front. Trace each outline from the photo
-  with a script (the object's pixels, scaled to mm by one known size such as the length), and build
-  the body from those numbers, not from numbers read by eye. Then render the model in the same view
-  at the same scale and lay it over the photo. Show those overlays to the person, and get the outline
-  approved before anything inside or small: a cockpit, gear, instruments, stickers. Every later round
-  shows the overlays again. A long run the person doesn't watch follows the same order and spends its
-  time on what the person will judge first, the look; it skips slow checks the goal doesn't need,
-  such as wall thickness on a model they said won't be printed. Why: on 2026-12-17 a whole night went
-  into a jet trainer with cockpits, stickers and gear, built on an outline never checked against one
-  photo; the person found "not a single accurate detail" and all of it was rebuilt.
+- DESIGN-30. **Trace the shape before modelling, as a stage of its own.** Between the research and
+  the first line of the model comes the shape spec: the cad-apprentice-research skill's § Trace the
+  shape. A script traces the outlines from the square-on side, top and front photos (the object's
+  pixels, scaled to mm by one known size such as the length) into tables of numbers: the profile
+  seen from the side, the plan, sections at many stations along the body (width, height, where the
+  widest line sits, how round or flat each section is), and the outline of every wing, fin or blade.
+  The trace is laid back over each photo, and those overlays are checked before any modelling. The
+  builder works from those tables, never from numbers read by eye. Why: on 2026-12-17 a whole night
+  went into a jet trainer with cockpits, stickers and gear, built on an outline never checked against
+  one photo; the person found "not a single accurate detail" and all of it was rebuilt.
 - DESIGN-31. **A curved body is one smooth surface.** A fuselage, a car body, a hull or an animal is
   a skin lofted through many sections, with enough points that no facet or step shows when the person
   turns it close up in the viewer. A few slabs joined by hulls, or circles with 48 sides, look
@@ -198,4 +197,17 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   against something of known size), and the set of items matches the real one. What no picture shows
   is marked a guess in the script and the README, and listed for another research round rather than
   filled in from a generic layout.
+- DESIGN-33. **For a real object, the first build is the final one, as accurate as the shape spec
+  allows.** No low-fidelity first round, no draft of plain shapes, no "refine later": the body is
+  already the smooth lofted skin through the traced sections (rule DESIGN-31), and each detail is
+  already copied from its close-up (rule DESIGN-32). Every round renders the model in the same views
+  at the same scale as the photos and lays it over them; the person sees those overlays with the
+  round. A long run the person doesn't watch builds the shape and shows its overlays before it
+  spends time on anything inside or small (a cockpit, gear, instruments, stickers), and skips slow
+  checks the goal doesn't need, such as wall thickness on a model they said won't be printed.
+- DESIGN-34. **The agent that hands out the work checks it early.** When one agent (or the person's
+  session) gives a build to another agent or to a long unattended run, it reads the first rendered
+  overlay itself, as soon as it exists, against the photos and the shape spec. A model that is
+  low-poly, off the traced outline, or missing the spec's details is sent back at once, with what
+  is wrong, before the builder goes on. Waiting for the end to look is how a night is lost.
 

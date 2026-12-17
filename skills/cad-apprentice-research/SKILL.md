@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-research
-description: Research a real object before modelling it with cad-apprentice, official sources first, then the rest, each ranked by trust; pictures, video frames, sizes (from sources, or estimated from things of known size), and a numbered list of parts and features (moving, lit, effects, textures, close-ups). Writes the technical spec a builder works from, and a research page the person can look at. Use when the person asks to replicate, copy or model a real object, prop, vehicle or building from pictures, or to research one first. The replicate skill runs it first.
+description: Research a real object before modelling it with cad-apprentice, official sources first, then the rest, each ranked by trust; pictures, video frames, sizes (from sources, or estimated from things of known size), and a numbered list of parts and features (moving, lit, effects, textures, close-ups). Then traces the shape from the square-on photos into a shape spec (profiles, sections, wing and fin outlines, in mm, checked by overlays on the photos). Writes the technical spec and the shape spec a builder works from, and a research page the person can look at. Use when the person asks to replicate, copy or model a real object, prop, vehicle or building from pictures, or to research one first. The replicate skill runs it first.
 ---
 
 # Research an object before modelling it
@@ -22,6 +22,8 @@ Everything goes in `<project>/research/`:
 | `sources.md` | one entry per source, ranked by trust (format below) |
 | `spec.md` | what the object is, its parts, features, sizes and gaps (format below) |
 | `references/` | the pictures, named `S03-01-side.jpg` (source id, number, view), and video frames as the frame tool names them (`S07-f03-1m24s.jpg`) |
+| `shape.md` | the shape spec: traced profiles, sections and outlines, and the detail positions (§ Trace the shape) |
+| `trace/` | the tracing script, its tables (`trace.json`) and the overlays of the trace on each photo; the overlays hold the photo, so they are git-ignored like `references/` |
 | `index.html` | the research page, written by the page tool |
 
 **Pictures and frames are other people's work.** Before you save the first one, add
@@ -102,12 +104,43 @@ object is a reference to look at, never a file you load into the build.
     in that source's `files`, or its name starts with the source's id. The tool reports a picture
     that comes from no source. Offer the page in the app's preview pane, as the cad-apprentice-viewer skill opens
     the viewer, and go on without waiting.
-11. **Mark the tracing pictures.** In `spec.md`, name the best square-on side, top and front
-    pictures and a known size in each, and the close-ups each detail (a panel, a dashboard) will be
-    copied from. The builder traces the outline from them and shows overlays before any detail
-    (rules DESIGN-30 to DESIGN-32).
+11. **Trace the shape** (§ Trace the shape below). The research isn't done until the shape spec
+    is: the builder starts from it, not from the photos.
 12. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
-    sure they are, the biggest gaps.
+    sure they are, the biggest gaps, and the trace overlays (side, top, front).
+
+## Trace the shape
+
+The stage between research and modelling (rule DESIGN-30). Its output is `shape.md`: what a
+builder needs to make the final model on the first try, smooth and accurate (rule DESIGN-33). A
+builder never reads a body size off a photo by eye.
+
+1. **Pick the tracing pictures:** the most square-on side, top (or bottom) and front pictures,
+   the least perspective, longest lens. For each, a known size to scale it (the length, the span, a
+   wheel), and its pixels at both ends.
+2. **Trace with a script** in `trace/`: mask the object's pixels (by colour, or by hand-marked
+   points where the background fights the mask), and clear what isn't the object (a stand, a
+   person, a ladder). Per column of the side view: the top and bottom lines; per column of the
+   plan: the half width; the same for the front. Bridge what's not the body's skin (an antenna, a
+   wheel, an open door) with a straight line, and say so in the table. Scale to mm.
+3. **Turn the outlines into sections.** At stations every few percent of the length (closer where
+   the shape changes fast): top, bottom, half width, the height of the widest line, and how round or
+   flat the section is (a superellipse exponent, or the front photo's outline at that station). Where
+   a body splits (an intake, a pod, a nacelle), trace each piece as its own section, not one fat
+   section around both.
+4. **Lifting surfaces and canopies:** wing, fin, tailplane and blade outlines as leading and
+   trailing edge per station, the thickness and airfoil kind (symmetric, cambered, about how
+   thick), the tip's shape. A canopy or a window gets its own top line and width.
+5. **Details:** each detail named in the spec (a panel, an intake lip, a hatch, a gauge) gets its
+   position and size measured on its close-up, against a known size, with the picture's name. What
+   no picture shows is "guess".
+6. **Check the trace:** draw the traced outlines back over each photo, and look at every overlay
+   yourself. A line off the photo's edge is fixed in the script, never by hand in the table.
+   Note where the photos disagree with each other (perspective, a bank, a lens) and which one won.
+7. **Write `shape.md`:** the tables (or a pointer to `trace/trace.json` and the script that made
+   it), the scale of each picture, what was bridged or guessed, and the overlays' file names.
+   Offer the overlays to the person with the research page; nothing waits for them, but the
+   builder shows them again with the first build.
 
 ## When the builder asks for more
 
