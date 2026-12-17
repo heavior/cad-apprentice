@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Watching the work live (rule BASIC-4):** after each improvement the agent sends the changed parts
+  to the viewer at once, in the background, not only when a round ends. OpenSCAD's runner has a
+  `live` mode for it: `live:box,lid` redraws only those parts' viewer STLs, with no checks or
+  pictures, and plain `live` redraws every part and `view.json`.
+
 - **Real-object rules (DESIGN-30, DESIGN-33) and skills:** from the SR-10 job. The scale is checked
   before tracing (camera distance, centreline anchors, two features agreeing across views), photos are
   tagged by airframe, the trace ends at its last station, and a noted disagreement blocks modelling.

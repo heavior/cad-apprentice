@@ -128,22 +128,31 @@ def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=Tru
         return list(ex.map(one, todo))
 
 
-def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None):
+def view_files(lay, only=None):
+    """(part, color, file name) of each STL in the "all" view, for the parts in only (all when None)."""
+    files = []
+    for p in lay['parts']:
+        if only is not None and p not in only:
+            continue
+        for c in (lay['colors'][p] if len(lay['colors'][p]) > 1 else [None]):
+            files.append((p, c, safe(p) + ('_' + safe(c) if c else '') + '.stl'))
+    return files
+
+
+def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None, only=None):
     """Each part where it sits in the "all" view, one STL per color, for the viewer and the pictures:
     part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh.
-    A one-part design reuses the print STLs from done (the same render)."""
+    A one-part design reuses the print STLs from done (the same render). only: just these parts."""
     lay = lay or layout(path)
     if lay['parts'] == ['all'] and done:
         cols = [t for t in done if t['color'] and not t.get('empty')]
         return paint(path, cols or [t for t in done if t['color'] is None])
     os.makedirs(outdir, exist_ok=True)
     todo = []
-    for p in lay['parts']:
+    for p, c, name in view_files(lay, only):
         base = list(defines) + ([('$part_only', p)] if p != 'all' else [])
-        for c in (lay['colors'][p] if len(lay['colors'][p]) > 1 else [None]):
-            name = safe(p) + ('_' + safe(c) if c else '')
-            todo.append(dict(part=p, color=c or (lay['colors'][p] or [None])[0], stl=os.path.join(outdir, name + '.stl'),
-                             defines=base + ([('$color_only', c)] if c else [])))
+        todo.append(dict(part=p, color=c or (lay['colors'][p] or [None])[0], stl=os.path.join(outdir, name),
+                         defines=base + ([('$color_only', c)] if c else [])))
 
     def one(t):
         t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout)

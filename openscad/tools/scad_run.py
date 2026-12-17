@@ -14,6 +14,12 @@ MODE:
                        a large circle gets 360 sides, not 60), with their checks, no pictures, and the
                        command that builds the .3mf print project. -D $fa=… or -D $fs=… sets your own
   changed              what changed in the .scad since the last round that passed (a diff)
+  live                 only the viewer's STLs (stl/view) and view.json, at the design's own detail: no
+                       checks, no pictures, no print STLs, not a round that passed. For watching the
+                       work live: run it in the background after each change while you keep working
+  live:a,b             ... only these parts, the rest of the view kept as it is (the parts and their
+                       colors must be the ones the last view.json lists; else plain live or a round)
+                       Its log is out/live.log; a round already running makes it stop at once.
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
@@ -102,6 +108,101 @@ def view_json(project, title, view, lay, params, scad_file, defines):
         f.write('\n')
 
 
+def favorites(path, defines):
+    """The favorite parameters and their values, the -D values over them, for view.json."""
+    params = {}
+    try:
+        for p in scad_params.read(path):
+            if p['favorite']:
+                params[p['name']] = p['value']
+    except SystemExit:
+        pass
+    params.update({k: v for k, v in defines})
+    return {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
+
+
+def listed_stls(project):
+    """The STL paths view.json lists (as written, relative to the project), or None without one."""
+    try:
+        with open(os.path.join(project, 'view.json'), encoding='utf8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    found = set()
+
+    def walk(items):
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict):
+                if isinstance(it.get('stl'), str):
+                    found.add(os.path.normpath(it['stl']))
+                walk(it.get('children'))
+    walk(data.get('parts') if isinstance(data, dict) else None)
+    return found
+
+
+def live(path, project, out, stem, mode, defines, a):
+    """live and live:a,b: the viewer's STLs and (plain live) view.json, nothing else, so the person
+    watches the work as it goes. Each STL is rendered aside and moved into stl/view when it is whole,
+    so the viewer never loads half a file, and a part that fails keeps its last good one."""
+    lay = scad_parts.layout(path)
+    only = None
+    if mode.startswith('live:'):
+        only = [n.strip() for n in mode[5:].split(',') if n.strip()]
+        bad = [n for n in only if n not in lay['parts']]
+        if bad or not only:
+            raise SystemExit('live:%s: no such part. The parts are %s' % (','.join(bad), ', '.join(lay['parts'])))
+        listed = listed_stls(project)
+        want = [os.path.normpath(os.path.join('stl', 'view', f)) for _, _, f in scad_parts.view_files(lay, only)]
+        if listed is None or any(w not in listed for w in want):
+            raise SystemExit('the parts or their colors are not the ones the last view.json lists: run plain live, '
+                             'or a round')
+    try:
+        mark_running(out, wait=0)
+    except SystemExit:
+        print('a round of this design is running: its parts reach the viewer when it ends; live did nothing')
+        return
+    log = scad.Log(os.path.join(out, 'live.log'), quiet=a.quiet)
+    OPEN_LOG.append(log)
+    t0 = time.time()
+    log('%s %s, %s' % (stem, mode, time.strftime('%Y-%m-%d %H:%M:%S')))
+    for lvl, no, msg in scad_lint.lint(path):
+        if lvl == 'ERROR':
+            log('ERROR%s: %s' % (' line %d' % no if no else '', msg))
+            log('the fail-fast check found errors, so nothing was rendered')
+            log('CHECK FAILED')
+            log.close()
+            sys.exit(1)
+    view_dir = os.path.join(project, 'stl', 'view')
+    aside = os.path.join(out, 'live')
+    shutil.rmtree(aside, ignore_errors=True)
+    os.makedirs(view_dir, exist_ok=True)
+    view = scad_parts.export_view(path, aside, defines, a.timeout, a.jobs, lay, only=only)
+    failed = []
+    for t in view:
+        if t['result'].ok:
+            final = os.path.join(view_dir, os.path.basename(t['stl']))
+            os.replace(t['stl'], final)
+            t['stl'] = final
+            log('part %s%s: %.1f s' % (t['part'], ' in %s' % t['color'] if len(lay['colors'][t['part']]) > 1 else '',
+                                      t['result'].seconds))
+        else:
+            failed.append('%s: %s' % (t['part'], t['result'].why()))
+    shutil.rmtree(aside, ignore_errors=True)
+    if only is None and not failed:
+        keep_files = {os.path.basename(t['stl']) for t in view}
+        for f in os.listdir(view_dir):
+            if f.endswith('.stl') and f not in keep_files:
+                os.remove(os.path.join(view_dir, f))
+        view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines), path, defines)
+        log('view.json: %d part%s' % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
+    log('time: %.0f s; not a round: run one for the checks and pictures' % (time.time() - t0))
+    for f in failed:
+        log('CHECK FAILED: ' + f + ' (the viewer keeps its last good STL)')
+    log('CHECK FAILED' if failed else 'DONE')
+    log.close()
+    sys.exit(1 if failed else 0)
+
+
 def record(out, path, mode, defines, done, test, trials, failed, seconds, stopped=False):
     """out/last-run.json: what the last run checked and how it went, for the project document (rule DOC-5).
     A check or night run is also kept as out/last-test.json, so a later round doesn't hide the last test."""
@@ -176,11 +277,14 @@ def main():
 
     defines = scad.parse_defines(a.defines)
     mode = a.mode
+    if mode == 'live' or mode.startswith('live:'):
+        live(path, project, out, stem, mode, defines, a)
+        return
     trials = None
     if mode.startswith(('check', 'night')):
         trials = scad_trials.parse_mode(mode)
     elif mode not in ('round', 'stl'):
-        raise SystemExit('mode %s: use round, check, check:NAMES, check:STAGES, night, stl or changed' % mode)
+        raise SystemExit('mode %s: use round, check, check:NAMES, check:STAGES, night, stl, live, live:PARTS or changed' % mode)
 
     if trials and trials['only']:
         # A misspelt name or stage word should stop the run now, not after a whole round.
@@ -355,15 +459,7 @@ def main():
             # The pictures are for the person, not a check: the round still passes and says why.
             log('pictures: not drawn: %s' % e)
         step('pictures', s)
-    params = {}
-    try:
-        for p in scad_params.read(path):
-            if p['favorite']:
-                params[p['name']] = p['value']
-    except SystemExit:
-        pass
-    params.update({k: v for k, v in defines})
-    params = {k: int(v) if isinstance(v, float) and v.is_integer() else v for k, v in params.items()}
+    params = favorites(path, defines)
     if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params, path, defines)
         # No path in the log: a full path holds the account name, and the folder gets shared.

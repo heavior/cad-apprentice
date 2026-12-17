@@ -147,6 +147,8 @@ Follow the workflow in the kit's README.md and the rules:
    them to measure or confirm (rules DESIGN-27, DESIGN-28).
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.
 3. Iterate with pictures and the viewer, both every round. Each iteration is a saved version.
+   The person watches the work live: after each improvement, a run (in the background) and
+   `collect` bring the new STLs to the viewer, not only at the end (rule BASIC-4).
    Until the person approves the shape, a round is a build at the defaults, plus at most a quick
    check of the changed parameter across a narrow range (rule TEST-4).
    Keep the person's own edits.

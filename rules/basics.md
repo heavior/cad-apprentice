@@ -26,6 +26,13 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   model before the report (a bridge demo's overnight run, 2026-12-09). The person turns the model there and
   draws notes on it, which tells the agent more than words about a picture. The pictures stay: they
   are the record of each round, and they reach a person who isn't at the computer.
+  The viewer shows the work as it goes, too, not only when a round ends: after each improvement (a
+  fix, a detail, a region), the changed parts go to the viewer at once, in the background while the
+  agent keeps working, and the round with its checks and pictures follows when a stretch of work is
+  done. OpenSCAD: `scad_run.py <f>.scad live:PART,...`, only the parts that changed (a full round of
+  a large model took 10 minutes and more on the SR-10 job). The person asked: "when improving the
+  model, it should generate new stls for viewer after each improvement. this way user can see work
+  in progress in viewer live, instead of waiting for agent to stop thinking" (2026-12-17).
 - BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no
   `.3mf`, no test-print offers and no commit until the person says the design is right. The first
   build is a draft for them to judge. STLs for the viewer are fine in build rounds

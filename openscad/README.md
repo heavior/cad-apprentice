@@ -112,6 +112,8 @@ has its own `.gitignore`; never share it (rule SCAD-26).
 | `check:extremes` | Only these stages; also `random=N` and `seed=S` |
 | `night` | A round, then the three stages and 200 random sets, that stage held to 15 minutes |
 | `stl` | Parts and colors with their checks, no pictures and no part-overlap check (that runs in a round); prints the command that builds the `.3mf` print project |
+| `live` | The viewer's STLs (`stl/view`) and `view.json` only, at the design's own detail: no checks, no pictures, no print STLs, and not a round that passed. Its log is `out/live.log` |
+| `live:box,lid` | The viewer's STLs of these parts only; the rest of the view stays. After each improvement, in the background, so the person watches the work live (rule BASIC-4). Each file is moved in whole, so the viewer never loads half of one, and a part that fails keeps its last good STL. A round already running makes it stop at once |
 | `changed` | What changed in the design since the last round that passed |
 
 Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a

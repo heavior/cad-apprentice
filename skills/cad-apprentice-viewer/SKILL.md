@@ -37,7 +37,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 
   If the server refuses to start, it prints why (no STLs, a bad `view.json`): fix that and start
   it again.
-- **After each round,** the page reloads the changed parts by itself. Bring the panel back up when
+- **After each round,** and after each `live` run between rounds (rule BASIC-4: the person
+  watches the work as it goes), the page reloads the changed parts by itself. Bring the panel back up when
   the person may have closed it: `preview_start` again is cheap (it reuses the running server). In
   the system browser, don't open a new tab each round.
 - **Name the parts** in `PROJECT_DIR/view.json`: a title, names, groups, colors and the key

@@ -351,6 +351,47 @@ class Round(Folder):
         self.assertIn('widht: no such parameter', r.stderr)
         self.assertNotIn('part box', r.stdout, 'a misspelt name stops before the round')
 
+    def test_live_updates_the_view_only(self):
+        p = self.template()
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p] + list(a),
+                                        capture_output=True, text=True, timeout=900)
+        view_dir = os.path.join(self.dir, 'stl', 'view')
+        # Names need a view.json to keep the rest of the view.
+        r = run('live:box')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('run plain live, or a round', r.stderr)
+        # Plain live writes the view and view.json, and nothing a round writes.
+        r = run('live', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(os.listdir(view_dir)), ['box_red.stl', 'box_white.stl', 'lid.stl'])
+        self.assertTrue(read_json(os.path.join(self.dir, 'view.json'))['parts'])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'pictures')))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', 'last-run.json')))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', '.last-built.scad')))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', 'live')))
+        self.assertTrue(read_text(os.path.join(self.dir, 'out', 'live.log')).rstrip().endswith('DONE'))
+        # live:box redraws the box only; the lid's file and view.json stay as they were.
+        view = read_text(os.path.join(self.dir, 'view.json'))
+        lid = os.stat(os.path.join(view_dir, 'lid.stl')).st_mtime_ns
+        box = read_text(os.path.join(view_dir, 'box_white.stl'))
+        with open(p, encoding='utf8') as f:
+            text = f.read()
+        with open(p, 'w', encoding='utf8') as f:
+            f.write(text.replace('width = 60;', 'width = 70;'))
+        r = run('live:box', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotEqual(read_text(os.path.join(view_dir, 'box_white.stl')), box)
+        self.assertEqual(os.stat(os.path.join(view_dir, 'lid.stl')).st_mtime_ns, lid)
+        self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
+        r = run('live:boxx')
+        self.assertIn('boxx: no such part', r.stderr)
+        # A round running: live does nothing and says so.
+        with open(os.path.join(self.dir, 'out', 'running'), 'w') as f:
+            f.write('%d\n' % os.getppid())
+        r = run('live:box')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('live did nothing', r.stdout)
+
     def test_stop_file_ends_stopped(self):
         p = self.template()
         os.makedirs(os.path.join(self.dir, 'out'), exist_ok=True)
