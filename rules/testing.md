@@ -50,8 +50,11 @@ These rules come from fixing that.
   - **Guess the range when you make the parameter,** save it in the script and go on with the design.
     Don't stop to ask. When the iteration is ready, list the new ranges with the pictures and offer the
     person a review.
-  - **Guess generously, within reason.** A wider range is better unless the design limits it: a wall
-    too thin to print, a part bigger than the bed, a count that no longer fits.
+  - **Size the range to who will use it.** A design for many people (published, a customizer) gets a
+    generous range, within reason, unless the design limits it: a wall too thin to print, a part
+    bigger than the bed, a count that no longer fits. A part made for one real object the person
+    measured (rule DESIGN-28) gets a narrow range around that size: a few steps either side, enough
+    to cover the measuring error and a reprint, no more. A narrow range builds and tests fast.
   - **When an end fails, use judgement: fix the design or narrow the range.** Designs should hold up,
     so values a person would reasonably pick must work: fix the design for those. Don't make the
     design more complex for edge cases no one will use: narrow the range to what the test found works
@@ -70,7 +73,11 @@ These rules come from fixing that.
   ([fusion/lib/README.md § The parameter test](../fusion/lib/README.md#the-parameter-test)). It treats
   any warning as a failure, not only an error: Fusion keeps a warned feature in the timeline, so it
   looks fine until someone opens it. A full test takes a while, so pick what fits:
-  - A new or changed parameter: try that one alone, `check:name`, when it lands.
+  - The first rounds, until the person approves the shape: only quick checks. The round builds at
+    the defaults with its own log checks, and nothing more; no parameter test, not even one
+    parameter's. The person is waiting on the pictures, and the shape will still change.
+  - A new or changed parameter, once the shape is approved: try that one alone, `check:name`, when
+    it lands.
   - The full test: after a batch of changes has piled up, or before calling a design done.
   - Random sets, `check:random=50`: offer them to the person once the full test passes. They try every
     parameter at once, in mixes no stage reaches.

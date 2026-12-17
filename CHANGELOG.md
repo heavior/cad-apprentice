@@ -6,6 +6,10 @@ the git history.
 
 ## Unreleased
 
+- **Faster first rounds:** until you approve the shape, a round only builds at the default sizes,
+  with no parameter test, so the pictures come back sooner. A part made for one thing you measured
+  gets a narrow range around your size instead of a wide one (rule TEST-4).
+
 - **The things a part works with are modelled too:** a bracket comes with the two pieces it joins,
   a fender with the bike's fork, a holder with what it holds, as simple see-through shapes kept out
   of every print. You see how they fit and where they clash. Their real sizes are parameters that

@@ -143,6 +143,8 @@ Follow the workflow in the kit's README.md and the rules:
    them to measure or confirm (rules DESIGN-27, DESIGN-28).
 2. After the person confirms, start the design with `fusion_outputs.py new` and build it.
 3. Iterate with pictures and the viewer, both every round. Each iteration is a saved version.
+   Until the person approves the shape, a round is a build at the defaults and no parameter test
+   (rule TEST-4).
    Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
