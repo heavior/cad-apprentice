@@ -65,9 +65,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     with code 1 and "no new note" (no note came for an hour; `--wait` sets that time), start it
     again.
   - **One listener, and only one you hear:** never start `--next-note` or `--watch` with `&`, in a
-    subshell, or into a file: a listener hands out the note when it prints it, so one whose
-    output nobody reads takes the note for good. A round's log names the notes a listener took
-    while it ran; read any you haven't seen.
+    subshell, or into a file: nothing would read what it prints.
   - **Neither** (Codex, for one): don't start `--watch` or `--next-note` in the
     background, since nothing would read them. At the start of each of your turns while the viewer
     is open, run `python3 <kit>/viewer/serve.py PROJECT_DIR --unread`: it prints the same lines
@@ -82,9 +80,15 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     `--unread` with no folder looks for the viewers' projects in the current folder and the ones
     under it; when it finds several, it lists them with each one's command and takes no notes.
 
+  **Mark each note read once you have acted on it:** `python3 <kit>/viewer/serve.py PROJECT_DIR
+  --read NAME…` (the note names, as `2026-12-16_165534`; several at once is fine). A listener
+  never hands a note out twice, but until you mark it read, every round's log and `--unread` list
+  it again, and after 10 minutes the page's badge counts it. That way a note a listener took while
+  you weren't looking is never lost.
+
   However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
-  haven't read and the command that takes them: take them before you report the round. A note
-  left unread for 8 s puts a badge in the page with a sentence for the person to send you: "Use the
+  haven't had or haven't marked read, and the commands for them: take them before you report the
+  round. A note nobody took for 8 s puts a badge in the page with a sentence for the person to send you: "Use the
   cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in PATH, and keep listening
   for new ones." When it comes, run `--unread` for that PATH, then listen as above: `--watch` if you
   can run it in the background, else offer `--remember-in` once (run it on their yes) and

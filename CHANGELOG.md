@@ -6,7 +6,7 @@ the git history.
 
 ## Unreleased
 
-- The viewer: an OpenSCAD round's log also names the notes a listener took while the round ran. A `--next-note` started with `&` or into a file took the person's note, and the agent never saw it. The viewer skill now says: one listener, and only one you hear.
+- **The agent marks viewer notes read itself:** `serve.py PROJECT --read NAME…`. Handed out by a listener isn't read any more: until the agent marks a note, every round's log and `--unread` list it again, and after 10 minutes the page's badge counts it. A `--next-note` started with `&` into a file had taken the person's note, and the agent never saw it. The viewer skill now also says: one listener, and only one you hear. Projects from before keep what they had as read.
 - **Names say what a part does, never its color:** "Lid band clip", not "Pink ring" (rule
   DESIGN-1).
 

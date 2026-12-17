@@ -507,6 +507,7 @@ class ServerTest(unittest.TestCase):
         with self.assertRaisesRegex(serve.BadInput, r"the viewer can't start its list of notes in .*notes \(Permission denied\)"):
             serve.start_had(self.project)
         os.chmod(notes, 0o755)
+        (notes / '.read').unlink(missing_ok=True)
         notes.rmdir()
         os.chmod(self.project, 0o500)
         self.addCleanup(lambda: self.project.is_dir() and os.chmod(self.project, 0o755))
@@ -582,21 +583,45 @@ class ServerTest(unittest.TestCase):
         self.assertIn(shlex.quote(str(self.project)), r[2])
         self.assertEqual(len(serve.unread(self.project)), 1, 'a round lists, it hands nothing out')
 
-    def test_round_report_names_a_note_a_listener_took_during_the_round(self):
-        # A --next-note left running with & took the person's note mid-round, and nobody read its
-        # output: the round's log is the last place the note shows (2026-12-16).
+    def test_a_handed_out_note_stays_listed_until_marked_read(self):
+        # A --next-note left running with & took the person's note, and nobody read its output
+        # (2026-12-16): handed out isn't read. Rounds and --unread list it until --read marks it.
         serve.start_had(self.project)
         self.post_note({'png': PNG, 'svg': '<svg/>'})
-        start = time.time() - 60
-        old = serve.note_files(self.project / 'notes')[0]
-        os.utime(old, (start - 60, start - 60))      # from before the round: not listed
-        self.post_note({'png': PNG, 'svg': '<svg/>'})
-        serve.next_notes(self.project, 0)            # the listener nobody reads
-        self.assertEqual(serve.round_report(self.project), [])
-        r = serve.round_report(self.project, since=start)
-        self.assertTrue(r[0].startswith('viewer notes a listener took while this round ran (1)'), r)
+        f = serve.next_notes(self.project, 0)[0]            # the listener nobody reads
+        r = serve.round_report(self.project)
+        self.assertTrue(r[0].startswith('viewer notes handed out but not marked read (1)'), r)
         self.assertRegex(r[1], r'^  note notes/.+\.json \(picture\)')
-        self.assertNotIn(old.name, r[1])
+        self.assertTrue(r[2].startswith('mark them read with: ') and r[2].endswith('--read ' + f.stem), r[2])
+        self.assertEqual(serve.next_notes(self.project, 0), [], 'a listener never hands it out twice')
+        self.assertEqual(serve.mark_read(self.project, [f.stem]), [f.name])
+        self.assertEqual(serve.round_report(self.project), [])
+        serve.mark_read(self.project, [str(f)])             # again, by its path: no harm
+        self.assertEqual((self.project / 'notes' / '.read').read_text().split(), [f.name])
+
+    def test_read_refuses_a_name_that_is_no_note(self):
+        serve.start_had(self.project)
+        with self.assertRaises(serve.BadInput):
+            serve.mark_read(self.project, ['2030-01-01_000000'])
+
+    def test_a_project_from_before_read_counts_what_it_handed_out_as_read(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        serve.next_notes(self.project, 0)
+        (self.project / 'notes' / '.read').unlink()
+        self.assertEqual(serve.round_report(self.project), [])
+        self.assertTrue((self.project / 'notes' / '.read').is_file())
+
+    def test_badge_counts_a_handed_out_note_left_unread_too_long(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        f = serve.next_notes(self.project, 0)[0]
+        self.assertEqual(json.loads(self.req('GET', '/notes-status')[1])['unseen'], 0, 'just handed out')
+        old = time.time() - serve.READ_GRACE - 5
+        os.utime(f, (old, old))
+        self.assertEqual(json.loads(self.req('GET', '/notes-status')[1])['unseen'], 1)
+        serve.mark_read(self.project, [f.stem])
+        self.assertEqual(json.loads(self.req('GET', '/notes-status')[1])['unseen'], 0)
 
     def test_notes_status_counts_what_no_agent_took(self):
         serve.start_had(self.project)
@@ -680,6 +705,10 @@ class ServerTest(unittest.TestCase):
         r = run()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r'^note notes/.+\.json \(picture\)')
+        stem = r.stdout.split('note notes/')[1].split('.json')[0]
+        self.assertIn('mark them read once you have acted on them: ', r.stdout)
+        self.assertIn('handed out but not marked read (1)', run().stdout, 'listed again until marked')
+        self.assertIn('marked read: %s.json' % stem, self.cli(self.project, '--read', stem).stdout)
         self.assertIn('no new note', run().stdout)
 
     def cli(self, *args, cwd=None):
@@ -725,7 +754,9 @@ class ServerTest(unittest.TestCase):
         out = self.cli(root, '--unread').stdout.splitlines()
         self.assertEqual(out[0], 'project %s:' % self.project)
         self.assertRegex(out[1], r'^note notes/.+\.json \(picture\)')
-        self.assertNotIn('note notes/', self.cli(root, '--unread').stdout, 'handed out once')
+        again = self.cli(root, '--unread').stdout
+        self.assertIn('handed out but not marked read (1)', again, 'handed out once, listed until marked read')
+        self.assertNotRegex(again, r'(?m)^note notes/')
 
     @unittest.skipIf(os.name == 'nt' or os.geteuid() == 0, 'needs a folder this user cannot read')
     def test_unread_passes_a_folder_it_cannot_read(self):

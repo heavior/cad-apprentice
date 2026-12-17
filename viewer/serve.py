@@ -450,7 +450,9 @@ def start_had(project):
     except OSError as e:              # a folder the person can't write in, say
         raise BadInput("the viewer can't make %s (%s). Fix that and run this again" % (folder, e.strerror or e))
     try:
-        return seed_had(project, folder)
+        had_file = seed_had(project, folder)
+        read_names(folder)      # .read starts with what .had lists now, before anything new is handed out
+        return had_file
     except OSError as e:
         raise BadInput("the viewer can't start its list of notes in %s (%s). Fix that and run this again"
                        % (folder, e.strerror or e))
@@ -650,6 +652,99 @@ def unread(project):
     return [p for p in note_files(folder) if p.name not in had]
 
 
+READ_GRACE = 600     # seconds a handed-out note may wait for --read before the page's badge counts it
+
+
+def age(p):
+    """p's mtime, or now when it is gone (an agent deleted it while this ran)."""
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return time.time()
+
+
+def read_names(folder):
+    """The names in notes/.read, the notes the agent marked read with --read. A project from before
+    .read (or one whose .read is gone) starts it from .had: what was handed out then counts as read."""
+    f = folder / '.read'
+    if not os.path.lexists(f):
+        try:
+            had = customize.read_plain(folder / '.had', errors='replace')
+        except OSError:
+            had = ''
+        part = folder / ('.read.part-%d-%d' % (os.getpid(), threading.get_ident()))
+        try:
+            customize.write_part(part, had)
+            try:
+                os.link(part, f)            # whole at once, and never over one another process made
+            except FileExistsError:
+                pass
+            except OSError:
+                with contextlib.suppress(FileExistsError), open(f, 'x', encoding='utf-8') as out:
+                    out.write(had)
+        except OSError:
+            return set(had.split())
+        finally:
+            with contextlib.suppress(OSError):
+                part.unlink()
+    try:
+        return set(customize.read_plain(f, errors='replace').split())
+    except OSError:
+        return set()
+
+
+def unconfirmed(project):
+    """The notes a listener handed out that the agent hasn't marked read with --read, oldest first.
+    [] when no viewer ever ran here."""
+    folder = project / 'notes'
+    if folder.is_symlink():
+        return []
+    try:
+        had = set(customize.read_plain(folder / '.had', errors='replace').split())
+    except OSError:
+        return []
+    done = read_names(folder)
+    return [p for p in note_files(folder) if p.name in had and p.name not in done]
+
+
+def unconfirmed_lines(project, skip=()):
+    """The lines for the notes handed out but not marked read (but those named in skip), with the
+    command that marks them."""
+    late = [p for p in unconfirmed(project) if p.name not in skip]
+    if not late:
+        return []
+    return (['viewer notes handed out but not marked read (%d); read each, then mark it:' % len(late)] +
+            ['  ' + l for l in note_lines(project, late)] +
+            ['mark them read with: %s %s' % (read_command(project), ' '.join(p.stem for p in late))])
+
+
+def read_command(project):
+    """The --read command, without the notes' names."""
+    return unread_command(project)[:-len('--unread')] + '--read'
+
+
+def mark_read(project, names):
+    """--read: adds the named notes (NAME, NAME.json or a path to one) to notes/.read. Returns the
+    names marked; a name that is no note here stops it, before any is marked."""
+    folder = project / 'notes'
+    known = {p.stem: p.name for p in note_files(folder)}
+    picked = []
+    for n in names:
+        stem = Path(n).name
+        stem = stem[:-5] if stem.endswith('.json') else stem
+        if stem not in known:
+            raise BadInput('%s is not a note in %s' % (n, folder))
+        picked.append(known[stem])
+    done = read_names(folder)
+    add = [n for n in dict.fromkeys(picked) if n not in done]
+    if add:
+        f = open_had(folder / '.read')
+        with f, locked(f):
+            f.seek(0, os.SEEK_END)
+            f.write(''.join(n + '\n' for n in add))
+    return picked
+
+
 def superseded(paths):
     """The Customizer's automatic values notes that a later one for the same design replaces: the
     person moved on from those values. Only the newest of each design's still matters. Only notes
@@ -745,8 +840,14 @@ def viewer_projects(root, depth=4):
 def print_unread(project):
     """--unread for one project: its notes' lines, handed out, then whether a viewer still runs."""
     new = hand_out(start_had(project), None, many=lambda ps: print('\n'.join(note_lines(project, ps)), flush=True))
-    if not new:
+    late = unconfirmed_lines(project, skip={p.name for p in new})
+    if not new and not late:
         print('no new note', flush=True)
+    for line in late:
+        print(line, flush=True)
+    if new:
+        print('mark them read once you have acted on them: %s %s' % (read_command(project), ' '.join(p.stem for p in new)),
+              flush=True)
     if not live_servers(project, timeout=1):
         print(STOPPED, flush=True)
 
@@ -765,7 +866,7 @@ def remember_block(folder):
         '',
         '    ' + unread_command(folder),
         '',
-        'and act on each note it prints. "no new note" means there is none. A line starting with '
+        'and act on each note it prints, then mark it read with the command it prints. "no new note" means there is none. A line starting with '
         '"stopped:" means no viewer is open for that project; when the design work is done, '
         'take this block out.',
         REMEMBER_END])
@@ -804,12 +905,11 @@ def remember_in(file, folder):
     return f
 
 
-def round_report(project, since=None):
+def round_report(project):
     """For a round's last lines: the notes the agent hasn't had, listed but not handed out (the
-    viewer runs rounds itself, and their log isn't the agent's). With since (the round's start, a
-    time.time()), also the notes a listener took while the round ran: a listener whose output nobody
-    reads (started with & or into a file) takes a note for good, and this is the last place it
-    shows. [] when there are none."""
+    viewer runs rounds itself, and their log isn't the agent's), then the ones a listener handed out
+    that the agent hasn't marked read: a listener whose output nobody reads (started with & or into
+    a file) took them, and this may be the only place they show. [] when there are none."""
     try:
         project = Path(project)
         new = unread(project)
@@ -818,11 +918,7 @@ def round_report(project, since=None):
             lines += (['viewer notes your agent hasn\'t had (%d):' % len(new)] +
                       ['  ' + l for l in note_lines(project, new)] +
                       ['take them with: %s' % unread_command(project)])
-        if since is not None and new is not None:
-            taken = [f for f in note_files(project / 'notes') if f not in new and f.stat().st_mtime >= since]
-            if taken:
-                lines += (['viewer notes a listener took while this round ran (%d); read any you '
-                           'haven\'t seen:' % len(taken)] + ['  ' + l for l in note_lines(project, taken)])
+        lines += unconfirmed_lines(project)
         return lines
     except Exception as e:  # noqa: BLE001 - never fails a round
         return ['viewer notes not checked: %s' % e]
@@ -1028,7 +1124,11 @@ class Handler(SimpleHTTPRequestHandler):
                                         'waiting': time.time() - since < DRIVER_GRACE})
         if path == '/notes-status':
             # The page's badge: notes no agent has taken yet.
-            new = unread(self.project) or []
+            # Then the ones a listener took that no agent marked read for READ_GRACE seconds: a
+            # listener whose output nobody reads took them.
+            now = time.time()
+            new = (unread(self.project) or []) + [
+                p for p in unconfirmed(self.project) if now - age(p) >= READ_GRACE]
             count = len(new)
             times = []
             for p in new:                    # a note an agent takes away while this runs is just skipped
@@ -1280,6 +1380,9 @@ def main():
     ap.add_argument('--unread', action='store_true',
                     help="start no server: print a line for each note the agent hasn't had, hand them out, exit at once; "
                          "in a folder that isn't a project (default: the current one), list the projects in it with notes waiting")
+    ap.add_argument('--read', nargs='+', metavar='NOTE',
+                    help="start no server: mark these notes (their names, as the other commands print them) read, "
+                         "once you have acted on them; until then rounds and --unread keep listing them")
     ap.add_argument('--remember-in', metavar='FILE',
                     help="write a block into FILE (the project's AGENTS.md, GEMINI.md...) telling the agent to run "
                          "--unread each turn, and exit")
@@ -1341,6 +1444,13 @@ def main():
             print('launch.json not changed: %s' % e, file=sys.stderr)
             return 1
         print('declared "%s" in %s' % (LAUNCH_NAME, f))
+        return 0
+    if a.read:
+        try:
+            names = mark_read(project, a.read)
+        except BadInput as e:
+            raise SystemExit(str(e))
+        print('marked read: %s' % ', '.join(names), flush=True)
         return 0
     if a.watch:
         try:

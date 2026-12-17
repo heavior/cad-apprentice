@@ -514,7 +514,7 @@ class SaveNoteTest(Base):
         self.assertTrue(customize.made_here(f))
         self.assertIn('Мост', f.read_text(encoding='utf-8'), 'written as UTF-8, not \\u escapes')
         self.assertEqual((f.parent / (stem + '.png')).read_bytes(), PNG_BYTES)
-        self.assertEqual(sorted(p.name for p in f.parent.iterdir() if p.name != '.had'),
+        self.assertEqual(sorted(p.name for p in f.parent.iterdir() if p.name not in ('.had', '.read')),
                          sorted([stem + '.png', stem + '.svg', stem + '.json']), 'nothing left behind')
 
     def test_the_page_names_the_values_it_shows(self):
@@ -628,7 +628,7 @@ class ToldTest(Base):
 
     def test_no_part_file_left(self):
         serve.add_told(self.project, b'{"a": "b"}')
-        self.assertEqual(sorted(p.name for p in self.notes().iterdir()), ['.had', '.told.json'])  # .had: made with notes/
+        self.assertEqual(sorted(p.name for p in self.notes().iterdir()), ['.had', '.read', '.told.json'])  # .had, .read: made with notes/
 
     def test_many_at_once_none_lost(self):
         threads = [threading.Thread(target=serve.add_told, args=(self.project, json.dumps({'k%d' % i: 'v'}).encode()))

@@ -463,8 +463,8 @@ python3 viewer/serve.py PROJECT_DIR --next-note
 
 It starts no server. It waits for notes you haven't read yet, prints their paths and exits, which
 wakes you. Read them, act, and run it again. Notes saved while it wasn't running come out next
-time; the notes already there when the server first started count as already read (the list
-is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
+time; the notes already there when the server first started count as already handed out (the
+list is in `notes/.had`). Two watchers at once never get the same note. It exits with 1 when no note comes
 within an hour (`--wait MINUTES`): run it again then too. The server also prints each new note.
 
 Some agents, such as Codex, can't be woken by a printed line or a finished background shell.
@@ -474,8 +474,9 @@ They check for notes at the start of each turn:
 python3 viewer/serve.py PROJECT_DIR --unread
 ```
 
-It starts no server and doesn't wait. It prints the `--watch` line of each note you haven't read,
-marks them as read and exits; `no new note` when there are none. Older automatic Customizer notes for
+It starts no server and doesn't wait. It prints the `--watch` line of each note no listener has
+handed out yet, hands them out, then lists the ones handed out earlier that you haven't marked read,
+and exits; `no new note` when there are none. Older automatic Customizer notes for
 one design fold into one line, since only the newest values still count. The agent runs it at the
 start of each of its turns while the viewer is open. It ends with `stopped: …` when no viewer
 runs for the project.
@@ -500,8 +501,9 @@ computer points at a folder that isn't there; run `--remember-in` again there.
 Any agent also sees notes in two other places:
 
 - Each OpenSCAD round's log, and `fusion_outputs.py collect` after a Fusion build, ends with the
-  notes no agent has read and the `--unread` command that takes them. They list the notes but don't mark
-  them read; the agent still runs the command.
+  notes no agent has had and the `--unread` command that takes them, then the notes handed out but
+  not marked read and the `--read` command for them. They list the notes but don't mark them; the
+  agent still runs the commands.
 - A note no agent takes within 8 s puts a badge at the bottom of the page: "2 notes your agent
   hasn't seen". Clicking it shows a sentence with a Copy button, for the person to send the agent:
   "Use the cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in PATH, and keep
@@ -509,8 +511,18 @@ Any agent also sees notes in two other places:
   `--unread` each turn). When an agent takes them, the badge
   says "Your agent has them" and goes. The page reads the count from `/notes-status`.
 
-`--watch`, `--next-note` and `--unread` share one list of read notes (`notes/.had`), so a note
-comes to the agent once, whichever it runs.
+`--watch`, `--next-note` and `--unread` share one list of handed-out notes (`notes/.had`), so a
+listener hands a note out once, whichever it runs. Handed out isn't read: a listener left running
+with `&`, or into a file nobody reads, takes a note the agent never sees. So the agent marks each
+note read itself once it has acted on it:
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --read 2026-12-16_165534 2026-12-16_165602
+```
+
+The list is `notes/.read`. Until a note is on it, every round's log and `--unread` list it again,
+and once it has waited 10 minutes the page's badge counts it too. A project from before `.read`
+starts it from `.had`: what was handed out then counts as read.
 
 ## The 3D mouse
 

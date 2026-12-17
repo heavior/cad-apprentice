@@ -325,11 +325,12 @@ def make_notes(folder):
     if folder.is_dir():
         return
     folder.mkdir(exist_ok=True)
-    try:
-        with open(folder / '.had', 'x', encoding='utf-8'):
+    for name in ('.had', '.read'):
+        try:
+            with open(folder / name, 'x', encoding='utf-8'):
+                pass
+        except FileExistsError:
             pass
-    except FileExistsError:
-        pass
 
 
 def claim(folder, base=None):
