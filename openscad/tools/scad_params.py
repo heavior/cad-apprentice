@@ -17,6 +17,64 @@ import scad
 TAB = re.compile(r'^\s*/\*\s*\[([^\]]*)\]\s*\*/\s*$')
 HEAD = re.compile(r'^\s*(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.*)$')
 RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
+INCLUDE = re.compile(r'^\s*include\s*<([^>]+)>')
+
+
+def own_includes(path):
+    """[(line, file)] for each `include <x>` of the file that names a file of the design's own, found
+    beside the file (a fit scene that pulls in the part, say). A library (BOSL2 and the like, found on
+    OpenSCAD's library path) isn't one: its values are never the person's to set."""
+    out, block = [], False
+    for n, line in enumerate(Path(path).read_text(encoding='utf8').splitlines(), 1):
+        if block:
+            block = '*/' not in line
+            continue
+        m = INCLUDE.match(line)
+        if m:
+            f = (Path(path).parent / m.group(1)).resolve()
+            if f.is_file():
+                out.append((n, f))
+        elif line.lstrip().startswith('/*') and '*/' not in line:
+            block = True
+    return out
+
+
+def includes(path):
+    """Every file of the design's own that path includes, nested ones too, each once."""
+    seen, out = {Path(path).resolve()}, []
+    def walk(f):
+        for _, g in own_includes(f):
+            if g not in seen:
+                seen.add(g)
+                out.append(g)
+                walk(g)
+    walk(path)
+    return out
+
+
+def read_all(path, _seen=None):
+    """read(), with the parameters of the files of the design's own that it includes, each in its
+    place: a scene that includes the part shows the part's parameters too. OpenSCAD's own Customizer
+    leaves an included file's out. Each has 'file', the file it's set in. A name set again after the
+    include (or twice) keeps only the last one, the value OpenSCAD uses."""
+    path = Path(path).resolve()
+    seen = _seen if _seen is not None else set()
+    seen.add(path)
+    own = read(path)
+    for p in own:
+        p['file'] = str(path)
+    merged, incs = [], own_includes(path)
+    for p in own:
+        while incs and incs[0][0] < p['line']:
+            f = incs.pop(0)[1]
+            if f not in seen:
+                merged += read_all(f, seen)
+        merged.append(p)
+    for _, f in incs:
+        if f not in seen:
+            merged += read_all(f, seen)
+    last = {p['name']: i for i, p in enumerate(merged)}
+    return [p for i, p in enumerate(merged) if last[p['name']] == i]
 
 
 def top_level(text):

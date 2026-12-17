@@ -733,7 +733,9 @@ export class Customize {
     const reset = el('button', { type: 'button', className: 'cz-reset1', textContent: '↺' });
     reset.setAttribute('aria-label', `Reset ${p.label || p.name}`);
     const err = el('div', { className: 'cz-err', id: `${id}-err`, hidden: true });
-    const help = p.help && p.help !== p.label ? el('div', { className: 'cz-help', id: `${id}-help`, textContent: p.help }) : null;
+    // A parameter of a file the design includes (a fit scene shows the part's): its file says so, and Save writes there.
+    const words = [p.help && p.help !== p.label ? p.help : '', p.file ? `Set in ${p.file}.` : ''].filter(Boolean).join(' ');
+    const help = words ? el('div', { className: 'cz-help', id: `${id}-help`, textContent: words }) : null;
     // A value the person can't set here: a row OpenSCAD leaves out (kind "problem"), or one with no
     // value of its own (a formula in Fusion). It shows, with why, and is never sent.
     const defs = this.status.defaults ?? this.status.baseline;

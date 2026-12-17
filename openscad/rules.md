@@ -107,7 +107,10 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   change how that part is built, and tell the person.
 - SCAD-12. **Sizes come from the parameters.** A derived size is a formula of the parameters, never a
   number copied by hand: `-D`, the Customizer and an included file can each change a value, and a
-  copied number goes stale. A size inside a module is a parameter or a share of one. A number that
+  copied number goes stale. A size inside a module is a parameter or a share of one. A scene that
+  shows the part with other parts or real objects (a fit check) includes the part's file and never
+  copies its parameters: the viewer's Customizer shows the included file's parameters, and Save
+  writes them there. A number that
   must stay fixed (a screw's hole, a standard) carries `// fixed-ok: <why>` on its line. The lint
   shows the rest as notes; it doesn't count a list index (`p[3]`) or `children(3)`. It is a reminder,
   not a proof: it lets through the plain numbers (0, ±1, 2, 0.5, 45, the right angles, 360, 100,

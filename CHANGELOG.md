@@ -6,6 +6,10 @@ the git history.
 
 ## Unreleased
 
+- **The Customizer shows every part's parameters:** a design that includes files of its own (a fit
+  scene that pulls in the part) shows their parameters too, and Save writes each value into the file
+  that sets it. Before, OpenSCAD's own Customizer dropped them, and agents copied the parameters
+  into the scene, two copies to keep the same.
 - **Declared fits:** parts drawn pressing into each other on purpose (a press fit, arms that bend
   round a post) no longer fail the overlap check and get "fixed" away. Declare each with its squeeze,
   `echo("FIT", "arms", "post", squeeze)` in OpenSCAD or `helpers.part_overlaps(bodies, fits=...)` in

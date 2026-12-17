@@ -24,6 +24,7 @@ import unicodedata
 from pathlib import Path
 
 import save_values
+import scad_params                    # noqa: E402  (save_values put openscad/tools on the path)
 
 KIT = Path(__file__).resolve().parent.parent
 WORKERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_preview.py',
@@ -618,7 +619,13 @@ class Customizer:
     def key_of(self, d):
         # The design's stamp: its file, and for Fusion the parameters its last round wrote.
         stamps = []
-        for g in [self.file_of(d)] + ([self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []):
+        more = [self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []
+        if d['kind'] == 'openscad':           # the files of its own it includes: their parameters show too
+            try:
+                more = [Path(g) for g in scad_params.includes(self.file_of(d))]
+            except (OSError, UnicodeDecodeError):
+                more = []
+        for g in [self.file_of(d)] + more:
             try:
                 st = g.stat()
                 stamps.append((st.st_mtime_ns, st.st_size))

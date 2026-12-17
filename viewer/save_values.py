@@ -62,6 +62,8 @@ def scad_text(v):
 
 # ---- OpenSCAD
 
+NOT_SET = "it's set inside the code, not in the list at the top"
+
 def scad_places(text, names):
     """{name: (start, end, value) of its literal in text, or the reason it can't be written}."""
     import scad_params
@@ -77,7 +79,7 @@ def scad_places(text, names):
     for name in names:
         hits = found.get(name, [])
         if not hits:
-            out[name] = "it's set inside the code, not in the list at the top"
+            out[name] = NOT_SET
             continue
         if len(hits) > 1:
             out[name] = "it's set in two places in the file"
@@ -124,9 +126,36 @@ def places(kind, text, names):
     return (scad_places if kind == 'openscad' else fusion_places)(text, names)
 
 
+def owners(kind, f, names):
+    """{name: the file that sets it}. For OpenSCAD a name the design doesn't set itself may be set in a
+    file of its own that it includes (a fit scene that pulls in the part): Save writes it there."""
+    out = {k: Path(f) for k in names}
+    if kind != 'openscad':
+        return out
+    import scad_params
+    left = [k for k, v in places(kind, text_of(f), list(names)).items() if isinstance(v, str)]
+    for g in scad_params.includes(f):
+        if not left:
+            break
+        here = places(kind, text_of(g), left)
+        for k in [k for k in left if here[k] != NOT_SET]:
+            out[k] = g
+            left.remove(k)
+    return out
+
+
+def by_file(kind, f, names):
+    groups = {}
+    for k, g in owners(kind, f, names).items():
+        groups.setdefault(g, []).append(k)
+    return groups
+
+
 def file_values(kind, f, names):
     """{name: the file's value now, or None} and {name: why it can't be written}, for names."""
-    p = places(kind, text_of(f), list(names))
+    p = {}
+    for g, ks in by_file(kind, f, list(names)).items():
+        p.update(places(kind, text_of(g), ks))
     return ({k: (v[2] if isinstance(v, tuple) else None) for k, v in p.items()},
             {k: v for k, v in p.items() if isinstance(v, str)})
 
@@ -141,9 +170,21 @@ def new_text(kind, place, v):
 
 
 def write(kind, f, values, expect=None):
-    """Writes values {name: value} into the design file f. expect {name: the value the person saw in
-    the file}: Changed when one differs now. Returns {name: why} for the values it couldn't write;
-    the rest are written, all at once."""
+    """Writes values {name: value} into the design file f, each into the file that sets it (rule:
+    owners()). expect {name: the value the person saw in the file}: Changed when one differs now.
+    Returns {name: why} for the values it couldn't write; the rest are written, all at once."""
+    groups = by_file(kind, f, list(values))
+    now = file_values(kind, f, list(values))[0]
+    for k, want in (expect or {}).items():
+        if k in values and now.get(k) is not None and now[k] != want:
+            raise Changed(k)
+    skipped = {}
+    for g, ks in groups.items():
+        skipped.update(write_one(kind, g, {k: values[k] for k in ks}))
+    return skipped
+
+
+def write_one(kind, f, values, expect=None):
     f = Path(f)
     text = text_of(f)
     p = places(kind, text, list(values))

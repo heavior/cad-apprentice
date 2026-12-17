@@ -53,10 +53,10 @@ def params(path):
     with a range, in a last tab that starts folded. Each: name, label, help, tab, kind (number,
     choice, bool, text, vector, color, font), value, low, high, step, options [{value, label}],
     maxlength, unit, more (true for the hidden ones), problem; switch for a [yes, no] choice."""
-    found = scad_params.customizer(path)
     out = []
-    for p in scad_params.read(path):
-        f = found.get(p['name'])
+    # A scene that includes the part (a fit check) shows the part's parameters too.
+    for p in scad_params.read_all(path):
+        f = scad_params.customizer(p['file']).get(p['name'])
         q = dict(name=p['name'], label=label(p['name']), help=p['caption'] or '', tab=p['tab'] or 'Parameters',
                  kind='number', value=p['value'], low=p['low'], high=p['high'], step=p['step'], options=None,
                  maxlength=None, unit='', more=False, problem=p['problem'])
@@ -100,6 +100,8 @@ def params(path):
         else:
             continue                  # a hidden value with no range, or the kit's own names
         q['unit'], q['help'] = unit_of(q['help'])
+        if os.path.abspath(p['file']) != os.path.abspath(path):
+            q['file'] = os.path.relpath(p['file'], os.path.dirname(os.path.abspath(path)))
         out.append(q)
     return out
 

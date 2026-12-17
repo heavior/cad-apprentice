@@ -1132,6 +1132,19 @@ class SaveValues(unittest.TestCase):
         self.assertEqual(set(save_values.write('openscad', self.f, {'a': 7, 'z': 1})), {'a', 'z'})
         self.assertEqual(self.f.read_text(), before, 'nothing to write: the file is as it was')
 
+    def test_a_value_set_in_an_included_file_is_written_there(self):
+        # A fit scene includes the part: the part's sliders show in the scene's panel, and Save writes
+        # each into the file that sets it, so the part and the scene stay one design.
+        part = Path(self.tmp.name) / 'part.scad'
+        part.write_text('arm_t = 1.4; // [0.8:0.2:1.6]\n')
+        self.put('include <part.scad>\ninclude <BOSL2/std.scad>\ncup_d = 40; // [30:1:50]\n')
+        self.assertEqual(save_values.file_values('openscad', self.f, ['arm_t', 'cup_d']), ({'arm_t': 1.4, 'cup_d': 40}, {}))
+        self.assertEqual(save_values.write('openscad', self.f, {'arm_t': 1.2, 'cup_d': 41}, {'arm_t': 1.4}), {})
+        self.assertEqual(part.read_text(), 'arm_t = 1.2; // [0.8:0.2:1.6]\n')
+        self.assertIn('cup_d = 41;', self.f.read_text())
+        with self.assertRaises(save_values.Changed):
+            save_values.write('openscad', self.f, {'arm_t': 1.0}, {'arm_t': 1.4})
+
     def test_a_bad_read_back_restores_the_file(self):
         self.put('a = 150;\n')
         real = save_values.places

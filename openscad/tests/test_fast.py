@@ -247,6 +247,25 @@ class Params(unittest.TestCase):
         self.assertIsNone(self.p['rounding']['value'])
 
 
+class Included(Folder):
+    # A fit scene that includes the part shows the part's parameters too (OpenSCAD's own Customizer
+    # leaves an included file's out), each in its place, with the file that sets it.
+    def test_an_included_files_parameters_show(self):
+        part = self.write('part.scad', '/* [Grip] */\n// Arm thickness\narm_t = 1.4; // [0.8:0.2:1.6]\n'
+                                       '/* [Hidden] */\nmodule thing() cube(arm_t);\n')
+        scene = self.write('scene.scad', '// A scene\ninclude <part.scad>\ninclude <BOSL2/std.scad>\n'
+                                         '/* [Scene] */\n// Cup\ncup_d = 40; // [30:1:50]\nthing();\n')
+        got = [(p['name'], p['tab'], os.path.basename(p['file'])) for p in scad_params.read_all(scene)]
+        self.assertEqual(got, [('arm_t', 'Grip', 'part.scad'), ('cup_d', 'Scene', 'scene.scad')])
+        self.assertEqual([str(f) for f in scad_params.includes(scene)], [str(Path(part).resolve())])
+
+    def test_a_name_set_again_after_the_include_keeps_the_last(self):
+        self.write('part.scad', '/* [Grip] */\narm_t = 1.4; // [0.8:0.2:1.6]\n')
+        scene = self.write('scene.scad', 'include <part.scad>\n/* [Grip] */\narm_t = 1.2; // [0.8:0.2:1.6]\n')
+        got = [(p['name'], os.path.basename(p['file']), p['value']) for p in scad_params.read_all(scene)]
+        self.assertEqual(got, [('arm_t', 'scene.scad', 1.2)])
+
+
 class TopLevel(unittest.TestCase):
     def test_list_over_several_lines(self):
         text = 'colors = [\n  ["box", ["white", "red"]],\n  ["lid", ["white"]]\n];\nwidth = 20;\n'
