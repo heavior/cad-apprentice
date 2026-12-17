@@ -6,6 +6,9 @@ the git history.
 
 ## Unreleased
 
+- **Names say what a part does, never its color:** "Lid band clip", not "Pink ring" (rule
+  DESIGN-1).
+
 - **Faster first rounds:** until you approve the shape, a round builds at the default sizes and
   at most quick-checks the changed size across a narrow range, with no full parameter test, so the
   pictures come back sooner. A part made for one thing you measured

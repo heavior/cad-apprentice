@@ -12,6 +12,9 @@ rules that win and the map of rule IDs are in [rules.md](../rules.md).
 - DESIGN-1. **Name everything.** Sketches, extrusions, fillets, bodies, components, and everything else
   in the timeline get a name a person can read, like "Mouth corner round", not "Fillet3". Rename the
   person's features only if they ask.
+  Every name you make (parts, bodies, components, modules, parameters, files) says what the thing
+  does, in words a person reads at a glance: "Lid band clip", not "Pink ring" or "part_b". Never
+  name a part after its color or filament: colors change between prints, the job doesn't.
 
 ## Parameters
 
