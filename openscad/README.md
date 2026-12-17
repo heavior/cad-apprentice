@@ -215,6 +215,8 @@ Before upload (rule SCAD-26):
 2. `scad_run.py design.scad check` passes, and the slowest part takes well under a minute.
 3. `scad_bundle.py design.scad` writes `publish/design.scad`, one file with BOSL2 kept as an
    include, and checks it makes the same model. Upload that file.
+4. On GitHub, or anywhere files go up as they are, ship every helper library the design includes or
+   uses beside it, or the bundled copy, so the published files render on their own (rule SCAD-24).
 
 ## The viewer
 

@@ -229,7 +229,9 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   it, keeps BOSL2's include, and checks that the copy has the same parameters and the same parts. No
   `import()` and no `surface()`: the sites take no extra files. Keep names and comments in plain
   ASCII; a comment with other letters once broke the old Thingiverse parser without a message. Lint
-  notes such lines, and fails them under `--publish`.
+  notes such lines, and fails them under `--publish`. A helper library the design uses goes out with
+  it to every place it's published: the bundled file on MakerWorld and Thingiverse, and on GitHub the
+  library file next to the design or the bundled copy, so the published files render on their own.
 - SCAD-25. **The default and the largest slider values fit one build plate.** An oversized model can
   fail MakerWorld's 3MF; a site worker mentioned about 240 × 235 mm as a working limit (not verified).
   Several parts go side by side on that plate in the "all" view, flat side down. MakerWorld's own
