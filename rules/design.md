@@ -171,3 +171,31 @@ on a bike fork, a holder and what it holds.
   declaration only when the design no longer has that fit. OpenSCAD: `echo("FIT", "arms", "post",
   squeeze);` at the top of the file (rule SCAD-7). Fusion: `helpers.part_overlaps(bodies,
   fits={("arms", "post"): squeeze})`.
+
+## Copying a real object
+
+For a model of something that exists: a plane, a car, a monument, a prop. Its shape comes from the
+pictures in the research folder (the cad-apprentice-research skill), not from memory.
+
+- DESIGN-30. **Trace the photos, outline first, and show the overlays before any detail.** Start
+  with the square-on pictures: side, top (or bottom) and front. Trace each outline from the photo
+  with a script (the object's pixels, scaled to mm by one known size such as the length), and build
+  the body from those numbers, not from numbers read by eye. Then render the model in the same view
+  at the same scale and lay it over the photo. Show those overlays to the person, and get the outline
+  approved before anything inside or small: a cockpit, gear, instruments, stickers. Every later round
+  shows the overlays again. A long run the person doesn't watch follows the same order and spends its
+  time on what the person will judge first, the look; it skips slow checks the goal doesn't need,
+  such as wall thickness on a model they said won't be printed. Why: on 2026-12-17 a whole night went
+  into a jet trainer with cockpits, stickers and gear, built on an outline never checked against one
+  photo; the person found "not a single accurate detail" and all of it was rebuilt.
+- DESIGN-31. **A curved body is one smooth surface.** A fuselage, a car body, a hull or an animal is
+  a skin lofted through many sections, with enough points that no facet or step shows when the person
+  turns it close up in the viewer. A few slabs joined by hulls, or circles with 48 sides, look
+  low-poly and are not enough. Wings, fins and blades get real airfoil sections and rounded tips.
+  Look at it close up in the viewer before showing it.
+- DESIGN-32. **Details come from close-ups too.** An instrument panel, a dashboard, a control
+  layout: each item comes from a picture that shows it, placed where the picture puts it (measured
+  against something of known size), and the set of items matches the real one. What no picture shows
+  is marked a guess in the script and the README, and listed for another research round rather than
+  filled in from a generic layout.
+

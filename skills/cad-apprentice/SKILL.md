@@ -152,6 +152,10 @@ Follow the workflow in the kit's README.md and the rules:
    Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
+A model of a real object is traced from its photos, outline first: overlays of the model on the
+side, top and front photos, approved by the person, before any detail (rules DESIGN-30 to
+DESIGN-32).
+
 ## Evolving the library
 
 The library grows with each design. When a design needs something the library lacks, it belongs in

@@ -102,7 +102,11 @@ object is a reference to look at, never a file you load into the build.
     in that source's `files`, or its name starts with the source's id. The tool reports a picture
     that comes from no source. Offer the page in the app's preview pane, as the cad-apprentice-viewer skill opens
     the viewer, and go on without waiting.
-11. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
+11. **Mark the tracing pictures.** In `spec.md`, name the best square-on side, top and front
+    pictures and a known size in each, and the close-ups each detail (a panel, a dashboard) will be
+    copied from. The builder traces the outline from them and shows overlays before any detail
+    (rules DESIGN-30 to DESIGN-32).
+12. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
     sure they are, the biggest gaps.
 
 ## When the builder asks for more

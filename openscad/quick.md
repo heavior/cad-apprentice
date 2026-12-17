@@ -61,6 +61,11 @@ rule ID that a tool names, not for reading first. Where each number below comes 
 - **Choices are dropdowns of words** (`style = "round"; // [round, square]`, `// [yes, no]`), so
   the Customize sites show them.
 - **`!`, `*` and `%` change what gets exported.** The check stops on them.
+- **Hulls of a few slabs look low-poly on a curved body.** A plane's fuselage built as hulls of
+  ovals with 48 sides showed facets and steps in the viewer (a jet trainer, 2026-12-17). Loft it instead:
+  one `polyhedron()` through 100 or more sections of 96 or more points, the stations smoothed
+  between with a spline, and the same for wings with an airfoil and a rounded tip (rule DESIGN-31).
+  It renders fast with `--backend=manifold`.
 
 ## The tools
 

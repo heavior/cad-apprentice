@@ -63,6 +63,11 @@ When the person is there, these come first:
 4. Fits come from a test print on their printer.
 5. When they ask for the parameter test, use the cad-apprentice-test skill.
 
+**A model of a real object** (a plane, a car, a monument) is traced from its photos, outline first:
+overlays of the model on the side, top and front photos, approved by the person, before any cockpit,
+gear or other detail. Its body is one smooth lofted surface, and each detail comes from a picture
+that shows it (rules DESIGN-30 to DESIGN-32). A long unattended run keeps that order too.
+
 ## Other jobs
 
 - **Printing:** the cad-apprentice-print skill. It starts from `scad_run.py <name>.scad stl`.
