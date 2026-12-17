@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **`tools/trace.py`:** the tracing for a real object (rules DESIGN-30, DESIGN-33) is a kit tool. A
+  small `trace/config.json` per project holds the photo scales; `trace` masks and traces the outlines
+  in mm, `tables` writes smooth section tables for the model, `check` lays them over the photos, and
+  `model` lays the rendered model over them and scores the match. The research and OpenSCAD skills
+  point to it.
+
 - **Research skill (`cad-apprentice-research`):** before modelling a real object, the agent
   searches official sources first and then the rest, ranks each by trust and tags its kind, saves
   pictures (git-ignored: they are other people's), estimates sizes from things of known size, and

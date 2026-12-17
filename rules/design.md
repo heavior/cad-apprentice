@@ -184,7 +184,8 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   seen from the side, the plan, sections at many stations along the body (width, height, where the
   widest line sits, how round or flat each section is), and the outline of every wing, fin or blade.
   The trace is laid back over each photo, and those overlays are checked before any modelling. The
-  builder works from those tables, never from numbers read by eye. Why: on 2026-12-17 a whole night
+  builder works from those tables, never from numbers read by eye. The kit's `tools/trace.py` does
+  the tracing, the tables and the overlays from a small per-project config. Why: on 2026-12-17 a whole night
   went into a jet trainer with cockpits, stickers and gear, built on an outline never checked against
   one photo; the person found "not a single accurate detail" and all of it was rebuilt.
 - DESIGN-31. **A curved body is one smooth surface.** A fuselage, a car body, a hull or an animal is
@@ -202,7 +203,7 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   already the smooth lofted skin through the traced sections (rule DESIGN-31), and each detail is
   already copied from its close-up (rule DESIGN-32). Every round renders the model in the same views
   at the same scale as the photos and lays it over them; the person sees those overlays with the
-  round. A long run the person doesn't watch builds the shape and shows its overlays before it
+  round (`tools/trace.py model` draws them and scores the match). A long run the person doesn't watch builds the shape and shows its overlays before it
   spends time on anything inside or small (a cockpit, gear, instruments, stickers), and skips slow
   checks the goal doesn't need, such as wall thickness on a model they said won't be printed.
 - DESIGN-34. **The agent that hands out the work checks it early.** When one agent (or the person's

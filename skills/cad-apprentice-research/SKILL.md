@@ -118,7 +118,13 @@ builder never reads a body size off a photo by eye.
 1. **Pick the tracing pictures:** the most square-on side, top (or bottom) and front pictures,
    the least perspective, longest lens. For each, a known size to scale it (the length, the span, a
    wheel), and its pixels at both ends.
-2. **Trace with a script** in `trace/`: mask the object's pixels (by colour, or by hand-marked
+2. **Trace with the kit's tool**, `tools/trace.py`, run as
+   `uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND research/`.
+   Write `trace/config.json` first (the header of the tool says every field): the two photos, each
+   one's nose and tail pixels and ground or centre line, the real length, the mask colour, what to
+   clear or bridge, and the wings and fins to trace. Then `trace` (masks and `trace/trace.json`: look
+   at the masks), `tables` (`trace/shape.scad`, the tables a model includes) and `check` (the tables
+   laid back over each photo). Overlays are git-ignored. By hand, the same steps: mask the object's pixels (by colour, or by hand-marked
    points where the background fights the mask), and clear what isn't the object (a stand, a
    person, a ladder). Per column of the side view: the top and bottom lines; per column of the
    plan: the half width; the same for the front. Bridge what's not the body's skin (an antenna, a
@@ -137,7 +143,7 @@ builder never reads a body size off a photo by eye.
 6. **Check the trace:** draw the traced outlines back over each photo, and look at every overlay
    yourself. A line off the photo's edge is fixed in the script, never by hand in the table.
    Note where the photos disagree with each other (perspective, a bank, a lens) and which one won.
-7. **Write `shape.md`:** the tables (or a pointer to `trace/trace.json` and the script that made
+7. **Write `shape.md`:** the tables (or a pointer to `trace/shape.scad` and the config that made
    it), the scale of each picture, what was bridged or guessed, and the overlays' file names.
    Offer the overlays to the person with the research page; nothing waits for them, but the
    builder shows them again with the first build.

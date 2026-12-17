@@ -1,0 +1,481 @@
+"""Traces a real object's shape from square-on photos into tables of numbers, and checks them against the
+photos (rules DESIGN-30 and DESIGN-33). For the research skill's "Trace the shape".
+
+  uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND RESEARCH_DIR [...]
+
+RESEARCH_DIR holds references/ (the photos) and trace/config.json (below). Everything is written to
+RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the photos).
+
+  trace RESEARCH_DIR            masks the object in the side and plan photos (trace/mask_*.png), traces the
+                                outlines and writes trace/trace.json, all in mm. Prints what it bridged.
+  tables RESEARCH_DIR [OUT]     turns trace.json into the smooth tables a model reads, OUT defaults to
+                                trace/shape.scad (FUS and one table for each outline and edge in the config)
+  check RESEARCH_DIR [SCAD]     draws the tables back over each photo: trace/check_side.png, check_plan.png
+  model RESEARCH_DIR DESIGN.scad [-D name=value ...]
+                                renders the design in the same two views and scale and lays it over the
+                                photos: cyan = the model, red = the photo's object the model misses,
+                                yellow = the model's edge. Writes trace/model_side.png and model_plan.png
+                                and prints how much of the object each view covers (IoU).
+
+trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
+tail, and the real length between them are the scale):
+  {"length_mm": 9590,
+   "side": {"photo": "S03-13.jpg", "nose_px": 316, "end_px": 1125, "ground_y": 605,
+            "mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18, "min_blob": 3000},
+            "clear": [[290, 0, 445, 481]]},
+   "plan": {"photo": "S03-11.jpg", "nose_px": 372, "end_px": 806, "centre_y": 404, "mask": {...}},
+   "bridge": {"side_top": [[795, 840]], "side_bottom": [[330, 445]], "plan": [[512, 566]]},
+   "hand": {"side_top": [[316, 535], [325, 529]]},
+   "stations": {"step_mm": 80},
+   "outlines": [{"name": "WING", "view": "plan", "rows": [55, 200, 6], "x_range": [590, 740]},
+                {"name": "FIN", "view": "side", "rows": [287, 153, -6], "x_range": [880, 1100]}],
+   "edges": [{"name": "STRAKE", "x_range": [505, 640], "step": 5}],
+   "tables": {"step_mm": 60, "smooth": 2, "widest_fraction": 0.5, "roundness": [2.0, 2.0],
+              "straighten": {"FIN": [1, 2]}}}
+
+  mask: hue (0-255, lo > hi wraps, so [236, 16] is red) with a minimum saturation and value; or "png":
+        "hand_mask.png" (a black and white picture the size of the photo, made by hand where colour
+        fails). min_blob drops specks smaller than that many pixels. clear: rectangles [x0, y0, x1, y1]
+        that are not the object (a stand, a person), taken out of the mask.
+  bridge: pixel ranges [x0, x1] where the line isn't the body's skin (an antenna, a wheel, an open door):
+        a straight line from one end to the other.
+  hand: points [x px, y px] read by eye where the mask fails, for the side's top line; they replace the
+        trace between the first and last x. Name each in shape.md.
+  outlines: wings, fins, tails. rows: [from, to, step] distances in photo pixels from the centreline (plan;
+        both sides averaged) or up from the ground (side); x_range: the pixels to look in. Each row is
+        [distance mm, leading edge x mm, trailing edge x mm].
+  edges: a plan line by column, [x mm, half width mm], for a strake, a sponson or a bulge.
+  tables.straighten: outline name -> [rows to keep curved at the start, at the end]; the rest become a
+        straight line (an edge that is straight in the photos but wobbles a pixel or two in the trace).
+Exit 0 done, 2 a Python library is missing or the config is wrong.
+"""
+import argparse, json, os, re, subprocess, sys, tempfile
+
+sys.dont_write_bytecode = True
+LIBS = 'uv run --with numpy --with pillow --with scipy python3'
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+except ImportError as e:
+    sys.exit('trace.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]))
+
+TRACE = 'trace'
+VIEWS = ('side', 'plan')
+
+
+class ConfigError(Exception):
+    pass
+
+
+def load_config(research):
+    path = os.path.join(research, TRACE, 'config.json')
+    try:
+        with open(path, encoding='utf-8') as f:
+            c = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ConfigError('%s: %s' % (path, e))
+    for v, keys in (('side', ('photo', 'nose_px', 'end_px', 'ground_y')), ('plan', ('photo', 'nose_px', 'end_px', 'centre_y'))):
+        if not isinstance(c.get(v), dict) or any(k not in c[v] for k in keys):
+            raise ConfigError('config.json needs "%s": {%s}' % (v, ', '.join(keys)))
+    if not c.get('length_mm'):
+        raise ConfigError('config.json needs "length_mm", the real length between the nose and tail pixels')
+    return c
+
+
+def out_path(research, name):
+    folder = os.path.join(research, TRACE)
+    os.makedirs(folder, exist_ok=True)
+    ignore = os.path.join(folder, '.gitignore')
+    if not os.path.exists(ignore):    # the pictures hold the photos (other people's work)
+        with open(ignore, 'w') as f:
+            f.write('*.png\n')
+    return os.path.join(folder, name)
+
+
+def scales(c):
+    """mm per pixel of each view: the same real length between the nose and tail pixels."""
+    return {v: c['length_mm'] / (c[v]['end_px'] - c[v]['nose_px']) for v in VIEWS}
+
+
+# ---- the masks ------------------------------------------------------------------------------------------
+
+def make_mask(research, c, view):
+    spec = c[view]
+    cfg = spec.get('mask', {})
+    if cfg.get('png'):
+        path = cfg['png'] if os.path.isabs(cfg['png']) else os.path.join(research, TRACE, cfg['png'])
+        m = np.asarray(Image.open(path).convert('L')) > 127
+    else:
+        im = Image.open(os.path.join(research, 'references', spec['photo'])).convert('RGB')
+        h, s, v = [np.asarray(ch, dtype=float) for ch in im.convert('HSV').split()]
+        lo, hi = cfg.get('hue', [0, 255])
+        hue = (h >= lo) & (h <= hi) if lo <= hi else (h >= lo) | (h <= hi)
+        m = hue & (s > cfg.get('min_sat', 70)) & (v > cfg.get('min_val', 18))
+        m = ndimage.binary_opening(m, iterations=1)
+        m = ndimage.binary_closing(m, iterations=2)
+    for x0, y0, x1, y1 in spec.get('clear', []):
+        m[y0:y1, x0:x1] = False
+    lab, n = ndimage.label(m)
+    if n:
+        sizes = ndimage.sum(m, lab, range(1, n + 1))
+        keep = sizes >= cfg.get('min_blob', 3000)
+        if not keep.any():
+            keep = sizes == sizes.max()            # nothing big enough: the biggest piece
+        m = np.isin(lab, np.nonzero(keep)[0] + 1)
+    return ndimage.binary_fill_holes(m)
+
+
+def save_mask(research, view, m):
+    Image.fromarray((m * 255).astype('uint8')).save(out_path(research, 'mask_%s.png' % view))
+
+
+def load_mask(research, view):
+    p = os.path.join(research, TRACE, 'mask_%s.png' % view)
+    if not os.path.exists(p):
+        raise ConfigError('no %s: run the trace command first' % p)
+    return np.asarray(Image.open(p).convert('L')) > 127
+
+
+# ---- tracing --------------------------------------------------------------------------------------------
+
+def bridge(a, ranges):
+    """A straight line across each pixel range [x0, x1] of the column array a."""
+    a = a.copy()
+    for x0, x1 in ranges:
+        x0, x1 = int(x0), int(x1)
+        a[x0:x1 + 1] = np.interp(np.arange(x0, x1 + 1), [x0, x1], [a[x0], a[x1]])
+    return a
+
+
+def fill_gaps(a, lo, hi):
+    """Columns lo..hi with no value (NaN) get a straight line between their neighbours; returns the array
+    and the pixel ranges it filled."""
+    a = a.copy()
+    cols = np.arange(lo, hi + 1)
+    bad = np.isnan(a[lo:hi + 1])
+    filled = []
+    if bad.any() and not bad.all():
+        a[lo:hi + 1] = np.interp(cols, cols[~bad], a[lo:hi + 1][~bad])
+        start = None
+        for x, b in zip(cols, bad):
+            if b and start is None:
+                start = x
+            if not b and start is not None:
+                filled.append([int(start), int(x - 1)]); start = None
+        if start is not None:
+            filled.append([int(start), int(hi)])
+    return a, filled
+
+
+def smooth(a, sigma):
+    return ndimage.gaussian_filter1d(a, sigma, mode='nearest') if sigma else a
+
+
+def trace_side(c, m, notes):
+    s = c['side']
+    n = m.shape[1]
+    top = np.full(n, np.nan); bot = np.full(n, np.nan)
+    for x in range(s['nose_px'], min(s['end_px'], n - 1) + 1):
+        ys = np.nonzero(m[:, x])[0]
+        if len(ys):
+            top[x], bot[x] = ys.min(), min(ys.max(), s['ground_y'])
+    top, gaps_t = fill_gaps(top, s['nose_px'], s['end_px'])
+    bot, gaps_b = fill_gaps(bot, s['nose_px'], s['end_px'])
+    for name, g in (('side_top', gaps_t), ('side_bottom', gaps_b)):
+        if g:
+            notes.append('%s: no object pixels at photo x %s; a straight line was drawn across' % (name, g))
+    br = c.get('bridge', {})
+    top = bridge(top, br.get('side_top', []))
+    bot = bridge(bot, br.get('side_bottom', []))
+    hand = c.get('hand', {}).get('side_top')
+    if hand:
+        hx, hy = zip(*sorted(hand))
+        x0, x1 = int(hx[0]), int(hx[-1])
+        top[x0:x1 + 1] = np.interp(np.arange(x0, x1 + 1), hx, hy)
+        notes.append('side_top: read by hand between photo x %d and %d' % (x0, x1))
+    sg = c.get('smooth_px', 2)
+    lo, hi = s['nose_px'], s['end_px']
+    top[lo:hi + 1] = smooth(top[lo:hi + 1], sg); bot[lo:hi + 1] = smooth(bot[lo:hi + 1], sg)
+    return top, bot
+
+
+def trace_plan(c, m, notes):
+    p = c['plan']
+    cy = p['centre_y']
+    n = m.shape[1]
+    half = np.full(n, np.nan)
+    for x in range(p['nose_px'], min(p['end_px'], n - 1) + 1):
+        col = m[:, x]
+        if not col[cy]:
+            continue
+        a = b = cy
+        while a > 0 and col[a - 1]:
+            a -= 1
+        while b < len(col) - 1 and col[b + 1]:
+            b += 1
+        half[x] = (b - a) / 2
+    raw = half.copy()
+    half, gaps = fill_gaps(half, p['nose_px'], p['end_px'])
+    if gaps:
+        notes.append('plan: the centreline is outside the object at photo x %s; a straight line was drawn across' % gaps)
+    half = bridge(half, c.get('bridge', {}).get('plan', []))
+    sg = c.get('smooth_px', 2)
+    lo, hi = p['nose_px'], p['end_px']
+    half[lo:hi + 1] = smooth(half[lo:hi + 1], sg)
+    return half, raw
+
+
+def stations(c):
+    st = c.get('stations', {})
+    step, close = st.get('step_mm', 80), st.get('close_step_mm', 40)
+    until = st.get('close_until_mm', 400)
+    L = c['length_mm']
+    xs = list(np.arange(0, until, close)) + list(np.arange(until, L, step)) + [L]
+    return [float(x) for x in xs]
+
+
+def scan_rows(mask, y, x0, x1):
+    xs = np.nonzero(mask[y, x0:x1 + 1])[0] + x0
+    return (int(xs.min()), int(xs.max())) if len(xs) > 2 else None
+
+
+def trace_outline(c, spec, masks, ks, kp):
+    a, b, step = spec['rows']
+    x0, x1 = spec['x_range']
+    rows = []
+    if spec['view'] == 'plan':
+        p, m = c['plan'], masks['plan']
+        for d in range(a, b, step):
+            up, dn = scan_rows(m, p['centre_y'] - d, x0, x1), scan_rows(m, p['centre_y'] + d, x0, x1)
+            if up and dn:
+                rows.append([round(d * kp), round(((up[0] + dn[0]) / 2 - p['nose_px']) * kp),
+                             round(((up[1] + dn[1]) / 2 - p['nose_px']) * kp)])
+            elif up or dn:
+                q = up or dn
+                rows.append([round(d * kp), round((q[0] - p['nose_px']) * kp), round((q[1] - p['nose_px']) * kp), 'one'])
+    else:
+        s, m = c['side'], masks['side']
+        for d in range(a, b, step):
+            q = scan_rows(m, s['ground_y'] - d, x0, x1)
+            if q:
+                rows.append([round(d * ks), round((q[0] - s['nose_px']) * ks), round((q[1] - s['nose_px']) * ks)])
+    return rows
+
+
+def command_trace(research):
+    c = load_config(research)
+    ks, kp = scales(c)['side'], scales(c)['plan']
+    masks = {v: make_mask(research, c, v) for v in VIEWS}
+    for v in VIEWS:
+        save_mask(research, v, masks[v])
+        print('%s: %d object pixels (trace/mask_%s.png: look at it, it is the whole trace\'s ground)' % (v, masks[v].sum(), v))
+    notes = []
+    top, bot = trace_side(c, masks['side'], notes)
+    half, raw = trace_plan(c, masks['plan'], notes)
+    s, p = c['side'], c['plan']
+    rows = []
+    for X in stations(c):
+        i = int(round(min(s['nose_px'] + X / ks, s['end_px'])))
+        j = int(round(min(p['nose_px'] + X / kp, p['end_px'])))
+        rows.append([round(X), round((s['ground_y'] - top[i]) * ks), round((s['ground_y'] - bot[i]) * ks), round(half[j] * kp)])
+    out = {'length_mm': c['length_mm'], 'mm_per_px': {'side': ks, 'plan': kp}, 'stations': rows,
+           'outlines': {}, 'edges': {}, 'notes': notes}
+    for spec in c.get('outlines', []):
+        out['outlines'][spec['name']] = trace_outline(c, spec, masks, ks, kp)
+    for spec in c.get('edges', []):
+        x0, x1 = spec['x_range']
+        out['edges'][spec['name']] = [[round((x - p['nose_px']) * kp), round(raw[x] * kp)] for x in range(x0, x1, spec.get('step', 5))
+                                      if not np.isnan(raw[x])]
+    with open(out_path(research, 'trace.json'), 'w', encoding='utf-8') as f:
+        json.dump(out, f)
+    for n in notes:
+        print('note:', n)
+    print('wrote trace/trace.json: %d stations, outlines %s, edges %s' % (len(rows), list(out['outlines']), list(out['edges'])))
+
+
+# ---- the tables -----------------------------------------------------------------------------------------
+
+def gauss(a, s):
+    return ndimage.gaussian_filter1d(np.asarray(a, float), s, mode='nearest') if s else np.asarray(a, float)
+
+
+def straighten(rows, keep_lo, keep_hi):
+    a = np.array([r[:3] for r in rows], float)
+    mid = slice(keep_lo, len(a) - keep_hi)
+    if len(a[mid]) >= 3:
+        for col in (1, 2):
+            k = np.polyfit(a[mid, 0], a[mid, col], 1)
+            a[mid, col] = np.polyval(k, a[mid, 0])
+    return [[int(r[0]), round(r[1]), round(r[2])] for r in a]
+
+
+def command_tables(research, out=None):
+    c = load_config(research)
+    with open(out_path(research, 'trace.json'), encoding='utf-8') as f:
+        T = json.load(f)
+    t = c.get('tables', {})
+    step, sg, frac = t.get('step_mm', 60), t.get('smooth', 2), t.get('widest_fraction', 0.5)
+    up, dn = t.get('roundness', [2.0, 2.0])
+    st = np.array(T['stations'], float)
+    X = np.arange(0, T['length_mm'] + 1, float(step))
+    top, bot, W = (gauss(np.interp(X, st[:, 0], st[:, k]), sg) for k in (1, 2, 3))
+    top = np.maximum(top, bot + 2)
+    W[0] = max(W[0], 1)
+    zw = bot + frac * (top - bot)
+    fus = [[int(x), round(a), round(b), round(w), round(z), up, dn] for x, a, b, w, z in zip(X, top, bot, W, zw)]
+    lines = ['// Generated by tools/trace.py from the photo outlines (trace/trace.json). Fix the trace or config.json, not this file.',
+             '// FUS rows: [x from the nose, top z, bottom z, half width, z of the widest line, roundness above it, roundness below it]',
+             '// (superellipse exponents: 2 = an ellipse, higher = squarer), mm, every %g mm.' % step,
+             'FUS = ' + json.dumps(fus).replace('],', '],\n  ') + ';']
+    for spec in c.get('outlines', []):
+        rows = T['outlines'][spec['name']]
+        keep = t.get('straighten', {}).get(spec['name'])
+        if keep and all(len(r) == 3 for r in rows):
+            rows = straighten(rows, *keep)
+        what = 'both sides averaged' if spec['view'] == 'plan' else 'side'
+        lines.append('// %s rows: [%s, leading edge x, trailing edge x] (%s; in the order traced).' %
+                     (spec['name'], 'y from the centreline' if spec['view'] == 'plan' else 'z above the ground', what))
+        lines.append('%s = %s;' % (spec['name'], json.dumps([r[:3] for r in rows]).replace('],', '],\n  ')))
+    for spec in c.get('edges', []):
+        lines.append('// %s rows: [x, half width of the edge] (plan).' % spec['name'])
+        lines.append('%s = %s;' % (spec['name'], json.dumps(T['edges'][spec['name']])))
+    path = out or out_path(research, 'shape.scad')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+    print('wrote %s: %d FUS rows' % (path, len(fus)))
+
+
+def read_table(text, name):
+    m = re.search(r'^%s = (\[.*?\]);' % re.escape(name), text, re.S | re.M)
+    if not m:
+        raise ConfigError('no table %s in the tables file' % name)
+    return json.loads(m.group(1))
+
+
+# ---- the checks -----------------------------------------------------------------------------------------
+
+def command_check(research, scad=None):
+    c = load_config(research)
+    ks, kp = scales(c)['side'], scales(c)['plan']
+    with open(scad or os.path.join(research, TRACE, 'shape.scad'), encoding='utf-8') as f:
+        text = f.read()
+    s, p = c['side'], c['plan']
+    S = lambda x, z: (s['nose_px'] + x / ks, s['ground_y'] - z / ks)
+    P = lambda x, y: (p['nose_px'] + x / kp, p['centre_y'] + y / kp)
+    fus = read_table(text, 'FUS')
+    im = Image.open(os.path.join(research, 'references', s['photo'])).convert('RGB'); d = ImageDraw.Draw(im)
+    d.line([S(r[0], r[1]) for r in fus], fill='yellow', width=2)
+    d.line([S(r[0], r[2]) for r in fus], fill='yellow', width=2)
+    d.line([S(r[0], r[4]) for r in fus], fill='cyan', width=1)
+    for spec in c.get('outlines', []):
+        if spec['view'] == 'side':
+            rows = read_table(text, spec['name'])
+            d.line([S(r[1], r[0]) for r in rows], fill='magenta', width=2)
+            d.line([S(r[2], r[0]) for r in rows], fill='magenta', width=2)
+    im.save(out_path(research, 'check_side.png'))
+    im = Image.open(os.path.join(research, 'references', p['photo'])).convert('RGB'); d = ImageDraw.Draw(im)
+    for sign in (-1, 1):
+        d.line([P(r[0], sign * r[3]) for r in fus], fill='yellow', width=2)
+        for spec in c.get('edges', []):
+            d.line([P(r[0], sign * r[1]) for r in read_table(text, spec['name'])], fill='lime', width=2)
+        for spec in c.get('outlines', []):
+            if spec['view'] == 'plan':
+                rows = read_table(text, spec['name'])
+                d.line([P(r[1], sign * r[0]) for r in rows] + [P(r[2], sign * r[0]) for r in rows[::-1]], fill='magenta', width=2)
+    im.save(out_path(research, 'check_plan.png'))
+    print('wrote trace/check_side.png and trace/check_plan.png: look at every line against the photo')
+
+
+def openscad_binary():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'openscad', 'tools'))
+    try:
+        import scad
+        return scad.binary()
+    except Exception:
+        return os.environ.get('OPENSCAD') or 'openscad'
+    finally:
+        sys.path.pop(0)
+
+
+def render_view(binary, scad, cam, defines, folder):
+    png = os.path.join(folder, 'render.png')
+    cmd = [binary, '--backend=manifold', '--render', '-o', png, '--imgsize=2400,1400', '--projection=o',
+           '--viewall', '--autocenter', '--camera=' + cam] + sum([['-D', a] for a in defines], []) + [scad]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode or not os.path.exists(png):
+        raise ConfigError('OpenSCAD failed:\n' + r.stderr[-800:])
+    a = np.asarray(Image.open(png).convert('RGB')).astype(int)
+    m = np.abs(a - a[0, 0]).sum(2) > 20
+    return a, ndimage.binary_opening(m, iterations=1)
+
+
+def place(photo_mask, photo, a, m, x0, x1, ybase=None, ymid=None):
+    """The render scaled so its extent spans x0..x1 of the photo, set on the ground line or the centreline;
+    returns the overlay picture and the IoU of the model with the photo's object."""
+    ys, xs = np.nonzero(m)
+    k = (x1 - x0) / (xs.max() - xs.min())
+    W, H = photo.size
+    size = (max(1, round(a.shape[1] * k)), max(1, round(a.shape[0] * k)))
+    mm = np.asarray(Image.fromarray(np.uint8(m * 255)).resize(size, Image.NEAREST)) > 0
+    ox = round(x0 - xs.min() * k)
+    oy = round(ybase - ys.max() * k) if ybase is not None else round(ymid - (ys.min() + ys.max()) / 2 * k)
+    mk = np.zeros((H, W), bool)
+    sx0, sy0, dx0, dy0 = max(0, -ox), max(0, -oy), max(0, ox), max(0, oy)
+    w, h = min(W - dx0, mm.shape[1] - sx0), min(H - dy0, mm.shape[0] - sy0)
+    if w > 0 and h > 0:
+        mk[dy0:dy0 + h, dx0:dx0 + w] = mm[sy0:sy0 + h, sx0:sx0 + w]
+    base = np.asarray(photo.convert('RGB')).astype(float)
+    out = base.copy()
+    out[mk] = 0.55 * base[mk] + 0.45 * np.array([0, 230, 230])
+    missed = photo_mask & ~mk
+    out[missed] = 0.5 * base[missed] + 0.5 * np.array([255, 0, 0])
+    out[mk & ~ndimage.binary_erosion(mk, iterations=1)] = [255, 255, 0]
+    union = (mk | photo_mask).sum()
+    return Image.fromarray(np.uint8(out)), (mk & photo_mask).sum() / union if union else 0.0
+
+
+def command_model(research, scad, defines):
+    c = load_config(research)
+    s, p = c['side'], c['plan']
+    binary = openscad_binary()
+    with tempfile.TemporaryDirectory() as tmp:
+        a, m = render_view(binary, scad, '0,0,0,90,0,0,1', defines, tmp)
+        photo = Image.open(os.path.join(research, 'references', s['photo']))
+        img, iou = place(load_mask(research, 'side'), photo, a, m, s['nose_px'], s['end_px'], ybase=s['ground_y'])
+        img.save(out_path(research, 'model_side.png'))
+        print('side: the model covers %.0f%% of the photo\'s object and the photo\'s (IoU)' % (iou * 100))
+        a, m = render_view(binary, scad, '0,0,0,180,0,0,1', defines, tmp)       # from below, as the plan photo
+        photo = Image.open(os.path.join(research, 'references', p['photo']))
+        img, iou = place(load_mask(research, 'plan'), photo, a, m, p['nose_px'], p['end_px'], ymid=p['centre_y'])
+        img.save(out_path(research, 'model_plan.png'))
+        print('plan: IoU %.0f%%' % (iou * 100))
+    print('wrote trace/model_side.png and trace/model_plan.png: cyan = model, red = what the model misses')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model'))
+    ap.add_argument('research')
+    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad')
+    ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
+    a = ap.parse_args()
+    try:
+        if a.command == 'trace':
+            command_trace(a.research)
+        elif a.command == 'tables':
+            command_tables(a.research, *a.rest[:1])
+        elif a.command == 'check':
+            command_check(a.research, *a.rest[:1])
+        else:
+            if not a.rest:
+                ap.error('model needs the design file')
+            command_model(a.research, a.rest[0], a.D)
+    except (ConfigError, OSError, KeyError) as e:
+        print('trace.py: %s' % e, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

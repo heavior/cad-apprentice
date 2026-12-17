@@ -68,7 +68,7 @@ outlines and sections traced from the photos by a script, before any modelling (
 cad-apprentice-research skill, § Trace the shape). No spec yet: trace first. The first build is the
 final one, as accurate as the spec allows: one smooth lofted body through the traced sections,
 airfoils with rounded tips, each detail from the picture that shows it. No low-fidelity round.
-Every round shows overlays of the model on the side, top and front photos, and the shape is approved
+Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved
 before time goes into a cockpit, gear or other small parts. An agent that hands the build to
 another agent or a long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-34).
