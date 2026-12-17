@@ -107,7 +107,8 @@ The `demos/` are full design projects made with the kit. You don't need to read 
 - **cad-apprentice-pictures:** take gallery pictures and close-ups of a finished design.
 - **cad-apprentice-research:** research a real object before modelling it: sources ranked by
   trust, pictures and video frames, sizes, and a numbered list of parts and features, as the spec
-  a builder starts from.
+  a builder starts from. While modelling, ask it for another round on named items the spec
+  doesn't settle rather than guessing.
 - **cad-apprentice-audit:** the clean audit of a finished design, where your app can't start the
   cad-apprentice-auditor agent.
 

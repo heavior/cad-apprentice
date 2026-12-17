@@ -79,7 +79,12 @@ object is a reference to look at, never a file you load into the build.
 8. **Parts and features.** Break the object into parts: one per piece that looks different,
    moves or has its own color. Then number the features, each with its kind (below) and a level:
    1 the overall shape, 2 the large features, 3 small detail. Give every part a close-up where
-   one exists. A moving part says what moves and how far (it becomes a parameter in the build).
+   one exists. **Every part that moves on the real object moves in the model,** set by its own
+   parameter (an angle for a hinge, a distance for a slide): doors, lids, a canopy, control
+   surfaces, landing gear and its doors, wheels that steer. Its `moving` feature says what moves,
+   the hinge axis and where it sits, the direction, the range (from a source, else "unknown"), a
+   proposed parameter name (`canopy_angle`), and pictures of it in two or more positions where
+   they exist. Look for those in videos: they show the motion.
    A lit part says the light's color and whether it blinks.
 9. **Check the angles, then the gaps.** For each part, list the views you have (front, side,
    top, back, three-quarter, close-up, inside). A part short of two sides or a close-up sends you
@@ -99,6 +104,17 @@ object is a reference to look at, never a file you load into the build.
     the viewer, and go on without waiting.
 11. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
     sure they are, the biggest gaps.
+
+## When the builder asks for more
+
+The spec is not the last word. While modelling, the builder (you later, or another agent) hits
+things the spec doesn't settle: a part seen from one side only, a hinge nobody shows, a size with
+nothing to estimate it from, the layout of an instrument panel. Ask for a research round on those
+items instead of guessing: name each item (its part or feature id), what's missing (a view, a
+size, how it moves) and why the build needs it. When the research ran as another agent, send it
+the list; when it's the same session, run steps 3, 6 and 9 for just those items. Either way the
+answers go into `spec.md` and its pictures into `references/`, rerun the page tool, and the gaps
+list shrinks. A guess is still fine when a round finds nothing: the spec says so.
 
 ## Trust and kinds
 
