@@ -176,6 +176,34 @@ class Page(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('references/found.png comes from no source', out)
 
+    def test_each_part_shows_its_latest_render_beside_its_photos(self):
+        folder = make_folder(self.tmp)
+        code, out = run_page(folder)
+        page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
+        self.assertIn('Reference photos', page)
+        self.assertIn('no render yet', page)
+        self.assertIn('not confirmed yet', page)
+        self.assertIn('0 renders', out)
+        os.makedirs(os.path.join(folder, 'renders'))
+        for name, when in (('P01-side.png', 1000), ('P01-top.png', 2000), ('X9-side.png', 2000)):
+            path = os.path.join(folder, 'renders', name)
+            tiny_png(path)
+            os.utime(path, (1765000000 + when, 1765000000 + when))
+        spec = SPEC.replace('  color: white\n', '  color: white\n  confirmed: 2020-01-01\n')
+        with open(os.path.join(folder, 'spec.md'), 'w', encoding='utf-8') as f:
+            f.write(spec)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1, out)
+        self.assertIn('renders/X9-side.png: its name starts with no part id', out)
+        self.assertIn('2 renders', out)
+        page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
+        self.assertIn('Latest render, ', page)
+        # Newest first, each with the time it was rendered, and a click opens it large.
+        self.assertLess(page.index('src="renders/P01-top.png"'), page.index('src="renders/P01-side.png"'))
+        self.assertEqual(page.count('rendered 20'), 4)
+        self.assertIn('the model has changed since', page)
+        self.assertNotIn('src="renders/X9-side.png"', page)
+
     def test_missing_files_exit_2(self):
         code, _ = run_page(self.tmp)
         self.assertEqual(code, 2)

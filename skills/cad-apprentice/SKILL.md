@@ -159,6 +159,8 @@ A model of a real object is built from a shape spec traced from its photos befor
 smooth final shape, never a low-fidelity draft; every round shows overlays on the side, top and
 front photos; and an agent that hands the build to another checks the first overlay itself (rules
 DESIGN-30 to DESIGN-34).
+After each change to a part, its render goes beside its photos on the research page, with the time
+(the research skill, § The model beside the photos), so the person confirms the parts one by one.
 
 ## Evolving the library
 

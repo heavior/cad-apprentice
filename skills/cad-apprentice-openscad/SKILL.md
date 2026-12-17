@@ -72,6 +72,8 @@ outlines and sections traced from the photos by a script, before any modelling (
 cad-apprentice-research skill, § Trace the shape). No spec yet: trace first. The first build is the
 final one, as accurate as the spec allows: one smooth lofted body through the traced sections,
 airfoils with rounded tips, each detail from the picture that shows it. No low-fidelity round.
+After each change to a part, its render goes beside its photos on the research page, with the time
+(the research skill, § The model beside the photos), so the person confirms the parts one by one.
 Check each region in side, top, rear and one 3/4 view with fast close-up renders (the model cut
 to a box, a few fixed cameras), and after any cut or paint layer a close-up of its face; the full
 export is last. Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved

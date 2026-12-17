@@ -5,10 +5,13 @@
 Reads sources.md and spec.md (formats: skills/cad-apprentice-research/SKILL.md), reports what is
 wrong (duplicate ids, unknown parts or sources, bad trust, missing files, an estimate trusted better
 than 4), and writes index.html in the folder: one self-contained file, no scripts, no web requests,
-pictures by relative path. The page is written even when there are problems. Exit 0 clean,
+pictures by relative path. Each part shows its reference photos beside the latest renders of that
+part from the model: renders/<part id>-<view>.png (renders/P01-side.png), each stamped with the time
+its file was written, so the person can go down the spec and confirm the parts one by one. A part's
+`confirmed: 2026-12-17` shows that it was confirmed, and says so when a render is newer. The page is written even when there are problems. Exit 0 clean,
 1 problems found, 2 a file is missing. Plain Python, standard library only.
 """
-import html, os, re, sys
+import datetime, html, os, re, sys
 
 sys.dont_write_bytecode = True
 IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
@@ -111,6 +114,8 @@ th{background:#f3f3f3}dl{display:grid;grid-template-columns:max-content 1fr;gap:
 .part{border:1px solid #ccc;border-radius:6px;padding:8px 14px;margin:14px 0}.feat{margin:8px 0 8px 12px;padding-left:10px;border-left:3px solid #ccc}
 .pics figure{display:inline-block;margin:3px;vertical-align:top;max-width:220px}.pics img{height:110px;border:1px solid #bbb}.pics figcaption{font-size:12px;color:#555}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}.box:target{display:block}.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box .shut{position:absolute;inset:0}.box p{position:relative}
 .trust1,.trust2{color:#157f2b}.trust4,.trust5{color:#a33}.muted{color:#777}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cmp>div{min-width:0}.cmp h4{margin:6px 0 2px;font-size:13px;color:#555}
+.render img{border-color:#2a6}.ok{color:#157f2b}.stale{color:#a33}
 .problems{background:#fff0f0;border:1px solid #d99;padding:6px 14px}'''
 
 
@@ -158,6 +163,60 @@ def pics(files, by_id=None):
         else:
             out.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>' % (href, href, cap))
     return '<div class="pics">%s</div>' % ''.join(out) if out else ''
+
+
+def renders_of(folder, part_ids):
+    """{part id: [(path, mtime)]} from renders/, newest first; and the renders that name no part."""
+    d = os.path.join(folder, 'renders')
+    found, loose = {}, []
+    names = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    for f in names:
+        if not f.lower().endswith(IMAGES):
+            continue
+        m = re.match(r'([^-_.]+)[-_.]', f)
+        pid = m.group(1) if m else None
+        rel = 'renders/' + f
+        if pid in part_ids:
+            found.setdefault(pid, []).append((rel, os.path.getmtime(os.path.join(d, f))))
+        else:
+            loose.append(rel)
+    for v in found.values():
+        v.sort(key=lambda r: -r[1])
+    return found, loose
+
+
+def stamp(mtime):
+    return datetime.datetime.fromtimestamp(mtime).strftime('%Y-%m-%d %H:%M')
+
+
+def render_pics(renders):
+    """The model's renders of a part, each with the time it was rendered; a click opens it large."""
+    out = []
+    for f, mtime in renders:
+        href = e(f)
+        cap = 'rendered %s · %s' % (e(stamp(mtime)), e(os.path.basename(f)))
+        n = 'pic%d' % (len(BOXES) + 1)
+        BOXES.append('<div class="box" id="%s"><a class="shut" href="#_" title="close"></a>'
+                     '<p><img src="%s" alt="%s"></p><p>the model, %s · <a href="%s" target="_blank">open the file</a>'
+                     ' · <a href="#_">close</a></p></div>' % (n, href, href, cap, href))
+        out.append('<figure><a href="#%s"><img src="%s" alt="%s" loading="lazy"></a><figcaption>%s</figcaption></figure>'
+                   % (n, href, href, cap))
+    return '<div class="pics render">%s</div>' % ''.join(out)
+
+
+def confirmed_html(p, renders):
+    """'confirmed 2026-12-17', and whether a render is newer than that day."""
+    when = p.get('confirmed')
+    if not when:
+        return '<span class="muted">not confirmed yet</span>'
+    try:
+        day = datetime.datetime.strptime(str(when)[:10], '%Y-%m-%d').date()
+    except ValueError:
+        return '<span class="ok">confirmed %s</span>' % e(when)
+    newer = [f for f, mtime in renders if datetime.datetime.fromtimestamp(mtime).date() > day]
+    if newer:
+        return '<span class="stale">confirmed %s, but the model has changed since: check it again</span>' % e(when)
+    return '<span class="ok">confirmed %s</span>' % e(when)
 
 
 def link(url, label):
@@ -211,15 +270,23 @@ def build(folder):
     h.append('<table><tr><th>What</th><th>Value</th><th>From</th><th>Trust</th><th>How</th></tr>%s</table>' % ''.join(rows))
     h.append('<h2>Parts and features</h2>')
     part_ids = {p['id'] for p in parts}
+    renders, loose_renders = renders_of(folder, part_ids)
+    for f in loose_renders:
+        bad.append('%s: its name starts with no part id (name it like renders/P01-side.png)' % f)
     def feat_html(x):
         return ('<div class="feat" id="%s"><b>%s</b> %s <span class="muted">%s, level %s</span><br>%s%s</div>' % (
             e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('level', '')),
             e(x.get('says', '')), pics(x.get('refs'), by_id)))
     for p in parts:
-        h.append('<div class="part" id="%s"><h3>%s %s</h3><div class="muted">%s</div>%s' % (
-            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), pics(p.get('refs'), by_id)))
+        rs = renders.get(p['id'], [])
+        refs = pics(p.get('refs'), by_id)
         if p.get('closeup'):
-            h.append('<div class="muted">Close-ups</div>' + pics(p['closeup'], by_id))
+            refs += '<h4>Close-ups</h4>' + pics(p['closeup'], by_id)
+        h.append('<div class="part" id="%s"><h3>%s %s</h3><div class="muted">%s</div>%s'
+                 '<div class="cmp"><div><h4>Reference photos</h4>%s</div><div><h4>Latest render%s</h4>%s</div></div>' % (
+            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), confirmed_html(p, rs),
+            refs, ', %s' % e(stamp(rs[0][1])) if rs else '',
+            render_pics(rs) if rs else '<span class="muted">no render yet</span>'))
         h.append(''.join(feat_html(x) for x in feats if x.get('part') == p['id']))
         h.append('</div>')
     loose = [x for x in feats if x.get('part') not in part_ids]
@@ -240,7 +307,8 @@ def build(folder):
             '<style>%s</style></head><body>\n%s\n%s\n</body></html>\n') % (e(head.get('object', '')), CSS, '\n'.join(h), '\n'.join(BOXES))
     counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
-                                                  for f in as_list(x.get(k))})}
+                                                  for f in as_list(x.get(k))}),
+              'renders': sum(len(v) for v in renders.values())}
     return page, bad, counts
 
 
@@ -268,8 +336,8 @@ def main(argv=None):
     for b in bad:
         print('problem: ' + b)
     print('wrote %s' % path)
-    print('%d sources, %d pictures, %d parts, %d features, %d sizes, %d gaps, %d problems' % (
-        c['sources'], c['pictures'], c['parts'], c['features'], c['sizes'], c['gaps'], len(bad)))
+    print('%d sources, %d pictures, %d parts, %d renders, %d features, %d sizes, %d gaps, %d problems' % (
+        c['sources'], c['pictures'], c['parts'], c['renders'], c['features'], c['sizes'], c['gaps'], len(bad)))
     return 1 if bad else 0
 
 

@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
+  latest renders from `research/renders/` beside its reference photos, each stamped with the time it
+  was made, and a part's `confirmed:` date. It also says when the model changed after that date. The
+  builder renders a part again after each change, so the person confirms the parts one by one.
+
 - **Watching the work live (rule BASIC-4):** after each improvement the agent sends the changed parts
   to the viewer at once, in the background, not only when a round ends. OpenSCAD's runner has a
   `live` mode for it: `live:box,lid` redraws only those parts' viewer STLs, with no checks or

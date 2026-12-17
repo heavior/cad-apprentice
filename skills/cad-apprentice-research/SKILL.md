@@ -24,6 +24,7 @@ Everything goes in `<project>/research/`:
 | `references/` | the pictures, named `S03-01-side.jpg` (source id, number, view), and video frames as the frame tool names them (`S07-f03-1m24s.jpg`) |
 | `shape.md` | the shape spec: traced profiles, sections and outlines, and the detail positions (§ Trace the shape) |
 | `trace/` | the tracing script, its tables (`trace.json`) and the overlays of the trace on each photo; the overlays hold the photo, so they are git-ignored like `references/` |
+| `renders/` | the latest renders of each part from the model, `P01-side.png` (part id, view), written by the builder (§ The model beside the photos) |
 | `index.html` | the research page, written by the page tool |
 
 **Pictures and frames are other people's work.** Before you save the first one, add
@@ -165,6 +166,22 @@ the list; when it's the same session, run steps 3, 6 and 9 for just those items.
 answers go into `spec.md` and its pictures into `references/`, rerun the page tool, and the gaps
 list shrinks. A guess is still fine when a round finds nothing: the spec says so.
 
+## The model beside the photos
+
+Once the building starts, the research page is where the person confirms the model part by part:
+each part shows its reference photos and, beside them, the latest renders of that part, stamped
+with the time they were made. The person asked for it: "together with each part reference photos,
+we need a column with latest render (timestamped) of the same part. this way user can go through
+the researched spec and confirm one by one" (2026-12-17).
+
+- **After each change to a part,** render that part again into `research/renders/`, named by its
+  part id and view (`P01-side.png`, `P01-3q.png`), with the camera of its main reference photo where
+  you can (OpenSCAD: `scad_pictures.py <f>.scad research/renders --camera ... --name P01-side -D
+  '$part_only="wing"'`, the part in place), and rerun the page tool. The page takes the time from
+  the file and shows the newest render first; a render whose name starts with no part id is reported.
+- **When the person confirms a part,** add `confirmed: <date>` to its entry in `spec.md`. The page
+  shows it, and says "the model has changed since" when a render is newer.
+
 ## Trust and kinds
 
 Trust: 1 is highest.
@@ -250,6 +267,7 @@ axes: x forward, y left, z up; origin at ... (your proposal when no source gives
 - the cockpit inside: no picture
 ```
 
-`mm` is for lengths only; an angle or a weight has `value` alone. A size estimated from a known
+A part may also have `confirmed: 2026-12-17`, the day the person said its renders match the
+photos (§ The model beside the photos). `mm` is for lengths only; an angle or a weight has `value` alone. A size estimated from a known
 object has `from: estimate` and says in `how` which object, which
 picture and what it measured.

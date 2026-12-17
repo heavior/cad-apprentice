@@ -218,6 +218,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   cameras, seconds); the full export comes only at the end. A long run the person doesn't watch builds the shape and shows its overlays before it
   spends time on anything inside or small (a cockpit, gear, instruments, stickers), and skips slow
   checks the goal doesn't need, such as wall thickness on a model they said won't be printed.
+  The research page keeps the latest render of each part, stamped with its time, beside that part's
+  reference photos, renewed after each change to the part, so the person goes down the spec and
+  confirms the parts one by one (the research skill, § The model beside the photos).
 - DESIGN-34. **The agent that hands out the work checks it early.** When one agent (or the person's
   session) gives a build to another agent or to a long unattended run, it reads the first rendered
   overlay itself, as soon as it exists, against the photos and the shape spec. A model that is
