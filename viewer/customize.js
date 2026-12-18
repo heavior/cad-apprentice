@@ -467,7 +467,7 @@ export class Customize {
     this.apart.hidden = !box;
     if (box) {
       const [a, b] = box.map((n) => this.rows.get(n)?.p.label || n);
-      this.apart.textContent = `The object never sits like this: ${a} and ${b} together.`;
+      this.apart.textContent = `${a} and ${b} never sit like this together on the object.`;
     }
   }
 
