@@ -11,7 +11,7 @@ its file was written, so the person can go down the spec and confirm the parts o
 `confirmed: 2026-12-17` shows that it was confirmed, and says so when a render is newer. The page is written even when there are problems. Exit 0 clean,
 1 problems found, 2 a file is missing. Plain Python, standard library only.
 """
-import datetime, html, os, re, sys
+import datetime, html, json, os, re, sys
 
 sys.dont_write_bytecode = True
 IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
@@ -61,6 +61,44 @@ def trust_of(v):
     except (TypeError, ValueError):
         return None
     return n if 1 <= n <= 5 else None
+
+
+CAMERAS = 'cameras.json'
+
+
+def photos_of(sources, spec):
+    """The file names of the pictures the research uses: its sources' files and its parts' and features'
+    refs and close-ups. cameras.json keeps one entry for each, by file name."""
+    items = sources[1]['']['entries'] + [e for n in ('Parts', 'Features') for e in spec[1].get(n, {}).get('entries', [])]
+    return sorted({os.path.basename(f) for x in items for k in ('files', 'refs', 'closeup') for f in as_list(x.get(k))
+                   if f.lower().endswith(IMAGES)})
+
+
+def load_cameras(folder):
+    """cameras.json: {photo file name: entry}, {} when there is none. ValueError when it can't be read."""
+    path = os.path.join(folder, CAMERAS)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding='utf-8') as f:
+        cams = json.load(f)
+    if not isinstance(cams, dict) or not all(isinstance(v, dict) for v in cams.values()):
+        raise ValueError('%s must be an object of photo file names, each an object such as '
+                         '{"airframe": "A1", "by_eye": {"az": 90, "el": 3, "roll": 0}}' % path)
+    return cams
+
+
+def airframes(spec):
+    """{id: (name, differs)} from spec.md's `## Airframes`, or None when it has none. differs is what the
+    line says differs from the build: '' for none, 'paint' for the same airframe in other paint."""
+    sec = spec[1].get('Airframes')
+    if sec is None:
+        return None
+    out = {}
+    for line in sec['lines']:
+        m = re.match(r'\*\*(\S+)\s+(.*?)\*\*\s*(?:differs:\s*(.*))?$', line)
+        if m:
+            out[m.group(1)] = (m.group(2).rstrip('.'), (m.group(3) or '').strip())
+    return out
 
 
 def problems_in(sources, spec, folder):

@@ -16,6 +16,13 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 photos: cyan = the model, red = the photo's object the model misses,
                                 yellow = the model's edge. Writes trace/model_side.png and model_plan.png
                                 and prints how much of the object each view covers (IoU).
+  fit RESEARCH_DIR [PHOTO ...] [--project DIR]
+                                finds each photo's camera from the model's silhouette, starting from the camera
+                                by eye in RESEARCH_DIR/cameras.json, and writes its fit and method there (fitted,
+                                rough or by_eye) and trace/fit_<photo>.png (cyan = the model, red = what it
+                                misses). With no PHOTO, every photo with a camera by eye. The model is the STLs
+                                of DIR/view.json, DIR the research's parent unless named. Needs only "mask" (or
+                                a photo's own) in trace/config.json, not the side and plan.
 
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
@@ -47,7 +54,10 @@ tail, and the real length between them are the scale):
   edges: a plan line by column, [x mm, half width mm], for a strake, a sponson or a bulge.
   tables.straighten: outline name -> [rows to keep curved at the start, at the end]; the rest become a
         straight line (an edge that is straight in the photos but wobbles a pixel or two in the trace).
-Exit 0 done, 2 a Python library is missing or the config is wrong.
+For fit, "mask" at the top is the object's colour in every photo, and "photos" gives a photo its own:
+  {"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
+   "photos": {"S04-01-front34-red.jpg": {"clear": [[440, 305, 640, 427]]}}}
+Exit 0 done, 2 a Python library is missing, the config is wrong or fit refused a photo.
 """
 import argparse, json, os, re, subprocess, sys, tempfile
 
@@ -57,7 +67,7 @@ try:
     import numpy as np
     from PIL import Image, ImageDraw
     from scipy import ndimage
-    import photo_camera
+    import photo_camera, research_page
 except ImportError as e:
     sys.exit('trace.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]))
 
@@ -101,26 +111,34 @@ def scales(c):
 
 # ---- the masks ------------------------------------------------------------------------------------------
 
-def make_mask(research, c, view):
-    spec = c[view]
-    cfg = spec.get('mask', {})
+def make_mask(research, entry, long=None):
+    """The object's pixels in a photo: entry is {"photo", "mask", "clear"} (a view of the config, or a photo's
+    entry from load_photos()). With long, the photo is first made that many pixels on its long side, and the
+    clear boxes and min_blob with it."""
+    cfg = entry.get('mask', {})
     if cfg.get('png'):
         path = cfg['png'] if os.path.isabs(cfg['png']) else os.path.join(research, TRACE, cfg['png'])
-        m = np.asarray(Image.open(path).convert('L')) > 127
+        im = Image.open(path).convert('L')
     else:
-        im = Image.open(os.path.join(research, 'references', spec['photo'])).convert('RGB')
+        im = Image.open(os.path.join(research, 'references', entry['photo'])).convert('RGB')
+    k = long / max(im.size) if long else 1
+    if long:
+        im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.BILINEAR)
+    if cfg.get('png'):
+        m = np.asarray(im) > 127
+    else:
         h, s, v = [np.asarray(ch, dtype=float) for ch in im.convert('HSV').split()]
         lo, hi = cfg.get('hue', [0, 255])
         hue = (h >= lo) & (h <= hi) if lo <= hi else (h >= lo) | (h <= hi)
         m = hue & (s > cfg.get('min_sat', 70)) & (v > cfg.get('min_val', 18))
         m = ndimage.binary_opening(m, iterations=1)
         m = ndimage.binary_closing(m, iterations=2)
-    for x0, y0, x1, y1 in spec.get('clear', []):
-        m[y0:y1, x0:x1] = False
+    for x0, y0, x1, y1 in entry.get('clear', []):
+        m[int(y0 * k):int(y1 * k), int(x0 * k):int(x1 * k)] = False
     lab, n = ndimage.label(m)
     if n:
         sizes = ndimage.sum(m, lab, range(1, n + 1))
-        keep = sizes >= cfg.get('min_blob', 3000)
+        keep = sizes >= cfg.get('min_blob', 3000) * k * k
         if not keep.any():
             keep = sizes == sizes.max()            # nothing big enough: the biggest piece
         m = np.isin(lab, np.nonzero(keep)[0] + 1)
@@ -267,7 +285,7 @@ def trace_outline(c, spec, masks, ks, kp):
 def command_trace(research):
     c = load_config(research)
     ks, kp = scales(c)['side'], scales(c)['plan']
-    masks = {v: make_mask(research, c, v) for v in VIEWS}
+    masks = {v: make_mask(research, c[v]) for v in VIEWS}
     for v in VIEWS:
         save_mask(research, v, masks[v])
         print('%s: %d object pixels (trace/mask_%s.png: look at it, it is the whole trace\'s ground)' % (v, masks[v].sum(), v))
@@ -453,12 +471,153 @@ def command_model(research, scad, defines):
     print('wrote trace/model_side.png and trace/model_plan.png: cyan = model, red = what the model misses')
 
 
+# ---- the photos' cameras (fit) ----------------------------------------------------------------------------
+
+NO_MASK = 'no colour mask: write `mask` in trace/config.json (the research skill, § The model beside the photos)'
+
+
+def load_photos(research):
+    """trace/config.json's "mask" (the research's default) and "photos" ({file: {"mask", "clear"}}), and
+    nothing else: a research needn't have traced a side and a plan to fit its cameras."""
+    path = os.path.join(research, TRACE, 'config.json')
+    if not os.path.exists(path):
+        return None, {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            c = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ConfigError('%s: %s' % (path, e))
+    photos = c.get('photos', {})
+    if not isinstance(photos, dict) or not all(isinstance(v, dict) for v in photos.values()):
+        raise ConfigError('%s: "photos" must be {photo file: {"mask": {...}, "clear": [...]}}' % path)
+    return c.get('mask'), photos
+
+
+def photo_entry(research, photo, default, photos):
+    """make_mask()'s entry for a photo: its own mask and clear boxes, or the default mask. None: no mask."""
+    own = photos.get(photo, {})
+    mask = own.get('mask', default)
+    return {'photo': photo, 'mask': mask, 'clear': own.get('clear', [])} if mask else None
+
+
+def load_cameras(research):
+    try:
+        return research_page.load_cameras(research)
+    except ValueError as e:
+        raise ConfigError(str(e))
+
+
+def save_cameras(research, cams):
+    """cameras.json, through a file beside it, so a stopped run never leaves half a file."""
+    path = os.path.join(research, research_page.CAMERAS)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(cams, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(path + '.tmp', path)
+
+
+def read_research(research):
+    """The research's photos (its pictures and cameras.json's entries) and its airframes (None: no list)."""
+    try:
+        with open(os.path.join(research, 'sources.md'), encoding='utf-8') as f:
+            sources = research_page.parse(f.read())
+        with open(os.path.join(research, 'spec.md'), encoding='utf-8') as f:
+            spec = research_page.parse(f.read())
+    except OSError:
+        return [], None
+    return research_page.photos_of(sources, spec), research_page.airframes(spec)
+
+
+def why_skipped(entry, frames):
+    """Why the silhouette fit leaves a photo, or None to fit it."""
+    if entry.get('method') == 'drawing':
+        return 'skipped: a drawing (its view is %s)' % entry.get('view', 'not named')
+    if entry.get('method') == 'none':
+        return 'skipped: nothing of the model in it'
+    a = entry.get('airframe')
+    if frames is not None and a is not None:
+        if a not in frames:
+            return 'skipped: airframe %s isn\'t in spec.md\'s ## Airframes' % a
+        name, differs = frames[a]
+        if differs not in ('', 'paint'):
+            return 'skipped: another airframe, %s (%s)' % (name, differs)
+    if entry.get('inside') or entry.get('points'):
+        return 'left for the fit from marked points: it has %s' % ' and '.join(k for k in ('inside', 'points') if entry.get(k))
+    if not entry.get('by_eye'):
+        return 'no camera by eye yet'
+    return None
+
+
+def bound_words(f, by_eye):
+    """The fit's numbers on a bound in words: "distance on its near bound"."""
+    bd = dict(zip(('az', 'el', 'roll', 'distance'), photo_camera.bounds(by_eye, f['geometry']['size'])))
+    out = []
+    for name in f['on_bound']:
+        lo, hi = bd[name]
+        if name == 'distance':
+            out.append('distance on its %s bound' % ('near' if f[name] - lo < hi - f[name] else 'far'))
+        else:
+            out.append('%s on its bound' % name)
+    return ', '.join(out)
+
+
+def draw_fit(research, photo, points, f, mask):
+    """trace/fit_<photo>.png: the photo with the fitted model over it, cyan the model, red what it misses."""
+    x, y = photo_camera.project(points - f['look'], f['az'], f['el'], f['roll'], f['distance'])
+    model = photo_camera.silhouette(x, y, f['scale'], f['x'], f['y'], mask.shape)
+    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    grow = lambda m: np.asarray(Image.fromarray(np.uint8(m * 255)).resize(im.size, Image.NEAREST)) > 0
+    model, missed = grow(model), grow(mask & ~model)
+    base = np.asarray(im).astype(float)
+    out = base.copy()
+    out[model] = 0.55 * base[model] + 0.45 * np.array([0, 230, 230])
+    out[missed] = 0.5 * base[missed] + 0.5 * np.array([255, 0, 0])
+    Image.fromarray(np.uint8(out)).save(out_path(research, 'fit_%s.png' % os.path.splitext(photo)[0]))
+
+
+def command_fit(research, names, project=None):
+    """Fits the cameras of the photos named, or of all with a camera by eye. Returns how many it refused."""
+    project = project or os.path.join(research, '..')
+    cams = load_cameras(research)
+    default, photos = load_photos(research)
+    pictures, frames = read_research(research)
+    models, refused = {}, 0
+    for photo in names or sorted(set(pictures) | set(cams)):
+        entry = cams.get(photo, {})
+        why = why_skipped(entry, frames)
+        if why is None and photo_entry(research, photo, default, photos) is None:
+            why, refused = 'refused: ' + NO_MASK, refused + 1
+        if why:
+            print('%s: %s' % (photo, why))
+            continue
+        pose = entry.get('pose')
+        key = json.dumps(pose, sort_keys=True)
+        try:
+            if key not in models:
+                models[key] = photo_camera.sample(photo_camera.load_model(project, pose))
+            mask = make_mask(research, photo_entry(research, photo, default, photos), photo_camera.LONG)
+            f = photo_camera.fit(models[key], mask, entry['by_eye'])
+        except photo_camera.FitError as e:
+            print('%s: refused: %s' % (photo, e))
+            refused += 1
+            continue
+        entry['fit'], entry['method'] = f, photo_camera.method(f, entry.get('lens_kind'))
+        cams[photo] = entry
+        save_cameras(research, cams)
+        draw_fit(research, photo, models[key], f, mask)
+        words = bound_words(f, entry['by_eye'])
+        print('%s: %s, IoU %.2f, lens %.1f degrees, %.1f s%s' % (photo, entry['method'], f['score'], f['lens'],
+                                                                 f['seconds'], ', ' + words if words else ''))
+    return refused
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model'))
+    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit'))
     ap.add_argument('research')
-    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad')
+    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit: photos')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
+    ap.add_argument('--project', help='fit: the folder with view.json, if not the research\'s parent')
     a = ap.parse_args()
     try:
         if a.command == 'trace':
@@ -467,6 +626,8 @@ def main():
             command_tables(a.research, *a.rest[:1])
         elif a.command == 'check':
             command_check(a.research, *a.rest[:1])
+        elif a.command == 'fit':
+            return 2 if command_fit(a.research, a.rest, a.project) else 0
         else:
             if not a.rest:
                 ap.error('model needs the design file')

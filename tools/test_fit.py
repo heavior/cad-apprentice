@@ -1,8 +1,9 @@
-"""Tests for photo_camera.py, the camera fit (R20, D6 and D7). Run from the kit folder:
+"""Tests for photo_camera.py and trace.py fit, the camera fit (R20, D5, D6 and D7). Run from the kit folder:
 uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_fit.py
 They skip without numpy, pillow and scipy.
 """
-import math, os, sys, unittest
+import io, json, math, os, shutil, sys, tempfile, unittest
+from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 try:
@@ -11,6 +12,7 @@ try:
     from scipy import ndimage
     sys.path.insert(0, HERE)
     import photo_camera as C
+    import trace as T
     sys.path.pop(0)
 except ImportError:
     np = None
@@ -27,7 +29,7 @@ def box(lo, hi):
     return [[v[a], v[b], v[c]] for f in faces for a, b, c in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))]
 
 
-def test_model():
+def small_model():
     """A body 200 mm long, a fin on its back and a wing on its left side only, so no view is its own mirror."""
     tris = box((-20, -100, -15), (20, 100, 15))          # the body, nose toward -y
     tris += box((-2, 50, 15), (2, 95, 60))               # the fin
@@ -88,7 +90,7 @@ def lens_for(distance, width_px):
 class Fit(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.points = C.sample(test_model(), 40000, seed=1)
+        cls.points = C.sample(small_model(), 40000, seed=1)
         cls.size = float(np.ptp(cls.points, axis=0).max())
 
     def test_finds_the_camera_from_15_degrees_off(self):
@@ -162,3 +164,148 @@ class Fit(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def write_stl(path, tris):
+    """An ASCII STL, as OpenSCAD writes."""
+    with open(path, 'w') as f:
+        f.write('solid toy\n')
+        for t in tris:
+            f.write(' facet normal 0 0 0\n  outer loop\n%s  endloop\n endfacet\n'
+                    % ''.join('   vertex %g %g %g\n' % tuple(v) for v in t))
+        f.write('endsolid toy\n')
+
+
+SPEC = """# Spec: Toy
+
+object: toy
+builds: A1
+
+## Airframes
+- **A1 The toy, white.**
+- **A2 The toy, blue.** differs: paint
+- **A3 The toy's mock-up.** differs: no wing
+
+## Parts
+
+- id: P01
+  name: body
+  refs: [references/toy.jpg, references/noeye.jpg]
+"""
+
+SOURCES = """# Sources: Toy
+
+- id: S01
+  pass: 1
+  kind: photo
+  trust: 2
+  title: Toy photos
+  files: [references/toy.jpg, references/noeye.jpg, references/mockup.jpg, references/sketch.jpg, references/rig.jpg, references/cockpit.jpg]
+"""
+
+# Every field D5 has the agent write, on the photo the fit fits.
+TOY = {'airframe': 'A2', 'by_eye': {'az': 75, 'el': 5, 'roll': -10}, 'pose': {}, 'pose_from': 'the parked look',
+       'lens_kind': 'wide', 'crop': [0, 0, 480, 320]}
+OTHERS = {'mockup.jpg': {'airframe': 'A3', 'by_eye': {'az': 75, 'el': 5, 'roll': 0}},
+          'sketch.jpg': {'airframe': 'A1', 'method': 'drawing', 'view': 'side'},
+          'rig.jpg': {'airframe': 'A1', 'method': 'none', 'why': 'a test rig'},
+          'cockpit.jpg': {'airframe': 'A1', 'inside': True, 'points': [{'px': [120, 80], 'mm': [0, -100, 0]}],
+                          'by_eye': {'eye': [0, 0, 20], 'look': [0, -100, 0], 'roll': 0}}}
+
+
+def make_project(root, mask=True):
+    """A project with the small model and a research folder: the toy photo in red on white, seen from 60, 20,
+    5; the same picture under the other names."""
+    pts = C.sample(small_model(), 40000)
+    os.makedirs(os.path.join(root, 'research', 'references'))
+    os.makedirs(os.path.join(root, 'research', 'trace'))
+    write_stl(os.path.join(root, 'toy.stl'), small_model())
+    with open(os.path.join(root, 'view.json'), 'w') as f:
+        json.dump({'parts': [{'name': 'toy', 'stl': 'toy.stl'}]}, f)
+    research = os.path.join(root, 'research')
+    d = 3 * float((pts.max(0) - pts.min(0)).max())
+    m = photo(pts, 60, 20, 5, d, lens_for(d, 150))
+    im = np.full(m.shape + (3,), 255, np.uint8)
+    im[m] = (220, 20, 20)
+    im = Image.fromarray(im).resize((480, 320), Image.NEAREST)
+    for name in ('toy', 'noeye', 'mockup', 'sketch', 'rig', 'cockpit'):
+        im.save(os.path.join(research, 'references', name + '.jpg'), quality=95)
+    config = {'mask': {'hue': [236, 16], 'min_sat': 70, 'min_val': 18}} if mask else {}
+    with open(os.path.join(research, 'trace', 'config.json'), 'w') as f:
+        json.dump(config, f)
+    cams = dict(OTHERS, **{'toy.jpg': TOY})          # noeye.jpg has no entry: the research lists it
+    with open(os.path.join(research, 'cameras.json'), 'w') as f:
+        json.dump(cams, f)
+    for name, text in (('spec.md', SPEC), ('sources.md', SOURCES)):
+        with open(os.path.join(research, name), 'w') as f:
+            f.write(text)
+    return research
+
+
+def run_fit(research, *photos):
+    out = io.StringIO()
+    argv = sys.argv
+    sys.argv = ['trace.py', 'fit', research] + list(photos)
+    try:
+        with redirect_stdout(out):
+            code = T.main()
+    finally:
+        sys.argv = argv
+    lines = dict(line.split(': ', 1) for line in out.getvalue().splitlines())
+    with open(os.path.join(research, 'cameras.json')) as f:
+        return code, lines, json.load(f)
+
+
+@unittest.skipIf(np is None, 'needs numpy, pillow and scipy')
+class FitCommand(unittest.TestCase):
+    """trace.py fit on a small project: what it writes in cameras.json and what it says of each photo."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.research = make_project(cls.tmp)
+        cls.code, cls.lines, cls.cams = run_fit(cls.research)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, True)
+
+    def test_cameras_json_keeps_every_field_and_gains_the_fit(self):
+        self.assertEqual(self.code, 0, self.lines)
+        toy = self.cams['toy.jpg']
+        for k, v in TOY.items():
+            self.assertEqual(toy[k], v, k)
+        self.assertEqual(set(toy['fit']), {'az', 'el', 'roll', 'distance', 'lens', 'centre', 'x', 'y', 'scale', 'eye',
+                                           'look', 'by', 'score', 'error', 'time', 'geometry', 'on_bound', 'seconds'})
+        self.assertGreater(toy['fit']['score'], 0.9)
+        self.assertEqual(toy['method'], 'rough')            # a wide lens is rough at best
+        self.assertTrue(self.lines['toy.jpg'].startswith('rough, IoU 0.9'), self.lines['toy.jpg'])
+        self.assertTrue(os.path.exists(os.path.join(self.research, 'trace', 'fit_toy.png')))
+        for name, entry in OTHERS.items():
+            self.assertEqual(self.cams[name], entry, name)
+
+    def test_a_photo_with_no_camera_by_eye_is_said_not_guessed(self):
+        self.assertEqual(self.lines['noeye.jpg'], 'no camera by eye yet')
+        self.assertNotIn('noeye.jpg', self.cams)
+
+    def test_another_airframe_a_drawing_none_and_inside_are_skipped(self):
+        self.assertEqual(self.lines['mockup.jpg'], "skipped: another airframe, The toy's mock-up (no wing)")
+        self.assertEqual(self.lines['sketch.jpg'], 'skipped: a drawing (its view is side)')
+        self.assertEqual(self.lines['rig.jpg'], 'skipped: nothing of the model in it')
+        self.assertEqual(self.lines['cockpit.jpg'], 'left for the fit from marked points: it has inside and points')
+
+    def test_a_config_with_a_mask_and_no_traced_views_is_read(self):
+        mask, photos = T.load_photos(self.research)
+        self.assertEqual(mask['hue'], [236, 16])
+        self.assertEqual(photos, {})
+        with self.assertRaises(T.ConfigError):
+            T.load_config(self.research)
+
+    def test_a_photo_with_no_mask_is_refused_with_the_reason(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        research = make_project(root, mask=False)
+        code, lines, cams = run_fit(research, 'toy.jpg')
+        self.assertEqual(code, 2)
+        self.assertEqual(lines['toy.jpg'], 'refused: ' + T.NO_MASK)
+        self.assertNotIn('fit', cams['toy.jpg'])
