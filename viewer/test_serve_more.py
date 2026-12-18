@@ -2325,10 +2325,18 @@ class HttpResearchTest(HttpBase):
     def test_research_json(self):
         code, h, body = self.get('/research.json')
         self.assertEqual((code, h['content-type'], h['content-security-policy']), (200, 'application/json', serve.POLICY))
-        self.assertEqual(json.loads(body), {
-            'research': True, 'cameras': {'S01-01-side.jpg': {'by_eye': {'az': 90, 'el': 3, 'roll': 0}}},
-            'parts': [{'id': 'P01', 'name': 'fuselage', 'confirmed': '2026-12-17'},
-                      {'id': 'P02', 'name': 'tail', 'confirmed': None}]})
+        data = json.loads(body)
+        self.assertEqual((data['research'], data['cameras']),
+                         (True, {'S01-01-side.jpg': {'by_eye': {'az': 90, 'el': 3, 'roll': 0}}}))
+        self.assertEqual([(p['id'], p['name'], p['status']['confirmed']) for p in data['parts']],
+                         [('P01', 'fuselage', '2026-12-17'), ('P02', 'tail', None)])
+        side = data['parts'][0]['photos'][0]
+        self.assertEqual(side['file'], 'references/S01-01-side.jpg')
+        self.assertEqual(side['pose'], {'values': {}, 'from': None, 'line': 'Pose: the defaults.'})
+        # Its match has no .json: nothing says what it was drawn from, so it is stale.
+        self.assertEqual((side['match']['png'], side['match']['stale']), ('renders/match/S01-01-side.png', True))
+        self.assertEqual((side['check']['state'], side['check']['line']), ('unchecked', 'Not checked on this model yet.'))
+        self.assertEqual(data['parts'][0]['renders'][0]['file'], 'renders/P01-side.png')
         (self.research / 'cameras.json').write_text('{"x": 1}')
         code, _, body = self.get('/research.json')
         self.assertEqual(code, 500)
@@ -2380,6 +2388,133 @@ class HttpResearchTest(HttpBase):
         for path in ('/research', '/research.json', '/research/references/S01-01-side.jpg', '/notes/%s.png' % NOTE_PNG):
             self.assertEqual(self.get(path)[0], 200, path)
         self.assertEqual(sorted(p.relative_to(self.project) for p in self.project.rglob('*')), before)
+
+
+# Step 2.4: a project whose two parts each have their own STL, three photos with matches drawn from
+# them, and a check on each that passed on its match.
+STALE_SPEC = RESEARCH_SPEC.replace('  confirmed: 2026-12-17\n', '  confirmed: 2026-12-17\n  model: [Body]\n').replace(
+    '  name: tail\n', '  name: tail\n  confirmed: 2026-12-17\n  model: [Tail]\n')
+T1, T2 = '2026-12-17T10:00:00', '2026-12-19T09:30:00'
+DAY = 1797500000           # 2026-12-16, before the parts were confirmed
+LATER = 1797700000         # 2026-12-19, after
+
+
+class HttpResearchStaleTest(HttpBase):
+    PHOTOS = {'S01-01-side.jpg': 'stl/body.stl', 'S01-02-nose.webp': 'stl/body.stl', 'S01-03-tail.gif': 'stl/tail.stl'}
+
+    def setUp(self):
+        super().setUp()
+        self.research = make_research(self.project, spec=STALE_SPEC)
+        for name in ('body', 'tail'):
+            f = self.project / 'stl' / (name + '.stl')
+            f.write_bytes(STL)
+            os.utime(f, (DAY, DAY))
+        self.view({'parts': [{'name': 'Body', 'stl': 'stl/body.stl'}, {'name': 'Tail', 'stl': 'stl/tail.stl'}]})
+        cams = {}
+        for photo, stl in self.PHOTOS.items():
+            cams[photo] = {'by_eye': {'az': 90, 'el': 3, 'roll': 0}, 'method': 'by_eye',
+                           'check': {'render': T1, 'time': '2026-12-17T10:05', 'result': 'passed', 'differences': []}}
+            self.draw(photo, T1, cam=cams[photo])
+        self.cams = cams
+        self.save_cams()
+
+    def save_cams(self):
+        (self.research / 'cameras.json').write_text(json.dumps(self.cams))
+
+    def draw(self, photo, time, cam=None, checked=True):
+        """The match of photo as trace.py match writes it, drawn from today's STL at time."""
+        stem = self.research / 'renders' / 'match' / photo.rsplit('.', 1)[0]
+        stem.parent.mkdir(parents=True, exist_ok=True)
+        stem.with_suffix('.png').write_bytes(PNG_BYTES)
+        if checked:
+            stem.with_suffix('.checked.png').write_bytes(PNG_BYTES)
+        cam = cam or self.cams[photo]
+        stl = self.PHOTOS[photo]
+        stem.with_suffix('.json').write_text(json.dumps({
+            'camera': {k: cam[k] for k in serve.research_page.CAMERA_KEYS if k in cam}, 'pose': {}, 'time': time,
+            'seconds': 1, 'stls': {stl: serve.research_page.stl_stamp(self.project / stl)}}))
+
+    def photos(self):
+        """{photo: its entry in /research.json} and the parts by id."""
+        code, _, body = self.get('/research.json')
+        self.assertEqual(code, 200, body)
+        parts = {p['id']: p for p in json.loads(body)['parts']}
+        return {x['file'].split('/')[-1]: x for p in parts.values() for x in p['photos']}, parts
+
+    def test_all_current(self):
+        photos, parts = self.photos()
+        self.assertEqual(sorted(photos), sorted(self.PHOTOS) + ['S01-04-top.jpeg'])
+        for photo in self.PHOTOS:
+            x = photos[photo]
+            self.assertEqual((x['match']['stale'], x['match']['why'], x['match']['time']), (False, [], T1), photo)
+            self.assertEqual((x['check']['state'], x['check']['stale'], x['check']['record']['result']),
+                             ('passed', False, 'passed'), photo)
+            self.assertEqual(x['check']['line'], 'Passed 2026-12-17 10:05.')
+        self.assertEqual((photos['S01-04-top.jpeg']['match'], photos['S01-04-top.jpeg']['check']['state']),
+                         (None, 'unchecked'))
+        for pid in ('P01', 'P02'):
+            self.assertEqual(parts[pid]['status'], {'confirmed': '2026-12-17', 'changed': False, 'open': 0})
+        self.assertEqual(parts['P01']['checks'], {'passed': 2, 'of': 2, 'open': 0})
+
+    def test_an_stl_changed_then_redrawn(self):
+        f = self.project / 'stl' / 'body.stl'
+        f.write_bytes(STL + b'\n')
+        os.utime(f, (LATER, LATER))
+        photos, parts = self.photos()
+        # The matches drawn from body.stl are stale; the tail's isn't.
+        for photo in ('S01-01-side.jpg', 'S01-02-nose.webp'):
+            self.assertEqual((photos[photo]['match']['stale'], photos[photo]['match']['why']), (True, ['model']), photo)
+            self.assertEqual((photos[photo]['check']['state'], photos[photo]['check']['stale']), ('old', True), photo)
+            self.assertEqual(photos[photo]['check']['line'], 'The model changed since this check.')
+        self.assertFalse(photos['S01-03-tail.gif']['match']['stale'])
+        self.assertEqual(photos['S01-03-tail.gif']['check']['state'], 'passed')
+        # The part whose model: holds the STL says so; the other doesn't.
+        self.assertEqual(parts['P01']['status'], {'confirmed': '2026-12-17', 'changed': True, 'open': 0})
+        self.assertFalse(parts['P02']['status']['changed'])
+        page = self.get('/research')[2].decode('utf-8')
+        self.assertIn('confirmed 2026-12-17, model changed since', re.search(r'id="P01">.*?</section>', page, re.S).group(0))
+        self.assertNotIn('model changed since', re.search(r'id="P02">.*?</section>', page, re.S).group(0))
+        # trace.py match draws both again (D25): the side's picture changed, so it starts a new check
+        # and the old one goes to past; the nose's didn't, so its check is carried over.
+        self.draw('S01-01-side.jpg', T2)
+        self.draw('S01-02-nose.webp', T2)
+        side, nose = self.cams['S01-01-side.jpg'], self.cams['S01-02-nose.webp']
+        side['past'] = [side['check']]
+        side['check'] = {'render': T2, 'time': T2, 'differences': []}
+        nose['check']['carried'] = T2
+        self.save_cams()
+        photos, parts = self.photos()
+        for photo in ('S01-01-side.jpg', 'S01-02-nose.webp', 'S01-03-tail.gif'):
+            self.assertFalse(photos[photo]['match']['stale'], photo)
+        self.assertEqual((photos['S01-01-side.jpg']['check']['state'], photos['S01-01-side.jpg']['check']['stale'],
+                          photos['S01-01-side.jpg']['check']['past']), ('old', True, 1))
+        nose = photos['S01-02-nose.webp']['check']
+        self.assertEqual((nose['state'], nose['stale'], nose['record']['carried']), ('passed', False, T2))
+        self.assertEqual(nose['line'], "Passed 2026-12-17 10:05, carried over 09:30: the change doesn't show in this photo.")
+        self.assertEqual(photos['S01-03-tail.gif']['check']['state'], 'passed')
+        self.assertEqual(parts['P01']['checks'], {'passed': 1, 'of': 2, 'open': 0})
+
+    def test_a_camera_or_pose_changed_makes_the_match_and_its_check_stale(self):
+        self.cams['S01-01-side.jpg']['by_eye']['az'] = 91
+        self.cams['S01-03-tail.gif']['pose'] = {'rudder': 10}
+        self.save_cams()
+        photos, _ = self.photos()
+        self.assertEqual(photos['S01-01-side.jpg']['match']['why'], ['camera'])
+        self.assertEqual(photos['S01-03-tail.gif']['match']['why'], ['pose'])
+        self.assertEqual(photos['S01-03-tail.gif']['pose']['values'], {'rudder': 10})
+        for photo in ('S01-01-side.jpg', 'S01-03-tail.gif'):
+            self.assertEqual(photos[photo]['check']['state'], 'old', photo)
+        self.assertEqual(photos['S01-02-nose.webp']['check']['state'], 'passed')
+
+    def test_no_check_picture_kept_means_the_check_is_old(self):
+        (self.research / 'renders' / 'match' / 'S01-01-side.checked.png').unlink()
+        self.assertEqual(self.photos()[0]['S01-01-side.jpg']['check']['state'], 'old')
+
+    def test_a_post_to_research_render_gets_404(self):
+        # The server draws nothing: the agent's trace.py match does (D8, D14).
+        code, _, _ = self.post('/research/render', {'photo': 'S01-01-side.jpg'})
+        self.assertEqual(code, 404)
+        self.assertEqual(self.get('/research/render')[0], 404)
 
 
 class HttpNoResearchTest(HttpBase):

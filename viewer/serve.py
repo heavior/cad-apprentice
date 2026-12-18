@@ -630,22 +630,26 @@ def research_files(folder):
 
 
 def research_json(project):
-    """GET /research.json: the parts in spec.md, with their names and when each was confirmed, and
-    cameras.json. {"research": false} with no research."""
+    """GET /research.json (D8, D14 and D25 of the research viewer's plan): cameras.json, and each part
+    in spec.md with its status (confirmed when, the model changed since, differences open then), its
+    checks, each photo's pose, match and check with which of them are stale, its renders and its
+    notes. The research page asks for it every few seconds and fetches itself again when it changes.
+    {"research": false} with no research."""
     folder = research_folder(project)
     if folder is None or not os.path.lexists(folder / 'spec.md'):
         return {'research': False}
     research_files(folder)
     try:
-        spec = research_page.parse(customize.read_plain(folder / 'spec.md'))
         cameras = research_page.load_cameras(str(folder))
     except OSError:
-        raise BadInput("research/spec.md can't be read")
+        raise BadInput("research/cameras.json can't be read")
     except (ValueError, RecursionError) as e:
         raise BadInput('research/cameras.json: %s' % e)
-    parts = spec[1].get('Parts', {'entries': []})['entries']
-    return {'research': True, 'cameras': cameras,
-            'parts': [{'id': p['id'], 'name': p.get('name', ''), 'confirmed': p.get('confirmed')} for p in parts]}
+    try:
+        parts = research_page.page_and_data(str(folder), served=True, notes_dir=project / 'notes')[3]
+    except (OSError, UnicodeDecodeError):
+        raise BadInput("research/spec.md or sources.md can't be read")
+    return {'research': True, 'cameras': cameras, 'parts': parts}
 
 
 def research_parts(project):
@@ -1653,6 +1657,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(200, research_json(self.project))
             except BadInput as e:
                 return self.send_json(500, {'error': str(e)})
+            except Exception as e:      # as /research: the log has the rest
+                print("can't read the research: %r" % e, file=sys.stderr, flush=True)
+                return self.send_json(500, {'error': "the research page can't be built (the viewer's log says why)"})
         if path.startswith('/research/') or path.startswith('/notes/'):
             if path.startswith('/research/'):
                 f = research_file(self.project, path[len('/research/'):])

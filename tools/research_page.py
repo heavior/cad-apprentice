@@ -763,10 +763,11 @@ def design_of(project):
 
 
 def match_of(folder, f, cam):
-    """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'checked'}, or None
-    when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"},
-    and "pose_hash" when a build drew the pose (D22); stale when an STL it drew changed or is gone,
-    the photo's camera or pose changed since, or today's design gives the pose another hash."""
+    """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'why', 'checked'}, or
+    None when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"},
+    and "pose_hash" when a build drew the pose (D22); stale when an STL it drew changed or is gone, the
+    photo's camera or pose changed since, or today's design gives the pose another hash. why: what
+    changed, of 'model', 'camera' and 'pose' (empty when it isn't stale)."""
     stem = os.path.splitext(os.path.basename(f))[0]
     base = os.path.join(folder, 'renders', 'match', stem)
     if os.path.islink(os.path.join(folder, 'renders')) or not plain(base + '.png'):
@@ -774,15 +775,21 @@ def match_of(folder, f, cam):
     data = read_json(base + '.json') or {}
     project = os.path.join(folder, '..')
     stls = data.get('stls')
-    stale = (not isinstance(stls, dict) or not stls
-             or any(os.path.isabs(k) or '..' in k.replace('\\', '/').split('/')
-                    or stl_stamp(os.path.join(project, k)) != v for k, v in stls.items()))
-    stale = (stale or data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}
-             or (data.get('pose') or {}) != (cam.get('pose') or {}))
-    if not stale and data.get('pose_hash'):
+    why = []
+    if (not isinstance(stls, dict) or not stls
+            or any(os.path.isabs(k) or '..' in k.replace('\\', '/').split('/')
+                   or stl_stamp(os.path.join(project, k)) != v for k, v in stls.items())):
+        why.append('model')
+    if data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}:
+        why.append('camera')
+    if (data.get('pose') or {}) != (cam.get('pose') or {}):
+        why.append('pose')
+    if not why and data.get('pose_hash'):
         design = design_of(project)
-        stale = design is None or pose_hash(design, cam.get('pose') or {}) != data['pose_hash']
-    return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': stale, 'checked': plain(base + '.checked.png')}
+        if design is None or pose_hash(design, cam.get('pose') or {}) != data['pose_hash']:
+            why.append('model')
+    return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': bool(why), 'why': why,
+            'checked': plain(base + '.checked.png')}
 
 
 def pose_line(cam):
@@ -823,38 +830,60 @@ def plural(n, word):
     return '%d %s%s' % (n, word, '' if n == 1 else ('es' if word.endswith(('x', 's')) else 's'))
 
 
-def check_line(cam, match, frames, fusion, no_openscad):
-    """D25's check line under a pair: (text, class, counted, passed, open). counted: the photo counts
-    toward the part's checks (not `none`, not another airframe); open: its differences still open."""
+RESULTS = ('passed', 'differences', 'open')
+
+
+def check_current(check, match):
+    """D8, D25: the check stands for the match as drawn now. The match isn't stale, its picture is the
+    one the check was made on (the check's render is the match's time) or the redraw the check was
+    carried over (its carried is), and the picture it was made on is kept as .checked.png."""
+    t = match['data'].get('time')
+    return (not match['stale'] and match['checked'] and isinstance(t, str) and t != ''
+            and t in (check.get('render'), check.get('carried')))
+
+
+def check_of(cam, match, frames, fusion, no_openscad):
+    """D25's check under a pair, as a dict: line, cls, counted (the photo counts toward the part's
+    checks: not `none`, not another airframe), passed, open (its differences still open), and state,
+    one of none, other_airframe, no_fusion_pose, no_openscad, unchecked, old (a check of an earlier
+    picture, or of an earlier camera or pose), found, open, passed."""
+    def out(line, cls, counted, state, passed=False, open_=0):
+        return {'line': line, 'cls': cls, 'counted': counted, 'passed': passed, 'open': open_, 'state': state}
+
     if cam is None:
-        return 'Not checked on this model yet.', '', True, False, 0
+        return out('Not checked on this model yet.', '', True, 'unchecked')
     if cam.get('method') == 'none':
-        return 'No counterpart in the model: %s' % (cam.get('why') or ''), '', False, False, 0
+        return out('No counterpart in the model: %s' % (cam.get('why') or ''), '', False, 'none')
     frame = (frames or {}).get(cam.get('airframe'))
     if frame and frame[1] not in ('', 'paint'):
-        return 'Not checked: %s (%s).' % frame, '', False, False, 0
+        return out('Not checked: %s (%s).' % frame, '', False, 'other_airframe')
     if fusion and cam.get('pose'):
-        return 'Not checked: no Fusion pose yet.', 'warn', True, False, 0
+        return out('Not checked: no Fusion pose yet.', 'warn', True, 'no_fusion_pose')
     if match is None:
         if no_openscad:
-            return "Not checked: OpenSCAD isn't installed.", 'warn', True, False, 0
-        return 'Not checked on this model yet.', '', True, False, 0
+            return out("Not checked: OpenSCAD isn't installed.", 'warn', True, 'no_openscad')
+        return out('Not checked on this model yet.', '', True, 'unchecked')
     check = cam.get('check')
-    if not isinstance(check, dict) or check.get('result') not in ('passed', 'differences', 'open'):
-        return 'Not checked on this model yet.', '', True, False, 0
-    if match['stale'] or not match['checked'] or check.get('render') != match['data'].get('time'):
-        return 'The model changed since this check.', 'warn', True, False, 0
+    past = [c for c in cam.get('past') if isinstance(c, dict)] if isinstance(cam.get('past'), list) else []
+    if not isinstance(check, dict) or check.get('result') not in RESULTS:
+        # trace.py match starts a new check when the picture changed; until its first record the
+        # photo's last record, in past, is of the model before (D25).
+        if any(c.get('result') in RESULTS for c in past):
+            return out('The model changed since this check.', 'warn', True, 'old')
+        return out('Not checked on this model yet.', '', True, 'unchecked')
+    if not check_current(check, match):
+        return out('The model changed since this check.', 'warn', True, 'old')
     diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     still = [d for d in diffs if d.get('open')]
     if still:
-        return '%s open: %s' % (plural(len(still), 'difference'), ' '.join(
-            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, False, len(still)
+        return out('%s open: %s' % (plural(len(still), 'difference'), ' '.join(
+            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, 'open', open_=len(still))
     if check['result'] != 'passed':
         new = [d for d in diffs if not d.get('fixed') and not d.get('settled')]
         if new:
-            return '%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
-                str(d.get('what', '')) for d in new)), 'warn', True, False, 0
-        return 'Not checked on this model yet.', '', True, False, 0
+            return out('%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
+                str(d.get('what', '')) for d in new)), 'warn', True, 'found')
+        return out('Not checked on this model yet.', '', True, 'unchecked')
     done = since_pass(cam)
     fixes = [d for d in done if d.get('fixed')]
     settled = [d for d in done if d.get('settled')]
@@ -868,7 +897,32 @@ def check_line(cam, match, frames, fusion, no_openscad):
         line = 'Passed %s.' % when(check.get('time'))
     if settled:
         line += ' Settled: %s.' % '; '.join(str(d.get('what', '')) for d in settled)
-    return line, 'ok', True, True, 0
+    return out(line, 'ok', True, 'passed', passed=True)
+
+
+def check_line(cam, match, frames, fusion, no_openscad):
+    """check_of() as a tuple: (text, class, counted, passed, open)."""
+    c = check_of(cam, match, frames, fusion, no_openscad)
+    return c['line'], c['cls'], c['counted'], c['passed'], c['open']
+
+
+def photo_state(f, cam, match, check):
+    """A photo as /research.json gives it: its file, pose, match and check (D8, D14, D25). A match is
+    stale when the model, the camera or the pose changed since it was drawn (why says which); a check
+    is stale (state old) when it isn't of the picture drawn now."""
+    rec = (cam or {}).get('check')
+    past = (cam or {}).get('past')
+    pose = None
+    if cam is not None and check['counted']:
+        pose = {'values': cam.get('pose') if isinstance(cam.get('pose'), dict) else {},
+                'from': cam.get('pose_from') or None, 'line': pose_line(cam)}
+    return {'file': f.replace(os.sep, '/'), 'method': (cam or {}).get('method'), 'pose': pose,
+            'match': {'png': match['png'], 'time': match['data'].get('time'), 'stale': match['stale'],
+                      'why': match['why'], 'checked': match['checked']} if match else None,
+            'check': {'state': check['state'], 'stale': check['state'] == 'old', 'line': check['line'],
+                      'counted': check['counted'], 'passed': check['passed'], 'open': check['open'],
+                      'record': rec if isinstance(rec, dict) else None,
+                      'past': len(past) if isinstance(past, list) else 0}}
 
 
 def model_pic(f, cam, match, frames, boxes, root, extra):
@@ -963,7 +1017,14 @@ def run(left, right):
 
 
 def build(folder, served=False, notes_dir=None):
-    """-> (html, problems, counts). served: the page the viewer's server sends at /research, with the
+    """-> (html, problems, counts): page_and_data() without its data."""
+    return page_and_data(folder, served, notes_dir)[:3]
+
+
+def page_and_data(folder, served=False, notes_dir=None):
+    """-> (html, problems, counts, parts). parts: each part's status, checks, and each photo's pose,
+    match and check, and which are stale (photo_state), its renders and notes, for the server's
+    /research.json. served: the page the viewer's server sends at /research, with the
     import map, its script and what the script needs to know (served_head), the pictures under
     /research/ and the notes' under /notes/; else the file, index.html, with the bar of D13 and no
     script. notes_dir: the notes folder, when it isn't <folder>/../notes."""
@@ -1005,6 +1066,7 @@ def build(folder, served=False, notes_dir=None):
     notes = notes_of(folder, notes_dir)
     project = os.path.join(folder, '..')
     data = []           # each part as the served page's script needs it (research.js, photo2d.js)
+    state_json = []     # each part as /research.json gives it (page_and_data)
 
     def days(files):
         out = []
@@ -1061,11 +1123,13 @@ def build(folder, served=False, notes_dir=None):
                         files.append(f)
                         if k == 'closeup':
                             closeups.add(f)
-        pairs, counted, passed, still = [], 0, 0, 0
+        pairs, counted, passed, still, states = [], 0, 0, 0, []
         for f in files:
             cam = cams.get(os.path.basename(f))
             match = match_of(folder, f, cam) if cam is not None and cam.get('method') != 'none' else None
-            line, cls, counts_, ok, open_now = check_line(cam, match, frames, fusion, no_openscad)
+            c = check_of(cam, match, frames, fusion, no_openscad)
+            line, cls, counts_, ok, open_now = c['line'], c['cls'], c['counted'], c['passed'], c['open']
+            states.append(photo_state(f, cam, match, c))
             counted += counts_
             passed += ok
             still += open_now
@@ -1131,6 +1195,12 @@ def build(folder, served=False, notes_dir=None):
                      'moving': any(x.get('kind') == 'moving' for x in own),
                      'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': shots,
                      'renders': [{'file': f, 'src': root + f, 'view': render_view(pid, f), 'time': stamp(m)} for f, m in rs]})
+        state_json.append({'id': pid, 'name': p.get('name', ''),
+                           'status': {'confirmed': when_ or None, 'changed': changed, 'open': open_},
+                           'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': states,
+                           'renders': [{'file': f, 'time': stamp(m)} for f, m in rs],
+                           'notes': [{'name': x['name'], 'waiting': x['waiting'], 'answers': len(x['answers'])}
+                                     for x in mine]})
         cover.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td></tr>' % (
             e(pid), e(p.get('name', '')), status_chip(when_, changed, open_), len(files), len(mine) or ''))
         blocks.append(''.join(b))
@@ -1227,7 +1297,7 @@ def build(folder, served=False, notes_dir=None):
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))}),
               'renders': sum(len(v) for v in renders.values())}
-    return page, bad, counts
+    return page, bad, counts, state_json
 
 
 def sketches_page(served=False, notes_dir=None):
