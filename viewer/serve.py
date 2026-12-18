@@ -678,7 +678,7 @@ def research_parts(project):
         raise BadInput("spec.md isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it")
     try:
         spec = research_page.parse(customize.read_plain(folder / 'spec.md'))
-    except OSError:
+    except (OSError, ValueError):      # ValueError: not UTF-8 text
         raise BadInput("research/spec.md can't be read")
     return {p['id']: p.get('name', '') for p in spec[1].get('Parts', {'entries': []})['entries']}
 
@@ -689,15 +689,15 @@ RESEARCH_PAPER = ('blank', 'grid', 'render', 'photo')
 BROKEN = 'the note was broken. Tell your agent.'
 
 
-def research_block(project, block, picture):
+def research_block(project, block, picture, parts=None):
     """A research note's "research" block (D3 of the research viewer's plan), checked: its part is one
     in spec.md or null, the rest from their lists, its file inside research/. A word note's keeps the
-    part only."""
+    part only. parts: spec.md's parts as already read, so one note reads it once."""
     if not isinstance(block, dict):
         raise BadInput(BROKEN)
     part = block.get('part')
     if part is not None:
-        parts = research_parts(project)
+        parts = research_parts(project) if parts is None else parts
         if not isinstance(part, str) or part not in parts:
             raise BadInput("%s isn't a part in research/spec.md, so the note wasn't saved. Reload the "
                            "page and try again." % one_line(str(part))[:40])
@@ -742,13 +742,15 @@ def research_word_note(project, note):
     checks = note.get('checks')
     if not isinstance(text, str) or not isinstance(confirm, bool):
         raise BadInput(BROKEN)
-    research = research_block(project, note.get('research'), False)
+    block = note.get('research')
+    parts = research_parts(project) if isinstance(block, dict) and block.get('part') is not None else {}
+    research = research_block(project, block, False, parts)
     out = {'kind': 'research'}
     if confirm:
         part = research['part']
         if part is None:
             raise BadInput(BROKEN)
-        said = ['Confirmed %s %s' % (part, research_parts(project)[part])]
+        said = ['Confirmed %s %s' % (part, parts[part])]
         if checks is not None:
             if not (isinstance(checks, dict) and set(checks) == {'passed', 'of', 'open'}
                     and all(type(v) is int and v >= 0 for v in checks.values())
@@ -1558,13 +1560,26 @@ class Handler(SimpleHTTPRequestHandler):
     def ours(self):
         """Only pages on this server may use it: a site that renames itself to 127.0.0.1 (DNS
         rebinding) sends its own Host, and another site's request sends its own Origin."""
-        port = self.server.server_address[1]
-        mine = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
+        mine = self.mine()
         origin = self.headers.get('Origin')
         if self.headers.get('Host') not in mine or (origin and urlsplit(origin).netloc not in mine):
             self.send_json(403, {'error': 'only pages on this server may use it'})
             return False
         return True
+
+    def mine(self):
+        port = self.server.server_address[1]
+        return {'127.0.0.1:%d' % port, 'localhost:%d' % port}
+
+    def own_page(self, typed=False):
+        """The request came from one of this server's pages (typed: or from the address bar). A browser
+        too old to send Sec-Fetch-Site still sends the page it came from in Referer; a request with
+        neither, from a script on this computer, is let through as before."""
+        site = self.headers.get('Sec-Fetch-Site')
+        if site is not None:
+            return site == 'same-origin' or (typed and site == 'none')
+        ref = self.headers.get('Referer')
+        return not ref or urlsplit(ref).netloc in self.mine()
 
     def setup(self):
         super().setup()
@@ -1636,7 +1651,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, data)
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.
-            if self.headers.get('Sec-Fetch-Site', 'same-origin') not in ('same-origin', 'none'):
+            if not self.own_page(typed=True):
                 return self.send_json(403, {'error': "only this viewer's own pages may do that"})
             if not self.customizer:
                 return self.send_json(200, {'available': False, 'why': 'no Customizer on this server'})
@@ -1647,7 +1662,7 @@ class Handler(SimpleHTTPRequestHandler):
             # The page can't tell a driver that is switched off from one that is on but not answering:
             # both fail to load. Only this computer can. Asking can write a note, so only this
             # viewer's own pages may.
-            if self.headers.get('Sec-Fetch-Site', 'same-origin') not in ('same-origin', 'none'):
+            if not self.own_page(typed=True):
                 return self.send_json(403, {'error': "only this viewer's own pages may do that"})
             state = driver_state()
             if state != 'hung':
@@ -1792,7 +1807,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
             return self.send_error(404)
-        if self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin':
+        if not self.own_page():
             return self.send_json(403, {'error': "only this viewer's own pages may do that"})
         # A plain form from another site can't send JSON without asking first, and this server
         # never answers that question.

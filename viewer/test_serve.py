@@ -419,6 +419,24 @@ class ServerTest(unittest.TestCase):
         f = self.research_word({'research': {'part': None}, 'text': 'a wider wing'})
         self.assertEqual(json.loads(f.read_text())['research'], {'part': None})
 
+    def test_a_spec_that_is_not_utf8_or_changes_mid_note(self):
+        self.make_research()
+        spec = self.project / 'research' / 'spec.md'
+        good = spec.read_bytes()
+        # Not UTF-8: said, not a server error.
+        spec.write_bytes(good + b'\n\xff\xfe\n')
+        code, data = self.post_note({'research': {'part': 'P01'}, 'text': 'x'})
+        self.assertEqual((code, json.loads(data)['error']), (400, "research/spec.md can't be read"))
+        # spec.md is read once for a note: a part gone between two reads can't break the Confirm.
+        spec.write_bytes(good)
+        real, reads = serve.research_parts, []
+        def once_then_gone(project):
+            reads.append(1)
+            return real(project) if len(reads) == 1 else {}
+        with mock.patch.object(serve, 'research_parts', once_then_gone):
+            f = self.research_word({'research': {'part': 'P01'}, 'confirm': True})
+        self.assertEqual((json.loads(f.read_text())['text'], len(reads)), ('Confirmed P01 fuselage', 1))
+
     def research_word(self, note):
         code, data = self.post_note(note)
         self.assertEqual(code, 200, data)

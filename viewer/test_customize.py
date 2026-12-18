@@ -1571,6 +1571,27 @@ class SaveValues(unittest.TestCase):
         self.assertIsInstance(e.exception, OSError)
         self.assertEqual(self.f.read_text(), 'a = 150;\n')
 
+    def test_one_file_failing_puts_back_the_ones_already_written(self):
+        # A Save across a scene and the part it includes is all or nothing: the part written, then the
+        # scene failing, leaves both as they were.
+        d = Path(self.tmp.name)
+        (d / 'part.scad').write_text('cup_d = 40;\n')
+        self.put('include <part.scad>\narm_t = 1.4;\n')
+        real, calls = save_values.put, []
+        def fail_on_the_second(f, text):
+            calls.append(Path(f).name)
+            if len(calls) == 2:
+                raise OSError('disk full')
+            real(f, text)
+        with mock.patch.object(save_values, 'put', fail_on_the_second):
+            with self.assertRaises(OSError):
+                save_values.write('openscad', self.f, {'cup_d': 41, 'arm_t': 1.2})
+        self.assertEqual(sorted(calls[:2]), ['d.scad', 'part.scad'], 'one file written, the other failing')
+        self.assertEqual(((d / 'part.scad').read_text(), self.f.read_text()), ('cup_d = 40;\n', 'include <part.scad>\narm_t = 1.4;\n'))
+        # And when nothing fails, both are written.
+        self.assertEqual(save_values.write('openscad', self.f, {'cup_d': 41, 'arm_t': 1.2}), {})
+        self.assertEqual(((d / 'part.scad').read_text(), self.f.read_text()), ('cup_d = 41;\n', 'include <part.scad>\narm_t = 1.2;\n'))
+
     def test_a_value_the_panel_cannot_write(self):
         self.put('a = 150;\n')
         self.assertEqual(save_values.write('openscad', self.f, {'a': {'x': 1}}), {'a': "the panel can't write this kind of value"})

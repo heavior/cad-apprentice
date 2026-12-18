@@ -1253,6 +1253,16 @@ class HttpHostsTest(HttpBase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self.post('/notes', GOOD_NOTE, {'Sec-Fetch-Site': 'same-origin'})[0], 200)
 
+    def test_with_no_fetch_site_the_referer_says_where_it_came_from(self):
+        # A browser too old to send Sec-Fetch-Site still sends the page it came from.
+        for ref in ('http://evil.example/page', 'http://127.0.0.1:%d/' % (self.port + 1)):
+            self.assertEqual(self.post('/notes', GOOD_NOTE, {'Referer': ref})[0], 403, ref)
+            self.assertEqual(self.get('/customize.json', headers={'Referer': ref})[0], 403, ref)
+        self.assertFalse(self.notes().exists())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.post('/notes', GOOD_NOTE, {'Referer': 'http://127.0.0.1:%d/' % self.port})[0], 200)
+            self.assertEqual(self.post('/notes', GOOD_NOTE)[0], 200, 'a script on this computer sends neither')
+
 
     def test_refusals_say_why_in_json_and_close(self):
         # Each refusal is JSON the page can show, and closes: a body the server didn't read may follow.

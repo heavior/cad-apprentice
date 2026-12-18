@@ -172,19 +172,29 @@ def new_text(kind, place, v):
 def write(kind, f, values, expect=None, top=None):
     """Writes values {name: value} into the design file f, each into the file that sets it (rule:
     owners()). expect {name: the value the person saw in the file}: Changed when one differs now.
-    Returns {name: why} for the values it couldn't write; the rest are written, all at once."""
+    Returns {name: why} for the values it couldn't write; the rest are written, all at once: when one
+    file fails, the files already written are put back as they were."""
     groups = by_file(kind, f, list(values), top)
     now = file_values(kind, f, list(values), top)[0]
     for k, want in (expect or {}).items():
         if k in values and now.get(k) is not None and now[k] != want:
             raise Changed(k)
-    skipped = {}
-    for g, ks in groups.items():
-        skipped.update(write_one(kind, g, {k: values[k] for k in ks}))
+    skipped, done = {}, []
+    try:
+        for g, ks in groups.items():
+            skipped.update(write_one(kind, g, {k: values[k] for k in ks}, done=done))
+    except BaseException:
+        for g, text in reversed(done):
+            try:
+                put(g, text)
+            except OSError:
+                pass
+        raise
     return skipped
 
 
-def write_one(kind, f, values, expect=None):
+def write_one(kind, f, values, expect=None, done=None):
+    """Writes values into f alone; done, a list, gets (f, its old text) once f is written."""
     f = Path(f)
     text = text_of(f)
     p = places(kind, text, list(values))
@@ -209,6 +219,8 @@ def write_one(kind, f, values, expect=None):
     for a, b, t in sorted(edits, reverse=True):
         out = out[:a] + t + out[b:]
     put(f, out)
+    if done is not None:
+        done.append((f, text))
     # Read it back: each written value must read as the one sent, and nothing else may move.
     check = places(kind, out, list(values))
     bad = [k for k in values if k not in skipped and

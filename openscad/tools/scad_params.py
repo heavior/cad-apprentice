@@ -32,7 +32,10 @@ def own_includes(path, text=None):
     if text is None:
         if Path(path).stat().st_size > TEXT_MAX:
             return out
-        text = Path(path).read_text(encoding='utf8')
+        try:
+            text = Path(path).read_text(encoding='utf8')
+        except UnicodeDecodeError:
+            raise OSError("%s isn't UTF-8 text" % path)
     for n, line in enumerate(text.splitlines(), 1):
         if block:
             block = '*/' not in line

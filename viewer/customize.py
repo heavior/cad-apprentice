@@ -685,7 +685,8 @@ class Customizer:
     def key_of(self, d):
         # The design's stamp: its file, and for Fusion the parameters its last round wrote. With a
         # snapshot, the snapshot's SHA-1 in place of the file (D5): the agent's edits to the design file
-        # start no render; a round or live that moves the snapshot does.
+        # start no render; a round or live that moves the snapshot does. The files it includes have no
+        # snapshot: they are stamped as they are, so an edit to an included part starts a render.
         stamps = []
         source = d.get('source')
         more = [self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []
