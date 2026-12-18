@@ -171,7 +171,8 @@ def camera_problems(sources, spec, folder):
                     bad.append('%s: pose %s is not one of view.json\'s params' % (photo, k))
         if frames is not None:
             if not c.get('airframe'):
-                bad.append('%s has no airframe (one of spec.md\'s ## Airframes: %s)' % (photo, ', '.join(frames)))
+                if m != 'none':                                 # an artist's render is no airframe
+                    bad.append('%s has no airframe (one of spec.md\'s ## Airframes: %s)' % (photo, ', '.join(frames)))
             elif c['airframe'] not in frames:
                 bad.append('%s: airframe %s is not in spec.md\'s ## Airframes' % (photo, c['airframe']))
     if view is not None:

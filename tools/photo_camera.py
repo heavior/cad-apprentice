@@ -6,7 +6,8 @@ until the silhouette covers the photo's object best (IoU). It starts from the ca
 stays near it, since an outline can't tell a near-symmetric object from its mirror image.
 
 The model's frame: forward is -y, left +x, up +z. az turns the camera around the object, 0 in front (looking
-along +y), 90 on its left side; el is the camera's height in degrees; roll turns the picture.
+along +y), 90 on its left side; el is the camera's height in degrees; roll turns the picture. A lens is
+the picture's angle top to bottom in degrees (not across, and not a focal length in mm).
 Needs numpy and scipy.
 """
 import datetime, json, os, re, sys, time
@@ -27,6 +28,11 @@ NEAR_DEG, NEAR_SHARE = 2, 0.03
 FITTED, ROUGH = 0.80, 0.60
 # Nelder-Mead: at most this many silhouettes, then one restart of at most this many.
 TRIES, RESTART = 500, 300
+# An outline this few px across (on the mask's LONG side) is too small to fix a camera: crop the photo or mark
+# points.
+SMALLEST = 24
+# A lens outside these degrees is no camera's: the fit is by_eye.
+LENS_REAL = (2, 120)
 
 
 class FitError(Exception):
@@ -181,6 +187,12 @@ def fit(points, mask, by_eye):
     ({"az", "el", "roll"}) and within D6's bounds of it. Returns the fit as cameras.json keeps it."""
     if not mask.any():
         raise FitError('the photo\'s mask has nothing in it: no pixel has the object\'s colour')
+    ys, xs = np.nonzero(mask)
+    across = max(np.ptp(xs), np.ptp(ys)) + 1
+    if across < SMALLEST:
+        raise FitError('the object is %d px across in the mask (%d on its long side), too small for its outline '
+                       'to fix a camera: crop the photo to the object (crop in cameras.json) or mark points'
+                       % (across, max(mask.shape)))
     t0 = time.time()
     lo, hi = points.min(0), points.max(0)
     centre, size = (lo + hi) / 2, float((hi - lo).max())
@@ -236,8 +248,11 @@ def on_bound(values, bd):
 def method(fit, lens_kind=None):
     """fitted, rough or by_eye from the fit's score (a fit from points: its error) and bounds; a wide lens is
     rough at best."""
+    lens = fit.get('lens')
+    if lens is not None and not LENS_REAL[0] <= lens <= LENS_REAL[1]:
+        return 'by_eye'
     if fit.get('by') == 'points':
-        if fit['error'] > POINT_ROUGH:
+        if fit['error'] > POINT_ROUGH or fit.get('unsure'):
             return 'by_eye'
         good = fit['error'] <= POINT_FITTED
     else:
@@ -265,12 +280,17 @@ def camera(fit, size):
 # marks points instead, each with its place in the photo (px) and in the model (mm), and the fit moves a pinhole
 # camera until it puts each point where the photo has it.
 
-# D23's bounds: the eye within this many mm of the camera by eye's on each axis, the direction within this many
-# degrees, the roll within this many, and the lens's vertical angle between these.
-POINT_BOUNDS = {'eye': 500, 'turn': 30, 'roll': 20, 'lens': (20, 100)}
+# D23's bounds: the eye within this many mm of the camera by eye's on each axis (or half the distance from the
+# eye to the look, if more: a camera far off is guessed less closely), the direction within this many degrees,
+# the roll within this many, and the lens's vertical angle between these (3 for a long lens from far off).
+POINT_BOUNDS = {'eye': 500, 'eye_share': 0.5, 'turn': 30, 'roll': 20, 'lens': (3, 100)}
 FEWEST, FEWEST_CROP = 6, 8     # points the fit needs; a crop's principal point takes two more numbers
-OFF_PLANE = 2                  # points that must lie off the plane most of the others share
-FLAT = 0.02                    # a point this close to a plane, as a share of the points' largest spread, is on it
+# How sure the fit is of the eye and the lens, from how much each could move for the misses to grow by the
+# marking's own error (MARK_PX, or the misses themselves if more). Points on one plane facing the camera, or a
+# far camera's points with little depth between them, leave the depth and the lens free: the fit can put the
+# points right with a wrong eye. Sure means the eye within EYE_SURE of its distance and the lens within LENS_SURE
+# of itself.
+MARK_PX, EYE_SURE, LENS_SURE = 2.0, 0.10, 0.10
 LENS_START = 50                # degrees: the lens the fit starts from, since a camera by eye names none
 # The error (the misses' root mean square, % of the photo's diagonal) for each method: fitted to 1.0 with nothing
 # on a bound, rough to 2.0, above that by_eye.
@@ -282,21 +302,6 @@ def look_angles(eye, look):
     back = np.asarray(eye, float) - np.asarray(look, float)
     back /= np.linalg.norm(back)
     return float(np.degrees(np.arctan2(back[0], -back[1]))), float(np.degrees(np.arcsin(back[2])))
-
-
-def off_plane(mm):
-    """How many points lie off the plane that holds most of them."""
-    tol = FLAT * float(np.ptp(mm, axis=0).max())
-    fewest = len(mm)
-    for i in range(len(mm)):
-        for j in range(i + 1, len(mm)):
-            for k in range(j + 1, len(mm)):
-                n = np.cross(mm[j] - mm[i], mm[k] - mm[i])
-                if np.linalg.norm(n) < 1e-9 * tol * tol:
-                    continue                            # three points on a line make no plane
-                d = np.abs((mm - mm[i]) @ n) / np.linalg.norm(n)
-                fewest = min(fewest, int((d > tol).sum()))
-    return fewest
 
 
 def point_pixels(params, mm, size, crop):
@@ -329,16 +334,13 @@ def fit_points(points, by_eye, bounds=POINT_BOUNDS, *, size, crop=False):
         raise FitError('the camera by eye needs "eye" and "look" in mm for a fit from points')
     px = np.array([p['px'] for p in points], float)
     mm = np.array([p['mm'] for p in points], float)
-    off = off_plane(mm)
-    if off < OFF_PLANE:
-        raise FitError('%d of the %d points lie on one plane and %d off it: mark at least %d off it, or the '
-                       'depth can\'t be found' % (len(points) - off, len(points), off, OFF_PLANE))
     W, H = size
     eye0 = np.array(by_eye['eye'], float)
     az0, el0 = look_angles(eye0, by_eye['look'])
     roll0, turn = by_eye.get('roll', 0), bounds['turn']
-    lo = list(eye0 - bounds['eye']) + [az0 - turn, max(el0 - turn, -89), roll0 - bounds['roll'], bounds['lens'][0]]
-    hi = list(eye0 + bounds['eye']) + [az0 + turn, min(el0 + turn, 89), roll0 + bounds['roll'], bounds['lens'][1]]
+    reach = max(bounds['eye'], bounds.get('eye_share', 0) * float(np.linalg.norm(eye0 - np.asarray(by_eye['look'], float))))
+    lo = list(eye0 - reach) + [az0 - turn, max(el0 - turn, -89), roll0 - bounds['roll'], bounds['lens'][0]]
+    hi = list(eye0 + reach) + [az0 + turn, min(el0 + turn, 89), roll0 + bounds['roll'], bounds['lens'][1]]
     start = list(eye0) + [az0, el0, roll0, LENS_START]
     if crop:
         lo, hi, start = lo + [-W / 2, -H / 2], hi + [W / 2, H / 2], start + [0, 0]
@@ -351,6 +353,7 @@ def fit_points(points, by_eye, bounds=POINT_BOUNDS, *, size, crop=False):
     p = r.x
     miss = np.hypot(*(point_pixels(p, mm, size, crop) - px).T)
     error = float(np.sqrt(np.mean(miss ** 2)) / np.hypot(W, H) * 100)
+    eye_sd, lens_sd = spread(r.jac, max(float(np.sqrt(np.mean(miss ** 2))), MARK_PX))
     right, up, back = axes(*p[3:6])
     distance = float(np.median(-(mm - p[:3]) @ back))    # the look point: the points' middle depth ahead
     f = float(H / 2 / np.tan(np.radians(p[6]) / 2))
@@ -360,12 +363,37 @@ def fit_points(points, by_eye, bounds=POINT_BOUNDS, *, size, crop=False):
            'scale': round(f / distance, 6), 'eye': [round(float(v), 1) for v in p[:3]],
            'look': [round(float(v), 1) for v in p[:3] - back * distance], 'by': 'points', 'score': None,
            'error': round(error, 3), 'on_bound': points_on_bound(p, lo, hi),
+           'spread': {'eye': round(eye_sd, 1), 'lens': round(lens_sd, 2)},
+           'unsure': [n for n, bad in (('eye', eye_sd > EYE_SURE * distance), ('lens', lens_sd > LENS_SURE * p[6])) if bad],
            'seconds': round(time.time() - t0, 2), 'time': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M'),
            'geometry': {'size': [W, H], 'points': len(points),
                         'worst': [points[int(miss.argmax())].get('name', ''), round(float(miss.max()), 1)]}}
     cam = camera(out, size)
     out['lens'], out['centre'] = cam['lens'], cam['centre']
     return out
+
+
+def spread(jac, px):
+    """How far the eye (mm) and the lens (degrees) could move with the misses growing by about px each: from the
+    fit's Jacobian, the standard error of each."""
+    jac = np.asarray(jac, float)
+    try:
+        cov = np.linalg.pinv(jac.T @ jac) * px ** 2
+    except np.linalg.LinAlgError:
+        return float('inf'), float('inf')
+    sd = np.sqrt(np.abs(np.diag(cov)))
+    return float(np.linalg.norm(sd[:3])), float(sd[6])
+
+
+def unsure_words(fit):
+    """What a fit from points couldn't fix, in words, or ''."""
+    if not fit.get('unsure'):
+        return ''
+    sp = fit.get('spread', {})
+    parts = {'eye': 'the eye (give or take %d mm)' % sp.get('eye', 0),
+             'lens': 'the lens (give or take %.0f degrees)' % sp.get('lens', 0)}
+    return ('the points don\'t fix %s: mark points nearer and farther from the camera, not all on one face; '
+            'match draws the camera by eye meanwhile' % ' or '.join(parts[n] for n in fit['unsure']))
 
 
 def points_on_bound(p, lo, hi):

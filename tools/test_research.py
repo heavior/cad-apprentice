@@ -260,6 +260,14 @@ class Page(unittest.TestCase):
         self.assertIn("S02-01-nose.png has no airframe (one of spec.md's ## Airframes: A1, A2)", out)
         self.assertNotIn('S01-01-top.png', out.split('wrote')[0])
 
+    def test_with_airframes_an_artists_render_needs_none(self):
+        spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
+        cams = {'S01-01-top.png': dict(CAMERAS['S01-01-top.png'], airframe='A1'),
+                'S02-01-nose.png': {'method': 'none', 'why': 'an artist\'s render of the type'}}
+        folder = make_folder(self.tmp, spec=spec, cameras=cams)
+        code, out = run_page(folder)
+        self.assertNotIn('no airframe', out)
+
     def test_an_airframe_not_in_the_list(self):
         spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
         cams = {k: dict(v, airframe='A1') for k, v in CAMERAS.items()}

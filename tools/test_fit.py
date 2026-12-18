@@ -152,6 +152,21 @@ class Fit(unittest.TestCase):
         with self.assertRaisesRegex(C.FitError, 'nothing in it'):
             C.fit(self.points, np.zeros((SIZE[1], SIZE[0]), bool), {'az': 0, 'el': 0, 'roll': 0})
 
+    def test_an_object_a_few_px_across_is_refused(self):
+        mask = np.zeros((SIZE[1], SIZE[0]), bool)
+        mask[80:86, 100:112] = True                                     # 12 px across
+        with self.assertRaisesRegex(C.FitError, 'the object is 12 px across in the mask \\(240 on its long side\\), '
+                                                'too small for its outline to fix a camera: crop the photo'):
+            C.fit(self.points, mask, {'az': 0, 'el': 0, 'roll': 0})
+
+    def test_a_lens_no_camera_has_is_by_eye(self):
+        self.assertEqual(C.method({'score': 1.0, 'on_bound': [], 'lens': 163.6}), 'by_eye')
+        self.assertEqual(C.method({'score': 1.0, 'on_bound': [], 'lens': 1.0}), 'by_eye')
+        self.assertEqual(C.method({'score': 1.0, 'on_bound': [], 'lens': 40}), 'fitted')
+        pts = {'by': 'points', 'error': 0.5, 'on_bound': [], 'lens': 40}
+        self.assertEqual(C.method(pts), 'fitted')
+        self.assertEqual(C.method(dict(pts, unsure=['lens'])), 'by_eye')
+
     def test_the_method_follows_the_score_and_the_bounds(self):
         f = {'score': 0.85, 'on_bound': []}
         self.assertEqual(C.method(f), 'fitted')
@@ -211,13 +226,43 @@ class FitPoints(unittest.TestCase):
         with self.assertRaisesRegex(C.FitError, '5 points marked: the fit needs at least 6'):
             C.fit_points(points, self.BY_EYE, size=PHOTO)
 
-    def test_six_points_on_one_plane_are_refused_with_the_reason(self):
-        mm = np.array([[x, 0, z] for x in (-400, 0, 400) for z in (300, 700)], float)     # all on the front wall
-        points = marked(mm, self.EYE, self.LOOK, 5, 70)
-        self.assertEqual(len(points), 6)
-        with self.assertRaisesRegex(C.FitError, '6 of the 6 points lie on one plane and 0 off it: mark at least 2 '
-                                                'off it, or the depth can\'t be found'):
-            C.fit_points(points, self.BY_EYE, size=PHOTO)
+    def test_points_on_one_face_toward_the_camera_leave_it_unsure_and_say_so(self):
+        mm = np.array([[x, 0, z] for x in (-400, -200, 0, 200, 400) for z in (300, 500, 700)], float)  # the front wall
+        points = marked(mm, self.EYE, self.LOOK, 5, 70, noise=1)
+        f = C.fit_points(points, self.BY_EYE, size=PHOTO)
+        self.assertLess(f['error'], C.POINT_FITTED)                     # the points land right...
+        self.assertTrue(f['unsure'], f['spread'])                       # ...with the depth and lens free
+        self.assertEqual(C.method(f), 'by_eye')
+        self.assertIn('mark points nearer and farther from the camera', C.unsure_words(f))
+
+    def test_points_on_one_face_tilted_to_the_camera_fix_it(self):
+        # a panel 1000 by 700 mm whose face is turned 45 degrees from the camera's line of sight (D23 refused any
+        # points on one plane; only a face square to the camera leaves the depth free)
+        az, el = C.look_angles(self.EYE, self.LOOK)
+        r, u, b = C.axes(az, el, 0)
+        t = math.radians(45)
+        mm = np.array([self.LOOK + x * r + z * (u * math.cos(t) + b * math.sin(t))
+                       for x in (-500, -170, 170, 500) for z in (-350, 0, 350)])
+        points = marked(mm, self.EYE, self.LOOK, 5, 70, noise=1)
+        f = C.fit_points(points, self.BY_EYE, size=PHOTO)
+        self.assertEqual(f['unsure'], [], f['spread'])
+        self.assertLess(np.linalg.norm(np.array(f['eye']) - self.EYE), 0.05 * np.linalg.norm(self.EYE - self.LOOK))
+        self.assertLess(abs(f['lens'] - 70), 3, f['lens'])
+        self.assertEqual(C.unsure_words(f), '')
+
+    def test_a_camera_far_off_with_a_long_lens_is_reached(self):
+        # an aircraft-sized box from 25 m with a 15 degree lens, the camera by eye 2 m off: the eye's reach grows
+        # with the distance (it was 500 mm) and the lens goes below the old 20 degrees
+        mm = np.array([[x, y, z] for x in (-1500, 0, 1500) for y in (-3000, 0, 3000) for z in (0, 1500)], float)
+        eye, look = np.array([18000.0, -16000, 5000]), np.array([0.0, 0, 750])
+        points = marked(mm, eye, look, 2, 15, noise=1)
+        self.assertEqual(len(points), len(mm))
+        f = C.fit_points(points, {'eye': list(eye + [1500, -1000, 800]), 'look': [300, -300, 900], 'roll': 0},
+                         size=PHOTO)
+        self.assertLess(abs(f['lens'] - 15), 0.5, f['lens'])
+        self.assertEqual((f['on_bound'], f['unsure']), ([], []))
+        self.assertLess(np.linalg.norm(np.array(f['eye']) - eye), 0.02 * np.linalg.norm(eye - look))
+        self.assertEqual(C.method(f), 'fitted')
 
     def test_a_crop_finds_its_principal_point(self):
         points = marked(room_points(), self.EYE, self.LOOK, 5, 70, shift=(60, -40))
