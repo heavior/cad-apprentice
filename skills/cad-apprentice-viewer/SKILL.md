@@ -45,7 +45,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   parameters. A design with components needs one, since its tree copies the component tree in
   Fusion, with no groups made up. Loose STL files need one only when the list in `stl/` isn't
   clear on its own; group them the way a person reads them best (`viewer/README.md`, "What the
-  agent writes").
+  agent writes"). An OpenSCAD round of a design with moving parts also writes `joints`, `moving`,
+  `drivers` and `not_together` there (rule SCAD-34), and the page turns those parts itself.
 - **Give every part a view color in `PROJECT_DIR/view-style.json`,** picked for seeing the
   shapes, and keep it: no runner overwrites that file. Windows, glass and clear parts get
   `"see_through": true`. Don't ask the person about colors and don't mention them; change one only
@@ -126,6 +127,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     pictures as after any round. `"ok": false` has the error and the log's last lines (`log_tail`):
     tell the person what broke, in plain words, and change nothing unasked. `"interrupted": true`
     means the viewer stopped mid-rebuild: run a normal round.
+  - A design with moving parts has one slider per mechanism (its drivers, in Moving parts). Moving
+    one builds nothing, unless the round marked it `rebuild`: the page turns the parts at once, and
+    the person can also drag a part with the Move tool (M). The note carries the drivers' values
+    like any other.
   - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
   - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
     the design lacks) and tell the person what you found. Change nothing unasked.

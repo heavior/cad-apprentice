@@ -87,7 +87,9 @@ object is a reference to look at, never a file you load into the build.
    surfaces, landing gear and its doors, wheels that steer. Its `moving` feature says what moves,
    the hinge axis and where it sits, the direction, the range (from a source, else "unknown"), a
    proposed parameter name (`canopy_angle`), and pictures of it in two or more positions where
-   they exist. Look for those in videos: they show the motion.
+   they exist. Look for those in videos: they show the motion. The `moving` feature also gives the
+   order things move in, from the videos, as "the door opens, then the gear comes down". The builder
+   declares from it the states the real object never takes (rule SCAD-34).
    A lit part says the light's color and whether it blinks.
 9. **Check the angles, then the gaps.** For each part, list the views you have (front, side,
    top, back, three-quarter, close-up, inside). A part short of two sides or a close-up sends you

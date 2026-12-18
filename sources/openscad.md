@@ -143,3 +143,11 @@ SCAD-8 (the `paint()` module and the color volume check), SCAD-12 (sizes from pa
 `fixed-ok` note), SCAD-14 (asserts), SCAD-16 (`WALL` echo lines), SCAD-17 (the parameter test, the
 same as the Fusion one), SCAD-21 (pictures from the exported meshes: preview speckled where two faces
 met in the kit's tests) and the 10 s slow-part line in SCAD-13, which is a guess to revisit.
+
+SCAD-34 comes from the kit's own tools and the kit author's chat of 2026-12-17 (Thu), with no
+outside source. Facts it rests on, tested on OpenSCAD 2026.10.11 with Manifold: a function literal
+works as a module argument; `lookup()` clamps at both ends; echo prints numbers to 6 significant
+digits, so `joint_echo()` splits each number in three; a module body's assignments take effect
+before its module calls, so `$joint` is set only for the children; a posed render and the unposed
+STL moved by the same matrix differ by about 1e-13 mm³ on a 1151 mm³ part, so turning a part's mesh
+gives the part drawn posed.

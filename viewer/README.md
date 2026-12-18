@@ -75,7 +75,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
 - **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
-  (below) and **Customize** (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
+  (below), **Move** (when the design has parts that move) and **Customize** (when the design has
+  one, below). Each turns its tool on and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -101,6 +102,16 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
     says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
     saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
     something is drawn or cropped. A second click on the Comment tool does the same as Esc.
+- **Move parts:** the Move tool, or M, when the design has parts that move (a lid, a door, a
+  drawer). Hovering a part that moves lights up every part that moves with it, and the tip names the
+  part and its slider's value. Drag the part to turn it on its hinge or slide it on its rail: the
+  parts that move with it follow, and the value stays inside its range. A part on a joint that
+  stands on another moving part (a knob on a lid) moves the outer one. Esc during a drag puts the
+  value back. A drag on a part that doesn't move, or on empty space, turns the view. Option-drag (Alt
+  on a PC) moves a part with no tool on, but not while Measure or Comment is on; Linux desktops often
+  take Alt-drag to move the window, so use M there. Move and Measure turn each other off, and Move
+  is off while a comment is open. Nothing is built: the slider in Customize moves with the part
+  (below). A part whose shape changes as it moves says so in its tip and moves on its slider only.
 
 ## Keys
 
@@ -118,6 +129,7 @@ is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any l
 | F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
 | Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
 | D | Measure on and off | OpenSCAD Measure Distance |
+| M | Move on and off, when the design has parts that move | Fusion Move |
 | ⌘Z | Undo a mark | both |
 
 Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) and F6 (there is no
@@ -212,6 +224,13 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   OpenSCAD and off for Fusion, where each build takes seconds and holds Fusion; with it off, nothing
   builds until **Update**, F5 or Enter in a box. The person's choice is kept per project, like the folded
   groups (every project is served on the same port, so the browser store is shared).
+- **Moving parts.** A design with parts that move has a first group, Moving parts, with one slider
+  per mechanism: a lid's angle, a drawer's travel. Moving one builds nothing; the page turns or
+  slides the parts at once, and the Move tool's drags move the same slider. Their values still count
+  as changed, for Save and for the agent's note. When the values sit in a state the real object
+  never takes, a line under the values says "The real object never sits like this", naming the
+  two; nothing stops the values. A part whose shape changes with its slider builds a preview, as any
+  other value does.
 - **Wrong values.** A box that isn't a number, or a value of the wrong kind, turns red with what it
   must be. Nothing is changed for the person and nothing builds until it's fixed.
 - **Outside the limits.** A value past its range is allowed, to test how far the design holds: the
@@ -326,6 +345,14 @@ with its colors as children when it has more than one (`openscad/README.md`).
 - `fits` (optional) are pairs drawn pressing into each other on purpose, as
   `[{"parts": ["arms", "post"], "mm": 0.3}]`: each part's row says `fits post`, so the overlap in the
   view reads as the design. OpenSCAD rounds write them from the design's `FIT` echoes (rule DESIGN-29).
+- `joints`, `moving`, `drivers` and `not_together` (optional) let the page move the parts. An
+  OpenSCAD round writes them for a design with moving parts (rule SCAD-34): each joint (`kind`
+  revolute or prismatic, its `parent` joint, `axis`, `pivot`, the driver it goes `by`, `driving`,
+  and a follower's `curve`), each moving part's `joint` and `grip`, each driver's `min`, `max`,
+  `step`, `value` and driving `joint`, with `rebuild` when the part changes shape with it, and the
+  pairs of driver ranges the real object never takes together. The part files are built unposed,
+  each joint at zero, and the page poses them. The server refuses a `view.json` whose table doesn't
+  hold together.
 - `params` (optional) are the design's key values. The page doesn't show them; each note carries
   them, so you know which version the person drew on.
 
@@ -628,6 +655,7 @@ To go back to jsDelivr, delete the copies.
 | `index.html` | The page and its styles |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
+| `move.js` | The Move tool: drag a part that moves to turn or slide it on its joints |
 | `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn` |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |

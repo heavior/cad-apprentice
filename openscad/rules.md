@@ -62,7 +62,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   (`translate([part == "all" ? offset : 0, 0, 0])`); with `part = "lid"` only the lid shows, where it prints. The
   kit exports and measures each part on its own, so its size and body count mean something (rule
   TEST-6). `$part_only` lets the kit show one part where it sits in "all", for the pictures and the
-  viewer. Never call a part "all".
+  viewer. Never call a part "all". A design with moving parts is assembled in "all" instead (rule
+  SCAD-34).
 - SCAD-6. **Every color goes through `paint()`.** The template defines
   `module paint(c) if ($color_only == "" || $color_only == c) color(c) children();`. Never call
   `color()` anywhere else, and list each part's colors in `colors`. With `$color_only = "red"` a run
@@ -237,7 +238,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   Several parts go side by side on that plate in the "all" view, flat side down. MakerWorld's own
   module names (`mw_plate_1()` and the rest) make a 3MF with one plate per part but remove the STL
   download; use them only when you mean that, and never as helpers. No tool enforces the fit: read
-  the sizes the round prints, and a model meant only for looks says so in its decisions.
+  the sizes the round prints, and a model meant only for looks says so in its decisions. A design
+  with moving parts is assembled in "all", not laid out on a plate (rule SCAD-34).
 - SCAD-26. **Before uploading, run `scad_lint.py --publish` and the full range test, and time the
   default.** When the site times out, try a one-line `cube(10);` there first: if that fails too, the
   site is down; wait and retry. `out/.versions/` keeps a copy of each design that passed, with every
@@ -311,6 +313,47 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   - Speed: on one machine, at `$fa = 6` and `$fs = 0.4`, each thread from an M8 rod to an 86 mm
     mason neck rendered in 0.4–0.7 s, so a thread needs no special speed work (rule SCAD-13). A fine
     `$fn` on a large thread costs more; leave detail to `$fa` and `$fs`.
+
+## Moving parts
+
+- SCAD-34. **A part that moves stands on a `hinge()` or a `slide()`, moved by one driver.** Paste
+  [template/joints.scad](template/joints.scad) whole, word for word, after the Hidden tab's values,
+  in place of the design's `in_part()` module; the lint checks the copy. Rule DESIGN-36 says which
+  parts move.
+  - **One driver per mechanism.** A driver is a visible parameter with a range in the file's first
+    tab, `/* [Moving parts] */`: `lid_angle = 0; // [0:110]` in degrees, or `drawer_slide = 0; //
+    [0:35]` in mm. Its name ends in `_angle` or `_slide`, and its range is the real object's. It is
+    the angle or travel of one joint, its driving joint, which takes it straight:
+    `hinge("lid", [-1, 0, 0], [0, depth / 2, height + lid_t], "lid_angle", lid_angle)`. Each joint
+    has one driver; every other joint of the mechanism follows it through a function of its value:
+    `function(a) lookup(a, [[0, 0], [110, 100]])`. `by` is the driver's name in quotes, and `t` is
+    the driver itself.
+  - **Where a joint stands:** at the file's top level, or right in another joint's children. A
+    part's `in_part()` goes inside its joint, never around it. No transform or module call stands
+    around a joint or between two: it would put the pivot and axis in another frame than the one the
+    kit reads. Put such a transform in the joint's children, and a part's own `rotate()` or
+    `translate()` inside the part's module.
+  - **Each moving piece is a part of its own,** listed in `parts`: one rigid body on one joint,
+    which the viewer turns whole. The round's pose check draws each moving part at its driver's ends
+    and compares it with its zero-pose mesh moved by its joints. A part that differs gets a REBUILD
+    line, and the viewer builds a preview for that driver instead of turning the parts. That is right
+    only for a part whose shape changes with its driver; otherwise its pivot or axis is wrong.
+  - **The design is assembled in "all":** each part sits where it is on the real object at the
+    file's driver values, not side by side (rule SCAD-5) or on one plate (rule SCAD-25), and its
+    decisions say so. A part's print orientation goes inside its own module, for `part == "lid"`.
+    The joints move nothing when `part` names one part, so a printed part is never tilted.
+  - **A `FIT` holds at the file's values only.** At every other pose its parts must not clash, so a
+    fit that holds a door shut keeps that door's driver shut in the file.
+  - **Pairs.** Two drivers whose parts can reach each other are tried at their four end
+    combinations. A state the real object never takes is declared once, as
+    `echo("NOT_TOGETHER", "drawer_slide", [1, 35], "flap_angle", [0, 80]);`: the drawer out while the
+    doors in front of it are open less than 80°, since the real box opens its doors first. Poses
+    inside it aren't tested, and the file's values sit outside it. Write one only from the real
+    object, with a comment that says why.
+  - **The hinge test** runs in each round: the pose check, and the clash check at each driver's
+    min and max (the others at the file's values) and at each pair's ends. A clash fails the round.
+    `scad_run.py design.scad hinges` also tries 9 values inside each driver's range and the pairs on
+    a 3 × 3 grid. Both write `out/hinges.md`, with a close-up of each clash in `out/hinges/`.
 
 ## How the shared rules read in OpenSCAD
 

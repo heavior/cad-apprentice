@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Moving parts (DESIGN-36, SCAD-34):** a lid, a door, a drawer or a landing gear moves in an
+  OpenSCAD model, on a `hinge()` or a `slide()` moved by one slider per mechanism. Each round tries
+  the moving parts at their sliders' ends for clashes, and `scad_run.py design.scad hinges` tries
+  more poses. In the viewer such a slider turns the parts at once with no build, and the Move tool
+  (M) drags a part on its joints.
 - **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The

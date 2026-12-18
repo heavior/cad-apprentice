@@ -40,6 +40,7 @@ in `openscad/README.md` § When a run fails, picking up an existing design (its 
 3. `project_doc.py <name>.scad` wrote `README.md`, its hand blocks are filled, and `decisions.md`
    lists each decision with its reason. A later session picks up from these files, not from this
    chat.
+4. A design with moving parts: `scad_run.py <name>.scad hinges` passes (§ Parts that move).
 
 Run rounds and tests in a background shell and let it say when it ends. Don't wait in `sleep`
 loops.
@@ -80,6 +81,35 @@ export is last. Every round shows overlays of the model on the side, top and fro
 before time goes into a cockpit, gear or other small parts. An agent that hands the build to
 another agent or a long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-34).
+
+## Parts that move
+
+Every part that moves on the real object moves in the model, on a `hinge()` or a `slide()` (rules
+DESIGN-36, SCAD-34). Paste `<kit>/openscad/template/joints.scad` whole after the Hidden tab's
+values, in place of the template's `in_part()`. `<kit>/openscad/tests/hinged_box.scad` shows a
+driver, a `lookup()` follower, a slide, a mirrored pair, a nested joint and a NOT_TOGETHER.
+
+- **One driver per mechanism, and it is the driving part's own angle or travel:** `lid_angle` is
+  the lid's angle in degrees, `drawer_slide` the drawer's travel in mm. It goes in the first tab,
+  `/* [Moving parts] */`, with the real object's range, and the driving joint takes it straight.
+- **Followers** move with it through a function of its value: a `lookup()` curve
+  (`function(a) lookup(a, [[0, 0], [110, 100]])`, a stay arm that turns 100° while the lid turns
+  110°), or an angle computed from the linkage, as for a folding brace. The kit samples the function
+  at 41 values, and the viewer follows them.
+- **A slide** takes an axis and the travel in mm: a drawer, a canopy on rails, a strut's inner tube.
+- **Mirrored pairs** (two doors, a left and a right gear) are two joints, each with its own pivot
+  and axis. The second follows the first with `function(a) a`, its axis the other way round.
+- **What moves apart on the real object gets its own driver:** a gear door that opens before its
+  leg comes down is not a follower of the leg, and neither is the wheel's steering. A joint on a moving part stands in that part's
+  joint's children: a knob on a lid turns on its own driver and opens with the lid.
+- **NOT_TOGETHER only from the real object:** a video or a manual shows that state never happens
+  (the research's `moving` features give the order things move in). Say why in a comment. Never
+  write one to hide a clash.
+
+After changing a moving part, and before saying it's done, run `scad_run.py <name>.scad hinges`: it
+tries more poses than the round. Read `out/hinges.md`, and look at each clash's close-up in
+`out/hinges/`. A REBUILD line means the part changes shape with its driver, or its pivot or axis
+is wrong.
 
 ## Other jobs
 
