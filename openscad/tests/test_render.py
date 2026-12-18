@@ -837,6 +837,30 @@ class Doc(Folder):
         self.assertTrue(any('stale' in x for x in project_doc.check(p)))
 
 
+@needs_openscad
+class Stdin(Folder):
+    def test_a_design_read_from_stdin_renders_as_the_file(self):
+        # What the snapshot rests on: OpenSCAD reads a design from stdin ("-"); its include and its SVG
+        # import resolve against the working folder, so from the design's folder the STL is the file's.
+        self.write('sub/inc.scad', 'w = 5;\n')
+        self.write('sub/sq.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" '
+                                 'viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>\n')
+        p = self.write('d.scad', 'include <sub/inc.scad>\nlinear_extrude(w) import("sub/sq.svg");\n')
+        text = read_text(p)
+        run = lambda out, *a, **kw: subprocess.run([scad.binary(), '-o', out, '-D', 'w=7'] + list(a),
+                                                   capture_output=True, text=True, timeout=300, **kw)
+        from_file = os.path.join(self.dir, 'file.stl')
+        from_stdin = os.path.join(self.dir, 'stdin.stl')
+        self.assertEqual(run(from_file, p).returncode, 0)
+        r = run(from_stdin, '-', input=text, cwd=self.dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tri = lambda f: sorted(tuple(map(tuple, t)) for t in stl_check.read(f))
+        self.assertTrue(tri(from_file))
+        self.assertEqual(tri(from_stdin), tri(from_file))
+        self.assertAlmostEqual(mesh.check(from_stdin, None)['size'][2], 7, places=3)
+        # From elsewhere the include and the import fail.
+        r = run(os.path.join(self.dir, 'lost.stl'), '-', input=text, cwd='/')
+        self.assertIn("Can't", r.stdout + r.stderr)
 
 
 class Preview(Folder):
