@@ -912,6 +912,58 @@ class ServerTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(here / 'serve.py')] + [str(a) for a in args],
                               capture_output=True, text=True, timeout=30, cwd=cwd, env=testkey.env())
 
+    # ----- the agent's answers (D4 of the research viewer's plan) -----
+    def answer(self, name, text):
+        here = Path(serve.__file__).resolve().parent
+        return subprocess.run([sys.executable, str(here / 'serve.py'), str(self.project), '--answer', name],
+                              input=text, capture_output=True, text=True, timeout=30, env=testkey.env())
+
+    def test_answers_are_written_beside_their_note(self):
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        r = self.answer(stem, 'Made the nose longer.\nSee it now.')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, 'answer saved: notes/%s.answer.json\n' % stem)
+        r = self.answer(stem, 'And the fin.')
+        self.assertEqual(r.stdout, 'answer saved: notes/%s.answer-2.json\n' % stem)
+        first = json.loads((self.project / 'notes' / (stem + '.answer.json')).read_text())
+        self.assertEqual(first['text'], 'Made the nose longer.\nSee it now.')
+        self.assertRegex(first['time'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$')
+        self.assertEqual(json.loads((self.project / 'notes' / (stem + '.answer-2.json')).read_text())['text'],
+                         'And the fin.')
+
+    def test_an_answer_needs_a_note_by_its_name(self):
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        before = sorted(os.listdir(self.project / 'notes'))
+        for name in (stem + '.json', 'notes/' + stem, '../' + stem, stem + '\n', 'x', stem + '.answer'):
+            r = self.answer(name, 'hi')
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn("isn't a note's name", r.stderr, name)
+        r = self.answer('2020-01-01_000000', 'hi')                        # no such note
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('2020-01-01_000000 is not a note in', r.stderr)
+        self.assertEqual(sorted(os.listdir(self.project / 'notes')), before)
+
+    def test_answers_change_no_count(self):
+        serve.start_had(self.project)
+        self.post_note({'png': PNG, 'svg': '<svg/>'})
+        b = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved']
+        def counts():
+            return ([p.name for p in serve.unread(self.project)], [p.name for p in serve.note_files(self.project / 'notes')],
+                    json.loads(self.req('GET', '/notes-status')[1])['unseen'])
+        before = counts()
+        self.assertEqual((len(before[0]), before[2]), (2, 2))
+        self.assertEqual(self.answer(Path(b).stem, 'done').returncode, 0)
+        self.assertEqual(self.answer(Path(b).stem, 'done again').returncode, 0)
+        self.assertEqual(counts(), before)
+        out = self.cli(self.project, '--unread').stdout
+        self.assertEqual(out.count('note notes/'), 2, out)
+        self.assertNotIn('answer', out)
+        self.assertEqual([p.name for p in serve.unconfirmed(self.project)], before[0])
+        self.assertEqual(serve.mark_read(self.project, [Path(b).stem]), [Path(b).name])
+        self.assertRaises(serve.BadInput, serve.mark_read, self.project, [Path(b).stem + '.answer'])
+
     def other_project(self, rel):
         p = Path(self.tmp.name).resolve() / rel
         (p / 'notes').mkdir(parents=True)

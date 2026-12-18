@@ -837,18 +837,41 @@ def add_told(project, body):
 
 NOTE_NAME = re.compile(r'^(\d{4}-\d\d-\d\d_\d{6})(?:_(\d+))?$')
 PLAIN_NAME = re.compile(r'^[A-Za-z0-9_.-]+\Z')
+ANSWER = re.compile(r'\.answer(?:-\d+)?\.json\Z')     # NAME.answer.json, NAME.answer-2.json: the agent's answers
 
 
 def note_files(folder):
     """The notes' JSONs in folder, oldest first. The viewer names its notes by the date, so only
     names of letters, digits, "_", "-" and "." count: a name with spaces, brackets or a line break,
     printed, could pass for a note's kind or a line of its own. Never .told.json or another hidden
-    file."""
+    file, nor the agent's answers (write_answer)."""
     def order(p):                        # 2026-12-09_101500_10 after _2, not before it
         m = NOTE_NAME.match(p.stem)
         return (m[1], int(m[2] or 1)) if m else (p.stem, 0)
     return sorted((p for p in folder.glob('*.json') if not p.name.startswith('.') and PLAIN_NAME.match(p.name)
-                   and plain(p)), key=order)
+                   and not ANSWER.search(p.name) and plain(p)), key=order)
+
+
+def write_answer(project, name, text):
+    """--answer NAME: the agent's answer to notes/NAME.json, as notes/NAME.answer.json ({"time",
+    "text"}), for the research page to show under the note (D4 of the research viewer's plan). A
+    second answer is NAME.answer-2.json, and so on: none is ever written over. Returns its path."""
+    folder = project / 'notes'
+    if not NOTE_NAME.fullmatch(name):
+        raise BadInput("%s isn't a note's name (one such as 2026-12-18_101500), so no answer was written"
+                       % one_line(name))
+    if folder.is_symlink() or not plain(folder / (name + '.json')):
+        raise BadInput('%s is not a note in %s' % (name, folder))
+    answer = json.dumps({'time': datetime.now().isoformat(timespec='seconds'), 'text': text},
+                        indent=1, ensure_ascii=False) + '\n'
+    n = 1
+    while True:
+        f = folder / ('%s.answer%s.json' % (name, '' if n == 1 else '-%d' % n))
+        try:
+            customize.write_new(f, answer)
+            return f
+        except FileExistsError:
+            n += 1
 
 
 def plain(p):
@@ -1892,6 +1915,9 @@ def main():
     ap.add_argument('--read', nargs='+', metavar='NOTE',
                     help="start no server: mark these notes (their names, as the other commands print them) read, "
                          "once you have acted on them; until then rounds and --unread keep listing them")
+    ap.add_argument('--answer', metavar='NOTE',
+                    help="start no server: write the answer on stdin under the note NOTE (its name, such as "
+                         "2026-12-18_101500), for the research page to show, and exit")
     ap.add_argument('--remember-in', metavar='FILE',
                     help="write a block into FILE (the project's AGENTS.md, GEMINI.md...) telling the agent to run "
                          "--unread each turn, and exit")
@@ -1960,6 +1986,13 @@ def main():
         except BadInput as e:
             raise SystemExit(str(e))
         print('marked read: %s' % ', '.join(names), flush=True)
+        return 0
+    if a.answer:
+        try:
+            f = write_answer(project, a.answer, sys.stdin.buffer.read().decode('utf-8', errors='replace'))
+        except BadInput as e:
+            raise SystemExit(str(e))
+        print('answer saved: %s' % note_name(project, f), flush=True)
         return 0
     if a.watch:
         try:
