@@ -112,7 +112,7 @@ h1{margin-bottom:4px}h2{margin-top:32px;border-bottom:2px solid #ddd;padding-bot
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}
 th{background:#f3f3f3}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px}dt{font-weight:600}dd{margin:0}
 .part{border:1px solid #ccc;border-radius:6px;padding:8px 14px;margin:14px 0}.feat{margin:8px 0 8px 12px;padding-left:10px;border-left:3px solid #ccc}
-.pics figure{display:inline-block;margin:3px;vertical-align:top;max-width:220px}.pics img{height:110px;border:1px solid #bbb}.pics figcaption{font-size:12px;color:#555}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}.box:target{display:block}.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box .shut{position:absolute;inset:0}.box p{position:relative}
+.pics figure{display:inline-block;margin:3px;vertical-align:top;max-width:220px}.pics img{height:110px;border:1px solid #bbb}.pics figcaption{font-size:12px;color:#555}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}.pick{display:none}.box:target,.pick:checked+.box{display:block}.pics label{cursor:zoom-in}.box .shut{cursor:zoom-out}.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box .shut{position:absolute;inset:0}.box p{position:relative}
 .trust1,.trust2{color:#157f2b}.trust4,.trust5{color:#a33}.muted{color:#777}
 .cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cmp>div{min-width:0}.cmp h4{margin:6px 0 2px;font-size:13px;color:#555}
 .render img{border-color:#2a6}.ok{color:#157f2b}.stale{color:#a33}
@@ -155,10 +155,11 @@ def pics(files, by_id=None):
         cap = credit(owner_of(f, by_id))
         if f.lower().endswith(IMAGES):
             n = 'pic%d' % (len(BOXES) + 1)
-            BOXES.append('<div class="box" id="%s"><a class="shut" href="#_" title="close"></a>'
+            BOXES.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                         '<label class="shut" for="see-%s" title="close"></label>'
                          '<p><img src="%s" alt="%s"></p><p>%s<br>%s · <a href="%s" target="_blank">open the file</a>'
-                         ' · <a href="#_">close</a></p></div>' % (n, href, href, href, cap, href))
-            out.append('<figure><a href="#%s"><img src="%s" alt="%s" loading="lazy"></a><figcaption>%s</figcaption></figure>'
+                         ' · <label for="see-%s"><u>close</u></label></p></div>' % (n, n, n, href, href, href, cap, href, n))
+            out.append('<figure><label for="see-%s"><img src="%s" alt="%s" loading="lazy"></label><figcaption>%s</figcaption></figure>'
                        % (n, href, href, cap))
         else:
             out.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>' % (href, href, cap))
@@ -196,10 +197,11 @@ def render_pics(renders):
         href = e(f)
         cap = 'rendered %s · %s' % (e(stamp(mtime)), e(os.path.basename(f)))
         n = 'pic%d' % (len(BOXES) + 1)
-        BOXES.append('<div class="box" id="%s"><a class="shut" href="#_" title="close"></a>'
+        BOXES.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                     '<label class="shut" for="see-%s" title="close"></label>'
                      '<p><img src="%s" alt="%s"></p><p>the model, %s · <a href="%s" target="_blank">open the file</a>'
-                     ' · <a href="#_">close</a></p></div>' % (n, href, href, cap, href))
-        out.append('<figure><a href="#%s"><img src="%s" alt="%s" loading="lazy"></a><figcaption>%s</figcaption></figure>'
+                     ' · <label for="see-%s"><u>close</u></label></p></div>' % (n, n, n, href, href, cap, href, n))
+        out.append('<figure><label for="see-%s"><img src="%s" alt="%s" loading="lazy"></label><figcaption>%s</figcaption></figure>'
                    % (n, href, href, cap))
     return '<div class="pics render">%s</div>' % ''.join(out)
 

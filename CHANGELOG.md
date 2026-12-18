@@ -6,6 +6,9 @@ the git history.
 
 ## Unreleased
 
+- **Research page: a picture opens large in the Claude app's file pane too:** a click on a
+  thumbnail opens it through a hidden checkbox, not a `#pic` link, which does nothing on a page
+  the file pane shows from a `data:` URL. The page still has no scripts.
 - **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The

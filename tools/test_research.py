@@ -163,9 +163,13 @@ class Page(unittest.TestCase):
         figures = re.findall(r'<figure>(.*?)</figure>', page, re.S)
         self.assertTrue(figures)
         for fig in figures:
-            box = re.match(r'<a href="#(pic\d+)"><img ', fig)
+            # A label, not a #hash link: a page shown from a data: URL (the Claude app's
+            # file pane) sets no hash on a click, so .box:target never matched there.
+            box = re.match(r'<label for="see-(pic\d+)"><img ', fig)
             self.assertTrue(box, fig)
-            self.assertIn('<div class="box" id="%s">' % box.group(1), page)
+            self.assertIn('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                          % (box.group(1), box.group(1)), page)
+            self.assertIn('<label class="shut" for="see-%s"' % box.group(1), page)
             self.assertRegex(fig, r'<figcaption><a href="#S0[12]">S0[12]</a>, trust ')
         self.assertNotIn('source unknown', page)
 
