@@ -9,7 +9,7 @@ from unittest import mock
 from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow
 from pathlib import Path
 import json
-import scad, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
+import scad, scad_hinges, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
 
 TOP = '''/* [Size] */
 // Width of the box
@@ -570,6 +570,126 @@ class Poses(unittest.TestCase):
     def test_designs_with_joints(self):
         self.assertTrue(scad_parts.has_joints(os.path.join(os.path.dirname(__file__), 'hinged_box.scad')))
         self.assertFalse(scad_parts.has_joints(TEMPLATE))
+
+
+class Hinges(unittest.TestCase):
+    # The hinge test's pure part (rule SCAD-34): swept boxes, pairs of drivers, the poses tried and skipped,
+    # the pairs of parts to intersect, the cache keys. The table and boxes are tests/hinged_box.scad's.
+    def box_table(self, **values):
+        row = lambda name, by, kind, axis, pivot, parent='', hi=90, to=None: dict(
+            name=name, kind=kind, parent=parent, axis=axis, pivot=pivot, by=by, driving=to is None,
+            curve=[[0, 0], [hi, hi if to is None else to]])
+        d = lambda hi, j: {'min': 0, 'max': hi, 'step': 1, 'value': values.get(j, 0), 'joint': None, 'rebuild': False}
+        return {'joints': [row('lid', 'lid_angle', 'revolute', [-1, 0, 0], [0, 20, 32], hi=110),
+                           row('knob', 'knob_angle', 'revolute', [0, 0, 1], [0, -10, 32], 'lid'),
+                           row('stay', 'lid_angle', 'revolute', [-1, 0, 0], [31.5, 14, 24], hi=110, to=100),
+                           row('drawer', 'drawer_slide', 'prismatic', [0, -1, 0], [0, 0, 0], hi=35),
+                           row('door_l', 'flap_angle', 'revolute', [0, 0, -1], [-20.5, -25.75, 0]),
+                           row('door_r', 'flap_angle', 'revolute', [0, 0, 1], [20.5, -25.75, 0], to=90)],
+                'moving': {p: {'joint': j, 'grip': None} for p, j in (
+                    ('lid', 'lid'), ('knob', 'knob'), ('stay', 'stay'), ('drawer', 'drawer'), ('handle', 'drawer'),
+                    ('door_l', 'door_l'), ('door_r', 'door_r'))},
+                'drivers': {'lid_angle': d(110, 'lid_angle'), 'knob_angle': d(90, 'knob_angle'),
+                            'drawer_slide': d(35, 'drawer_slide'), 'flap_angle': d(90, 'flap_angle')},
+                'not_together': [[['drawer_slide', 1, 35], ['flap_angle', 0, 80]]]}
+
+    BOXES = {'box': ([-30, -20, 0], [30, 20, 30]), 'lid': ([-30, -20, 26], [30, 20, 32]),
+             'knob': ([-6, -11, 32], [6, -9, 35]), 'stay': ([30.5, -6, 23], [32.5, 15, 25]),
+             'drawer': ([-16, -20, 3], [16, 10, 14]), 'handle': ([-6, -24, 7.5], [6, -19.99, 9.5]),
+             'door_l': ([-20.5, -26.5, 2.5], [-0.25, -25, 14.5]), 'door_r': ([0.25, -26.5, 2.5], [20.5, -25, 14.5])}
+
+    def assertInside(self, box, outer):
+        for i in range(3):
+            self.assertLessEqual(outer[0][i], box[0][i] + 1e-9)
+            self.assertGreaterEqual(outer[1][i], box[1][i] - 1e-9)
+
+    def test_a_lid_swung_open_is_boxed_through_its_top(self):
+        # B1: a lid turned 0 to 180 degrees stands straight up at 90; a box of its two ends would miss that.
+        t = self.box_table()
+        t['drivers']['lid_angle']['max'] = 180
+        t['joints'][0]['curve'] = [[0, 0], [180, 180]]
+        swept = scad_hinges.swept_box(t, 'lid', self.BOXES['lid'])
+        # Its far bottom edge, 40 mm in front of the pivot and 6 below it, at its highest (near 90 degrees).
+        top = 32 + math.hypot(40, 6)
+        self.assertGreaterEqual(swept[1][2], top)
+        self.assertLess(swept[1][2], top + 0.1)               # grown by the bulge and TOUCH_MM, no more
+        self.assertAlmostEqual(swept[1][1], 60 + 0.031 + scad_parts.TOUCH_MM, places=2)   # at 180, behind
+        for k in range(1001):   # every pose in between sits inside, between the samples too
+            self.assertInside(scad_hinges.posed_box(self.BOXES['lid'], scad_hinges.pose(t, 'lid', {'lid_angle': 0.18 * k})), swept)
+
+    def test_a_part_on_a_part_is_boxed_over_both_drivers(self):
+        t = self.box_table()
+        swept = scad_hinges.swept_box(t, 'knob', self.BOXES['knob'])
+        for i in range(56):
+            for j in range(46):
+                m = scad_hinges.pose(t, 'knob', {'lid_angle': 2 * i, 'knob_angle': 2 * j})
+                self.assertInside(scad_hinges.posed_box(self.BOXES['knob'], m), swept)
+
+    def test_pairs_of_drivers(self):
+        # The knob rides on the lid; the drawer comes out between the doors. The knob and the drawer never
+        # come near each other, so knob_angle × drawer_slide is no pair, nor is any other.
+        t = self.box_table()
+        swept = scad_hinges.swept_boxes(t, self.BOXES)
+        self.assertEqual(sorted(swept), sorted(t['drivers']))
+        self.assertEqual(scad_hinges.driver_pairs(t, swept), [('lid_angle', 'knob_angle'), ('drawer_slide', 'flap_angle')])
+
+    def test_poses_of_a_round(self):
+        # Each driver at its ends, the pairs at their four ends; the file's pose left out, and the drawer
+        # out with the doors shut skipped as NOT_TOGETHER.
+        t = self.box_table()
+        pairs = [('lid_angle', 'knob_angle'), ('drawer_slide', 'flap_angle')]
+        tried, skipped = scad_hinges.poses(t, pairs)
+        off = lambda vals: {d: v for d, v in vals.items() if v}
+        self.assertEqual([off(v) for v in tried], [{'lid_angle': 110}, {'knob_angle': 90}, {'flap_angle': 90},
+                                                   {'lid_angle': 110, 'knob_angle': 90},
+                                                   {'drawer_slide': 35, 'flap_angle': 90}])
+        self.assertEqual([(off(v), b) for v, b in skipped], [({'drawer_slide': 35}, t['not_together'][0])])
+        self.assertTrue(all(len(v) == 4 for v in tried))
+        self.assertEqual(scad_hinges.pose_text(t, skipped[0][0]), 'drawer_slide = 35')
+        # Never knob_angle × drawer_slide: no pose moves both.
+        self.assertFalse(any(v['knob_angle'] and v['drawer_slide'] for v in tried))
+        # hinges: 9 values inside each range and the pairs on a 3 × 3 grid. 11 values a driver, the file's
+        # one out: 40; each pair's grid adds the 4 with both off the file's values: 48. Of those, the
+        # drawer out with the doors shut or at 45: 10 + 2 skipped.
+        tried, skipped = scad_hinges.poses(t, pairs, sweep=True)
+        self.assertEqual((len(tried), len(skipped)), (36, 12))
+        self.assertIn({'lid_angle': 55, 'knob_angle': 45, 'drawer_slide': 0, 'flap_angle': 0}, tried)
+        self.assertIn({'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 17.5, 'flap_angle': 90}, tried)
+        # A file's value inside the range: both ends are tried.
+        t = self.box_table(lid_angle=100)
+        self.assertIn({'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0},
+                      scad_hinges.poses(t, [])[0])
+
+    def test_not_together_edges(self):
+        t = self.box_table()
+        box = t['not_together'][0]
+        at = lambda d, f: scad_hinges.inside(t, {'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': d, 'flap_angle': f})
+        self.assertEqual(at(1, 80), box)       # both ends count
+        self.assertIsNone(at(0.5, 0))
+        self.assertIsNone(at(35, 81))
+
+    def test_pairs_of_parts_to_intersect(self):
+        t = self.box_table(lid_angle=100)
+        pairs = lambda **v: [(a, b) for a, b, _, _ in scad_hinges.to_check(t, self.BOXES, dict(scad_hinges.file_values(t), **v))]
+        # Shut, the lid comes down on the box; the knob on it moves with it, so it isn't checked against it.
+        self.assertEqual(pairs(lid_angle=0), [('box', 'lid')])
+        # The knob turned: only it against the lid it sits on. The lid and the box keep the file's pose (the
+        # parts check's), and the knob is nowhere near the box.
+        self.assertEqual(pairs(knob_angle=90), [('knob', 'lid')])
+        # The doors swung open sit far from everything (their boxes don't meet).
+        self.assertEqual(pairs(flap_angle=90), [])
+        # A part on no joint never moves: two of those are never paired.
+        self.assertEqual(pairs(), [])
+
+    def test_cache_keys(self):
+        # A pair is passed again only with the same STLs at the same poses (rounded to 1e-9, -0 as 0).
+        m = scad_hinges.pose(self.box_table(), 'lid', {'lid_angle': 110})
+        k = lambda shas, mm: scad_hinges.key('pair', shas, scad_hinges.rounded(mm), ['b'], scad_hinges.rounded(scad_parts.IDENTITY))
+        self.assertEqual(k(['a'], m), k(['a'], [[v + 1e-12 for v in r] for r in m]))
+        self.assertNotEqual(k(['a'], m), k(['a2'], m))
+        self.assertNotEqual(k(['a'], m), k(['a'], scad_hinges.pose(self.box_table(), 'lid', {'lid_angle': 109})))
+        self.assertEqual(k(['a'], [[-0.0] * 4] * 4), k(['a'], [[0.0] * 4] * 4))
+        self.assertEqual(len(k(['a'], m)), 64)
 
 
 class Params(unittest.TestCase):

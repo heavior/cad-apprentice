@@ -5,6 +5,8 @@ The OpenSCAD side of the Fusion runner (fusion/tools/fusion_outputs.py); see ope
 Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--timeout S] [--no-pictures] [--quiet]
 MODE:
   round                (the default) lint, parts, checks, pictures, view.json
+  hinges               a round whose hinge test (rule SCAD-34) tries more poses: 9 values inside each driver's
+                       range, its middle in the pose check, the pairs of drivers on a 3 × 3 grid
   check                a round, then the parameter test: ends, steps, extremes, 12 random sets (seed 1)
   check:a,b            ... only for these parameters
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
@@ -23,7 +25,8 @@ MODE:
 The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
-  check or night)  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
+  check or night)  out/hinges.md and out/hinges-cache.json (the hinge test of a design with joints)
+  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
   passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs; a second round of the design waits up
   to 30 minutes for it, the viewer's Customizer as long as it takes). stl mode leaves the pictures,
   stl/view and view.json as they were.
@@ -37,7 +40,7 @@ import argparse, concurrent.futures, difflib, json, os, re, shutil, signal, sys,
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mesh, scad, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
+import mesh, scad, scad_hinges, scad_lint, scad_params, scad_parts, scad_pictures, scad_trials, thin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer'))
 try:
     import serve    # viewer/serve.py: the viewer's notes the agent hasn't read
@@ -310,8 +313,9 @@ def main():
     trials = None
     if mode.startswith(('check', 'night')):
         trials = scad_trials.parse_mode(mode)
-    elif mode not in ('round', 'stl'):
-        raise SystemExit('mode %s: use round, check, check:NAMES, check:STAGES, night, stl, live, live:PARTS or changed' % mode)
+    elif mode not in ('round', 'hinges', 'stl'):
+        raise SystemExit('mode %s: use round, hinges, check, check:NAMES, check:STAGES, night, stl, live, live:PARTS '
+                         'or changed' % mode)
 
     if trials and trials['only']:
         # A misspelt name or stage word should stop the run now, not after a whole round.
@@ -477,6 +481,24 @@ def main():
         for n in fit_notes:
             log(n)
         step('view', s)
+    # The hinge test (rule SCAD-34): each moving part posed for real against its mesh moved by the table, and
+    # the parts at the drivers' ends for clashes. Its clashes fail the round after view.json is written, so
+    # the viewer shows the design that clashes.
+    hinge_failed = []
+    if mode != 'stl' and not failed and table:
+        s = time.time()
+        hinges = scad_hinges.Test(path, view, table, out, defines, a.timeout, a.jobs, sweep=mode == 'hinges',
+                                  pictures=not a.no_pictures, mode=mode).run()
+        for p in hinges.rebuild:
+            log('REBUILD: ' + p)
+        for p in hinges.problems:
+            log('PROBLEM: ' + p)
+            hinge_failed.append(p)
+        for n in hinges.summary():
+            log(n)
+        step('hinges', s)
+    elif mode == 'hinges' and not failed:
+        log('hinges: the design has no joints (rule SCAD-34), so there is nothing to sweep')
     if mode != 'stl' and not failed and a.no_pictures:
         log('pictures: not drawn (--no-pictures)')
     elif mode != 'stl' and not failed:
@@ -500,6 +522,7 @@ def main():
         # No path in the log: a full path holds the account name, and the folder gets shared.
         log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
             % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
+    failed += hinge_failed
 
     # 4. The parameter test.
     test = None

@@ -274,6 +274,99 @@ class Joints(Folder):
         self.assertEqual(len(probs), 1, probs)
         self.assertIn("the file's values sit inside NOT_TOGETHER drawer_slide [1, 35] and flap_angle [0, 80]", probs[0])
 
+    def round(self, variant='', mode='round', pictures=False):
+        """A copy of hinged_box<variant>.scad, run: (folder, its run.log)."""
+        d = os.path.join(self.dir, (variant or 'plain').strip('_') + '_' + mode)
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'hinged_box%s.scad' % variant)
+        if not os.path.exists(p):
+            Path(p).write_text(read_text(self.BOX.replace('.scad', variant + '.scad')), encoding='utf8')
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, mode]
+                           + ([] if pictures else ['--no-pictures']), capture_output=True, text=True, timeout=900)
+        return d, r, read_text(os.path.join(d, 'out', 'run.log'))
+
+    def failures(self, d):
+        """The round's CHECK FAILED lines, as 'at POSE: PART and PART'."""
+        log = read_text(os.path.join(d, 'out', 'run.log'))
+        out = []
+        for x in log.splitlines():
+            if x.startswith('CHECK FAILED: '):
+                pose, rest = x[len('CHECK FAILED: at '):].split(' (the other drivers', 1)
+                out.append('at %s: %s' % (pose, rest[rest.index('parts ') + 6:rest.index(' share')]))
+        return out
+
+    def test_a_clash_at_an_end_pose(self):
+        # The stay's stop meets the lid only near lid_angle 110: the parts check, at the file's 0, can't
+        # see it; the hinge test, at the drivers' ends, does. Once, though the lid and the stay sit the
+        # same with the knob turned too.
+        d, r, log = self.round('_clash', pictures=True)
+        self.assertEqual(r.returncode, 1, log)
+        self.assertEqual(self.failures(d), ['at lid_angle = 110: lid and stay'])
+        self.assertIn('share 3.5', log)
+        md = read_text(os.path.join(d, 'out', 'hinges.md'))
+        self.assertIn('1. lid_angle = 110: parts lid and stay share 3.5', md)
+        try:
+            import PIL
+        except ImportError:   # the close-up needs Pillow, as the pictures do
+            self.assertIn('hinges: no close-ups: the pictures need Pillow', log)
+        else:
+            self.assertIn('close-up: out/hinges/clash_1.png', log)
+            self.assertTrue(os.path.getsize(os.path.join(d, 'out', 'hinges', 'clash_1.png')) > 1000)
+            self.assertIn('![close-up](hinges/clash_1.png)', md)
+        self.assertTrue(os.path.exists(os.path.join(d, 'view.json')), 'view.json shows the design that clashes')
+
+    def test_a_drawer_out_with_its_doors_shut(self):
+        # Without its NOT_TOGETHER, the drawer pulled out (checked at its end like a hinge) goes through
+        # the doors.
+        d, r, log = self.round('_together')
+        self.assertEqual(r.returncode, 1, log)
+        self.assertEqual(self.failures(d), ['at drawer_slide = 35: door_l and drawer',
+                                            'at drawer_slide = 35: door_r and drawer'])
+
+    def test_a_part_that_changes_shape_with_its_driver(self):
+        # The knob grows as it turns: posed for real it isn't its zero-pose mesh moved, so its driver is
+        # rebuilt in the viewer. Not a failure: the viewer still works.
+        d, r, log = self.round('_squash')
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('REBUILD: knob at knob_angle = 90: drawn posed it differs from its zero-pose mesh moved by '
+                      'the joint table by 36.00 mm³', log)
+        self.assertNotIn('REBUILD: lid', log)
+        view = read_json(os.path.join(d, 'view.json'))
+        self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
+                         {'lid_angle': False, 'knob_angle': True, 'drawer_slide': False, 'flap_angle': False})
+
+    def test_hinge_test_of_a_round_its_cache_and_hinges(self):
+        # The box passes: its FIT holds at the file's pose, the drawer out with the doors shut is skipped
+        # and listed, the pairs are tried at their ends (never the knob with the drawer).
+        d, r, log = self.round()
+        self.assertEqual(r.returncode, 0, log)
+        md = read_text(os.path.join(d, 'out', 'hinges.md'))
+        self.assertIn('Pairs of drivers (their parts can meet, so they are tried together): lid_angle × knob_angle, '
+                      'drawer_slide × flap_angle.', md)
+        self.assertIn('- drawer_slide = 35: inside NOT_TOGETHER drawer_slide [1, 35] and flap_angle [0, 80]', md)
+        for pose in ('lid_angle = 110', 'knob_angle = 90', 'flap_angle = 90', 'lid_angle = 110, knob_angle = 90',
+                     'drawer_slide = 35, flap_angle = 90'):
+            self.assertIn('\n- %s: ' % pose, md)
+        self.assertNotIn('knob_angle = 90, drawer_slide', md)
+        self.assertIn('- knob_angle = 90: knob and lid', md)
+        self.assertIn('pose check: 8 posed drawings of moving parts at the drivers\' ends (0 from the cache), '
+                      '16 OpenSCAD runs', log)
+        self.assertIn('hinges: no clash; every moving part posed by the table; 1 pose skipped inside a NOT_TOGETHER', log)
+        # A second round of the same design runs no OpenSCAD for the hinge test.
+        d, r, log = self.round()
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('pose check: 8 posed drawings of moving parts at the drivers\' ends (8 from the cache), '
+                      '0 OpenSCAD runs', log)
+        self.assertIn('clash check: 5 poses, 2 pairs of parts that may meet (2 from the cache), 0 OpenSCAD runs', log)
+        # hinges: more values, within its budget (60 s on an M1 Max; it takes about 1).
+        d, r, log = self.round(mode='hinges')
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('pose check: 16 posed drawings of moving parts at the drivers\' ends and middles', log)
+        self.assertIn('clash check: 36 poses', log)
+        self.assertIn('12 poses skipped inside a NOT_TOGETHER', log)
+        took = float(log.split(' hinges ')[-1].split(' s')[0])
+        self.assertLess(took, 60)
+
     def test_round_with_the_lid_shut_and_open(self):
         # The view STLs are drawn at the zero pose, so the lid's is the same file at any lid_angle, and so
         # is its print STL; the pictures and the parts check move it by the joint table. Open, the lid's
@@ -294,7 +387,13 @@ class Joints(Folder):
             Path(p).write_text(t, encoding='utf8')
             r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],
                                capture_output=True, text=True, timeout=900)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            if angle:
+                # D13: the hinge test tries the lid shut too, and there, with no FIT, the lid's lip presses
+                # into the box: a clash, the one problem of the round. view.json is still written.
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(self.failures(d), ['at lid_angle = 0: box and lid'])
+            else:
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             table, probs = scad_parts.joints(p)
             self.assertEqual(probs, [])
             self.assertEqual(table['drivers']['lid_angle']['value'], angle)
