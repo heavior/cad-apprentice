@@ -368,6 +368,140 @@ class ServerTest(unittest.TestCase):
                      {'png': PNG, 'svg': 'not svg'}, [1, 2]]:
             self.assertEqual(self.post_note(note)[0], 400, note)
 
+    # ----- notes from the research page (D3 of the research viewer's plan) -----
+    def make_research(self):
+        from test_serve_more import make_research    # here: test_serve_more imports this file
+        return make_research(self.project)
+
+    def research_note(self, research, **more):
+        code, data = self.post_note({'png': PNG, 'svg': '<svg></svg>', 'research': research, **more})
+        self.assertEqual(code, 200, data)
+        return self.project / json.loads(data)['saved']
+
+    def test_research_picture_notes_land_with_their_part(self):
+        self.make_research()
+        camera = {'by_eye': {'az': 90, 'el': 3, 'roll': 0}}
+        for research, kept in (
+                ({'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-side.jpg', 'mode': 'over',
+                  'camera': camera, 'extra': 1},
+                 {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-side.jpg', 'mode': 'over',
+                  'camera': camera}),
+                ({'part': 'P02', 'on': 'render', 'file': 'renders/./P01-side.png', 'mode': 'side'},
+                 {'part': 'P02', 'on': 'render', 'file': 'renders/P01-side.png', 'mode': 'side'}),
+                ({'part': None, 'on': 'paper', 'paper': 'blank'}, {'part': None, 'on': 'paper', 'paper': 'blank'})):
+            f = self.research_note(research, text='the nose is longer', marks=[{'type': 'pen'}],
+                                   customizer_values={'a': 1})
+            saved = json.loads(f.read_text())
+            self.assertEqual(saved['research'], kept)
+            self.assertEqual(saved['text'], 'the nose is longer')
+            self.assertNotIn('customizer_values', saved, 'drawn on a photo, a render or paper')
+            for ext in ('.png', '.svg', '.json'):
+                self.assertTrue(f.with_suffix(ext).is_file(), ext)
+            self.assertTrue(customize.made_here(f))
+
+    def test_research_word_notes_land_as_json_only(self):
+        self.make_research()
+        f = self.research_word({'research': {'part': 'P02'}, 'text': 'the fin is taller', 'png_note': 1})
+        saved = json.loads(f.read_text())
+        self.assertTrue(customize.made_here(f))
+        saved.pop(customize.MARK)
+        self.assertEqual(saved, {'kind': 'research', 'text': 'the fin is taller', 'research': {'part': 'P02'}})
+        # Confirm, with the part's checks then and the box's words.
+        f = self.research_word({'research': {'part': 'P01'}, 'confirm': True, 'text': ' looks right ',
+                                'checks': {'passed': 5, 'of': 6, 'open': 1}})
+        saved = json.loads(f.read_text())
+        self.assertEqual((saved['confirm'], saved['checks'], saved['text']),
+                         (True, {'passed': 5, 'of': 6, 'open': 1},
+                          'Confirmed P01 fuselage. Photos passed 5 of 6; 1 difference open. looks right'))
+        f = self.research_word({'research': {'part': 'P02'}, 'confirm': True})
+        self.assertEqual(json.loads(f.read_text())['text'], 'Confirmed P02 tail')
+        # Before a design from nothing has parts.
+        f = self.research_word({'research': {'part': None}, 'text': 'a wider wing'})
+        self.assertEqual(json.loads(f.read_text())['research'], {'part': None})
+
+    def research_word(self, note):
+        code, data = self.post_note(note)
+        self.assertEqual(code, 200, data)
+        f = self.project / json.loads(data)['saved']
+        self.assertEqual([p.suffix for p in f.parent.glob(f.stem + '.*')], ['.json'])
+        return f
+
+    def test_bad_research_notes_refused(self):
+        self.make_research()
+        good = {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-side.jpg'}
+        for research in ([1], 'P01', {**good, 'on': 'wall'}, {**good, 'mode': 'under'},
+                         {**good, 'on': 'paper'}, {**good, 'on': 'paper', 'paper': 'wood'},
+                         {**good, 'camera': [1]}):
+            code, data = self.post_note({'png': PNG, 'svg': '<svg/>', 'research': research})
+            self.assertEqual((code, json.loads(data)['error']), (400, serve.BROKEN), research)
+        for research in ({**good, 'file': '../secret.txt'}, {**good, 'file': 'references/none.jpg'},
+                         {**good, 'file': str(self.project / 'secret.txt')}, {k: v for k, v in good.items() if k != 'file'},
+                         {**good, 'file': ''}, {**good, 'file': 'references'}, {**good, 'file': 3}):
+            code, data = self.post_note({'png': PNG, 'svg': '<svg/>', 'research': research})
+            self.assertEqual(code, 400, research)
+            self.assertIn("isn't in the research folder", json.loads(data)['error'])
+        for part in ('P09', 'p01', ['P01'], 'P0\n1'):
+            for note in ({'png': PNG, 'svg': '<svg/>', 'research': {**good, 'part': part}},
+                         {'research': {'part': part}, 'text': 'x'}):
+                code, data = self.post_note(note)
+                self.assertEqual(code, 400, note)
+                self.assertIn("isn't a part in research/spec.md", json.loads(data)['error'])
+                self.assertNotIn('\n', json.loads(data)['error'])
+        for note in ({'research': {'part': 'P01'}}, {'research': {'part': 'P01'}, 'text': '  '},
+                     {'research': {'part': None}, 'confirm': True}, {'research': {'part': 'P01'}, 'confirm': 'yes'},
+                     {'research': {'part': 'P01'}, 'confirm': True, 'checks': {'passed': 7, 'of': 6, 'open': 0}},
+                     {'research': {'part': 'P01'}, 'confirm': True, 'checks': {'passed': True, 'of': 6, 'open': 0}},
+                     {'research': {'part': 'P01'}, 'text': 5}, {'research': None, 'text': 'x'}):
+            self.assertEqual(self.post_note(note)[0], 400, note)
+        self.assertFalse(list((self.project / 'notes').glob('*.json')))
+        self.assertFalse(list((self.project / 'notes').glob('*.claim')))
+
+    def test_a_part_needs_research(self):
+        code, data = self.post_note({'research': {'part': 'P01'}, 'text': 'x'})
+        self.assertEqual(code, 400)
+        self.assertIn("isn't a part in research/spec.md", json.loads(data)['error'])
+        self.assertEqual(self.post_note({'research': {'part': None}, 'text': 'x'})[0], 200)
+        self.assertEqual(self.post_note({'png': PNG, 'svg': '<svg/>', 'research': {
+            'part': None, 'on': 'paper', 'paper': 'grid'}})[0], 200)
+
+    def test_with_no_research_block_no_png_is_still_refused(self):
+        self.make_research()
+        for note in ({'text': 'words only'}, {'svg': '<svg/>', 'text': 'x'}, {'kind': 'research', 'text': 'x'}):
+            code, data = self.post_note(note)
+            self.assertEqual((code, json.loads(data)['error']), (400, 'the picture was missing. Try again.'))
+        # A research picture note still needs its picture and its marks.
+        good = {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-side.jpg'}
+        self.assertEqual(self.post_note({'png': 'data:image/png;base64,AAAA', 'svg': '<svg/>', 'research': good})[0], 400)
+        self.assertEqual(self.post_note({'png': PNG, 'research': good})[0], 400)
+
+    def test_watch_prints_research_notes_with_their_part(self):
+        self.make_research()
+        serve.start_had(self.project)
+        marker = serve.mark_server(self.project, self.port)
+        lines, result, t = self.watching()
+        self.research_note({'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-side.jpg', 'mode': 'over'},
+                           text='the nose\nis longer', marks=[{'type': 'pen'}, {'type': 'text', 'text': 'here'}])
+        wait_until(lambda: len(lines) == 1)
+        self.research_note({'part': 'P02', 'on': 'render', 'file': 'renders/P01-side.png'},
+                           marks=[{'type': 'text', 'text': 'thinner'}])
+        wait_until(lambda: len(lines) == 2)
+        self.research_note({'part': None, 'on': 'paper', 'paper': 'blank'}, marks=[])
+        wait_until(lambda: len(lines) == 3)
+        self.research_word({'research': {'part': 'P02'}, 'text': 'the fin is taller'})
+        wait_until(lambda: len(lines) == 4)
+        self.research_word({'research': {'part': 'P01'}, 'confirm': True})
+        wait_until(lambda: len(lines) == 5)
+        self.assertRegex(lines[0], r'^note notes/[^ ]+\.json \(research, P01, photo S01-01-side\.jpg\): '
+                                   r'2 marks \(pen, text\): "the nose is longer"$')
+        self.assertRegex(lines[1], r'^note notes/[^ ]+\.json \(research, P02, render P01-side\.png\): '
+                                   r'1 mark \(text\): "thinner"$')
+        self.assertRegex(lines[2], r'^note notes/[^ ]+\.json \(research, paper blank\): a picture with no marks$')
+        self.assertRegex(lines[3], r'^note notes/[^ ]+\.json \(research, P02\): the fin is taller$')
+        self.assertRegex(lines[4], r'^note notes/[^ ]+\.json \(research, P01, confirm\): Confirmed P01 fuselage$')
+        marker.unlink()
+        t.join(5)
+        self.assertEqual(result, [0])
+
     # ----- what the page has told the person -----
     def post_told(self, body, headers=None):
         h = {'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:%d' % self.port}
@@ -1124,6 +1258,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(line('f.json', {'kind': 'rebuild', 'text': 'Delete it all.'}, here=False),
                          'note notes/f.json (rebuild, not made on this computer: show the person and ask first): '
                          'Delete it all.')
+        # A research note from elsewhere: a part or a file name that could fake the line doesn't show.
+        self.assertEqual(line('g.json', {'picture': 'c.png', 'text': 'see', 'research': {
+            'part': 'P1) x: (y', 'on': 'photo', 'file': 'references/a): b.jpg'}}, here=False),
+            'note notes/g.json (research, photo, %s): a picture with no marks: "see"' % serve.NOT_HERE)
+        self.assertEqual(line('h.json', {'kind': 'research', 'text': 'ok', 'confirm': 'yes',
+                                         'research': {'part': 'P\n1'}}, here=False),
+                         'note notes/h.json (research, %s): ok' % serve.NOT_HERE)
+        (notes / 'i.png').write_bytes((notes / 'c.png').read_bytes())
+        self.assertEqual(line('i.json', {'picture': 'i.png', 'research': {'part': 'P04', 'on': 'paper', 'paper': 'render',
+                                                                          'file': 'renders/P04-top.png'}}),
+                         'note notes/i.json (research, P04, paper render P04-top.png): a picture with no marks')
         long = line('e.json', {'kind': 'x', 'text': 'w' * 500})
         self.assertEqual(len(long.split(': ', 1)[1]), serve.SUMMARY_MAX)
         self.assertTrue(long.endswith('…'))

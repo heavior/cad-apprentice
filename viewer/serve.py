@@ -647,20 +647,135 @@ def research_json(project):
             'parts': [{'id': p['id'], 'name': p.get('name', ''), 'confirmed': p.get('confirmed')} for p in parts]}
 
 
+def research_parts(project):
+    """{part id: name} from research/spec.md's Parts; {} with no research."""
+    folder = research_folder(project)
+    if folder is None or not os.path.lexists(folder / 'spec.md'):
+        return {}
+    if not plain(folder / 'spec.md'):
+        raise BadInput("spec.md isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it")
+    try:
+        spec = research_page.parse(customize.read_plain(folder / 'spec.md'))
+    except OSError:
+        raise BadInput("research/spec.md can't be read")
+    return {p['id']: p.get('name', '') for p in spec[1].get('Parts', {'entries': []})['entries']}
+
+
+RESEARCH_ON = ('photo', 'render', 'paper')       # what a research picture note was drawn on
+RESEARCH_MODE = ('side', 'over', 'photo')        # the model beside the photo, over it, or the photo alone
+RESEARCH_PAPER = ('blank', 'grid', 'render', 'photo')
+BROKEN = 'the note was broken. Tell your agent.'
+
+
+def research_block(project, block, picture):
+    """A research note's "research" block (D3 of the research viewer's plan), checked: its part is one
+    in spec.md or null, the rest from their lists, its file inside research/. A word note's keeps the
+    part only."""
+    if not isinstance(block, dict):
+        raise BadInput(BROKEN)
+    part = block.get('part')
+    if part is not None:
+        parts = research_parts(project)
+        if not isinstance(part, str) or part not in parts:
+            raise BadInput("%s isn't a part in research/spec.md, so the note wasn't saved. Reload the "
+                           "page and try again." % one_line(str(part))[:40])
+    if not picture:
+        return {'part': part}
+    out = {'part': part}
+    on = block.get('on')
+    if on not in RESEARCH_ON:
+        raise BadInput(BROKEN)
+    out['on'] = on
+    for key, among in (('mode', RESEARCH_MODE), ('paper', RESEARCH_PAPER)):
+        if key in block:
+            if block[key] not in among:
+                raise BadInput(BROKEN)
+            out[key] = block[key]
+    if on == 'paper' and 'paper' not in out:
+        raise BadInput(BROKEN)
+    if 'file' in block or on != 'paper':
+        out['file'] = research_note_file(project, block.get('file'))
+    if 'camera' in block:
+        if not isinstance(block['camera'], dict):
+            raise BadInput(BROKEN)
+        out['camera'] = block['camera']
+    return out
+
+
+def research_note_file(project, rel):
+    """The file a research note was drawn on, as a path inside research/; BadInput for one outside."""
+    folder = research_folder(project)
+    try:
+        f = (folder / rel).resolve() if folder is not None and isinstance(rel, str) and rel else None
+    except (ValueError, OSError, RuntimeError):
+        f = None
+    if f is None or not f.is_relative_to(folder) or f == folder or not f.is_file():
+        raise BadInput("the picture the note was drawn on isn't in the research folder, so the note "
+                       "wasn't saved. Reload the page and try again.")
+    return f.relative_to(folder).as_posix()
+
+
+def research_word_note(project, note):
+    """A research note with no picture (D3): the block's words, Confirm, or Tell my agent. Written
+    as /customize/tell writes its note, .json only."""
+    text = note.get('text', '')
+    confirm = note.get('confirm', False)
+    checks = note.get('checks')
+    if not isinstance(text, str) or not isinstance(confirm, bool):
+        raise BadInput(BROKEN)
+    research = research_block(project, note.get('research'), False)
+    out = {'kind': 'research'}
+    if confirm:
+        part = research['part']
+        if part is None:
+            raise BadInput(BROKEN)
+        said = ['Confirmed %s %s' % (part, research_parts(project)[part])]
+        if checks is not None:
+            if not (isinstance(checks, dict) and set(checks) == {'passed', 'of', 'open'}
+                    and all(type(v) is int and v >= 0 for v in checks.values())
+                    and checks['passed'] <= checks['of']):
+                raise BadInput(BROKEN)
+            said.append('Photos passed %d of %d; %d difference%s open' % (
+                checks['passed'], checks['of'], checks['open'], '' if checks['open'] == 1 else 's'))
+        if text.strip():
+            said.append(text.strip())
+        out['text'] = '. '.join(s.rstrip() for s in said)
+        out['confirm'] = True
+        if checks is not None:
+            out['checks'] = checks
+    elif not text.strip():
+        raise BadInput('the note has no words. Write some first.')
+    else:
+        out['text'] = text
+    out['research'] = research
+    return customize.write_note(project, out)
+
+
 def save_note(project, body, shown=None):
     """Writes the note's PNG, SVG and JSON into notes/ and returns the JSON's path. shown: the
-    Customizer's values of the model on screen, when it shows a preview (D18 of the plan)."""
+    Customizer's values of the model on screen, when it shows a preview (D18 of the plan). A note
+    from the research page carries a "research" block: with no PNG it is a word note, .json only."""
     try:
         note = json.loads(body)
-        png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
-            if note.get('png', '').startswith(PNG_START) else None
-        svg = note.pop('svg', '')
+        words = isinstance(note, dict) and 'research' in note and 'png' not in note
+        if not words:
+            png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
+                if note.get('png', '').startswith(PNG_START) else None
+            svg = note.pop('svg', '')
     except (ValueError, binascii.Error, AttributeError, RecursionError) as e:   # RecursionError: nested too deep
         raise BadInput('the picture data was broken (%s). Try again.' % e)
+    if words:
+        return research_word_note(project, note)
     if not png or not png.startswith(b'\x89PNG'):
         raise BadInput('the picture was missing. Try again.')
     if not isinstance(svg, str) or not svg.lstrip().startswith('<svg'):
         raise BadInput('the marks were missing. Try again.')
+    if 'research' in note:
+        if not isinstance(note.get('text', ''), str):
+            raise BadInput(BROKEN)
+        note['research'] = research_block(project, note['research'], True)
+        note.pop('customizer_values', None)
+        shown = None                 # drawn on a photo, a render or paper: no Customizer preview in it
     folder = project / 'notes'
     name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
     try:
@@ -926,16 +1041,22 @@ def one_note_line(project, path):
         note = json.loads(customize.read_plain(path))
     except (OSError, ValueError, RecursionError):
         note = None
+    research = note.get('research') if isinstance(note, dict) else None
     if not isinstance(note, dict):
         kind, said = 'note', "can't be read; open the file"
     elif note.get('picture'):
-        kind = 'picture'
+        kind = 'picture' if not isinstance(research, dict) else research_kind(research)
         marks = note.get('marks')
         marks = [m for m in marks if isinstance(m, dict)] if isinstance(marks, list) else []
         words = next((str(m.get('text')) for m in marks if m.get('type') == 'text' and m.get('text')), '')
+        if isinstance(research, dict) and note.get('text'):
+            words = str(note['text'])      # the note box's words, before a text mark's
         types = sorted({str(m.get('type')) for m in marks})
         said = ('%d mark%s (%s)' % (len(marks), '' if len(marks) == 1 else 's', ', '.join(types)) if marks
                 else 'a picture with no marks') + (': "%s"' % words if words else '')
+    elif isinstance(research, dict):
+        kind = research_kind(research) + (', confirm' if note.get('confirm') is True else '')
+        said = str(note.get('text') or '')
     else:
         kind = str(note.get('kind') or 'note')
         if not re.fullmatch(r'[\w.-]{1,40}', kind):   # the viewer's kinds are single words; any other
@@ -947,6 +1068,23 @@ def one_note_line(project, path):
     if not customize.made_here(path):
         kind += ', ' + NOT_HERE
     return 'note %s (%s): %s' % (note_name(project, path), kind, said)
+
+
+def research_kind(research):
+    """A research note's kind on its --watch line: "research, P09, photo S15-01.jpg". Only names
+    that can't fake the line show: no brackets, colons or line breaks."""
+    kind = ['research']
+    part = research.get('part')
+    if isinstance(part, str) and re.fullmatch(r'[\w.-]{1,40}', part):
+        kind.append(part)
+    on = research.get('on')
+    if on in RESEARCH_ON:
+        what = [on] + ([research['paper']] if on == 'paper' and research.get('paper') in RESEARCH_PAPER else [])
+        name = posixpath.basename(research['file']) if isinstance(research.get('file'), str) else ''
+        if re.fullmatch(r'[\w .,+-]{1,80}', name):
+            what.append(name)
+        kind.append(' '.join(what))
+    return ', '.join(kind)
 
 
 def unread(project):
