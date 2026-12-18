@@ -1,7 +1,7 @@
 """Tests for research_frames.py and research_page.py. Run from the kit folder:
 python3 -m unittest discover tools
 """
-import io, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+import io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,7 +86,16 @@ axes: x forward, z up
 '''
 
 
-def make_folder(root, sources=SOURCES, spec=SPEC, pictures=('S01-01-top.png', 'S02-01-nose.png')):
+CAMERAS = {'S01-01-top.png': {'method': 'drawing', 'view': 'top'},
+           'S02-01-nose.png': {'by_eye': {'az': 30, 'el': 10, 'roll': 0}}}
+
+VIEW = {'parts': [{'name': 'Airframe', 'children': [{'name': 'Wing', 'stl': 'w.stl'}, {'name': 'Wing', 'stl': 'w2.stl'}]},
+                  {'name': 'Canopy', 'stl': 'c.stl'}],
+        'params': {'canopy_angle': {'value': 0}}}
+
+
+def make_folder(root, sources=SOURCES, spec=SPEC, pictures=('S01-01-top.png', 'S02-01-nose.png'), cameras=CAMERAS,
+                view=None):
     folder = os.path.join(root, 'research')
     os.makedirs(os.path.join(folder, 'references'))
     for name in pictures:
@@ -94,6 +103,10 @@ def make_folder(root, sources=SOURCES, spec=SPEC, pictures=('S01-01-top.png', 'S
     for name, text in (('sources.md', sources), ('spec.md', spec)):
         with open(os.path.join(folder, name), 'w', encoding='utf-8') as f:
             f.write(text)
+    for path, data in ((os.path.join(folder, 'cameras.json'), cameras), (os.path.join(root, 'view.json'), view)):
+        if data is not None:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(data, f)
     return folder
 
 
@@ -179,6 +192,75 @@ class Page(unittest.TestCase):
         code, out = run_page(folder)
         self.assertEqual(code, 1)
         self.assertIn('references/found.png comes from no source', out)
+
+    def test_a_photo_with_no_camera_is_reported(self):
+        folder = make_folder(self.tmp, cameras={'S01-01-top.png': CAMERAS['S01-01-top.png']})
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('S02-01-nose.png has no entry in cameras.json', out)
+        self.assertTrue(os.path.isfile(os.path.join(folder, 'index.html')))
+
+    def test_none_needs_why(self):
+        folder = make_folder(self.tmp, cameras=dict(CAMERAS, **{'S02-01-nose.png': {'method': 'none'}}))
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('S02-01-nose.png: method none needs why', out)
+
+    def test_drawing_needs_view(self):
+        folder = make_folder(self.tmp, cameras=dict(CAMERAS, **{'S01-01-top.png': {'method': 'drawing'}}))
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('S01-01-top.png: method drawing needs view', out)
+
+    def test_nearest_view_is_gone(self):
+        folder = make_folder(self.tmp, cameras=dict(CAMERAS, **{'S02-01-nose.png': {'method': 'nearest_view'}}))
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('S02-01-nose.png: method nearest_view is gone', out)
+
+    def test_a_pose_key_that_is_not_a_parameter(self):
+        nose = dict(CAMERAS['S02-01-nose.png'], pose={'canopy_angle': 30, 'gear_angle': 0})
+        folder = make_folder(self.tmp, cameras=dict(CAMERAS, **{'S02-01-nose.png': nose}), view=VIEW)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("S02-01-nose.png: pose gear_angle is not one of view.json's params", out)
+        self.assertNotIn('pose canopy_angle', out)
+
+    def test_a_model_path_view_json_does_not_have(self):
+        spec = SPEC.replace('  color: white\n', '  color: white\n  model: [Airframe / Wing (2), Canopy, Airframe / Tail]\n')
+        folder = make_folder(self.tmp, spec=spec, view=VIEW)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('part P01: model Airframe / Tail is not a part or group in view.json', out)
+        self.assertNotIn('model Canopy', out)
+        self.assertNotIn('Wing (2) is not', out)
+
+    def test_a_slider_that_is_not_a_parameter(self):
+        spec = SPEC.replace('  says: pointed\n', '  says: pointed\n  slider: [canopy_angle, nose_angle]\n')
+        folder = make_folder(self.tmp, spec=spec, view=VIEW)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("feature F01: slider nose_angle is not one of view.json's params", out)
+        self.assertNotIn('slider canopy_angle', out)
+
+    def test_with_airframes_a_photo_needs_one_in_the_list(self):
+        spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n- **A2 The mock-up.** differs: wing\n\n## Parts')
+        cams = {'S01-01-top.png': dict(CAMERAS['S01-01-top.png'], airframe='A1'),
+                'S02-01-nose.png': dict(CAMERAS['S02-01-nose.png'])}
+        folder = make_folder(self.tmp, spec=spec, cameras=cams)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("S02-01-nose.png has no airframe (one of spec.md's ## Airframes: A1, A2)", out)
+        self.assertNotIn('S01-01-top.png', out.split('wrote')[0])
+
+    def test_an_airframe_not_in_the_list(self):
+        spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
+        cams = {k: dict(v, airframe='A1') for k, v in CAMERAS.items()}
+        cams['S02-01-nose.png']['airframe'] = 'A7'
+        folder = make_folder(self.tmp, spec=spec, cameras=cams)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("S02-01-nose.png: airframe A7 is not in spec.md's ## Airframes", out)
 
     def test_each_part_shows_its_latest_render_beside_its_photos(self):
         folder = make_folder(self.tmp)

@@ -101,6 +101,85 @@ def airframes(spec):
     return out
 
 
+def twin_name(name, own, taken):
+    """Twins get "(2)", "(3)"..., skipping a label a sibling already has as its own name (as the viewer)."""
+    label, k = name, 2
+    while label in taken:
+        label = '%s (%d)' % (name, k)
+        if label in own:
+            label = name
+        k += 1
+    taken.add(label)
+    return label
+
+
+def view_paths(view):
+    """Every group's and part's path in view.json, joined with " / " as the viewer names them."""
+    out = set()
+
+    def walk(parts, prefix):
+        own, taken = {p['name'] for p in parts}, set()
+        for p in parts:
+            path = '%s / %s' % (prefix, twin_name(p['name'], own, taken)) if prefix else twin_name(p['name'], own, taken)
+            out.add(path)
+            walk(p.get('children', []), path)
+
+    walk(view.get('parts', []), '')
+    return out
+
+
+def camera_problems(sources, spec, folder):
+    """cameras.json's problems: a picture with no entry, an entry missing what its method needs, a pose key, a
+    model path or a slider view.json doesn't have, an airframe missing or not in spec.md's list."""
+    try:
+        cams = load_cameras(folder)
+    except ValueError as e:
+        return ['cameras.json: %s' % e]
+    bad = []
+    view = None
+    path = os.path.join(folder, '..', 'view.json')
+    if os.path.exists(path):
+        try:
+            with open(path, encoding='utf-8') as f:
+                view = json.load(f)
+        except (OSError, ValueError) as e:
+            bad.append('view.json: %s' % e)
+    params = set((view or {}).get('params') or {})
+    frames = airframes(spec)
+    for photo in photos_of(sources, spec):
+        c = cams.get(photo)
+        if c is None:
+            bad.append('%s has no entry in cameras.json' % photo)
+            continue
+        m = c.get('method')
+        if m == 'none' and not c.get('why'):
+            bad.append('%s: method none needs why (what it shows instead of the model)' % photo)
+        if m == 'drawing' and not c.get('view'):
+            bad.append('%s: method drawing needs view (the drawing\'s view, such as side)' % photo)
+        if m == 'nearest_view':
+            bad.append('%s: method nearest_view is gone: a photo inside has its own camera (inside and by_eye)' % photo)
+        if view is not None:
+            for k in c.get('pose') or {}:
+                if k not in params:
+                    bad.append('%s: pose %s is not one of view.json\'s params' % (photo, k))
+        if frames is not None:
+            if not c.get('airframe'):
+                bad.append('%s has no airframe (one of spec.md\'s ## Airframes: %s)' % (photo, ', '.join(frames)))
+            elif c['airframe'] not in frames:
+                bad.append('%s: airframe %s is not in spec.md\'s ## Airframes' % (photo, c['airframe']))
+    if view is not None:
+        paths = view_paths(view)
+        for e in spec[1].get('Parts', {}).get('entries', []):
+            for p in as_list(e.get('model')):
+                if p not in paths:
+                    bad.append('part %s: model %s is not a part or group in view.json' % (e['id'], p))
+        for e in spec[1].get('Features', {}).get('entries', []):
+            for s in as_list(e.get('slider')):
+                if s not in params:
+                    bad.append('feature %s: slider %s is not one of view.json\'s params' % (e['id'], s))
+    return bad
+
+
 def problems_in(sources, spec, folder):
     """A list of plain-English problems."""
     bad = []
@@ -142,7 +221,7 @@ def problems_in(sources, spec, folder):
                 for f in as_list(e.get(k)):
                     if not os.path.isfile(os.path.join(folder, f)):
                         bad.append('%s %s: %s %s does not exist' % (kind, e['id'], k, f))
-    return bad
+    return bad + camera_problems(sources, spec, folder)
 
 
 CSS = '''body{font:15px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:16px;color:#222}

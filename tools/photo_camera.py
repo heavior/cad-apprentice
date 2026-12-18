@@ -12,6 +12,7 @@ import datetime, json, os, re, sys, time
 
 import numpy as np
 from scipy import ndimage, optimize
+from research_page import twin_name
 
 LONG = 240           # px on the long side of the masks the fit compares
 POINTS = 200000      # points on the model, spread by area
@@ -56,18 +57,6 @@ def model_files(project):
 
     walk(view.get('parts', []), '', False, None)
     return out, view
-
-
-def twin_name(name, own, taken):
-    """Twins get "(2)", "(3)"..., skipping a label a sibling already has as its own name (as the viewer)."""
-    label, k = name, 2
-    while label in taken:
-        label = '%s (%d)' % (name, k)
-        if label in own:
-            label = name
-        k += 1
-    taken.add(label)
-    return label
 
 
 def load_model(project, pose=None):
