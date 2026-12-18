@@ -8,9 +8,10 @@ changes shape with the driver, or its joint's pivot or axis isn't the geometry's
 "rebuild" in view.json, so the viewer builds a preview for it.
 
 The still check: the parts a driver doesn't move, drawn as their view STLs were but with the driver at those
-values, must keep their shape. One drawing of every part per value and color is compared with the same drawing
-at the file's values; only when they differ is each part drawn alone in that color. A part that changes with a
-driver that doesn't move it (a box that grows, or turns red, as the lid opens) marks the driver "rebuild" too.
+values, must keep their shape. One drawing of them per value and color, the parts the driver moves left out,
+is compared with the same drawing at the file's values; only when they differ is each drawn alone in that
+color. A part that changes with a driver that doesn't move it (a box that grows, or turns red, as the lid
+opens) marks the driver "rebuild" too.
 
 The clash check: each driver at its min and at its max, the others at the file's values; and each pair of
 drivers whose swept boxes meet (their parts can reach each other) at its four end combinations. hinges adds 9
@@ -398,11 +399,12 @@ class Test:
     def still_check(self, work):
         """The parts a driver doesn't move, drawn as their view STLs were (the zero pose) but with the driver at
         its min and max (hinges: and its middle), must keep their shape: the page poses the driver without a
-        build, so a part that grows with it would show wrong. One drawing of every part per value and color
-        (the colors of the design's colors list), against the same drawing at the file's values (the same to
-        the byte needs no comparison); only when it differs is each part the driver doesn't move drawn alone in
-        that color, against its view STL in it, to name the ones that changed. A color that is empty at the
-        file's values counts all it has at the value, and a part that only changes color differs in both."""
+        build, so a part that grows with it would show wrong. One drawing per value and color (the colors of
+        the design's colors list) of the parts the driver doesn't move, the others left out with $part_skip,
+        against the same drawing at the file's values (the same to the byte needs no comparison); only when it
+        differs is each of those parts drawn alone in that color, against its view STL in it, to name the ones
+        that changed. All of a color that is empty at the file's values counts as changed, and a part that only
+        changes color differs in both."""
         table = self.table
         base = file_values(table)
         withs = [t for p in sorted(self.files) for t in self.files[p] if 'defines' in t]
@@ -423,18 +425,22 @@ class Test:
             off = [p for p in sorted(self.files) if d not in (part_drivers(table, p) if p in table['moving'] else [])]
             if not off:
                 continue
+            # The parts the driver moves are left out: at their zero pose they would hide what grows where
+            # they were.
+            skip = [p for p in sorted(self.files) if p not in off]
+            mine = [(n, y) for n, y in common if n != d] + ([('$part_skip', skip)] if skip else [])
             for v in self.ends(x):
                 if v == base[d]:
                     continue                             # the view STLs are drawn at the file's values
                 for c in colors:
                     self.still_tried += 1
                     what = '%s = %s' % (d, scad.literal(v)) + (' in %s' % c if c else '')
-                    defines = with_color([(n, y) for n, y in common if n != d] + [(d, v)], c)
+                    defines = with_color(mine + [(d, v)], c)
                     k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], stls)
                     if self.hit(k, what):
                         self.cached['still'] += 1
                         continue
-                    todo.append(dict(d=d, v=v, c=c, off=off, what=what, k=k, defines=defines))
+                    todo.append(dict(d=d, v=v, c=c, off=off, skip=skip, what=what, k=k, defines=defines))
         if not todo:
             return
 
@@ -442,14 +448,16 @@ class Test:
             """An empty drawing: a color with nothing in it, and nothing else went wrong."""
             return r.empty and not r.warnings and not r.timed_out
 
-        def reference(c):
-            """Every part in color c at the file's values: (the STL, or '' when it is empty, or None when it
-            failed and the view STLs in c stand in)."""
-            ref, r = self.draw(dict(defines=with_color(common, c)), work)
-            return c, ('' if gone(r) else ref if r.ok else None)
+        def reference(sc):
+            """Every part but those in skip, in color c, at the file's values: ((skip, c), the STL, or '' when
+            it is empty, or None when it failed and the view STLs in c stand in)."""
+            skip, c = sc
+            ref, r = self.draw(dict(defines=with_color(common + ([('$part_skip', list(skip))] if skip else []), c)),
+                               work)
+            return sc, ('' if gone(r) else ref if r.ok else None)
 
         with ThreadPoolExecutor(self.jobs) as ex:
-            refs = dict(ex.map(reference, sorted({job['c'] for job in todo}, key=str)))
+            refs = dict(ex.map(reference, sorted({(tuple(job['skip']), job['c']) for job in todo}, key=str)))
         self.runs['still'] += len(refs)
 
         def at_value(job):
@@ -457,9 +465,9 @@ class Test:
             real, r = self.draw(job, work)
             if not r.ok and not gone(r):
                 return job, False, 1                     # each part alone says why
-            ref = refs[job['c']]
+            ref = refs[(tuple(job['skip']), job['c'])]
             if ref is None:                              # the view STLs in that color stand in
-                ins = [t for t in withs if t['color'] in (job['c'], None)]
+                ins = [t for p in job['off'] for t in self.files[p] if t['color'] in (job['c'], None)]
                 if gone(r) or not ins:
                     return job, gone(r) and not ins, 1
                 dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)), 'union() { %s }' % ' '.join(
@@ -739,7 +747,7 @@ class Test:
         out = ['pose check: %s of moving parts at the drivers\' %s (%d from the cache), %s, %.1f s'
                % (plural(self.pose_tried, 'posed drawing'), 'ends and middles' if self.sweep else 'ends',
                   self.cached['pose'], plural(self.runs['pose'], 'OpenSCAD run'), self.pose_seconds),
-               'still check: %s of the parts a driver doesn\'t move, at its %s (%d from the cache), %s, %.1f s'
+               'still check: %s of parts a driver doesn\'t move, at its %s (%d from the cache), %s, %.1f s'
                % (plural(self.still_tried, 'drawing'), 'ends and middle' if self.sweep else 'ends',
                   self.cached['still'], plural(self.runs['still'], 'OpenSCAD run'), self.still_seconds),
                'clash check: %s, %s of parts that may meet (%d from the cache), %s%s, %.1f s'

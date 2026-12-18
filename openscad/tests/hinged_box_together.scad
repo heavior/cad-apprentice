@@ -78,10 +78,12 @@ arm_pivot = [arm_x, depth / 2 - 6, height - 6];   // fixed-ok: where the arm's p
 $unposed = false;   // set by the kit: draw moving parts at their zero pose
 $drivers = [];      // set by the kit: [["driver", min, max], ...]
 $joint = "";        // the joint the children hang on, for in_part()
+$part_skip = [];    // set by the kit: parts "all" leaves out, for the still check
 
-// Shows its children when part is p, or when part is "all" (and the kit isn't asking for another part),
-// and tells the kit which joint the part hangs on.
-module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p))) {
+// Shows its children when part is p, or when part is "all" (and the kit isn't asking for another part
+// nor leaving this one out), and tells the kit which joint the part hangs on.
+module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p)
+                                    && len([for (q = $part_skip) if (q == p) q]) == 0)) {
     echo("ON_JOINT", p, $joint);
     children();
 }
