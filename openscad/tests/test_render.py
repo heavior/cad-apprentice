@@ -3,7 +3,7 @@ the parameter test and the project document. Skipped when OpenSCAD is not found.
 
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
-import json, math, os, re, subprocess, sys, time, unittest
+import hashlib, json, math, os, re, subprocess, sys, time, unittest
 from pathlib import Path
 
 from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS
@@ -734,7 +734,7 @@ class Round(Folder):
         self.assertIn('live did nothing', r.stdout)
 
     def test_an_edit_saved_during_a_round_goes_into_none_of_it(self):
-        # One text per run: a stub OpenSCAD saves an edit to the design after the round's first part
+        # One text per run: a stub OpenSCAD saves an edit to the design after the round's first
         # STL; every STL of the round is still the old text's, and the copy kept as passed is too.
         old = os.path.join(self.dir, 'old')
         os.makedirs(old)
@@ -748,7 +748,7 @@ class Round(Folder):
         stub = self.write('stub.py', """#!%s
 import os, subprocess, sys
 r = subprocess.run([os.environ['STUB_REAL']] + sys.argv[1:])
-if any(a.endswith('.stl') and os.sep + 'stl' + os.sep in a for a in sys.argv) and not os.path.exists(os.environ['STUB_MARK']):
+if any(a.endswith('.stl') for a in sys.argv) and not os.path.exists(os.environ['STUB_MARK']):
     open(os.environ['STUB_MARK'], 'w').close()
     with open(os.environ['STUB_DESIGN'], encoding='utf8') as f:
         t = f.read()
@@ -801,6 +801,132 @@ sys.exit(r.returncode)
         self.assertTrue(any(x.startswith('CHECK FAILED: lint: ') for x in lines), r.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'stl')))
 
+
+
+@needs_bosl2
+class Snapshot(Folder):
+    """out/shown.scad and out/shown.json: the design the parts on screen were built from (D1-D3, D7)."""
+
+    def scad_run(self, p, *a):
+        return subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p] + list(a),
+                              capture_output=True, text=True, timeout=900)
+
+    def shown(self):
+        out = os.path.join(self.dir, 'out')
+        return read_text(os.path.join(out, 'shown.scad')), read_json(os.path.join(out, 'shown.json'))
+
+    def view(self):
+        # view.json and every view STL, as bytes: what the viewer shows.
+        d = os.path.join(self.dir, 'stl', 'view')
+        return (read_text(os.path.join(self.dir, 'view.json')),
+                {f: Path(d, f).read_bytes() for f in sorted(os.listdir(d))})
+
+    def edit(self, p, old, new):
+        text = read_text(p)
+        self.assertIn(old, text)
+        Path(p).write_text(text.replace(old, new), encoding='utf8')
+
+    def test_a_round_that_fails_leaves_what_is_shown(self):
+        p = self.template()
+        text = read_text(p)
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        shown, info = self.shown()
+        self.assertEqual(shown, text)
+        self.assertEqual(set(info), {'design', 'at', 'mode', 'sha1'})
+        self.assertEqual((info['design'], info['mode']), ('design.scad', 'round'))
+        self.assertEqual(info['sha1'], hashlib.sha1(text.encode('utf8')).hexdigest())
+        self.assertEqual(scad.shown(os.path.join(self.dir, 'out')), (text, info))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out', 'view')), 'the view moved in whole')
+        before = self.view()
+        self.assertEqual(sorted(before[1]), ['box_red.stl', 'box_white.stl', 'lid.stl'])
+        # The second part fails: the old view, view.json and snapshot stay; behind says why.
+        self.edit(p, 'module lid() {\n', 'module lid() {\n    assert(part != "lid", "the lid breaks");\n')
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.view(), before)
+        self.assertEqual(self.shown()[0], text)
+        behind = self.shown()[1]['behind']
+        self.assertEqual(behind['mode'], 'round')
+        self.assertIn('lid', behind['why'])
+        self.assertLessEqual(len(behind['why']), 200)
+        # The overlap check fails: the lid sits in the box. The same.
+        Path(p).write_text(text, encoding='utf8')
+        self.edit(p, 'else translate([0, depth + part_gap, 0]) lid();', 'else lid();')
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('where they sit in "all"', read_text(os.path.join(self.dir, 'out', 'run.log')))
+        self.assertEqual(self.view(), before)
+        self.assertEqual(self.shown()[0], text)
+        self.assertIn('behind', self.shown()[1])
+        # The lint fails: the same, and behind names the lint.
+        Path(p).write_text('cube(1);\n', encoding='utf8')
+        r = self.scad_run(p, 'round', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.view(), before)
+        shown, info = self.shown()
+        self.assertEqual(shown, text)
+        self.assertTrue(info['behind']['why'].startswith('lint: '), info)
+        # check is a round too: it writes the snapshot, and clears behind. stl doesn't write it.
+        Path(p).write_text(text.replace('width = 60;', 'width = 65;'), encoding='utf8')
+        r = self.scad_run(p, 'check:width', '--no-pictures', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        shown, info = self.shown()
+        self.assertIn('width = 65;', shown)
+        self.assertEqual(info['mode'], 'check:width')
+        self.assertNotIn('behind', info)
+        json_before = read_text(os.path.join(self.dir, 'out', 'shown.json'))
+        Path(p).write_text(text, encoding='utf8')
+        r = self.scad_run(p, 'stl', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('width = 65;', self.shown()[0])
+        self.assertEqual(read_text(os.path.join(self.dir, 'out', 'shown.json')), json_before)
+
+    def test_a_one_part_design_that_fails_keeps_its_stl(self):
+        p = self.write('d.scad', design(TOP, '$fa = 6; $fs = 0.4;\nin_part("all") paint("white") cube([width, 10, 10]);',
+                                        parts='', colors='["all", ["white"]]'))
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        all_stl = os.path.join(self.dir, 'stl', 'all.stl')
+        data = Path(all_stl).read_bytes()
+        view = read_text(os.path.join(self.dir, 'view.json'))
+        self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['stl'], 'stl/all.stl')
+        self.assertEqual(self.shown()[1]['mode'], 'round')
+        self.edit(p, 'cube([width, 10, 10]);', 'cube([width, 10, 10]); assert(false, "broken");')
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(Path(all_stl).read_bytes(), data)
+        self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
+        self.assertIn('behind', self.shown()[1])
+
+    def test_live_writes_the_snapshot_when_its_parts_rendered(self):
+        p = self.template()
+        text = read_text(p)
+        r = self.scad_run(p, 'live', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.shown()[0], text)
+        self.assertEqual(self.shown()[1]['mode'], 'live')
+        self.edit(p, 'width = 60;', 'width = 70;')
+        r = self.scad_run(p, 'live:box', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('width = 70;', self.shown()[0])
+        self.assertEqual(self.shown()[1]['mode'], 'live:box')
+        # The lid fails, the box changed: the box moves in, the lid's file and the snapshot stay.
+        shown = self.shown()[0]
+        view_dir = os.path.join(self.dir, 'stl', 'view')
+        lid = Path(view_dir, 'lid.stl').read_bytes()
+        box = Path(view_dir, 'box_white.stl').read_bytes()
+        self.edit(p, 'width = 70;', 'width = 80;')
+        self.edit(p, 'module lid() {\n', 'module lid() {\n    assert($part_only != "lid", "the lid breaks");\n')
+        r = self.scad_run(p, 'live', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotEqual(Path(view_dir, 'box_white.stl').read_bytes(), box)
+        self.assertEqual(Path(view_dir, 'lid.stl').read_bytes(), lid)
+        self.assertEqual(self.shown()[0], shown)
+        info = self.shown()[1]
+        self.assertEqual(info['behind']['mode'], 'live')
+        self.assertIn('lid', info['behind']['why'])
+        self.assertNotIn('<stdin>', info['behind']['why'])
 
 @needs_openscad
 class Trials(Folder):

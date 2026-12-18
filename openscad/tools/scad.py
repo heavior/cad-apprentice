@@ -519,6 +519,22 @@ def read_design(path):
     return Path(path).read_bytes().decode('utf8', 'replace')
 
 
+def shown(out):
+    """The snapshot a round or live left in out: (out/shown.scad's text, out/shown.json as a dict), or
+    None when there is none or the text's SHA-1 isn't the one shown.json names (a run stopped between
+    the two writes). The viewer's previews render this text, the design the parts on screen came from."""
+    import hashlib
+    try:
+        data = Path(out, 'shown.scad').read_bytes()
+        with open(os.path.join(out, 'shown.json'), encoding='utf8') as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or info.get('sha1') != hashlib.sha1(data).hexdigest():
+        return None
+    return data.decode('utf8', 'replace'), info
+
+
 def sha12(path, text=None):
     # The record's stamp of a design: of its text when given (what the run rendered), else of the file.
     import hashlib

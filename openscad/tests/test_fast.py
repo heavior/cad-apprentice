@@ -1834,6 +1834,48 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class Shown(Folder):
+    """The snapshot pair is used only when shown.scad's SHA-1 is the one shown.json names (D1)."""
+
+    def test_a_snapshot_whose_sha1_does_not_match_is_not_used(self):
+        import hashlib
+        out = os.path.join(self.dir, 'out')
+        os.makedirs(out)
+        self.assertIsNone(scad.shown(out))
+        text = 'cube(1);\n'
+        self.write('out/shown.scad', text)
+        info = {'design': 'd.scad', 'at': '2026-12-17T14:32:05', 'mode': 'round',
+                'sha1': hashlib.sha1(text.encode('utf8')).hexdigest()}
+        self.write('out/shown.json', json.dumps(info))
+        self.assertEqual(scad.shown(out), (text, info))
+        # A run stopped between the two writes: a new text under the old json.
+        self.write('out/shown.scad', 'cube(2);\n')
+        self.assertIsNone(scad.shown(out))
+        self.write('out/shown.json', '{"sha1": ')
+        self.assertIsNone(scad.shown(out))
+
+    def test_behind_goes_into_the_snapshot_until_the_next_one(self):
+        out = os.path.join(self.dir, 'out')
+        os.makedirs(out)
+        p = self.write('d.scad', 'cube(1);\n')
+        with mock.patch.dict(scad_run.SHOWN, clear=True):
+            scad_run.behind('no snapshot yet: nothing to mark')
+            self.assertFalse(os.path.exists(os.path.join(out, 'shown.json')))
+            scad_run.take_snapshot(out, self.dir, p, 'round', 'cube(1);\n')
+            scad_run.snapshot()
+            scad_run.take_snapshot(out, self.dir, p, 'live:box', 'cube(2);\n')
+            scad_run.behind('x' * 300)
+            text, info = scad.shown(out)
+            self.assertEqual(text, 'cube(1);\n')
+            self.assertEqual(info['behind']['mode'], 'live:box')
+            self.assertEqual(len(info['behind']['why']), 200)
+            scad_run.snapshot()
+            text, info = scad.shown(out)
+            self.assertEqual(text, 'cube(2);\n')
+            self.assertNotIn('behind', info)
+            self.assertEqual(sorted(os.listdir(out)), ['shown.json', 'shown.scad'], 'no temporary file left')
+
+
 class FromElsewhere(Folder):
     """A project made elsewhere (a cloned repo, a downloaded zip) can ship a link or a FIFO where a tool
     writes, deletes or reads. Every tool stops with a plain line before it writes anything, and nothing
