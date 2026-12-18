@@ -230,6 +230,44 @@ export class Parts {
     this.files = new Map();            // a STEP part's path → { v, tree, busy, triedV, error }
     this.table = null;                 // the joint table, when the design has moving parts
     this.values = {};                  // the drivers' values the parts are posed at (the Customizer's)
+    this.kept = new Map();             // path → state from before a reload, for a part not back yet (recall)
+  }
+
+  // What a reload should bring back: each part's state, the folded groups and the groups seen.
+  // Only paths still in the list, and those inside a STEP file not read yet: its parts come later.
+  memory() {
+    const groups = new Map(), unread = [];
+    const walk = (nodes) => { for (const n of nodes) if (n.children) { groups.set(n.path, n); walk(n.children); } };
+    walk(this.tree);
+    for (const l of this.leaves.values()) if (l.step) unread.push(`${l.path} / `);
+    const here = (path) => groups.has(path) || this.leaves.has(path) || unread.some((u) => path.startsWith(u));
+    const states = {};
+    for (const [path, state] of this.kept) if (here(path)) states[path] = state;
+    for (const l of this.leaves.values()) states[l.path] = l.state;
+    // A STEP file read: hidden if all its parts are, so it isn't read again; else shown, so it's
+    // read, whatever the project says, and its parts take their own states.
+    const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
+    for (const [path, f] of this.files) {
+      const node = groups.get(path);
+      if (f.tree && node) states[path] = leavesOf(node).every((l) => l.state === 'hidden') ? 'hidden' : 'shown';
+    }
+    return { states, folded: [...this.folded].filter(here), seen: [...this.seen].filter(here), seenRead: [...this.seenRead].filter(here) };
+  }
+
+  // Before the first parts: what memory() kept. A part keeps its state when it comes back.
+  recall(m) {
+    const paths = (a) => (Array.isArray(a) ? a.filter((p) => typeof p === 'string') : []);
+    for (const [path, state] of Object.entries(m?.states ?? {})) if (['shown', 'ghost', 'hidden'].includes(state)) this.kept.set(path, state);
+    for (const p of paths(m?.folded)) this.folded.add(p);
+    for (const p of paths(m?.seen)) this.seen.add(p);
+    for (const p of paths(m?.seenRead)) this.seenRead.add(p);
+  }
+
+  // A new part's state: as before the reload, else what the project says.
+  first(path, state) {
+    const kept = this.kept.get(path);
+    this.kept.delete(path);
+    return kept ?? state;
   }
 
   // Takes the server's parts tree. Parts already here keep their state and mesh.
@@ -269,7 +307,7 @@ export class Parts {
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
           }
-          const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: first, obj: null };
+          const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: this.first(path, first), obj: null };
           Object.assign(leaf, { step: p.step, v: p.v, size: p.size, color: PALETTE[n++ % PALETTE.length], loading: f?.busy && 'reading STEP…', error: f?.error });
           this.leaves.set(path, leaf);
           return leaf;
@@ -281,7 +319,7 @@ export class Parts {
         else color = PALETTE[n++ % PALETTE.length];
         // loadedV: the last version tried; meshV: the one the mesh came from.
         const prev = old.get(path);
-        const leaf = prev && !prev.step ? prev : { path, name, state: start ?? first, obj: null, loadedV: null, meshV: null };
+        const leaf = prev && !prev.step ? prev : { path, name, state: this.first(path, start ?? first), obj: null, loadedV: null, meshV: null };
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
         Object.assign(leaf, { color, vcol, place: at ?? null, part });
         if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
@@ -628,6 +666,8 @@ export class Parts {
   set(leaves, state) {
     // Parts hidden with the eye stay hidden while the mouse is still on their row.
     this.justHid = state === 'hidden' ? new Set(leaves.map((l) => l.path)) : null;
+    // A STEP file not read yet: its parts take its new state, not the ones they had before a reload.
+    for (const leaf of leaves) if (leaf.step) for (const p of this.kept.keys()) if (p.startsWith(`${leaf.path} / `)) this.kept.delete(p);
     for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();

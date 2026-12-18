@@ -440,7 +440,10 @@ export class Customize {
     if (sig !== this.sig) {
       // New parameters (the design changed): the controls again, with the server's values.
       this.sig = sig;
-      const mine = this.unsent ? this.vals : null;
+      // Edits not sent before a reload come back the same way, if the parameters are the same.
+      const kept = this.keptVals?.sig === sig && this.keptVals.vals && typeof this.keptVals.vals === 'object' ? this.keptVals.vals : null;
+      this.keptVals = null;
+      const mine = this.unsent ? this.vals : kept;
       this.vals = s.values ? { ...s.values } : null;
       if (mine && this.vals) {
         // Edits not sent yet (live off) stay, where the parameter still takes them.
@@ -495,6 +498,17 @@ export class Customize {
     this.change({ [name]: shown }, SLIDE_WAIT);
     r.set(shown);
     return shown;
+  }
+
+  // What a reload should bring back: values edited but not sent yet, with the parameters they were for.
+  memory() { return this.unsent && this.vals ? { sig: this.sig, vals: this.vals } : this.keptVals ?? null; }
+
+  // What memory() kept. The first status may have come already: then the controls take them now.
+  recall(m) {
+    this.keptVals = m;
+    if (!this.status) return;           // the first status takes them
+    if (m?.sig === this.sig && !this.unsent) { this.sig = ''; this.take(this.status); }
+    this.keptVals = null;               // other parameters now: nothing to put back
   }
 
   async post(path, body) {

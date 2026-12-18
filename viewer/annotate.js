@@ -633,6 +633,53 @@ export class Annotate {
 
   get isOpen() { return !this.root.hidden; }
 
+  // What a reload should bring back: the tools, and the marks and crop on a W × H picture. Words
+  // being typed count as typed.
+  memory() {
+    let marks = this.marks;
+    if (this.textInput) {
+      const text = this.textInput.value.trim(), m = { ...this.textMark, text }, i = this.editing;
+      marks = i == null ? (text ? [...marks, m] : marks) : text ? marks.map((x, j) => (j === i ? m : x)) : marks.filter((_, j) => j !== i);
+    }
+    return { tool: this.tool, prevTool: this.prevTool, color: this.color, width: this.width, W: this.W, H: this.H, marks, crop: this.crop };
+  }
+
+  // Right after open() and setSize(), with what memory() gave before the reload. The picture may be
+  // another size now. Its height shows as much of the model as before (the view keeps its height in
+  // mm), so the marks scale with the height and stay centred across: they land on the same spots.
+  recall(m) {
+    const tools = TOOLS.map((t) => t[0]), num = Number.isFinite, pt = (p) => Array.isArray(p) && p.length === 2 && p.every(num);
+    if (tools.includes(m.tool)) this.tool = m.tool;
+    if (tools.includes(m.prevTool) && m.prevTool !== 'crop') this.prevTool = m.prevTool;
+    if (/^#[0-9a-f]{6}$/i.test(m.color)) this.color = m.color;
+    if (WIDTHS.includes(m.width)) this.width = m.width;
+    const good = (x) => x && typeof x === 'object' && num(x.width) && num(x.k) && /^#[0-9a-f]{6}$/i.test(x.color) && (
+      x.type === 'pen' ? Array.isArray(x.points) && x.points.length > 0 && x.points.every(pt)
+        : x.type === 'text' ? typeof x.text === 'string' && pt(x.at) && num(x.size)
+          : ['line', 'arrow', 'box', 'ellipse'].includes(x.type) && pt(x.from) && pt(x.to));
+    const marks = Array.isArray(m.marks) ? m.marks.filter(good) : [];
+    const c = m.crop, crop = c && [c.x, c.y, c.w, c.h].every(num) && c.w > 0 && c.h > 0 ? c : null;
+    if (this.W && num(m.W) && num(m.H) && m.W > 0 && m.H > 0 && (marks.length || crop)) {
+      const k = this.H / m.H, dx = (this.W - m.W * k) / 2, at = ([x, y]) => [x * k + dx, y * k];
+      this.marks = marks.map((x) => {
+        const y = { ...x, width: x.width * k, k: x.k * k };
+        if (x.type === 'pen') y.points = x.points.map(at);
+        else if (x.type === 'text') { y.at = at(x.at); y.size = x.size * k; }
+        else { y.from = at(x.from); y.to = at(x.to); }
+        return y;
+      });
+      if (crop) {
+        const [x, y] = at([crop.x, crop.y]);
+        // Kept inside the picture: a narrower window cuts its sides.
+        const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
+        const x1 = Math.min(this.W, Math.round(x + crop.w * k)), y1 = Math.min(this.H, Math.round(y + crop.h * k));
+        this.crop = x1 - x0 > 0 && y1 - y0 > 0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+      }
+    }
+    this.paintBar();
+    this.draw();                            // the marks lock the view
+  }
+
   // A mark on the picture (or one being drawn or typed) locks the view; a crop doesn't.
   get locked() {
     return this.isOpen && (this.marks.length > 0 || !!this.textInput || (!!this.live && this.live.type !== 'crop'));

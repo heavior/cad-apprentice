@@ -481,6 +481,8 @@ class FitTest(Shared):
         self.assertNear(self.ev('() => T.box(viewer.view.visibleBox())'), list(ARM), 1e-4)
 
     def test_page_opens_fitted_from_the_start_view(self):
+        # Nothing remembered: the page loads as the first time (test_viewer's init script clears it).
+        self.page.evaluate('() => sessionStorage.removeItem("fresh")')
         self.page.reload()
         self.page.wait_for_function(LOADED, timeout=30000)
         self.page.evaluate(HELPERS)

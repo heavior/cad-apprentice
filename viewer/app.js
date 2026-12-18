@@ -18,7 +18,7 @@ const POLL = 2000;                 // ms between looks at the project
 const MAX_PICTURE = 1600;          // px on the picture's long side
 
 const view = new View3D($('stage'));
-const parts = new Parts(view, $('parts'), { changed: fitOnce });
+const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); } });
 const cube = new Cube($('cube'), view);
 const notes = new Annotate($('annotate'), $('layer'), {
   save: saveNote,
@@ -102,12 +102,12 @@ $('t-measure').addEventListener('click', () => { if (measure.on) hideTip(); });
 // The parts list ends above the tool bar and the scale, whatever their height.
 new ResizeObserver(() => document.documentElement.style.setProperty('--corner', `${$('corner').offsetHeight}px`)).observe($('corner'));
 $('t-comment').onclick = () => (notes.isOpen ? notes.cancel(true) : openComments());
-$('fold-all').onclick = () => {
-  const open = $('parts').hidden;
+$('fold-all').onclick = () => foldList($('parts').hidden);
+function foldList(open) {
   $('parts').hidden = !open;
   $('fold-all').textContent = open ? '▾' : '▸';
   $('fold-all').title = open ? 'Fold the list' : 'Open the list';
-};
+}
 // The view keys, OpenSCAD's (README § Keys). Each does what its button does, so a view locked by a
 // comment's marks says so as it does for the button. Not while typing (⇧⌘V pastes there); a ticked
 // checkbox keeps the focus, and the keys still work then. Once a comment locks the view, the
@@ -200,6 +200,7 @@ function apply(text) {
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values
   move.tableChanged();
+  if (!recalled) recallLate();
 }
 
 // The Customizer values of the scene the picture shows: the preview's, with the drivers at the values
@@ -216,9 +217,17 @@ function sceneValues() {
 // Fits the view to the parts once, when the first ones have loaded.
 function fitOnce() {
   // Not while a row is hovered: the parts in the view may be a hidden one shown by the hover.
-  if (fitted || parts.hotSet || view.bounds.isEmpty() || [...parts.leaves.values()].some((l) => l.loading)) return;
-  view.fit(false);
+  if (fitted === true || parts.hotSet || view.bounds.isEmpty() || [...parts.leaves.values()].some((l) => l.loading)) return;
+  // A camera kept from before a reload stays, unless the parts have moved out of it since.
+  if (fitted !== 'kept' || !inView(view.visibleBox())) view.fit(false);
   fitted = true;
+}
+
+// Whether a box shows at least in part, with the camera as it is.
+function inView(box) {
+  const c = box.getCenter(new THREE.Vector3()).sub(view.target), r = box.getSize(new THREE.Vector3()).length() / 2;
+  const right = view.axis(0), up = view.up();
+  return Math.abs(c.dot(right)) < view.half * (view.width / view.height) + r && Math.abs(c.dot(up)) < view.half + r;
 }
 
 function banner(text) {
@@ -476,7 +485,139 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-poll();
+// ----- what the page remembers -----
+// A reload, or the viewer opened again, picks up where the page was: the parts list and each part,
+// the camera and Keep Z up, Measure and its picks, commenting with its marks not saved yet, and the
+// Customizer's values not sent yet. Kept in the browser, one entry per project (the server's key for
+// its folder), written once something changed. The Customizer keeps its panel's size and folds
+// itself, and Measure its Precision and Advanced.
+const MEMORY = 1;                  // the entry's version: another one is ignored
+const KEEP_EVERY = 500;            // ms between looks for a change
+let memoryKey = null, kept = null, keptText = '', recalled = false, recalling = false, askedKey = 0;
+
+// The entry's name, from the server's key for the project's folder.
+async function askKey() {
+  askedKey = Date.now();
+  const { project } = await (await fetch('alive', { cache: 'no-store' })).json();
+  if (typeof project === 'string' && /^[0-9a-f]{1,40}$/.test(project)) memoryKey = `view:${project}`;
+}
+
+// The entry, read before the first parts come.
+async function recall() {
+  try {
+    await askKey();
+    const m = memoryKey && JSON.parse(localStorage.getItem(memoryKey));
+    kept = m?.v === MEMORY ? m : null;
+  } catch { kept = null; }       // no key, no storage or a broken entry: the page starts fresh
+  if (!kept) return;
+  parts.recall(kept.parts);
+  if (kept.listOpen === false) foldList(false);
+  const c = kept.camera, nums = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+  if (c && nums(c.target, 3) && nums(c.quaternion, 4) && Number.isFinite(c.half) && c.half > 0) {
+    view.target.fromArray(c.target);
+    view.camera.quaternion.fromArray(c.quaternion).normalize();
+    view.half = c.half;
+    view.stopLook();
+    view.dirty = true;
+    fitted = 'kept';               // the view stays where it was, unless the parts are out of it (fitOnce)
+  } else kept.notes &&= { ...kept.notes, marks: [], crop: null };   // marks need their camera
+  if (typeof kept.zup === 'boolean') $('zup').checked = view.keepZUp = kept.zup;
+  measure.recall(kept.measure);
+  if (kept.custom) custom.recall(kept.custom);
+}
+
+// Once the first parts are in the list: its scroll, and commenting with its marks. Writing starts
+// only now, so a page still loading never overwrites the entry with an empty list.
+function recallLate() {
+  if (recalling) return;
+  if (!kept) { recalled = true; return; }
+  scrollWanted = Number(kept.scroll) || null;
+  scrollList();
+  const n = kept.notes;
+  kept = null;
+  if (!n || typeof n !== 'object') { recalled = true; return; }
+  openComments();
+  // The marks lock the view once the comment bar has its height (setBar waits for no lock).
+  recalling = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    try {
+      setBar($('annotate').offsetHeight);
+      // The picture as it was under the marks: its middle and its height in mm, so the marks land
+      // on the same spots of the model in a window of another size.
+      const p = n.view, nums = (a, k) => Array.isArray(a) && a.length === k && a.every(Number.isFinite);
+      if (p && nums(p.target, 3) && Number.isFinite(p.half) && p.half > 0 && !view.locked) {
+        view.target.fromArray(p.target);
+        view.half = p.half;
+        view.dirty = true;
+      }
+      if (notes.isOpen) { paintPicture(true); notes.recall(n); }
+    } finally { recalled = true; }
+  }));
+}
+
+// The list's scroll comes back once the list is that long: a STEP file's rows come when it's read.
+// A scroll of the person's own ends the wait.
+let scrollWanted = null;
+function scrollList() {
+  const p = $('panel');
+  if (scrollWanted == null || p.scrollHeight - p.clientHeight < scrollWanted) return;
+  p.scrollTop = scrollWanted;
+  scrollWanted = null;
+}
+for (const e of ['wheel', 'pointerdown', 'keydown', 'touchstart']) $('panel').addEventListener(e, () => { scrollWanted = null; }, { passive: true });
+
+// The camera without the comment bar's shift (setBar), as it would be with the bar gone.
+function cameraMemory() {
+  const H = view.height;
+  return {
+    target: view.target.clone().addScaledVector(view.up(), (barPx / 2) * view.mmPerPx()).toArray(),
+    quaternion: view.camera.quaternion.toArray(),
+    half: (view.half * (H + barPx)) / H,
+  };
+}
+
+// leaving: the page is going away or out of sight. It writes even with nothing changed, so a reload
+// gets this tab's state and not the one another tab of the same project wrote last.
+function keep(leaving = false) {
+  if (!recalled) return;
+  if (!memoryKey) {                // the server didn't answer at the start: ask again now and then
+    if (Date.now() - askedKey > 5000) askKey().catch(() => {});
+    return;
+  }
+  const state = {
+    v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('panel').scrollTop, parts: parts.memory(),
+    camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(),
+    notes: notes.isOpen ? { ...notes.memory(), view: { target: view.target.toArray(), half: view.half } } : null,
+    custom: custom.memory(),
+  };
+  const text = JSON.stringify(state);
+  if (text === keptText && !leaving) return;
+  state.at = Date.now();           // for making room: the oldest entry goes first
+  for (let tries = 0; tries < 20; tries++) {
+    try { localStorage.setItem(memoryKey, JSON.stringify(state)); keptText = text; return; } catch (e) {
+      if (e?.name !== 'QuotaExceededError' || !dropOldest()) return;   // blocked, or nothing left to drop
+    }
+  }
+}
+
+// The browser's storage is full: the entry of the project seen longest ago goes. false: none left.
+function dropOldest() {
+  let oldest = null, at = Infinity;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k?.startsWith('view:') || k === memoryKey) continue;
+    let t = 0;
+    try { t = Number(JSON.parse(localStorage.getItem(k))?.at) || 0; } catch { /* broken: goes first */ }
+    if (t < at) { at = t; oldest = k; }
+  }
+  if (oldest) localStorage.removeItem(oldest);
+  return !!oldest;
+}
+setInterval(() => keep(), KEEP_EVERY);
+addEventListener('pagehide', () => keep(true));
+document.addEventListener('visibilitychange', () => keep(document.visibilityState === 'hidden'));
+
+recall().catch(() => {}).finally(poll);
 
 // ----- notes no agent has taken yet (unseen.js) -----
 startUnseen();
