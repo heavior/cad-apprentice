@@ -32,6 +32,16 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameVals = (a, b) => !!a && !!b && Object.keys(b).length === Object.keys(a).length
   && Object.keys(b).every((k) => same(a[k], b[k]));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// The values without the drivers the page poses (D8 of the joints plan): the ones the model is built from.
+const unposed = (v, poses) => v && Object.fromEntries(Object.entries(v).filter(([k]) => !poses?.includes(k)));
+// The first NOT_TOGETHER box of the joint table (rule SCAD-34) the values sit in: its two drivers, or null.
+function together(table, vals) {
+  for (const box of table?.not_together ?? []) {
+    const inside = ([n, lo, hi]) => { const v = isNum(vals?.[n]) ? vals[n] : table.drivers[n]?.value; return isNum(v) && lo <= v && v <= hi; };
+    if (box.every(inside)) return box.map(([n]) => n);
+  }
+  return null;
+}
 
 // Why v can't be p's value, or ''. The same words as customize.py's wrong().
 // ranges false: only the kind of value counts, not the design's limits.
@@ -71,12 +81,14 @@ export const outside = (p, v) => (wrong(p, v, false) ? '' : wrong(p, v));
 const readNum = (s) => (/^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i.test(s) ? Number(s) : NaN);
 
 export class Customize {
-  constructor(box, tool, { sceneNow, toast, commenting }) {
+  constructor(box, tool, { sceneNow, toast, commenting, pose }) {
     this.box = box;
     this.tool = tool;                  // the Customize button in the tool bar
     this.sceneNow = sceneNow;          // reads the scene now, not on its next 2 s look
     this.toast = toast;
     this.commenting = commenting;      // () => true once a mark locks the view: no changes then
+    this.pose = pose;                  // (values) => poses the moving parts at these values (parts.js)
+    this.table = null;                 // the scene's joint table, when the design has moving parts
     this.status = null;                // the server's last /customize.json
     this.at = 0;                       // when it came (ms), to count the render's seconds
     this.vals = null;                  // the values the panel shows
@@ -142,7 +154,8 @@ export class Customize {
       el('label', { htmlFor: 'cz-live', title: 'On: the model updates a moment after each change. Off: it updates when you press Update.' },
         this.liveBox, el('span', { textContent: 'Update live' })),
       el('span', { className: 'grow' }), this.update);
-    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.design);
+    this.apart = el('div', { className: 'cz-help', id: 'cz-apart', hidden: true });
+    this.set = el('fieldset', { id: 'cz-set' }, this.liveRow, this.fields, this.apart, this.design);
     this.body = el('div', { id: 'cz-body' }, this.say, this.set);
     this.grip = this.makeGrip();
     // The Measure panel rides on top, over a bar that sets its share of the height (README § Measure).
@@ -432,8 +445,27 @@ export class Customize {
       this.vals = { ...s.values };
       for (const [k, r] of this.rows) { r.set(this.vals[k]); if (r.edits) this.held(r); }
     }
+    this.posed();
     this.show();
     this.layout();
+  }
+
+  // The scene's joint table (or null): the parts pose again at the panel's values.
+  joints(table) {
+    this.table = table;
+    this.posed();
+  }
+
+  // Poses the moving parts at the panel's values at once, before any answer from the server (D8 of the
+  // joints plan), and says so when they sit as the real object never does (a NOT_TOGETHER box).
+  posed() {
+    this.pose?.(this.vals ?? {});
+    const box = together(this.table, this.vals);
+    this.apart.hidden = !box;
+    if (box) {
+      const [a, b] = box.map((n) => this.rows.get(n)?.p.label || n);
+      this.apart.textContent = `The real object never sits like this: ${a} and ${b} together.`;
+    }
   }
 
   async post(path, body) {
@@ -446,6 +478,7 @@ export class Customize {
   // The values changed in the panel: a render once they rest for `wait` ms (0: now).
   change(values, wait, all = false) {
     this.vals = all ? { ...values } : { ...this.vals, ...values };
+    this.posed();
     this.error = '';
     if (all) { this.bad.clear(); this.out.clear(); for (const [k, r] of this.rows) { r.set(this.vals[k]); if (r.edits) r.mark(); } }
     clearTimeout(this.timer);
@@ -941,8 +974,10 @@ export class Customize {
     this.update.title = commenting ? VALUES_LOCKED : !s.available ? 'Can\'t update: the Customizer can\'t start'
       : this.bad.size ? 'Fix incorrect parameters (red) to update the view' : tip('Update the view', KEYS.update);
     const rendering = ['rendering', 'stopping'].includes(s.state);
-    const waiting = !!this.timer || this.sending > 0 || this.unsent;
-    const stale = waiting || this.bad.size > 0 || (s.values && s.shown && !sameVals(this.vals, s.shown));
+    // A driver the page poses changes the model at once, with no build (D8 of the joints plan).
+    const built = (a, b) => sameVals(unposed(a, s.poses), unposed(b, s.poses));
+    const waiting = (!!this.timer || this.sending > 0 || this.unsent) && !(s.values && built(this.vals, s.values));
+    const stale = waiting || this.bad.size > 0 || (s.values && s.shown && !built(this.vals, s.shown));
     const secs = s.elapsed != null ? Math.round(s.elapsed + (performance.now() - this.at) / 1000) : 0;
     // A problem says what to do in a few words, and hovering it gives the detail. One the person can't
     // fix from here (files, scripts, a crash) is the agent's: the box says so, with a button to send it.

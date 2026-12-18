@@ -14,11 +14,14 @@ import contextlib
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import textwrap
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 import customize
@@ -1384,6 +1387,322 @@ class Panel(unittest.TestCase):
                 view.write_text(good)
                 self.chip_is('Saved design', 10000)
                 self.assertTrue(pg.is_visible('#czp-width'))
+
+
+KIT = Path(__file__).resolve().parent.parent
+
+# Where a part's own points are on screen in the model's coordinates: its place and its pose (D8).
+WHERE = '''([name, pts]) => { const l = T.leaf(name);
+  return pts.map((p) => new T.V(...p).applyMatrix4(l.obj.matrix).toArray().map((x) => +x.toFixed(3))); }'''
+
+# Moves a slider as a drag does and reads where the points went at once, in the same turn of the
+# page's loop: before any answer from the server can come in.
+SLIDE = '''([name, v, part, pts]) => {
+  const s = document.getElementById('czp-' + name).closest('.cz-row').querySelector('input[type=range]');
+  s.value = v; s.dispatchEvent(new Event('input'));
+  const l = T.leaf(part);
+  return pts.map((p) => new T.V(...p).applyMatrix4(l.obj.matrix).toArray().map((x) => +x.toFixed(3))); }'''
+
+
+def build(design, mode):
+    """A copy of one of the kit's test designs, built with scad_run.py as an agent builds it."""
+    tmp = tempfile.TemporaryDirectory()
+    d = Path(tmp.name).resolve() / 'box'
+    d.mkdir()
+    shutil.copy(KIT / 'openscad' / 'tests' / design, d / design)
+    r = subprocess.run([sys.executable, str(KIT / 'openscad' / 'tools' / 'scad_run.py'), str(d / design), *mode],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode and 'OpenSCAD' in r.stdout + r.stderr and not (d / 'view.json').exists():
+        tmp.cleanup()
+        raise unittest.SkipTest('OpenSCAD not found')
+    assert r.returncode == 0, r.stdout + r.stderr
+    return tmp, d
+
+
+def serve_project(d):
+    """The viewer's server on a project, with the real Customizer and a quick stand-in for the
+    rebuild after a Save."""
+    srv = serve.make_server(d, 0)
+    h = srv.RequestHandlerClass
+    h.customizer.close()
+    fake = d.parent / 'fake_round.py'
+    fake.write_text('import time\ntime.sleep(0.3)\nprint("round done")\n')
+    h.customizer = customize.Customizer(d, lambda: json.loads((d / 'view.json').read_text()),
+                                        rebuilders={'openscad': fake, 'fusion': fake})
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, 'http://127.0.0.1:%d/' % srv.server_address[1]
+
+
+class Joints(unittest.TestCase):
+    """The kit's hinged box, built with scad_run.py live: the page poses its moving parts at once,
+    and a driver alone builds nothing (D8)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.dir = build('hinged_box.scad', ['live'])
+        cls.srv, cls.url = serve_project(cls.dir)
+        cls.c = cls.srv.RequestHandlerClass.customizer
+        cls.ctx = tv.new_context(viewport=WIDTHS['wide'])
+        cls.base = {**json.loads((cls.dir / 'view.json').read_text())['params']}
+        cls.scad = (cls.dir / 'hinged_box.scad').read_text()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.close()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.c.close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.errors = []
+        end = time.time() + 15
+        while self.c.rebuild_thread and self.c.rebuild_thread.is_alive():   # the last test's Save
+            assert time.time() < end, 'the rebuild never ended'
+            time.sleep(0.05)
+        (self.dir / 'hinged_box.scad').write_text(self.scad)
+        with self.c.cv:
+            self.c.rebuild = None
+        self.c.stop_render()
+        self.idle()
+        self.c.set_values(self.base)
+        self.idle()
+        with self.c.cv:
+            self.c.note_due = None
+        shutil.rmtree(self.dir / 'notes', ignore_errors=True)
+        self.page = pg = self.ctx.new_page()
+        pg.on('pageerror', lambda e: self.errors.append(str(e)))
+        pg.add_init_script("if (!sessionStorage.t) { localStorage.clear(); sessionStorage.t = 1; }")
+        pg.goto(self.url)
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        self.chip_is('Saved design')
+
+    def tearDown(self):
+        self.page.close()
+        self.assertEqual(self.errors, [], 'errors in the page')
+
+    def idle(self, limit=60):
+        end = time.time() + limit
+        while not (self.c.state == 'idle' and self.c.handled == self.c.asked):
+            assert time.time() < end, 'the render never ended'
+            time.sleep(0.05)
+
+    def ev(self, js, arg=None):
+        return self.page.evaluate(js, arg)
+
+    def chip_is(self, text, timeout=15000):
+        self.page.wait_for_function('(t) => document.querySelector("#cz-head .chip").textContent.startsWith(t)',
+                                    arg=text, timeout=timeout)
+
+    def slide(self, name, v, part='lid', pts=()):
+        return self.ev(SLIDE, [name, v, part, list(pts)])
+
+    def where(self, part, pts):
+        return self.ev(WHERE, [part, pts])
+
+    def notes(self):
+        d = self.dir / 'notes'
+        return [json.loads(f.read_text()) for f in sorted(d.glob('*.json'))] if d.is_dir() else []
+
+    def test_the_lid_turns_with_its_slider_at_once(self):
+        # The lid turns about its hinge at the back of the box's top (0, 20, 32): the hinge stays, the
+        # lid's front edge 10 mm before it goes 10 mm up at 90 degrees; the knob on the lid goes with it.
+        asked = self.c.asked
+        self.assertEqual(self.slide('lid_angle', 90, 'lid', [[0, 20, 32], [0, 10, 32]]), [[0, 20, 32], [0, 20, 42]])
+        self.assertEqual(self.where('knob', [[0, -10, 32]]), [[0, 20, 62]])
+        self.assertEqual(self.where('box', [[0, 10, 32]]), [[0, 10, 32]], 'the box moved')
+        # The drawer slides out toward the front (-y), the left door turns out about its own hinge.
+        self.assertEqual(self.slide('drawer_slide', 20, 'drawer', [[0, 0, 0]]), [[0, -20, 0]])
+        self.assertEqual(self.where('handle', [[0, 0, 0]]), [[0, -20, 0]])
+        self.assertEqual(self.slide('flap_angle', 90, 'door_l', [[-20.5, -25.75, 0], [-10.5, -25.75, 0]]),
+                         [[-20.5, -25.75, 0], [-20.5, -35.75, 0]])
+        time.sleep(0.6)
+        self.assertEqual(self.c.asked, asked, 'a driver built a preview')
+
+    def test_a_driver_builds_nothing_while_the_agent_builds(self):
+        running = self.dir / 'out' / 'running'
+        running.write_text('%d\n' % os.getpid())
+        self.addCleanup(running.unlink)
+        asked = self.c.asked
+        for v in (30, 60, 75):
+            self.slide('lid_angle', v)
+            time.sleep(0.3)
+        end = time.time() + 5
+        while self.c.current(self.base)['lid_angle'] != 75:      # the values still go to the server
+            self.assertLess(time.time(), end, 'the value never reached the server')
+            time.sleep(0.05)
+        time.sleep(0.5)
+        self.assertEqual((self.c.asked, self.c.state), (asked, 'idle'), 'a driver built a preview')
+        s = self.c.status()
+        self.assertFalse(s['stale'])
+        self.assertEqual(s['poses'], ['drawer_slide', 'flap_angle', 'knob_angle', 'lid_angle'])
+        self.assertFalse(self.page.is_visible('#cz-status') and 'agent' in self.page.inner_text('#cz-status'),
+                         'the panel waits for the agent')
+        self.assertFalse(self.ev('() => document.querySelector("#cz-head .chip").textContent.startsWith("Not updated")'))
+        # A size waits for the agent's round, as before, and builds without the drivers once it ends.
+        self.page.fill('#czp-depth', '50')
+        self.page.press('#czp-depth', 'Enter')
+        end = time.time() + 5
+        while self.c.status()['state'] != 'busy':
+            self.assertLess(time.time(), end, 'the size did not wait for the agent')
+            time.sleep(0.05)
+
+    def test_the_driver_value_stays_and_is_saved(self):
+        customize.NOTE_AFTER, old = 1, customize.NOTE_AFTER
+        self.addCleanup(setattr, customize, 'NOTE_AFTER', old)
+        pg = self.page
+        self.slide('lid_angle', 60)
+        lid = lambda: self.where('lid', [[0, 10, 32]])[0]
+        posed = lid()
+        self.assertNotEqual(posed, [0, 10, 32])
+        time.sleep(4.5)                          # two of the panel's looks at the server
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '60')
+        self.assertEqual(lid(), posed, 'a look at the server moved the lid')
+        # A values note once they rest, as for any value.
+        end = time.time() + 10
+        while not self.notes():
+            self.assertLess(time.time(), end, 'no values note')
+            time.sleep(0.1)
+        self.assertEqual(self.notes()[-1]['values'], {'lid_angle': 60})
+        # A reload: the server's values, posed.
+        pg.reload()
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        pg.wait_for_function('() => document.getElementById("czp-lid_angle").value === "60"')
+        self.assertEqual(lid(), posed)
+        # Save writes it into the design file, and nothing renders.
+        asked = self.c.asked
+        pg.click('#cz-head .exit button:text-is("Save")')
+        pg.wait_for_selector('.cz-save-row')
+        self.assertEqual(self.ev('() => [...document.querySelectorAll(".cz-save-row .cz-save-vals")].map((e) => e.textContent)'),
+                         ['0 → 60 °'])
+        pg.click('.cz-save-foot .primary')
+        pg.wait_for_selector('#cz-save', state='hidden')
+        self.assertIn('lid_angle = 60;', (self.dir / 'hinged_box.scad').read_text())
+        self.assertEqual(self.c.asked, asked, 'the Save rendered')
+
+    def test_a_comment_notes_the_pose(self):
+        pg = self.page
+        self.slide('drawer_slide', 12, 'drawer')
+        end = time.time() + 5
+        while self.c.current(self.base)['drawer_slide'] != 12:
+            self.assertLess(time.time(), end, 'the value never reached the server')
+            time.sleep(0.05)
+        pg.click('#t-comment')
+        pg.wait_for_selector('#annotate', state='visible')
+        pg.click('#annotate button.tool[data-tool=arrow]')
+        box = pg.locator('.astage').bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        pg.mouse.move(x, y)
+        pg.mouse.down()
+        pg.mouse.move(x + 50, y + 30, steps=4)
+        pg.mouse.up()
+        pg.click('#annotate button.primary')
+        pg.wait_for_selector('#annotate', state='hidden')
+        end = time.time() + 10
+        while not [n for n in self.notes() if 'customizer_values' in n]:
+            self.assertLess(time.time(), end, 'no picture note with the values')
+            time.sleep(0.1)
+        note = [n for n in self.notes() if 'customizer_values' in n][-1]
+        self.assertEqual(note['customizer_values'], {**self.c.design()['baseline'], 'drawer_slide': 12})
+
+    def test_a_preview_keeps_the_pose_and_moves_the_pivot(self):
+        pg = self.page
+        self.slide('lid_angle', 90)
+        pg.fill('#czp-depth', '50')
+        pg.press('#czp-depth', 'Enter')
+        self.chip_is('Preview', 60000)
+        self.idle()
+        # The preview built the lid shut (the drivers stay out of it) ...
+        pg.wait_for_function('''() => { const l = T.leaf('lid'); if (!l?.obj || l.loading) return false;
+          const g = l.obj.children.find((o) => o.userData.solid)?.geometry; if (!g) return false;
+          g.computeBoundingBox(); return Math.abs(g.boundingBox.max.y - g.boundingBox.min.y - 50) < 3; }''', timeout=15000)
+        self.assertLess(self.ev('''() => { const g = T.leaf('lid').obj.children.find((o) => o.userData.solid).geometry;
+          return g.boundingBox.max.z - g.boundingBox.min.z; }'''), 15)
+        # ... and the page turns it at 90 about the hinge now at the back of the deeper box (y = 25).
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '90')
+        self.assertEqual(self.where('lid', [[0, 25, 32], [0, 15, 32]]), [[0, 25, 32], [0, 25, 42]])
+        self.assertEqual(json.loads(urllib.request.urlopen(self.url + 'scene.json').read())['joints'][0]['pivot'],
+                         [0, 25, 32])
+
+    def test_measure_picks_go_when_the_part_moves(self):
+        pg = self.page
+        pg.click('#t-measure')
+        picks = lambda: self.ev('() => viewer.measure.state().picks.length')
+        frames = lambda: self.ev('() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))')
+        # A face of the box's right side, then a pose of the drawer: the box didn't move, the pick stays.
+        spot = self.ev('(p) => T.screen(p)', [30, 10, 15])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', spot), 'box')
+        pg.mouse.click(*spot)
+        self.assertEqual(picks(), 1)
+        self.slide('drawer_slide', 10, 'drawer')
+        frames()
+        self.assertEqual(picks(), 1, 'a pose of another part dropped the pick')
+        # The lid's top, then a pose of the lid: the picks go, and the panel says why.
+        spot = self.ev('(p) => T.screen(p)', [0, 15, 32])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', spot), 'lid')
+        pg.mouse.click(*spot)
+        self.assertEqual(picks(), 2)
+        self.slide('lid_angle', 20)
+        frames()
+        self.assertEqual(picks(), 0)
+        self.assertEqual(self.ev('() => viewer.measure.note'), 'The part changed. Pick again.')
+
+    def test_the_not_together_line(self):
+        pg = self.page
+        line = lambda: pg.inner_text('#cz-apart') if pg.is_visible('#cz-apart') else ''
+        self.assertEqual(line(), '')
+        self.slide('drawer_slide', 10, 'drawer')          # the drawer out, the doors shut
+        self.assertEqual(line(), 'The real object never sits like this: Drawer slide and Flap angle together.')
+        self.slide('flap_angle', 85, 'door_l')            # the doors open: fine
+        self.assertEqual(line(), '')
+        self.slide('flap_angle', 80, 'door_l')            # the box's ends count
+        self.assertNotEqual(line(), '')
+        self.slide('drawer_slide', 0, 'drawer')
+        self.assertEqual(line(), '')
+
+
+class RebuildDriver(unittest.TestCase):
+    """hinged_box_rebuild: its handle widens as the drawer slides out, so the agent's round marks
+    drawer_slide rebuild; the page still poses the drawer at once, and the value builds a preview."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.dir = build('hinged_box_rebuild.scad', ['round', '--no-pictures'])
+        cls.srv, cls.url = serve_project(cls.dir)
+        cls.c = cls.srv.RequestHandlerClass.customizer
+        cls.ctx = tv.new_context(viewport=WIDTHS['wide'])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.close()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.c.close()
+        cls.tmp.cleanup()
+
+    def test_the_driver_builds(self):
+        self.assertTrue(json.loads((self.dir / 'view.json').read_text())['drivers']['drawer_slide']['rebuild'])
+        errors = []
+        pg = self.ctx.new_page()
+        self.addCleanup(pg.close)
+        pg.on('pageerror', lambda e: errors.append(str(e)))
+        pg.goto(self.url)
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        asked = self.c.asked
+        self.assertEqual(pg.evaluate(SLIDE, ['drawer_slide', 20, 'drawer', [[0, 0, 0]]]), [[0, -20, 0]])
+        pg.wait_for_function('() => document.querySelector("#cz-head .chip").textContent.startsWith("Preview")',
+                             timeout=60000)
+        self.assertEqual(self.c.asked, asked + 1)
+        self.assertEqual(self.c.status()['poses'], ['flap_angle', 'knob_angle', 'lid_angle'])
+        # The preview's handle is wider, and stays where the drawer is.
+        pg.wait_for_function('''() => { const l = T.leaf('handle'); if (!l?.obj || l.loading) return false;
+          const g = l.obj.children.find((o) => o.userData.solid)?.geometry; if (!g) return false;
+          g.computeBoundingBox(); return Math.abs(g.boundingBox.max.x - g.boundingBox.min.x - 16) < 0.1; }''', timeout=15000)
+        self.assertEqual(pg.evaluate(WHERE, ['handle', [[0, 0, 0]]]), [[0, -20, 0]])
+        self.assertEqual(errors, [], 'errors in the page')
 
 
 class NoDesign(unittest.TestCase):

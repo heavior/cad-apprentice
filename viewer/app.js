@@ -35,7 +35,8 @@ const notes = new Annotate($('annotate'), $('layer'), {
 const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 // The values change while commenting too, until the first mark locks the view: then the parts
 // under the marks must stay as they are.
-const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked });
+const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked,
+  pose: (values) => parts.pose(values) });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
 measure.onToggle = (on) => custom.setDocked(on);
 measure.onGrow = () => custom.fitMeasure();
@@ -174,6 +175,18 @@ function apply(text) {
     title: 'The view shows customized unsaved parameters' }) : '');
   $('title').title = title;
   parts.apply(data);
+  custom.joints(parts.table);      // the moving parts at the panel's values
+}
+
+// The Customizer values of the scene the picture shows: the preview's, with the drivers at the values
+// the parts are posed at (D8 of the joints plan); null: the saved parts at the file's pose.
+function sceneValues() {
+  const base = custom.status?.baseline;
+  const posed = Object.fromEntries(Object.keys(parts.table?.drivers ?? {})
+    .filter((k) => Number.isFinite(parts.values[k])).map((k) => [k, parts.values[k]]));
+  if (shownValues) return { ...shownValues, ...posed };
+  if (!base || Object.entries(posed).every(([k, v]) => v === base[k])) return null;
+  return { ...base, ...posed };
 }
 
 // Fits the view to the parts once, when the first ones have loaded.
@@ -391,7 +404,7 @@ async function saveNote(r, s) {
     camera: s.camera,
     parts: s.parts,
     params,
-    customizer_values: shownValues,
+    customizer_values: sceneValues(),
     geometry: s.geometry,
     marks: r.marks,
     measure: s.measure,

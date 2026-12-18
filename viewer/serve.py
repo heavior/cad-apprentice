@@ -206,6 +206,7 @@ def scene(project):
             check_parts(data['parts'], project, 'parts')
         except RecursionError:
             raise BadInput('view.json nests its parts too deep')
+        check_table(data)
     else:
         folder = project / 'stl'
         if not folder.is_dir():
@@ -271,6 +272,75 @@ def stamp(part, f):
     part['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
     part['size'] = st.st_size
     return part
+
+
+def number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def named(x, among):
+    return isinstance(x, str) and x in among
+
+
+def check_table(data, where='view.json'):
+    """The joint table a design with joints adds (joints, moving, drivers, not_together), so the page
+    can pose its parts. A view.json without them has no moving parts."""
+    joints, moving = data.get('joints', []), data.get('moving', {})
+    drivers, apart = data.get('drivers', {}), data.get('not_together', [])
+    if not isinstance(drivers, dict):
+        raise BadInput('%s: "drivers" must be an object, such as {"lid_angle": {"min": 0, "max": 110, "step": 1, '
+                       '"value": 0}}' % where)
+    for n, d in drivers.items():
+        if not isinstance(d, dict) or not all(number(d.get(k)) for k in ('min', 'max', 'step', 'value')):
+            raise BadInput('%s: driver "%s" needs "min", "max", "step" and "value" as numbers' % (where, n))
+    if not isinstance(joints, list):
+        raise BadInput('%s: "joints" must be a list' % where)
+    names = set()
+    for i, j in enumerate(joints):
+        if not isinstance(j, dict) or not isinstance(j.get('name'), str):
+            raise BadInput('%s: joints[%d] needs a "name"' % (where, i))
+        at = '%s: joint "%s"' % (where, j['name'])
+        if j.get('kind') not in ('revolute', 'prismatic'):
+            raise BadInput('%s: "kind" must be "revolute" or "prismatic"' % at)
+        for k in ('axis', 'pivot'):
+            v = j.get(k)
+            if not (isinstance(v, list) and len(v) == 3 and all(number(x) for x in v)):
+                raise BadInput('%s: "%s" must be three numbers, such as [0, 0, 1]' % (at, k))
+        if not any(j['axis']):
+            raise BadInput('%s: "axis" is [0, 0, 0], so it points nowhere' % at)
+        if not named(j.get('by'), drivers):
+            raise BadInput('%s: "by" must be one of the drivers' % at)
+        c = j.get('curve')
+        if isinstance(c, list):
+            if not all(isinstance(p, list) and len(p) == 2 and all(number(x) for x in p) for p in c):
+                raise BadInput('%s: "curve" must be pairs of numbers, such as [[0, 0], [90, 90]]' % at)
+            if any(b[0] <= a[0] for a, b in zip(c, c[1:])):
+                raise BadInput("%s: the driver values in its curve don't rise" % at)
+        names.add(j['name'])
+    for j in joints:
+        if j.get('parent') not in ('', None) and not named(j['parent'], names):
+            raise BadInput('%s: joint "%s": its "parent" is not one of the joints' % (where, j['name']))
+    if not isinstance(moving, dict):
+        raise BadInput('%s: "moving" must be an object, such as {"lid": {"joint": "lid", "grip": "lid_angle"}}'
+                       % where)
+    parts = {p.get('name') for p in data['parts'] if isinstance(p, dict)}
+    for p, m in moving.items():
+        if p not in parts:
+            raise BadInput('%s: moving part "%s" is not one of the parts' % (where, p))
+        if not isinstance(m, dict) or not named(m.get('joint'), names):
+            raise BadInput('%s: moving part "%s": "joint" must be one of the joints' % (where, p))
+        if not named(m.get('grip'), drivers):
+            raise BadInput('%s: moving part "%s": "grip" must be one of the drivers' % (where, p))
+    if not isinstance(apart, list):
+        raise BadInput('%s: "not_together" must be a list' % where)
+    for box in apart:
+        if not (isinstance(box, list) and len(box) == 2 and all(
+                isinstance(r, list) and len(r) == 3 and number(r[1]) and number(r[2]) for r in box)):
+            raise BadInput('%s: each "not_together" must be two [driver, from, to], such as '
+                           '[["drawer_slide", 1, 35], ["flap_angle", 0, 80]]' % where)
+        for r in box:
+            if not named(r[0], drivers):
+                raise BadInput('%s: not_together names %s, which is not one of the drivers' % (where, json.dumps(r[0])))
 
 
 def check_parts(parts, project, where):
@@ -1101,6 +1171,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"})
             if self.customizer:
                 self.customizer.swap(data)
+                if data.get('preview'):
+                    try:
+                        check_table(data, 'the preview')
+                    except BadInput as e:
+                        return self.send_json(500, {'error': str(e)})
             return self.send_json(200, data)
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.

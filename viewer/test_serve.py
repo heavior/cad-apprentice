@@ -146,6 +146,62 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(code, 500, view)
             self.assertIn(words, json.loads(data)['error'], view)
 
+    def test_bad_joint_table_says_why(self):
+        # A design with joints adds its table (rule SCAD-34); the page poses parts by it, so each
+        # number, name and curve is checked.
+        good = {'parts': [{'name': 'box', 'stl': 'stl/deck.stl'}, {'name': 'lid', 'stl': 'stl/deck.stl'}],
+                'joints': [{'name': 'lid', 'kind': 'revolute', 'parent': '', 'axis': [-1, 0, 0], 'pivot': [0, 20, 32],
+                            'by': 'lid_angle', 'driving': True, 'curve': [[0, 0], [110, 110]]},
+                           {'name': 'knob', 'kind': 'revolute', 'parent': 'lid', 'axis': [0, 0, 1], 'pivot': [0, 0, 0],
+                            'by': 'knob_angle', 'driving': True, 'curve': None}],
+                'moving': {'lid': {'joint': 'lid', 'grip': 'lid_angle'}},
+                'drivers': {'lid_angle': {'min': 0, 'max': 110, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': False},
+                            'knob_angle': {'min': 0, 'max': 90, 'step': 1, 'value': 0, 'joint': 'knob', 'rebuild': False}},
+                'not_together': [[['lid_angle', 1, 110], ['knob_angle', 0, 80]]]}
+        (self.project / 'view.json').write_text(json.dumps(good))
+        self.assertEqual(self.req('GET', '/scene.json')[0], 200)
+        (self.project / 'view.json').write_text(json.dumps({'parts': good['parts']}))
+        self.assertEqual(self.req('GET', '/scene.json')[0], 200)      # no table: nothing moves
+
+        def bad(change):
+            d = json.loads(json.dumps(good))
+            change(d)
+            return d
+        lid = lambda d: d['joints'][0]
+        for view, words in [
+                (bad(lambda d: d.update(joints={})), '"joints" must be a list'),
+                (bad(lambda d: d['joints'].append(3)), 'joints[2] needs a "name"'),
+                (bad(lambda d: lid(d).update(kind='ball')), 'joint "lid": "kind" must be'),
+                (bad(lambda d: lid(d).update(axis=[0, 0, 0])), 'joint "lid": "axis" is [0, 0, 0]'),
+                (bad(lambda d: lid(d).update(axis=[1, 0])), 'joint "lid": "axis" must be three numbers'),
+                (bad(lambda d: lid(d).update(pivot=[0, float('inf'), 0])), 'joint "lid": "pivot" must be three numbers'),
+                (bad(lambda d: lid(d).update(pivot=[0, True, 0])), 'joint "lid": "pivot" must be three numbers'),
+                (bad(lambda d: lid(d).update(by='lid')), 'joint "lid": "by" must be one of the drivers'),
+                (bad(lambda d: lid(d).update(by=['lid_angle'])), 'joint "lid": "by" must be one of the drivers'),
+                (bad(lambda d: lid(d).update(curve=[[0, 0], [0, 110]])), "joint \"lid\": the driver values in its curve don't rise"),
+                (bad(lambda d: lid(d).update(curve=[[0, 0], [110, 110], [50, 0]])), "the driver values in its curve don't rise"),
+                (bad(lambda d: lid(d).update(curve=[[0, float('nan')], [110, 110]])), '"curve" must be pairs of numbers'),
+                (bad(lambda d: lid(d).update(curve=[[0, 0, 0]])), '"curve" must be pairs of numbers'),
+                (bad(lambda d: d['joints'][1].update(parent='hinge')), 'joint "knob": its "parent" is not one of the joints'),
+                (bad(lambda d: d.update(moving=[])), '"moving" must be an object'),
+                (bad(lambda d: d['moving'].update(drawer={'joint': 'lid', 'grip': 'lid_angle'})), 'moving part "drawer" is not one of the parts'),
+                (bad(lambda d: d['moving'].update(lid={'joint': 'hinge', 'grip': 'lid_angle'})), 'moving part "lid": "joint" must be'),
+                (bad(lambda d: d['moving'].update(lid={'joint': 'lid', 'grip': None})), 'moving part "lid": "grip" must be one of the drivers'),
+                (bad(lambda d: d['moving'].update(lid={'joint': 'lid', 'grip': 'lid'})), 'moving part "lid": "grip" must be one of the drivers'),
+                (bad(lambda d: d.update(drivers=[])), '"drivers" must be an object'),
+                (bad(lambda d: d['drivers']['lid_angle'].update(max=float('inf'))), 'driver "lid_angle" needs "min", "max", "step" and "value" as numbers'),
+                (bad(lambda d: d['drivers']['lid_angle'].pop('value')), 'driver "lid_angle" needs'),
+                (bad(lambda d: d.update(not_together={})), '"not_together" must be a list'),
+                (bad(lambda d: d['not_together'].append([['lid_angle', 1, 2]])), 'each "not_together" must be two [driver, from, to]'),
+                (bad(lambda d: d['not_together'].append([['lid_angle', 1, 'x'], ['knob_angle', 0, 1]])), 'each "not_together" must be'),
+                (bad(lambda d: d['not_together'].append([['lid_angle', 1, 2], ['flap', 0, 1]])), 'not_together names "flap", which is not one of the drivers')]:
+            text = json.dumps(view)
+            (self.project / 'view.json').write_text(text)
+            code, data = self.req('GET', '/scene.json')
+            self.assertEqual(code, 500, text)
+            self.assertIn(words, json.loads(data)['error'], text)
+            self.assertTrue(json.loads(data)['error'].startswith('view.json: '), text)
+
     # ----- files -----
     def test_stl_served(self):
         self.assertEqual(self.req('GET', '/project/stl/tower/leg.stl'), (200, STL))

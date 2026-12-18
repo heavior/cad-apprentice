@@ -4,6 +4,8 @@
 // A STEP file is one row until it's read (in step-worker.js), then a group of the parts inside it.
 // "at" and "turn" in view.json move and turn a part or a group: turned about x, then y, then z
 // (degrees, about the origin), then moved by at (mm).
+// A design with joints adds its joint table (joints, moving, drivers, not_together; rule SCAD-34): its view
+// STLs are drawn at the zero pose, and each moving part is posed here at its drivers' values.
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { httpWhy } from './words.js';
@@ -20,6 +22,7 @@ const EYE = {
 };
 EYE.mixed = EYE.ghost;
 
+const POSE_EVERY = 100;               // ms between two fits of the grid to parts the sliders move
 const PEEK_WAIT = 400;                 // ms a row stays hovered before its hidden, unloaded parts load
 const BIG = 50 * 2 ** 20;              // bytes; serve.py's BIG_STL: a hidden part this big shows its size
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
@@ -33,6 +36,47 @@ function place(p, outer) {
   const m = new THREE.Matrix4().compose(new THREE.Vector3(...(p.at ?? [0, 0, 0])),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'ZYX')), new THREE.Vector3(1, 1, 1));
   return outer ? outer.clone().multiply(m) : m;
+}
+
+// A joint's angle or travel at driver value x: its curve read straight between points and held at its
+// ends, as scad_parts.curve_at() and OpenSCAD's lookup() do.
+export function curveAt(curve, x) {
+  if (x <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [x0, y0] = curve[i - 1], [x1, y1] = curve[i];
+    if (x <= x1) return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return curve[curve.length - 1][1];
+}
+
+// One joint at its driver's value, as scad_parts.joint_matrix(): T(pivot)·R(axis, degrees)·T(−pivot) for a
+// hinge, T(axis·travel) for a slide. A joint with no curve stays put.
+function jointMatrix(row, value) {
+  const m = new THREE.Matrix4();
+  if (!Array.isArray(row.curve)) return m;
+  const q = curveAt(row.curve, value), k = new THREE.Vector3(...row.axis).normalize();
+  if (row.kind === 'prismatic') return m.makeTranslation(k.multiplyScalar(q));
+  const p = new THREE.Vector3(...row.pivot);
+  return m.makeTranslation(p).multiply(new THREE.Matrix4().makeRotationAxis(k, THREE.MathUtils.degToRad(q)))
+    .multiply(new THREE.Matrix4().makeTranslation(p.negate()));
+}
+
+// The matrix that moves a part from its zero pose to the pose of the drivers' values, as
+// scad_parts.part_pose(): its joint's matrix after those of the joints it hangs on, outermost first.
+// values: {driver: value}, each driver not in it at its value in the table. null for a part on no joint.
+export function poseOf(table, part, values = {}) {
+  const on = table?.moving?.[part];
+  if (!on) return null;
+  const rows = new Map(table.joints.map((r) => [r.name, r])), chain = [];
+  for (let j = on.joint; rows.has(j) && !chain.includes(j); j = rows.get(j).parent) chain.push(j);
+  const m = new THREE.Matrix4();
+  for (const j of chain.reverse()) {
+    const r = rows.get(j);
+    let v = values?.[r.by];
+    if (!Number.isFinite(v)) v = table.drivers[r.by]?.value;    // a box still being typed in: the table's
+    if (Number.isFinite(v)) m.multiply(jointMatrix(r, v));
+  }
+  return m;
 }
 
 // Reads a STEP file in a worker, one file at a time: each takes hundreds of MB while it reads.
@@ -132,6 +176,8 @@ export class Parts {
     this.seen = new Set();             // groups seen before, so one folded at the start stays as the person left it
     this.seenRead = new Set();         // STEP parts seen read, which start folded: a board has hundreds of parts
     this.files = new Map();            // a STEP part's path → { v, tree, busy, triedV, error }
+    this.table = null;                 // the joint table, when the design has moving parts
+    this.values = {};                  // the drivers' values the parts are posed at (the Customizer's)
   }
 
   // Takes the server's parts tree. Parts already here keep their state and mesh.
@@ -142,7 +188,8 @@ export class Parts {
     const reread = [];
     let n = 0;
     // hidden / ghost: the group starts hidden / see-through; start: the state of a STEP part's row before it was read.
-    const walk = (parts, prefix, hidden, outer, file, start, ghost) => {
+    // top: the name of the top-level part it is in, the part the joint table names.
+    const walk = (parts, prefix, hidden, outer, file, start, ghost, top) => {
       // Twins get "(2)", "(3)"…, skipping a label a sibling already has as its own name.
       const own = new Set(parts.map((p) => p.name)), taken = new Set();
       return parts.map((p) => {
@@ -157,6 +204,7 @@ export class Parts {
         const see = ghost || !!p.see_through;    // hidden wins over see-through
         const first = hide ? 'hidden' : see ? 'ghost' : 'shown';
         const at = place(p, outer);
+        const part = top ?? p.name;
         if (p.fold && !this.seen.has(path)) this.folded.add(path);
         this.seen.add(path);
         if (p.step) {
@@ -164,7 +212,7 @@ export class Parts {
           if (f?.tree) {           // read: a group of its parts, folded the first time
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
-            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see),
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
@@ -174,7 +222,7 @@ export class Parts {
           this.leaves.set(path, leaf);
           return leaf;
         }
-        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see) };
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see, part) };
         let color, vcol = false;
         if (typeof p.color === 'string') color = new THREE.Color(p.color).getHex();
         else if (p.shape) { color = new THREE.Color().setRGB(...p.shape.main, THREE.LinearSRGBColorSpace).getHex(); vcol = true; }
@@ -183,13 +231,14 @@ export class Parts {
         const prev = old.get(path);
         const leaf = prev && !prev.step ? prev : { path, name, state: start ?? first, obj: null, loadedV: null, meshV: null };
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
-        Object.assign(leaf, { color, vcol, place: at ?? null });
+        Object.assign(leaf, { color, vcol, place: at ?? null, part });
         if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
         this.leaves.set(path, leaf);
         return leaf;
       });
     };
-    this.tree = walk(data.parts, '', false, null, null, null, false);
+    this.table = data.moving && Object.keys(data.moving).length ? data : null;
+    this.tree = walk(data.parts, '', false, null, null, null, false, null);
     for (const [path, leaf] of old) if (!this.leaves.has(path)) this.drop(leaf);
     for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
@@ -284,10 +333,40 @@ export class Parts {
     return obj;
   }
 
-  put(leaf) {                          // where view.json's "at" and "turn" put the part
+  // Where view.json's "at" and "turn" put the part, and a moving part's pose after them: place · pose.
+  // Its world matrix too, so a hit() right after it finds the part where it's drawn.
+  put(leaf) {
     leaf.obj.matrixAutoUpdate = false;
     if (leaf.place) leaf.obj.matrix.copy(leaf.place); else leaf.obj.matrix.identity();
+    const pose = poseOf(this.table, leaf.part, this.values);
+    if (pose) leaf.obj.matrix.multiply(pose);
     leaf.obj.matrixWorldNeedsUpdate = true;
+    leaf.obj.updateMatrixWorld(true);
+  }
+
+  // Poses the moving parts at these driver values ({name: value}; a driver not in it at the table's
+  // value). The camera stays; the grid and the bounds follow, at most every POSE_EVERY ms.
+  pose(values) {
+    this.values = { ...values };
+    if (!this.table) return;
+    let moved = false;
+    for (const leaf of this.leaves.values()) {
+      if (!leaf.obj || !(leaf.part in this.table.moving)) continue;
+      const was = leaf.obj.matrix.clone();
+      this.put(leaf);
+      moved ||= !was.equals(leaf.obj.matrix);
+    }
+    if (!moved) return;
+    this.view.dirty = true;
+    if (this.poseWait) { this.posePending = true; return; }
+    this.view.partsChanged();
+    const after = () => {
+      if (!this.posePending) { this.poseWait = null; return; }
+      this.posePending = false;
+      this.view.partsChanged();
+      this.poseWait = setTimeout(after, POSE_EVERY);
+    };
+    this.poseWait = setTimeout(after, POSE_EVERY);
   }
 
   drop(leaf) {

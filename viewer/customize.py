@@ -65,6 +65,7 @@ PICTURE_MAX = 64 << 20   # bytes: a bigger picture or SVG beside a note means it
 BUSY_EVERY = 2           # seconds between looks at a round that holds the design
 MAX_TEXT = 1000          # characters in a text value with no max length of its own
 KEEP = 2                 # preview folders kept
+TABLE_KEYS = ('joints', 'moving', 'drivers', 'not_together')   # a joint table's keys (scad_parts.TABLE_KEYS)
 SLOW_SHORT = 'A step is slow in Fusion'  # a preview that built, with steps over their time limit
 NAME = re.compile(r'^[A-Za-z_$][A-Za-z0-9_]*$')
 SCRIPT = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
@@ -534,6 +535,21 @@ def alive(pid):
     return True
 
 
+def poses(view, base):
+    """The drivers the page poses without a build (D8 of the joints plan): those of view.json's joint
+    table that aren't marked rebuild, among the parameters."""
+    drivers = view.get('drivers') if isinstance(view, dict) else None
+    if not isinstance(drivers, dict):
+        return []
+    return sorted(k for k, x in drivers.items() if k in base and not (isinstance(x, dict) and x.get('rebuild')))
+
+
+def unposed(d, values):
+    """The values without the drivers the page poses: what a preview builds, and what tells whether
+    the model on screen is still the one built (D8)."""
+    return {k: v for k, v in values.items() if k not in d.get('poses', ())} if values is not None else None
+
+
 class Customizer:
     def __init__(self, project, view_reader, workers=None, python=sys.executable, rebuilders=None, fusion_up=None):
         self.project = Path(project).resolve()
@@ -574,6 +590,7 @@ class Customizer:
         self.seq = 0               # goes up whenever what the scene shows, or the status, changes
         self.shown = None          # the values the preview files on screen were built with
         self.files = None          # those files: [{"stl": absolute path, "part", "color"}]
+        self.table = {}            # their joint table (joints, moving, drivers, not_together), when the design has one
         self.last = None           # the last render's outcome: {ok, error, seconds, cancelled}
         self.noted = None          # the values of the last values note
         self.note_due = None       # (time, values) for the next values note
@@ -610,7 +627,7 @@ class Customizer:
         # (D6). They differ from the built ones after a Save, until the agent's next round.
         defaults = dict(vals)
         defaults.update({k: v for k, v in (answer.get('file_values') or {}).items() if k in vals and v is not None})
-        return {**d, 'params': params, 'baseline': base, 'defaults': defaults}
+        return {**d, 'params': params, 'baseline': base, 'defaults': defaults, 'poses': poses(view, base)}
 
     def file_of(self, d):
         # The file Save writes: the .scad, or the Fusion build code with PARAMS.
@@ -693,8 +710,8 @@ class Customizer:
         with self.cv:
             base = d.get('baseline')
             values = self.current(base)
-            if (base is not None and self.files is not None and values == base and self.state == 'idle'
-                    and self.asked == self.handled):
+            if (base is not None and self.files is not None and unposed(d, values) == unposed(d, base)
+                    and self.state == 'idle' and self.asked == self.handled):
                 # The agent's round built the values on screen (after a Save): the saved parts again.
                 self.asked += 1
                 self.start()
@@ -702,7 +719,7 @@ class Customizer:
             out = {'available': 'why' not in d, 'why': d.get('why'), 'short': d.get('short'), 'none': d.get('none', False),
                    'kind': d.get('kind'), 'project': self.key,
                    'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
-                   'defaults': d.get('defaults'),
+                   'defaults': d.get('defaults'), 'poses': d.get('poses', []),
                    'values': values, 'allow': sorted(self.allow), 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
                    'last': self.last, 'shown': self.shown if self.files is not None else base,
@@ -711,8 +728,8 @@ class Customizer:
                    'previewing': self.files is not None,
                    'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None,
                    'rebuild': self.rebuild_status()}
-            # Values changed since the model on screen was built (D8).
-            out['stale'] = values is not None and out['shown'] is not None and values != out['shown']
+            # Values changed since the model on screen was built (D8); the drivers the page poses don't count.
+            out['stale'] = values is not None and out['shown'] is not None and unposed(d, values) != unposed(d, out['shown'])
             return out
 
     def current(self, base):
@@ -747,15 +764,37 @@ class Customizer:
         with self.cv:
             # A POST of only the changed names keeps the yes for a held value it doesn't touch.
             self.allow = set(allow) | {k for k in self.allow if k not in values}
-            merged = self.current(d['baseline'])
-            merged.update(new)
+            before = self.current(d['baseline'])
+            merged = {**before, **new}
             self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
-            self.asked += 1
             self.dirty = True
+            if unposed(d, merged) == unposed(d, before):
+                # Only drivers the page poses: nothing to build, and nothing waits for the agent's round
+                # (D8). The model on screen is now at these values; the note waits for them to rest.
+                if self.files is not None:
+                    self.shown.update({k: merged[k] for k in d['poses']})
+                if self.asked == self.handled:
+                    self.note_due = self.note_after(d, merged)
+                self.cv.notify_all()
+                return self.status()
+            self.asked += 1
             self.note_due = None       # the note waits for these values to rest
             self.start()
             self.cv.notify_all()
         return self.status()
+
+    def note_after(self, d, values):
+        # Under the lock: the values note once these values rest. One back at the built values only
+        # says so after a note told of others.
+        if self.dirty and values != self.noted and (values != d['baseline'] or self.noted is not None):
+            return (time.time() + NOTE_AFTER, dict(values))
+        return None
+
+    def posed(self, d, values):
+        # Under the lock: values with the drivers the page poses at the person's values now, which a
+        # driver moved since these values were taken may have changed (D8).
+        now = self.current(d['baseline'])
+        return {**values, **{k: now[k] for k in d.get('poses', ()) if k in now}}
 
     def stop_render(self):
         """Cancel: stops the render running now; the panel keeps its values, marked not updated."""
@@ -1193,16 +1232,20 @@ class Customizer:
                 self.seq += 1
             return
         with self.cv:
+            values = self.posed(d, values)
             if self.asked == n:          # forget names the design no longer has
                 self.want = {k: v for k, v in values.items() if v != d['baseline'][k]}
-        if values == d['baseline']:
-            # All back to the built values: the saved parts again, no render (D7).
+        if unposed(d, values) == unposed(d, d['baseline']):
+            # All back to the built values, but for drivers the page poses: the saved parts again, no
+            # render (D7, D8).
             with self.cv:
+                values = self.posed(d, values)
                 had = self.files is not None or self.tab_open
                 self.files = self.shown = None
+                self.table = {}
                 self.last = None
                 self.handled, self.seq = n, self.seq + 1
-                self.note_due = (time.time() + NOTE_AFTER, values) if self.dirty and self.noted not in (None, values) else None
+                self.note_due = self.note_after(d, values)
             if had and d['kind'] == 'fusion':
                 self.close_fusion_tab(d)
             return
@@ -1227,8 +1270,9 @@ class Customizer:
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
             return
+        # Built without the drivers the page poses: their STLs are drawn at the zero pose anyway (D8).
         cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
-               '--values', json.dumps(values)]
+               '--values', json.dumps(unposed(d, values))]
         with self.cv:
             closer, self.closer = self.closer, None
         if closer and closer.poll() is None:
@@ -1357,7 +1401,9 @@ class Customizer:
             if files is None:
                 r = {'ok': False, 'short': 'Preview failed', 'error': 'the worker named files outside its folder'}
         if r.get('ok'):
+            values = self.posed(d, values)
             self.files, self.shown = files, dict(values)
+            self.table = {k: r[k] for k in TABLE_KEYS if k in r}
             self.last = {'ok': True, 'seconds': r.get('seconds', seconds)}
             slow = [str(x) for x in r.get('slow') or []][:10]
             if slow:
@@ -1523,8 +1569,16 @@ class Customizer:
         with self.cv:
             files = list(self.files) if self.files is not None else None
             shown = dict(self.shown) if files is not None else None
+            table = dict(self.table)
         if files is None:
             return data
+        # The preview's own joint table: a size can move a pivot (rule SCAD-34). Which drivers need a
+        # rebuild only the agent's round finds, so that stays view.json's.
+        if table.get('drivers'):
+            old = data.get('drivers') if isinstance(data.get('drivers'), dict) else {}
+            table['drivers'] = {k: {**x, 'rebuild': bool(isinstance(old.get(k), dict) and old[k].get('rebuild'))}
+                                if isinstance(x, dict) else x for k, x in table['drivers'].items()}
+        data.update(table)
         # The page sends these back with a picture note: the values of the scene it shows, which a
         # locked view keeps while newer previews come in (D18).
         data['customizer_values'] = shown
