@@ -488,7 +488,7 @@ def pic(href, caption, boxes, cls='pic', tag='', extra='', title=''):
     """A picture that opens large on a click: href is its path as the page links it."""
     n = boxes.add(href, caption)
     return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy">%s%s</label>'
-            % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(href.rsplit('/', 1)[-1]),
+            % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(href.split('?')[0].rsplit('/', 1)[-1]),
                '<span class="tag">%s</span>' % tag if tag else '', extra))
 
 
@@ -538,6 +538,13 @@ def stamp(mtime):
     return datetime.datetime.fromtimestamp(mtime).strftime('%Y-%m-%d %H:%M')
 
 
+def redrawn(root, rel, ns):
+    """rel as the page links a picture the kit draws again under the same name (a match, a render),
+    ns its mtime in ns. Served, the address carries it (?v=), so the page fetched again shows the new
+    picture and not the one the browser keeps for the old address; as a file, plain."""
+    return '%s%s?v=%d' % (root, rel, ns) if root.startswith('/') else root + rel
+
+
 def render_view(pid, f):
     """A render's view from its name: 'side' for renders/P01-side.png."""
     return os.path.splitext(os.path.basename(f))[0][len(pid):].lstrip('-_.') or os.path.basename(f)
@@ -549,7 +556,8 @@ def render_strip(pid, renders, boxes, root, badge=lambda f: ''):
     out = []
     for f, mtime in renders:
         out.append('<figure>%s<figcaption>%s</figcaption></figure>' % (
-            pic(root + f, 'the model, rendered %s' % e(stamp(mtime)), boxes, 'pic render', e(render_view(pid, f)),
+            pic(redrawn(root, f, int(mtime * 1e9)), 'the model, rendered %s' % e(stamp(mtime)), boxes, 'pic render',
+                e(render_view(pid, f)),
                 badge(f)), e(stamp(mtime))))
     return '<div class="strip">%s</div>' % ''.join(out)
 
@@ -763,11 +771,12 @@ def design_of(project):
 
 
 def match_of(folder, f, cam):
-    """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'why', 'checked'}, or
-    None when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"},
-    and "pose_hash" when a build drew the pose (D22); stale when an STL it drew changed or is gone, the
-    photo's camera or pose changed since, or today's design gives the pose another hash. why: what
-    changed, of 'model', 'camera' and 'pose' (empty when it isn't stale)."""
+    """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'why', 'checked',
+    'drawn_ns'}, or None when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp},
+    "time", "seconds"}, and "pose_hash" when a build drew the pose (D22); stale when an STL it drew
+    changed or is gone, the photo's camera or pose changed since, or today's design gives the pose
+    another hash. why: what changed, of 'model', 'camera' and 'pose' (empty when it isn't stale);
+    drawn_ns: the picture's mtime."""
     stem = os.path.splitext(os.path.basename(f))[0]
     base = os.path.join(folder, 'renders', 'match', stem)
     if os.path.islink(os.path.join(folder, 'renders')) or not plain(base + '.png'):
@@ -789,7 +798,7 @@ def match_of(folder, f, cam):
         if design is None or pose_hash(design, cam.get('pose') or {}) != data['pose_hash']:
             why.append('model')
     return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': bool(why), 'why': why,
-            'checked': plain(base + '.checked.png')}
+            'checked': plain(base + '.checked.png'), 'drawn_ns': os.stat(base + '.png').st_mtime_ns}
 
 
 def pose_line(cam):
@@ -937,7 +946,7 @@ def model_pic(f, cam, match, frames, boxes, root, extra):
     t = match['data'].get('time')
     cap = 'the model from the camera of %s%s' % (e(os.path.basename(f)), ', drawn %s' % e(when(t)) if t else '')
     tag = 'model changed since this render' if match['stale'] else 'model'
-    out = pic(root + match['png'], cap, boxes, 'pic model', e(tag), extra)
+    out = pic(redrawn(root, match['png'], match['drawn_ns']), cap, boxes, 'pic model', e(tag), extra)
     return out.replace('<span class="tag">', '<span class="tag stale">') if match['stale'] else out
 
 
@@ -1194,7 +1203,8 @@ def page_and_data(folder, served=False, notes_dir=None):
         data.append({'id': pid, 'name': p.get('name', ''), 'notes': len(mine), 'confirmed': bool(when_ and not changed),
                      'moving': any(x.get('kind') == 'moving' for x in own),
                      'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': shots,
-                     'renders': [{'file': f, 'src': root + f, 'view': render_view(pid, f), 'time': stamp(m)} for f, m in rs]})
+                     'renders': [{'file': f, 'src': redrawn(root, f, int(m * 1e9)), 'view': render_view(pid, f),
+                                  'time': stamp(m)} for f, m in rs]})
         state_json.append({'id': pid, 'name': p.get('name', ''),
                            'status': {'confirmed': when_ or None, 'changed': changed, 'open': open_},
                            'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': states,

@@ -4,7 +4,8 @@
 // the 3D page, Print, the filter chips, Sketch and Confirm, a pen on each picture, the note box under
 // each block's notes, Tell my agent beside the problems, and the notes badge. A click on a photo or a
 // render opens it in the 2D viewer (photo2d.js), where the person draws. After each note the page
-// fetches itself again, so the block shows the note at once.
+// fetches itself again, so the block shows the note at once; and it looks at /research.json every
+// 2 s, so a match or a check the agent writes shows without a reload (D14).
 
 import { startUnseen } from './unseen.js';
 import { httpWhy } from './words.js';
@@ -27,10 +28,12 @@ const FILTERS = {
 };
 const SAVED = 'Note saved for your agent.';
 const TOAST_FOR = 12000;               // ms, as on the 3D page
+const POLL = 2000;                     // ms between looks at /research.json, as the 3D page's at scene.json
 
 let data = read();
 let filter = 'All';
 let viewer = null;                     // the 2D viewer, made on first use
+let seen = null;                       // /research.json as the page shows it
 
 function read() { return JSON.parse($('#research-data').textContent); }
 const partOf = (id) => (data.parts ?? []).find((p) => p.id === id) ?? null;
@@ -125,15 +128,24 @@ async function words(body, done) {
   toast(SAVED);
 }
 
-// The page again from the server, so the blocks show the new note; the boxes' words and the filter stay.
+// The page again from the server, so the blocks show the new note, match or check. What the person
+// has in hand stays: the boxes' words, the caret in the one being typed in, the filter, the notes
+// opened with "more", the folds and the scroll. /research.json is read first, so the page is never
+// older than what the next look compares with.
 async function refresh() {
-  let text;
+  let state, text;
   try {
+    const s = await fetch('/research.json', { cache: 'no-store' });
+    if (s.ok) state = await s.text();
     const res = await fetch('/research', { cache: 'no-store' });
     if (!res.ok) return;
     text = await res.text();
   } catch { return; }
   const kept = new Map($$('.compose').map((c) => [c.dataset.part, $('textarea', c).value]));
+  const box = document.activeElement?.closest?.('.compose') ? document.activeElement : null;
+  const caret = box && [box.closest('.compose').dataset.part, box.selectionStart, box.selectionEnd, box.scrollTop];
+  const more = new Set($$('input.more:checked').map((i) => i.id));
+  const folds = new Map($$('details.fold').map((d) => [d.className, d.open]));
   const y = scrollY;
   const fresh = new DOMParser().parseFromString(text, 'text/html');
   const stay = new Set([$('#v2d'), $('#toast'), $('#unseen'), $('#ask'), ...$$('.abubble')]);
@@ -144,7 +156,31 @@ async function refresh() {
   data = read();
   inject();
   for (const c of $$('.compose')) if (kept.has(c.dataset.part)) $('textarea', c).value = kept.get(c.dataset.part);
+  for (const i of $$('input.more')) i.checked = more.has(i.id);
+  for (const d of $$('details.fold')) if (folds.has(d.className)) d.open = folds.get(d.className);
+  if (caret) {
+    const t = $(`.compose[data-part="${CSS.escape(caret[0])}"] textarea`);
+    if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(caret[1], caret[2]); t.scrollTop = caret[3]; }
+  }
   scrollTo(0, y);
+  if (state !== undefined) seen = state;
+}
+
+// The agent's trace.py match and verdict write each file whole (write_atomic), so a change is taken
+// at first sight, not on the second look as the 3D page does. Not while a picture is open large: its
+// box would close; the change shows when it is closed.
+async function look() {
+  try {
+    if (!$('input.pick:checked')) {
+      const res = await fetch('/research.json', { cache: 'no-store' });
+      if (res.ok) {
+        const text = await res.text();
+        if (seen === null) seen = text;
+        else if (text !== seen) await refresh();
+      }
+    }
+  } catch { /* the server stopped: the page stays as it was */ }
+  setTimeout(look, POLL);
 }
 
 async function open2d() {
@@ -206,3 +242,4 @@ window.addEventListener('beforeprint', () => {
 
 window.research = { viewer: null, refresh, get data() { return data; } };
 inject();
+look();

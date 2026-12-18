@@ -2305,8 +2305,11 @@ class HttpResearchTest(HttpBase):
         self.assertEqual(page, serve.research_page.build(str(self.research), served=True)[0])
         self.assertIn('<script type="module" src="/research.js"></script>', page)
         for rel in RESEARCH_PICTURES:
-            if rel.startswith('references/') or rel == 'renders/P01-side.png':
+            if rel.startswith('references/'):
                 self.assertIn('src="/research/%s"' % rel, page)
+        # A render is drawn again under the same name: its address carries the file's time, so the page
+        # fetched again shows the new picture.
+        self.assertRegex(page, r'src="/research/renders/P01-side\.png\?v=\d+"')
         # Built per request: a change in spec.md shows at once.
         (self.research / 'spec.md').write_text(RESEARCH_SPEC.replace('fuselage', 'body'), encoding='utf-8')
         self.assertIn('P01 body', self.get('/research')[2].decode('utf-8'))

@@ -678,6 +678,149 @@ class Paper(TwoD):
         self.assertEqual(self.tab.locator('#P01 .pic.sketchpic').count(), 2)
 
 
+# Step 4.4: two parts, each with its own STL, and three photos: the side and the nose of the fuselage,
+# drawn and checked, and the tail, not drawn yet.
+LIVE_SOURCES = test_research.SOURCES.split('- id: S02')[0].replace(
+    'files: [references/S01-01-top.png]',
+    'files: [references/S01-01-side.png, references/S01-02-nose.png, references/S01-03-tail.png]')
+LIVE_SPEC = """# Spec: Test plane
+
+object: test_plane
+
+## Parts
+
+- id: P01
+  name: fuselage
+  confirmed: 2026-12-17
+  model: [Body]
+  refs: [references/S01-01-side.png, references/S01-02-nose.png]
+
+- id: P02
+  name: tail
+  model: [Tail]
+  refs: [references/S01-03-tail.png]
+"""
+LIVE_STL = {'S01-01-side.png': 'body.stl', 'S01-02-nose.png': 'body.stl', 'S01-03-tail.png': 'tail.stl'}
+T1 = '2026-12-17T10:00:00'
+BEFORE = 1797500000          # 2026-12-17, before the fuselage was confirmed
+STALE_CHIPS = """() => [...document.querySelectorAll('.tag.stale')].map(t => {
+    const r = t.getBoundingClientRect(), p = t.closest('.pic').getBoundingClientRect();
+    return t.scrollWidth <= t.clientWidth && t.scrollHeight <= t.clientHeight
+        && r.left >= p.left && r.right <= p.right && r.top >= p.top && r.bottom <= p.bottom; })"""
+
+
+class Live(Served):
+    """Step 4.4: the page looks at /research.json and shows what the agent writes, without a reload."""
+
+    def make(self):
+        for n in ('body.stl', 'tail.stl'):
+            path = os.path.join(self.tmp, n)
+            with open(path, 'w') as f:
+                f.write('solid x\nendsolid x\n')
+            os.utime(path, (BEFORE, BEFORE))
+        self.cams = {f: {'by_eye': {'az': 30, 'el': 10, 'roll': 0}} for f in LIVE_STL}
+        for f in ('S01-01-side.png', 'S01-02-nose.png'):
+            self.cams[f]['check'] = {'render': T1, 'time': '2026-12-17T10:05', 'result': 'passed', 'differences': []}
+        view = {'parts': [{'name': 'Body', 'stl': 'body.stl'}, {'name': 'Tail', 'stl': 'tail.stl'}]}
+        self.research = test_research.make_folder(self.tmp, LIVE_SOURCES, LIVE_SPEC, list(LIVE_STL), self.cams, view)
+        for f in ('S01-01-side.png', 'S01-02-nose.png'):
+            self.draw(f, T1, 120)
+        return self.research
+
+    def draw(self, photo, time, width):
+        """The match as trace.py match writes it: the picture (width px wide), then its .json."""
+        stem = os.path.join(self.research, 'renders', 'match', photo[:-4])
+        os.makedirs(os.path.dirname(stem), exist_ok=True)
+        png(stem + '.png', width, 80, (200, 120, 40))
+        png(stem + '.checked.png', width, 80, (200, 120, 40))
+        cam = self.cams[photo]
+        stl = os.path.join(self.tmp, LIVE_STL[photo])
+        test_research.write_json(stem + '.json', {
+            'camera': {k: cam[k] for k in research_page.CAMERA_KEYS if k in cam}, 'pose': {}, 'time': time,
+            'seconds': 1, 'stls': {LIVE_STL[photo]: research_page.stl_stamp(stl)}})
+
+    def save_cams(self):
+        test_research.write_json(os.path.join(self.research, 'cameras.json'), self.cams)
+
+    def lines(self, part):
+        """Each pair's check line in part's block."""
+        return self.tab.evaluate('p => [...document.querySelectorAll(`#${p} .pp .lines .check`)].map(d => d.textContent)', part)
+
+    def within_a_poll(self, js):
+        """Waits for js to hold, no longer than a look at /research.json and a fetch of the page."""
+        self.tab.wait_for_function(js, timeout=3000)
+
+    def opened(self):
+        self.open()
+        self.tab.evaluate('window.notReloaded = true')
+        self.tab.wait_for_timeout(300)          # the first look, which only notes what the page shows
+
+    def test_a_new_match_and_check_show_within_one_poll(self):
+        self.opened()
+        self.assertEqual(self.lines('P02'), ['Not checked on this model yet.'])
+        self.assertEqual(self.tab.inner_text('#P02 .pair > .pic.none'), 'Not drawn yet')
+        # The person is writing a note meanwhile.
+        box = '.compose[data-part="P02"] textarea'
+        self.tab.fill(box, 'the tail is taller')
+        self.tab.evaluate('s => document.querySelector(s).setSelectionRange(4, 8)', box)
+        # The agent draws the tail's match: a new picture beside the photo, no check yet.
+        self.draw('S01-03-tail.png', '2026-12-18T09:00:00', 90)
+        self.within_a_poll('() => document.querySelector("#P02 .pair > .pic.model img")')
+        self.assertEqual(self.lines('P02'), ['Not checked on this model yet.'])
+        self.tab.wait_for_function('() => document.querySelector("#P02 .pair > .pic.model img").naturalWidth === 90')
+        # Then its verdict: the check passed.
+        self.cams['S01-03-tail.png']['check'] = {'render': '2026-12-18T09:00:00', 'time': '2026-12-18T09:02',
+                                                 'result': 'passed', 'differences': []}
+        self.save_cams()
+        self.within_a_poll('() => document.querySelector("#P02 .pp .lines .check").textContent.startsWith("Passed")')
+        self.assertEqual(self.lines('P02'), ['Passed 2026-12-18 09:02.'])
+        self.assertIn('Done: every photo passed on this model.', self.tab.inner_text('#P02 .bhead'))
+        # The page was not loaded again, and what the person had in hand stayed.
+        self.assertTrue(self.tab.evaluate('window.notReloaded'))
+        self.assertEqual(self.tab.evaluate("""() => { const t = document.activeElement;
+            return [t.closest('.compose').dataset.part, t.value, t.selectionStart, t.selectionEnd]; }"""),
+            ['P02', 'the tail is taller', 4, 8])
+        # A redrawn match shows its new picture, not the one the page had.
+        self.draw('S01-01-side.png', '2026-12-18T09:10:00', 60)
+        self.cams['S01-01-side.png']['check']['carried'] = '2026-12-18T09:10:00'
+        self.save_cams()
+        self.within_a_poll('() => document.querySelector("#P01 .pair > .pic.model img").naturalWidth === 60')
+        self.assertEqual(self.lines('P01')[0],
+                         "Passed 2026-12-17 10:05, carried over 09:10: the change doesn't show in this photo.")
+        self.no_errors()
+
+    def test_a_stale_match_says_the_model_changed_since_this_render(self):
+        self.opened()
+        self.assertEqual(self.tab.locator('.tag.stale').count(), 0)
+        with open(os.path.join(self.tmp, 'body.stl'), 'a') as f:
+            f.write('\n')
+        self.within_a_poll('() => document.querySelectorAll("#P01 .tag.stale").length === 2')
+        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll(".tag.stale")].map(t => t.textContent)'),
+                         ['model changed since this render'] * 2)
+        self.assertEqual(self.lines('P01'), ['The model changed since this check.'] * 2)
+        self.assertIn('model changed since', self.tab.inner_text('#P01 .bhead'))
+        # The chip is whole at each width: none of its words cut off, and inside its picture.
+        for width in (1600, 900, 600, 400):
+            self.tab.set_viewport_size({'width': width, 'height': 1000})
+            self.assertEqual(self.tab.evaluate(STALE_CHIPS), [True, True], width)
+        self.assertTrue(self.tab.evaluate('window.notReloaded'))
+        self.no_errors()
+
+    def test_print_shows_the_latest(self):
+        self.opened()
+        self.cams['S01-02-nose.png']['check'] = {'render': T1, 'time': '2026-12-18T09:20', 'result': 'differences',
+                                                 'differences': [{'n': 1, 'what': 'the nose is too long', 'found': T1}]}
+        self.save_cams()
+        self.within_a_poll('() => document.querySelectorAll("#P01 .lines .check")[1].textContent.includes("too long")')
+        self.tab.evaluate("Promise.all([...document.images].map(i => (i.loading = 'eager', i.decode().catch(() => 0))))")
+        out = os.path.join(self.tmp, 'live.pdf')
+        self.tab.pdf(path=out, format='A4')
+        text = flat(' '.join(p.extract_text() for p in PdfReader(out).pages))
+        self.assertIn('1 difference found, not fixed yet: the nose is too long.', text)
+        self.assertEqual(text.count('Passed 2026-12-17 10:05.'), 1)       # the side's; the nose's is gone
+        self.assertTrue(self.tab.evaluate('window.notReloaded'))
+
+
 class Sketches(Served):
     """D19: a project with no research, and one whose spec has parts and no photos."""
 
