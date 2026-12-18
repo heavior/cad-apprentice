@@ -5,13 +5,19 @@
 Reads sources.md and spec.md (formats: skills/cad-apprentice-research/SKILL.md), reports what is
 wrong (duplicate ids, unknown parts or sources, bad trust, missing files, an estimate trusted better
 than 4), and writes index.html in the folder: one self-contained file, no scripts, no web requests,
-pictures by relative path. Each part shows its reference photos beside the latest renders of that
-part from the model: renders/<part id>-<view>.png (renders/P01-side.png), each stamped with the time
-its file was written, so the person can go down the spec and confirm the parts one by one. A part's
-`confirmed: 2026-12-17` shows that it was confirmed, and says so when a render is newer. The page is written even when there are problems. Exit 0 clean,
-1 problems found, 2 a file is missing. Plain Python, standard library only.
+pictures by relative path, ready to read and print. The viewer's server sends the same page at
+/research with its script (build(folder, served=True)).
+
+The page has an overview, then one block per part in spec.md's order: each reference photo beside
+the model drawn from the same camera (renders/match/<photo>.png) or the reason there is none, with
+the pose and the photo's check under the pair; the part's sketches and latest renders
+(renders/<part id>-<view>.png, each with the time its file was written); what the sources say; and
+the person's notes from ../notes/ with the agent's answers. Then what no source shows, and the
+sources. A part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the model
+changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
+file is missing. Plain Python, standard library only.
 """
-import datetime, html, json, os, re, sys
+import datetime, html, json, os, pathlib, re, stat, sys
 
 sys.dont_write_bytecode = True
 IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
@@ -224,16 +230,92 @@ def problems_in(sources, spec, folder):
     return bad + camera_problems(sources, spec, folder)
 
 
-CSS = '''body{font:15px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:16px;color:#222}
-h1{margin-bottom:4px}h2{margin-top:32px;border-bottom:2px solid #ddd;padding-bottom:4px}
-table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}
-th{background:#f3f3f3}dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px}dt{font-weight:600}dd{margin:0}
-.part{border:1px solid #ccc;border-radius:6px;padding:8px 14px;margin:14px 0}.feat{margin:8px 0 8px 12px;padding-left:10px;border-left:3px solid #ccc}
-.pics figure{display:inline-block;margin:3px;vertical-align:top;max-width:220px}.pics img{height:110px;border:1px solid #bbb}.pics figcaption{font-size:12px;color:#555}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}.pick{display:none}.box:target,.pick:checked+.box{display:block}.pics label{cursor:zoom-in}.box .shut{cursor:zoom-out}.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box .shut{position:absolute;inset:0}.box p{position:relative}
-.trust1,.trust2{color:#157f2b}.trust4,.trust5{color:#a33}.muted{color:#777}
-.cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cmp>div{min-width:0}.cmp h4{margin:6px 0 2px;font-size:13px;color:#555}
-.render img{border-color:#2a6}.ok{color:#157f2b}.stale{color:#a33}
-.problems{background:#fff0f0;border:1px solid #d99;padding:6px 14px}'''
+# The viewer's look (viewer/index.html), copied: the file version can't load the viewer's files (D2).
+CSS = ''':root{--ink:#2b3138;--soft:#6b747d;--line:#d5dade;--accent:#1971c2;--bg:#f4f6f8}
+*{box-sizing:border-box}html,body{margin:0;font:13px/1.4 system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--accent)}code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:#eef1f4;padding:0 4px;border-radius:3px}
+.chip{font-size:12px;padding:1px 8px;border-radius:10px;background:#e9ecef;color:var(--soft);white-space:nowrap}
+.chip.warn{background:#fff3bf;color:#8a5a00}.chip.bad{background:#ffe3e3;color:#c92a2a}.chip.ok{background:#d3f9d8;color:#2b8a3e}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+#top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--line)}
+#top .ttl{min-width:0}#top h1{font-size:15px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top .sub{color:var(--soft);white-space:nowrap}.grow{flex:1}
+#filebar{background:#fff4e6;border-bottom:1px solid #f08c00;padding:8px 14px}
+#wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;max-width:1400px;margin:0 auto;padding:14px}
+#toc{position:sticky;top:62px;align-self:start;padding:6px 8px;max-height:calc(100vh - 80px);overflow:auto}
+.row{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:5px;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.row:hover{background:#f1f3f5}.row .name{overflow:hidden;text-overflow:ellipsis;flex:1}
+.row .id{color:var(--soft);font-size:11px;width:26px;flex:none}
+.row.sep{margin-top:6px;border-top:1px solid var(--line);border-radius:0;padding-top:7px}.row .blank{visibility:hidden}
+.dot{width:9px;height:9px;border-radius:50%;background:#ced4da;flex:none;display:inline-block}.dot.ok{background:#2f9e44}.dot.warn{background:#f08c00}
+.count{font-size:11px;font-weight:700;color:#8a5a00;background:#fff3bf;border-radius:8px;padding:0 6px}
+main{min-width:0;display:flex;flex-direction:column;gap:16px}
+.block{padding:14px 16px 16px;scroll-margin-top:64px}
+.bhead{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.bhead .pid{font-weight:700;color:var(--soft);font-size:13px;padding-top:3px}.bhead h2{font-size:17px;margin:0}
+.bhead .desc{color:var(--soft);margin-top:2px}.bhead .acts{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-top:12px}
+h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin:0 0 6px;font-weight:700;display:flex;align-items:center;gap:6px}
+.photos,.modelrow,.sketches{margin-top:12px}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}.strip figure{margin:0}
+.strip figcaption{color:var(--soft);font-size:12px;margin-top:2px}
+.pic{display:block;position:relative;border-radius:6px;overflow:hidden;background:#e9ecef;aspect-ratio:3/2;cursor:zoom-in;border:1px solid var(--line)}
+.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pic.render{background:#fff}.pic.render img{object-fit:contain}.sketchpic{aspect-ratio:4/3;background:#fff}.sketchpic img{object-fit:contain}
+.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.pp{min-width:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.pair .pic{border:0;border-radius:0}.pair .pic.model{background:#fff}.pair .pic.model img{object-fit:contain}
+.pair .pic.model .tag{background:rgba(255,255,255,.92);color:#1b2a4a;border:1px solid var(--line)}
+.pair .pic.model .tag.stale{white-space:normal;background:#fff3bf;color:#8a5a00;border-color:#f08c00}
+.pair .pic.none{display:grid;place-items:center;background:#f8f9fa;color:var(--soft);font-size:12px;text-align:center;padding:8px;cursor:default}
+.lines{font-size:12px;color:var(--soft);padding:4px 2px 0}.lines div{margin-top:1px}
+.lines .ok{color:#2b8a3e}.lines .warn{color:#8a5a00}
+.pic .tag{position:absolute;left:4px;bottom:4px;font-size:11px;font-weight:600;background:rgba(27,42,74,.82);color:#fff;padding:0 6px;border-radius:4px;display:flex;gap:5px;align-items:center;max-width:calc(100% - 8px);overflow:hidden;white-space:nowrap}
+.pic .tag i{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.pic .marked{position:absolute;right:4px;top:4px;background:#ffd43b;color:#1b2a4a;font-size:11px;font-weight:700;padding:0 6px;border-radius:4px}
+.t1,.t2{background:#2f9e44}.t3{background:#f08c00}.t4,.t5{background:#adb5bd}
+.when{color:var(--soft);font-size:12px;font-weight:400;text-transform:none;letter-spacing:0}
+p.when{margin:4px 0}
+.feats{margin-top:14px;display:flex;flex-direction:column;gap:2px}
+.feat{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 10px;padding:8px 6px;border-top:1px solid #eef1f4}
+.feat .fid{color:var(--soft);font-weight:600}.feat b{font-weight:600}
+.feat .says{grid-column:2/4;color:#495057;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.more{display:none}.feat .more:checked+.says{display:block}
+.feat .meta{display:flex;gap:4px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
+.feat .params{grid-column:2/4;display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.kind-moving{background:#d0ebff;color:#1864ab}.kind-marking{background:#f3d9fa;color:#862e9c}.kind-texture,.kind-color{background:#fff0f6;color:#a61e4d}
+.mini{display:flex;gap:4px;flex-wrap:wrap}.mini .pic{width:52px;aspect-ratio:auto;height:34px;border-radius:3px}
+details.fold{margin-top:10px;border-top:1px solid #eef1f4;padding-top:8px}
+details.fold summary{cursor:pointer;font-weight:600;color:var(--soft);list-style:none}
+details.fold summary::before{content:'\\203a  ';display:inline-block;transition:transform .15s}details.fold[open] summary::before{transform:rotate(90deg)}
+details.problems summary{color:#c92a2a}details.problems ul{max-height:240px;overflow:auto;margin:6px 0;padding-left:20px}
+.notes{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.note{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;padding:8px;border:1px solid #ffe066;background:#fff9db;border-radius:8px}
+.note.textonly{grid-template-columns:minmax(0,1fr)}
+.note .pic{width:120px;aspect-ratio:auto;background:#fff}.note .pic img{height:auto}
+.note .who{font-size:12px;color:var(--soft);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.reply{margin-top:6px;padding:6px 10px;border-left:3px solid var(--accent);background:#fff;border-radius:0 6px 6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.lead{font-size:14px;max-width:80ch;margin:8px 0 0}.intro{max-width:80ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px}.tile .v{font-size:20px;font-weight:700}
+.tile .k{color:var(--soft);font-size:12px;display:flex;gap:6px;align-items:center}.tile .k .dot{width:7px;height:7px}
+.progress{display:flex;gap:3px;margin-top:12px}.progress span{flex:1;height:6px;border-radius:3px;background:#dee2e6}
+.progress span.ok{background:#2f9e44}.progress span.warn{background:#f08c00}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #eef1f4;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft)}.scroll{overflow-x:auto}
+.gaps li{margin:4px 0}
+.pick{display:none}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}
+.box:target,.pick:checked+.box{display:block}.box .shut{position:absolute;inset:0;cursor:zoom-out}
+.box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box p{position:relative}
+@media (max-width:900px){#wrap{grid-template-columns:minmax(0,1fr);padding:10px}
+#toc{position:sticky;top:50px;z-index:4;display:flex;gap:4px;overflow-x:auto;padding:4px;max-height:none}
+#toc .row.sep{display:none}#toc .row{border:1px solid var(--line);background:#fff}#toc .row .name{max-width:120px}
+.cols,.pairs{grid-template-columns:minmax(0,1fr)}#top .sub{display:none}}
+@media (max-width:520px){#top{flex-wrap:wrap;gap:6px 10px;position:static}#toc{top:0}#top h1{flex:1 1 100%}
+.bhead .acts{margin-left:0}.note{grid-template-columns:84px minmax(0,1fr)}.note .pic{width:84px}
+.feat{grid-template-columns:30px minmax(0,1fr)}.feat .meta{grid-column:2;justify-content:flex-start}}'''
 
 
 def e(x):
@@ -241,7 +323,8 @@ def e(x):
 
 
 # The 3D page beside this folder: served, the research page takes its import map from it (D1).
-INDEX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'viewer', 'index.html')
+KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INDEX = os.path.join(KIT, 'viewer', 'index.html')
 
 
 def importmap():
@@ -257,6 +340,11 @@ def importmap():
 def scripts(served):
     """What the served page adds to its head: the import map and its one script. Nothing opened as a file."""
     return importmap() + '<script type="module" src="/research.js"></script>' if served else ''
+
+
+# The bar of the file version (D13), word for word.
+FILEBAR = ("Opened as a file: everything is here to read and print, but drawing and notes need the viewer's "
+           "server. Ask your agent to open the viewer.")
 
 
 def owner_of(f, by_id, owner):
@@ -278,25 +366,56 @@ def credit(s):
     return '<a href="#%s">%s</a>, trust %s: %s%s' % (e(s['id']), e(s['id']), trust_cell(s.get('trust', '')), title, when)
 
 
-def pics(files, by_id, owner, boxes, root=''):
-    """Thumbnails: a click opens the picture large, with its source, on the same page. boxes gets each
-    picture's large view; root goes before each path ('/research/' served, '' opened as a file)."""
+class Boxes:
+    """The page's large views, one per picture: a hidden checkbox and the box it opens, so a click
+    shows the picture large with no script, even from a data: URL (D1). One per build, not a module
+    global: the server builds two pages at once on its threads."""
+
+    def __init__(self):
+        self.ids, self.html = {}, []
+
+    def add(self, href, caption):
+        """The id that opens href large (made on first use, with its caption's HTML)."""
+        if href not in self.ids:
+            n = 'pic%d' % (len(self.html) + 1)
+            self.ids[href] = n
+            name = e(href.rsplit('/', 1)[-1])
+            self.html.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                             '<label class="shut" for="see-%s" title="close"></label>'
+                             '<p><img src="%s" alt="%s" loading="lazy"></p><p>%s<br>%s · <a href="%s" target="_blank">'
+                             'open the file</a> · <label for="see-%s"><u>close</u></label></p></div>'
+                             % (n, n, n, e(href), name, name, caption, e(href), n))
+        return self.ids[href]
+
+
+def pic(href, caption, boxes, cls='pic', tag='', extra='', title=''):
+    """A picture that opens large on a click: href is its path as the page links it."""
+    n = boxes.add(href, caption)
+    return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy">%s%s</label>'
+            % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(href.rsplit('/', 1)[-1]),
+               '<span class="tag">%s</span>' % tag if tag else '', extra))
+
+
+def photo(f, by_id, owner, boxes, root, extra='', closeup=False):
+    """A photo with its source's trust dot and id on its tag."""
+    s = owner_of(f, by_id, owner)
+    t = trust_of(s.get('trust')) if s else None
+    tag = '<i class="t%s"></i>%s%s' % (t or 5, e(s['id']) if s else 'source unknown', ' · close-up' if closeup else '')
+    title = '%s: %s' % (f, (s.get('title') or '') if s else 'source unknown')
+    return pic(root + f.replace(os.sep, '/'), credit(s), boxes, tag=tag, extra=extra, title=title)
+
+
+def mini(files, by_id, owner, boxes, root):
+    """Small thumbnails, as the sources table shows each source's files; a file that isn't a picture
+    is a link."""
     out = []
     for f in as_list(files):
-        name = e(f.replace(os.sep, '/'))
-        href = e(root + f.replace(os.sep, '/'))
-        cap = credit(owner_of(f, by_id, owner))
+        href = root + f.replace(os.sep, '/')
         if f.lower().endswith(IMAGES):
-            n = 'pic%d' % (len(boxes) + 1)
-            boxes.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                         '<label class="shut" for="see-%s" title="close"></label>'
-                         '<p><img src="%s" alt="%s"></p><p>%s<br>%s · <a href="%s" target="_blank">open the file</a>'
-                         ' · <label for="see-%s"><u>close</u></label></p></div>' % (n, n, n, href, name, name, cap, href, n))
-            out.append('<figure><label for="see-%s"><img src="%s" alt="%s" loading="lazy"></label><figcaption>%s</figcaption></figure>'
-                       % (n, href, name, cap))
+            out.append(pic(href, credit(owner_of(f, by_id, owner)), boxes, title=f))
         else:
-            out.append('<figure><a href="%s">%s</a><figcaption>%s</figcaption></figure>' % (href, name, cap))
-    return '<div class="pics">%s</div>' % ''.join(out) if out else ''
+            out.append('<a href="%s">%s</a>' % (e(href), e(f)))
+    return '<div class="mini">%s</div>' % ''.join(out) if out else ''
 
 
 def renders_of(folder, part_ids):
@@ -323,36 +442,15 @@ def stamp(mtime):
     return datetime.datetime.fromtimestamp(mtime).strftime('%Y-%m-%d %H:%M')
 
 
-def render_pics(renders, boxes, root=''):
-    """The model's renders of a part, each with the time it was rendered; a click opens it large.
-    boxes and root as in pics()."""
+def render_strip(pid, renders, boxes, root):
+    """A part's latest renders from renders/, newest first, each with its view and the time it was
+    rendered (Question 18)."""
     out = []
     for f, mtime in renders:
-        name, href = e(f), e(root + f)
-        cap = 'rendered %s · %s' % (e(stamp(mtime)), e(os.path.basename(f)))
-        n = 'pic%d' % (len(boxes) + 1)
-        boxes.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                     '<label class="shut" for="see-%s" title="close"></label>'
-                     '<p><img src="%s" alt="%s"></p><p>the model, %s · <a href="%s" target="_blank">open the file</a>'
-                     ' · <label for="see-%s"><u>close</u></label></p></div>' % (n, n, n, href, name, cap, href, n))
-        out.append('<figure><label for="see-%s"><img src="%s" alt="%s" loading="lazy"></label><figcaption>%s</figcaption></figure>'
-                   % (n, href, name, cap))
-    return '<div class="pics render">%s</div>' % ''.join(out)
-
-
-def confirmed_html(p, renders):
-    """'confirmed 2026-12-17', and whether a render is newer than that day."""
-    when = p.get('confirmed')
-    if not when:
-        return '<span class="muted">not confirmed yet</span>'
-    try:
-        day = datetime.datetime.strptime(str(when)[:10], '%Y-%m-%d').date()
-    except ValueError:
-        return '<span class="ok">confirmed %s</span>' % e(when)
-    newer = [f for f, mtime in renders if datetime.datetime.fromtimestamp(mtime).date() > day]
-    if newer:
-        return '<span class="stale">confirmed %s, but the model has changed since: check it again</span>' % e(when)
-    return '<span class="ok">confirmed %s</span>' % e(when)
+        view = os.path.splitext(os.path.basename(f))[0][len(pid):].lstrip('-_.') or os.path.basename(f)
+        out.append('<figure>%s<figcaption>%s</figcaption></figure>' % (
+            pic(root + f, 'the model, rendered %s' % e(stamp(mtime)), boxes, 'pic render', e(view)), e(stamp(mtime))))
+    return '<div class="strip">%s</div>' % ''.join(out)
 
 
 def link(url, label):
@@ -366,23 +464,356 @@ def trust_cell(t):
     return '<span class="trust%s">%s</span>' % (n or '', e(t))
 
 
+# ---------------------------------------------------------------- what the page reads beside spec.md
+
+# As serve.py names the notes and the agent's answers (D3, D4).
+NOTE_NAME = re.compile(r'^(\d{4}-\d\d-\d\d_\d{6})(?:_(\d+))?$')
+PLAIN_NAME = re.compile(r'^[A-Za-z0-9_.-]+\Z')
+ANSWER = re.compile(r'\.answer(?:-\d+)?\.json\Z')
+JSON_MAX = 4 << 20     # bytes: a bigger note or match file isn't read
+
+
+def plain(path):
+    """True when path is a plain file itself, not a link, a FIFO or a device."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def read_json(path):
+    """The JSON object in path, or None when path isn't a plain file of one: read without following a
+    link, since a project from elsewhere can put one where a note should be."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+        with os.fdopen(fd, 'rb') as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > JSON_MAX:
+                return None
+            data = json.loads(f.read(JSON_MAX + 1).decode('utf-8'))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def customize_module():
+    """viewer/customize.py, for made_here(); imported only when a page has notes."""
+    viewer = os.path.join(KIT, 'viewer')
+    if viewer not in sys.path:
+        sys.path.append(viewer)
+    import customize
+    return customize
+
+
+def note_time(name):
+    """'2026-12-17 14:36' from a note's name (local time)."""
+    return '%s %s:%s' % (name[:10], name[11:13], name[13:15])
+
+
+def notes_of(folder):
+    """The research notes in <research>/../notes/ (D3), oldest first, each a dict: name, part, on,
+    file, text, picture (its .png's name or ''), confirm, checks, here (made on this computer), had
+    (the agent has had it), waiting, answers [(time, text)] (D4). Only plain files are read, and a
+    notes folder that is a link is skipped, as the server skips it."""
+    d = os.path.join(folder, '..', 'notes')
+    if os.path.islink(d) or not os.path.isdir(d):
+        return []
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return []
+    had = None
+    if plain(os.path.join(d, '.had')):
+        try:
+            with open(os.path.join(d, '.had'), encoding='utf-8', errors='replace') as f:
+                had = set(f.read().split())
+        except OSError:
+            pass
+    answers = {}
+    for n in names:
+        m = re.match(r'(.+)\.answer(?:-(\d+))?\.json\Z', n)
+        if m and PLAIN_NAME.match(n):
+            a = read_json(os.path.join(d, n))
+            if a and isinstance(a.get('text'), str):
+                answers.setdefault(m.group(1), []).append((int(m.group(2) or 1), str(a.get('time') or ''), a['text']))
+    out = []
+    for n in names:
+        m = NOTE_NAME.match(n[:-5]) if n.endswith('.json') else None
+        if not m or not PLAIN_NAME.match(n) or ANSWER.search(n):
+            continue
+        note = read_json(os.path.join(d, n))
+        r = note.get('research') if note else None
+        if not isinstance(r, dict):
+            continue
+        stem = n[:-5]
+        text = note.get('text') if isinstance(note.get('text'), str) else ''
+        if not text.strip():
+            text = next((k['text'] for k in note.get('marks') or [] if isinstance(k, dict) and k.get('type') == 'text'
+                         and isinstance(k.get('text'), str)), '')
+        png = stem + '.png'
+        checks = note.get('checks') if isinstance(note.get('checks'), dict) else {}
+        out.append({'name': stem, 'path': os.path.join(d, n), 'order': (m.group(1), int(m.group(2) or 1)),
+                    'part': r.get('part') if isinstance(r.get('part'), str) else None,
+                    'on': r.get('on') if isinstance(r.get('on'), str) else '',
+                    'file': r.get('file') if isinstance(r.get('file'), str) else '',
+                    'text': text, 'picture': png if note.get('picture') == png and plain(os.path.join(d, png)) else '',
+                    'confirm': note.get('confirm') is True, 'open': _count(checks.get('open')),
+                    'had': had is not None and n in had, 'waiting': had is not None and n not in had,
+                    'answers': [(t, x) for _, t, x in sorted(answers.get(stem, []))]})
+    if out:
+        made_here = customize_module().made_here
+        for x in out:
+            x['here'] = made_here(pathlib.Path(x['path']))
+    out.sort(key=lambda x: x['order'])
+    return out
+
+
+def _count(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+def note_html(x, boxes, notes_root):
+    """A note on its block, with the agent's answers under it; every field escaped (D3, D4)."""
+    if x['on'] in ('photo', 'render') and x['file']:
+        what = 'marks on %s' % e(os.path.basename(x['file']))
+    elif x['on'] == 'paper' and x['picture']:
+        what = 'a sketch'
+    else:
+        what = 'a comment'
+    chips = ''
+    if x['waiting']:
+        chips += ' <span class="chip warn">waiting for your agent</span>'
+    elif x['answers']:
+        chips += ' <span class="chip ok">answered</span>'
+    if not x['here']:
+        chips += ' <span class="chip bad">not made on this computer</span>'
+    picture = ''
+    if x['picture']:
+        picture = pic(notes_root + x['picture'], 'your note, %s' % e(note_time(x['name'])), boxes)
+    replies = ''.join('<div class="reply"><div class="who"><b>Your agent</b>%s</div>%s</div>' % (
+        ' · %s' % e(t.replace('T', ' ')[:16]) if t else '', e(text)) for t, text in x['answers'])
+    return '<div class="note%s">%s<div><div class="who"><b>You</b> · %s · %s%s</div><p>%s</p>%s</div></div>' % (
+        '' if picture else ' textonly', picture, what, e(note_time(x['name'])), chips, e(x['text']), replies)
+
+
+# ---------------------------------------------------------------- the model beside each photo (D8, D24, D25)
+
+# What places a photo's camera in cameras.json: a match drawn with other values is stale (D8).
+CAMERA_KEYS = ('method', 'by_eye', 'fit', 'points', 'view', 'lens_kind', 'crop', 'inside')
+
+
+def stl_stamp(path):
+    """An STL's stamp as the viewer's versions() keys it: "<mtime_ns>-<size>", None when it is gone."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return '%d-%d' % (st.st_mtime_ns, st.st_size)
+
+
+def match_of(folder, f, cam):
+    """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'checked'}, or None
+    when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"};
+    stale when an STL it drew changed or is gone, or the photo's camera or pose changed since."""
+    stem = os.path.splitext(os.path.basename(f))[0]
+    base = os.path.join(folder, 'renders', 'match', stem)
+    if os.path.islink(os.path.join(folder, 'renders')) or not plain(base + '.png'):
+        return None
+    data = read_json(base + '.json') or {}
+    project = os.path.join(folder, '..')
+    stls = data.get('stls')
+    stale = (not isinstance(stls, dict) or not stls
+             or any(os.path.isabs(k) or '..' in k.replace('\\', '/').split('/')
+                    or stl_stamp(os.path.join(project, k)) != v for k, v in stls.items()))
+    stale = (stale or data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}
+             or (data.get('pose') or {}) != (cam.get('pose') or {}))
+    return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': stale, 'checked': plain(base + '.checked.png')}
+
+
+def pose_line(cam):
+    """D25's pose line: "Pose: canopy_angle 40. From the photo: …" or "Pose: the defaults."."""
+    pose = cam.get('pose') if isinstance(cam.get('pose'), dict) else {}
+    if not pose:
+        return 'Pose: the defaults.'
+    line = 'Pose: %s.' % ', '.join('%s %s' % (k, v) for k, v in pose.items())
+    why = str(cam.get('pose_from') or '').strip()
+    if why:
+        line += ' From the photo: %s%s' % (why, '' if why[-1] in '.!?' else '.')
+    return line
+
+
+def when(t):
+    """'2026-12-19 14:02' from a check's time."""
+    return str(t or '').replace('T', ' ')[:16]
+
+
+def since_pass(cam):
+    """The differences of the current check and of past checks back to the last pass (that pass
+    left out), each number once, the current check's record first (D25)."""
+    checks = [cam['check']]
+    for c in reversed(cam.get('past') if isinstance(cam.get('past'), list) else []):
+        if not isinstance(c, dict) or c.get('result') == 'passed':
+            break
+        checks.append(c)
+    seen = {}
+    for c in checks:
+        for d in c.get('differences') or []:
+            if isinstance(d, dict):
+                n = d.get('n')
+                seen.setdefault(n if isinstance(n, int) else id(d), d)
+    return list(seen.values())
+
+
+def plural(n, word):
+    return '%d %s%s' % (n, word, '' if n == 1 else ('es' if word.endswith(('x', 's')) else 's'))
+
+
+def check_line(cam, match, frames, fusion, no_openscad):
+    """D25's check line under a pair: (text, class, counted, passed). counted: the photo counts
+    toward the part's checks (not `none`, not another airframe)."""
+    if cam is None:
+        return 'Not checked on this model yet.', '', True, False
+    if cam.get('method') == 'none':
+        return 'No counterpart in the model: %s' % (cam.get('why') or ''), '', False, False
+    frame = (frames or {}).get(cam.get('airframe'))
+    if frame and frame[1] not in ('', 'paint'):
+        return 'Not checked: %s (%s).' % frame, '', False, False
+    if fusion and cam.get('pose'):
+        return 'Not checked: no Fusion pose yet.', 'warn', True, False
+    if match is None:
+        if no_openscad:
+            return "Not checked: OpenSCAD isn't installed.", 'warn', True, False
+        return 'Not checked on this model yet.', '', True, False
+    check = cam.get('check')
+    if not isinstance(check, dict) or check.get('result') not in ('passed', 'differences', 'open'):
+        return 'Not checked on this model yet.', '', True, False
+    if match['stale'] or not match['checked'] or check.get('render') != match['data'].get('time'):
+        return 'The model changed since this check.', 'warn', True, False
+    diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
+    still = [d for d in diffs if d.get('open')]
+    if still:
+        return '%s open: %s' % (plural(len(still), 'difference'), ' '.join(
+            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, False
+    if check['result'] != 'passed':
+        new = [d for d in diffs if not d.get('fixed') and not d.get('settled')]
+        if new:
+            return '%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
+                str(d.get('what', '')) for d in new)), 'warn', True, False
+        return 'Not checked on this model yet.', '', True, False
+    done = since_pass(cam)
+    fixes = [d for d in done if d.get('fixed')]
+    settled = [d for d in done if d.get('settled')]
+    if fixes:
+        line = 'Passed after %s: %s.' % (plural(len(fixes), 'fix'), '; '.join(
+            '%s (%s)' % (d.get('what', ''), d['fixed']) for d in fixes))
+    elif check.get('carried'):
+        line = "Passed %s, carried over %s: the change doesn't show in this photo." % (
+            when(check.get('time')), when(check['carried'])[11:] or when(check['carried']))
+    else:
+        line = 'Passed %s.' % when(check.get('time'))
+    if settled:
+        line += ' Settled: %s.' % '; '.join(str(d.get('what', '')) for d in settled)
+    return line, 'ok', True, True
+
+
+def model_pic(f, cam, match, frames, boxes, root, extra):
+    """What stands beside a photo: its match, or why there is none (D8)."""
+    if cam is not None and cam.get('method') == 'none':
+        return '<div class="pic none">%s</div>' % e(cam.get('why') or '')
+    frame = (frames or {}).get((cam or {}).get('airframe'))
+    if frame and frame[1] not in ('', 'paint'):
+        return '<div class="pic none">Another airframe: %s</div>' % e(frame[0])
+    if match is None:
+        return '<div class="pic none">%s</div>' % ('No camera yet' if cam is None else 'Not drawn yet')
+    t = match['data'].get('time')
+    cap = 'the model from the camera of %s%s' % (e(os.path.basename(f)), ', drawn %s' % e(when(t)) if t else '')
+    tag = 'model changed since this render' if match['stale'] else 'model'
+    out = pic(root + match['png'], cap, boxes, 'pic model', e(tag), extra)
+    return out.replace('<span class="tag">', '<span class="tag stale">') if match['stale'] else out
+
+
+# ---------------------------------------------------------------- a part's status (D2, D17)
+
+def view_stls(view, wanted=None):
+    """The files (relative to the project) of view.json's parts; with wanted, only of those paths
+    and what is under them (D17)."""
+    out = []
+
+    def walk(parts, prefix, inside):
+        own, taken = {p.get('name') for p in parts}, set()
+        for p in parts:
+            name = twin_name(p.get('name'), own, taken)
+            path = '%s / %s' % (prefix, name) if prefix else name
+            hit = inside or wanted is None or path in wanted
+            f = p.get('stl') or p.get('file')
+            if hit and isinstance(f, str):
+                out.append(f)
+            walk(p.get('children') or [], path, hit)
+
+    walk(view.get('parts') or [], '', False)
+    return out
+
+
+def day_of(text):
+    try:
+        return datetime.datetime.strptime(str(text)[:10], '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def status_of(p, notes, model_days):
+    """(confirmed day as written or '', changed since, differences open when confirmed). The day is
+    the later of spec.md's `confirmed:` and the latest Confirm note made on this computer; the open
+    count is that note's when it is the later (D2, D3). model_days: the days the part's model files
+    were written (D17)."""
+    when_, open_ = str(p.get('confirmed') or ''), 0
+    for x in notes:
+        if x['confirm'] and x['here'] and (not when_ or x['name'][:10] >= when_[:10]):
+            when_, open_ = x['name'][:10], x['open']
+    day = day_of(when_)
+    changed = bool(day) and any(d > day for d in model_days)
+    return when_, changed, open_
+
+
+def status_chip(when_, changed, open_):
+    if not when_:
+        return '<span class="chip">not confirmed yet</span>'
+    if changed:
+        return '<span class="chip warn">confirmed %s, model changed since</span>' % e(when_)
+    if open_:
+        return '<span class="chip warn">confirmed %s, with %s open</span>' % (e(when_), plural(open_, 'difference'))
+    return '<span class="chip ok">confirmed %s</span>' % e(when_)
+
+
+def intro_of(text):
+    """spec.md's words before its first `## ` that are neither its title nor a `key: value` line."""
+    out = []
+    for raw in text.split('\n## ', 1)[0].splitlines():
+        line = raw.strip()
+        if line and not line.startswith('#') and not re.match(r'[A-Za-z_][\w-]*:\s', line + ' '):
+            out.append(line)
+    return ' '.join(out)
+
+
 def build(folder, served=False):
     """-> (html, problems, counts). served: the page the viewer's server sends at /research, with the
-    import map and its script, and the pictures under /research/; else the file, index.html."""
+    import map and its script, the pictures under /research/ and the notes' under /notes/; else the
+    file, index.html, with the bar of D13 and no script."""
     with open(os.path.join(folder, 'sources.md'), encoding='utf-8') as f:
         sources = parse(f.read())
     with open(os.path.join(folder, 'spec.md'), encoding='utf-8') as f:
-        spec = parse(f.read())
+        text = f.read()
+    spec, intro = parse(text), intro_of(text)
     bad = problems_in(sources, spec, folder)
     head = spec[0]
     src = sources[1]['']['entries']
     sec = lambda n: spec[1].get(n, {'entries': [], 'lines': []})
     parts, feats, sizes = sec('Parts')['entries'], sec('Features')['entries'], sec('Sizes')['entries']
     gaps = sec('Gaps')['lines'] + [x['id'] for x in sec('Gaps')['entries']]
-    known = {x['id'] for x in src}
     by_id = {x['id']: x for x in src}
     # Locals, not module globals: the server builds two pages at once on its threads.
-    owner, boxes, root = {}, [], '/research/' if served else ''
+    owner, boxes = {}, Boxes()
+    root, notes_root = ('/research/', '/notes/') if served else ('', '../notes/')
     for s in src:
         for f in as_list(s.get('files')):
             owner.setdefault(f.replace(os.sep, '/'), s)
@@ -391,58 +822,199 @@ def build(folder, served=False):
             for f in as_list(x.get(k)):
                 if not owner_of(f, by_id, owner):
                     bad.append('%s: picture %s comes from no source (list it in a source\'s files)' % (x['id'], f))
-    h = []
-    h.append('<h1>%s</h1>' % e(head.get('object', 'Research')))
-    h.append('<dl>%s</dl>' % ''.join('<dt>%s</dt><dd>%s</dd>' % (e(k), e(head.get(k, '')))
-                                    for k in ('also_called', 'purpose', 'units', 'axes') if head.get(k)))
-    if bad:
-        h.append('<div class="problems"><b>Problems found</b><ul>%s</ul></div>' % ''.join('<li>%s</li>' % e(b) for b in bad))
-    h.append('<h2>Overall sizes</h2>')
-    rows = []
-    for z in sizes:
-        frm = z.get('from', '')
-        frm_html = '<a href="#%s">%s</a>' % (e(frm), e(frm)) if frm in known else e(frm)
-        rows.append('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
-            e(z['id']), e(z.get('what', '')), e(z.get('value', '')), frm_html, trust_cell(z.get('trust', '')), e(z.get('how', ''))))
-    h.append('<table><tr><th>What</th><th>Value</th><th>From</th><th>Trust</th><th>How</th></tr>%s</table>' % ''.join(rows))
-    h.append('<h2>Parts and features</h2>')
     part_ids = {p['id'] for p in parts}
     renders, loose_renders = renders_of(folder, part_ids)
     for f in loose_renders:
         bad.append('%s: its name starts with no part id (name it like renders/P01-side.png)' % f)
+    try:
+        cams = load_cameras(folder)
+    except ValueError:
+        cams = {}                       # problems_in() said why
+    view = read_json(os.path.join(folder, '..', 'view.json'))
+    fusion = isinstance(((view or {}).get('customize') or {}).get('fusion'), str)
+    frames = airframes(spec)
+    no_openscad = plain(os.path.join(folder, 'renders', 'match', 'no-openscad.json'))
+    notes = notes_of(folder)
+    project = os.path.join(folder, '..')
+
+    def days(files):
+        out = []
+        for f in files:
+            try:
+                out.append(datetime.date.fromtimestamp(os.path.getmtime(os.path.join(project, f))))
+            except (OSError, ValueError):
+                pass
+        return out
+
+    whole = days(view_stls(view)) if view else None
+    more_n = [0]
+
     def feat_html(x):
-        return ('<div class="feat" id="%s"><b>%s</b> %s <span class="muted">%s, level %s</span><br>%s%s</div>' % (
-            e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('level', '')),
-            e(x.get('says', '')), pics(x.get('refs'), by_id, owner, boxes, root)))
+        more_n[0] += 1
+        params = ''
+        if x.get('kind') == 'moving':
+            params = '<div class="params">%s%s</div>' % (
+                ''.join('<code>%s</code>' % e(s) for s in as_list(x.get('slider'))),
+                '' if x.get('range') else '<span class="chip warn">range unknown</span>')
+        return ('<div class="feat" id="%s"><span class="fid">%s</span><b>%s</b><span class="meta">'
+                '<span class="chip kind-%s">%s</span><span class="chip">level %s</span></span>%s'
+                '<input type="checkbox" class="more" id="more-%d"><label class="says" for="more-%d">%s</label></div>' % (
+                    e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('kind', '')),
+                    e(x.get('level', '')), params, more_n[0], more_n[0], e(x.get('says', ''))))
+
+    blocks, rows, state = [], [], {}
     for p in parts:
-        rs = renders.get(p['id'], [])
-        refs = pics(p.get('refs'), by_id, owner, boxes, root)
-        if p.get('closeup'):
-            refs += '<h4>Close-ups</h4>' + pics(p['closeup'], by_id, owner, boxes, root)
-        h.append('<div class="part" id="%s"><h3>%s %s</h3><div class="muted">%s</div>%s'
-                 '<div class="cmp"><div><h4>Reference photos</h4>%s</div><div><h4>Latest render%s</h4>%s</div></div>' % (
-            e(p['id']), e(p['id']), e(p.get('name', '')), e(p.get('color', '')), confirmed_html(p, rs),
-            refs, ', %s' % e(stamp(rs[0][1])) if rs else '',
-            render_pics(rs, boxes, root) if rs else '<span class="muted">no render yet</span>'))
-        h.append(''.join(feat_html(x) for x in feats if x.get('part') == p['id']))
-        h.append('</div>')
+        pid = p['id']
+        mine = [x for x in notes if x['part'] == pid]
+        own = [x for x in feats if x.get('part') == pid]
+        rs = renders.get(pid, [])
+        if view is None:
+            model_days = [datetime.date.fromtimestamp(m) for _, m in rs]
+        elif p.get('model'):
+            model_days = days(view_stls(view, set(as_list(p['model']))))
+        else:
+            model_days = whole
+        when_, changed, open_ = status_of(p, mine, model_days)
+        state[pid] = (when_, changed, open_)
+        marked = {x['file'] for x in mine if x['on'] in ('photo', 'render') and x['file'] and x['picture']}
+        badge = lambda rel: '<span class="marked">marked</span>' if rel in marked else ''
+        files, closeups = [], set()
+        for k, items in (('refs', [p]), ('closeup', [p]), ('refs', own)):
+            for x in items:
+                for f in as_list(x.get(k)):
+                    if f.lower().endswith(IMAGES) and f not in files:
+                        files.append(f)
+                        if k == 'closeup':
+                            closeups.add(f)
+        pairs, counted, passed = [], 0, 0
+        for f in files:
+            cam = cams.get(os.path.basename(f))
+            match = match_of(folder, f, cam) if cam is not None and cam.get('method') != 'none' else None
+            line, cls, counts_, ok = check_line(cam, match, frames, fusion, no_openscad)
+            counted += counts_
+            passed += ok
+            lines = ''
+            if counts_ and cam is not None:
+                lines += '<div class="pose">%s</div>' % e(pose_line(cam))
+            lines += '<div class="%s">%s</div>' % (('check ' + cls).strip(), e(line))
+            pairs.append('<div class="pp"><div class="pair">%s%s</div><div class="lines">%s</div></div>' % (
+                photo(f, by_id, owner, boxes, root, badge(f), f in closeups),
+                model_pic(f, cam, match, frames, boxes, root, badge(match['png']) if match else ''), lines))
+        acts = status_chip(when_, changed, open_)
+        if counted:
+            acts += (' <span class="chip ok">Done: every photo passed on this model.</span>' if passed == counted
+                     else ' <span class="chip">Photos passed %d of %d</span>' % (passed, counted))
+        b = ['<section class="block card" id="%s"><div class="bhead"><span class="pid">%s</span><div><h2>%s</h2>'
+             '<div class="desc">%s</div></div><div class="acts">%s</div></div>' % (
+                 e(pid), e(pid), e(p.get('name', '')), e(p.get('color', '')), acts)]
+        if not p.get('model'):
+            b.append('<p class="when">spec.md names no model parts for %s, so any change to the model counts.</p>' % e(pid))
+        sketches = [x for x in reversed(mine) if x['on'] == 'paper' and x['picture']]
+        strip = ''.join('<figure>%s<figcaption>%s</figcaption></figure>' % (
+            pic(notes_root + x['picture'], 'your sketch, %s' % e(note_time(x['name'])), boxes, 'pic sketchpic',
+                'your sketch'), e(note_time(x['name']))) for x in sketches)
+        latest = ('<h3>Latest renders <span class="when">%d</span></h3>%s' % (len(rs), render_strip(pid, rs, boxes, root))
+                  if rs else '')
+        if pairs:
+            b.append('<div class="photos"><h3>Photos, each beside the model from the same camera '
+                     '<span class="when">%d</span></h3><div class="pairs">%s</div></div>' % (len(files), ''.join(pairs)))
+            if strip:
+                b.append('<div class="sketches"><h3>Sketches <span class="when">%d</span></h3><div class="strip">%s</div></div>'
+                         % (len(sketches), strip))
+            if latest:
+                b.append('<div class="modelrow">%s</div>' % latest)
+        else:
+            if latest:
+                model = latest
+            elif any(x['had'] for x in mine if x['on'] == 'paper'):
+                model = '<h3>The model</h3><p class="when">Your agent is building it from your sketch.</p>'
+            else:
+                model = '<h3>The model</h3><p class="when">Not built yet.</p>'
+            b.append('<div class="cols"><div><h3>Sketches <span class="when">%d</span></h3>%s</div><div>%s</div></div>' % (
+                len(sketches), '<div class="strip">%s</div>' % strip if strip else
+                '<p class="when">None yet. Sketch opens blank paper; you can also draw over a render.</p>', model))
+        if own:
+            b.append('<div class="feats"><h3>What the sources say</h3>%s</div>' % ''.join(feat_html(x) for x in own))
+        if mine:
+            b.append('<div class="notes">%s</div>' % ''.join(note_html(x, boxes, notes_root) for x in mine))
+        b.append('</section>')
+        blocks.append(''.join(b))
+        waiting = sum(x['waiting'] for x in mine)
+        dot = '' if not when_ else 'warn' if changed or open_ else 'ok'
+        rows.append('<a class="row" href="#%s"><span class="dot %s"></span><span class="id">%s</span><span class="name">%s</span>%s</a>' % (
+            e(pid), dot, e(pid), e(p.get('name', '')), '<span class="count">%d</span>' % waiting if waiting
+            else '<span class="when">%d</span>' % len(mine) if mine else ''))
     loose = [x for x in feats if x.get('part') not in part_ids]
     if loose:
-        h.append('<div class="part"><h3>Features with no known part</h3>%s</div>' % ''.join(feat_html(x) for x in loose))
-    h.append('<h2>Gaps</h2><ul>%s</ul>' % ''.join('<li>%s</li>' % e(g) for g in gaps))
-    h.append('<h2>Sources</h2>')
-    def key(s):
-        return (_int(s.get('pass')), _int(s.get('trust')))
-    rows = []
-    for s in sorted(src, key=key):
-        rows.append('<tr id="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
-            e(s['id']), e(s['id']), e(s.get('pass', '')), e(s.get('kind', '')), trust_cell(s.get('trust', '')),
-            link(s.get('link'), s.get('title') or s.get('link') or s['id']) + (' at %s' % e(s['time']) if s.get('time') else ''),
-            e(s.get('read', '')), e(s.get('gives', '')), pics(s.get('files'), by_id, owner, boxes, root)))
-    h.append('<table><tr><th>Id</th><th>Pass</th><th>Kind</th><th>Trust</th><th>Title</th><th>Read</th><th>Gives</th><th>Pictures</th></tr>%s</table>' % ''.join(rows))
-    page = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Research: %s</title>'
-            '<style>%s</style>%s</head><body>\n%s\n%s\n</body></html>\n') % (
-        e(head.get('object', '')), CSS, scripts(served), '\n'.join(h), '\n'.join(boxes))
+        blocks.append('<section class="block card" id="loose"><div class="bhead"><h2>Features with no known part</h2></div>'
+                      '<div class="feats">%s</div></section>' % ''.join(feat_html(x) for x in loose))
+
+    # The overview (D18).
+    ok = sum(1 for w, c, _ in state.values() if w and not c)
+    with_open = sum(1 for w, c, o in state.values() if w and not c and o)
+    o = ['<section class="block card" id="overview"><div class="bhead"><div><h2>%s</h2><div class="desc">%s</div></div>'
+         '<div class="acts"><span class="chip%s">%d of %d parts confirmed%s</span></div></div>' % (
+             e(head.get('object', 'Research')), e(head.get('also_called', '')), ' ok' if ok else '', ok, len(parts),
+             ', %d with a difference open' % with_open if with_open else '')]
+    if head.get('purpose'):
+        o.append('<p class="lead">%s</p>' % e(head['purpose']))
+    if intro:
+        o.append('<p class="when intro">%s</p>' % e(intro))
+    if parts:
+        o.append('<div class="progress">%s</div>' % ''.join(
+            '<span class="%s" title="%s %s"></span>' % ('' if not state[p['id']][0] else 'warn' if state[p['id']][1] or state[p['id']][2]
+                                                       else 'ok', e(p['id']), e(p.get('name', ''))) for p in parts))
+    if sizes:
+        o.append('<div class="tiles">%s</div>' % ''.join(
+            '<div class="tile" id="%s" title="%s"><div class="v">%s</div><div class="k"><i class="dot t%s"></i>%s · %s</div></div>' % (
+                e(z['id']), e(z.get('how', '')), e(z.get('value', '')), trust_of(z.get('trust')) or 5,
+                e(z.get('what', '')), e(z.get('from', ''))) for z in sizes))
+    moving = [x for x in feats if x.get('kind') == 'moving']
+    if moving:
+        o.append('<details class="fold moving" open><summary>Moving parts (%d)</summary><div class="scroll"><table>'
+                 '<tr><th>Part</th><th>What moves</th><th>Slider</th><th>Range</th></tr>%s</table></div></details>' % (
+                     len(moving), ''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+                         e(x.get('part', '')), e(x.get('name', '')),
+                         ' '.join('<code>%s</code>' % e(s) for s in as_list(x.get('slider'))),
+                         e(x['range']) if x.get('range') else '<span class="chip warn">range unknown</span>') for x in moving)))
+    if bad:
+        o.append('<details class="fold problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
+                 % (len(bad), ''.join('<li>%s</li>' % e(x) for x in bad)))
+    o.append('</section>')
+
+    tail = ['<section class="block card" id="gaps"><div class="bhead"><h2>What no source shows</h2></div>'
+            '<ul class="gaps">%s</ul></section>' % ''.join('<li>%s</li>' % e(g) for g in gaps)]
+    srows = []
+    for s in sorted(src, key=lambda s: (_int(s.get('pass')), _int(s.get('trust')))):
+        t = trust_of(s.get('trust'))
+        srows.append('<tr id="%s"><td>%s</td><td><span class="chip"><i class="dot t%s"></i> %s</span></td><td>%s%s'
+                     '<div class="when">%s · read %s</div></td><td>%s</td><td>%s</td></tr>' % (
+                         e(s['id']), e(s['id']), t or 5, e(s.get('trust', '')),
+                         link(s.get('link'), s.get('title') or s.get('link') or s['id']),
+                         ' at %s' % e(s['time']) if s.get('time') else '', e(s.get('kind', '')), e(s.get('read', '')),
+                         e(s.get('gives', '')), mini(s.get('files'), by_id, owner, boxes, root)))
+    tail.append('<section class="block card" id="sources"><div class="bhead"><h2>Sources</h2></div><div class="scroll"><table>'
+                '<tr><th>Id</th><th>Trust</th><th>Source</th><th>Gives</th><th>Pictures</th></tr>%s</table></div></section>'
+                % ''.join(srows))
+
+    waiting = sum(x['waiting'] for x in notes if x['part'] in part_ids)
+    top = ('<header id="top"><div class="ttl"><h1>%s</h1><div class="sub">Research · %s · %s · %s</div></div>'
+           '<div class="grow"></div>%s%s</header>' % (
+               e(head.get('object', 'Research')), plural(len(parts), 'part'), plural(len(feats), 'feature'),
+               plural(len(src), 'source'),
+               '<span class="chip warn">%s waiting for your agent</span>' % plural(waiting, 'note') if waiting else '',
+               '' if served else '<span class="when">Print with ⌘P</span>'))
+    toc = ('<nav id="toc" class="card"><a class="row" href="#overview"><span class="dot blank"></span>'
+           '<span class="name"><b>Overview</b></span></a>%s<a class="row sep" href="#gaps"><span class="name">What no source shows'
+           '</span><span class="when">%d</span></a><a class="row" href="#sources"><span class="name">Sources</span>'
+           '<span class="when">%d</span></a></nav>' % (''.join(rows), len(gaps), len(src)))
+    body = '%s%s\n<div id="wrap">%s<main>\n%s\n</main></div>\n%s' % (
+        '' if served else '<div id="filebar">%s</div>' % e(FILEBAR), top, toc,
+        '\n'.join([''.join(o)] + blocks + tail), '\n'.join(boxes.html))
+    page = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Research: %s</title>'
+            '<style>%s</style>%s</head><body>\n%s\n</body></html>\n') % (
+        e(head.get('object', '')), CSS, scripts(served), body)
     counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))}),
@@ -453,8 +1025,9 @@ def build(folder, served=False):
 def sketches_page(served=False):
     """The page of a project with no research yet (D19): one block, Sketches."""
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Research</title>'
-            '<style>%s</style>%s</head><body>\n<div class="part" id="sketches"><h3>Sketches</h3>'
-            '<p class="muted">None yet. Sketch opens blank paper.</p></div>\n</body></html>\n') % (CSS, scripts(served))
+            '<style>%s</style>%s</head><body>\n<div id="wrap"><main><section class="block card" id="sketches">'
+            '<h3>Sketches</h3><p class="when">None yet. Sketch opens blank paper.</p>'
+            '</section></main></div>\n</body></html>\n') % (CSS, scripts(served))
 
 
 def _int(v):

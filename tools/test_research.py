@@ -1,12 +1,16 @@
 """Tests for research_frames.py and research_page.py. Run from the kit folder:
 python3 -m unittest discover tools
 """
-import io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+import datetime, io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import research_frames, research_page  # noqa: E402
+sys.path.pop(0)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'viewer'))
+import testkey  # noqa: E402  (the notes key in a temporary home, to mark notes as made here)
+from testkey import tearDownModule  # noqa: E402,F401  (no test touches the person's own key)
 sys.path.pop(0)
 
 
@@ -173,17 +177,20 @@ class Page(unittest.TestCase):
         run_page(folder)
         with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
             page = f.read()
-        figures = re.findall(r'<figure>(.*?)</figure>', page, re.S)
-        self.assertTrue(figures)
-        for fig in figures:
+        shown = re.findall(r'<label class="pic[^"]*" for="see-(pic\d+)"[^>]*><img src="([^"]+)"', page)
+        # Every picture outside the large views is in such a label.
+        self.assertEqual(len(shown), page.count('<img ') - page.count('<div class="box"'))
+        self.assertTrue(shown)
+        for n, src in shown:
             # A label, not a #hash link: a page shown from a data: URL (the Claude app's
             # file pane) sets no hash on a click, so .box:target never matched there.
-            box = re.match(r'<label for="see-(pic\d+)"><img ', fig)
-            self.assertTrue(box, fig)
-            self.assertIn('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                          % (box.group(1), box.group(1)), page)
-            self.assertIn('<label class="shut" for="see-%s"' % box.group(1), page)
-            self.assertRegex(fig, r'<figcaption><a href="#S0[12]">S0[12]</a>, trust ')
+            box = re.search(r'<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                            r'<label class="shut" for="see-%s" title="close"></label><p><img src="([^"]+)"'
+                            r'.*?</div>' % (n, n, n), page)
+            self.assertTrue(box, n)
+            self.assertEqual(box.group(1), src)
+            if src.startswith('references/'):
+                self.assertRegex(box.group(0), r'<a href="#S0[12]">S0[12]</a>, trust ')
         self.assertNotIn('source unknown', page)
 
     def test_a_picture_from_no_source_is_reported(self):
@@ -266,9 +273,10 @@ class Page(unittest.TestCase):
         folder = make_folder(self.tmp)
         code, out = run_page(folder)
         page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
-        self.assertIn('Reference photos', page)
-        self.assertIn('no render yet', page)
+        self.assertIn('Photos, each beside the model from the same camera', page)
+        self.assertIn('Not drawn yet', page)
         self.assertIn('not confirmed yet', page)
+        self.assertNotIn('Latest renders', page)
         self.assertIn('0 renders', out)
         os.makedirs(os.path.join(folder, 'renders'))
         for name, when in (('P01-side.png', 1000), ('P01-top.png', 2000), ('X9-side.png', 2000)):
@@ -283,11 +291,15 @@ class Page(unittest.TestCase):
         self.assertIn('renders/X9-side.png: its name starts with no part id', out)
         self.assertIn('2 renders', out)
         page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
-        self.assertIn('Latest render, ', page)
-        # Newest first, each with the time it was rendered, and a click opens it large.
+        # After the pairs, newest first, each with the time it was rendered, and a click opens it large.
+        self.assertLess(page.index('Photos, each beside'), page.index('Latest renders'))
         self.assertLess(page.index('src="renders/P01-top.png"'), page.index('src="renders/P01-side.png"'))
-        self.assertEqual(page.count('rendered 20'), 4)
-        self.assertIn('the model has changed since', page)
+        latest = page[page.index('Latest renders'):]
+        for name, when in (('top', 2000), ('side', 1000)):
+            self.assertIn('<figcaption>%s</figcaption>' % research_page.stamp(1765000000 + when), latest)
+        self.assertEqual(page.count('rendered 20'), 2)      # in each one's large view
+        # No view.json: the renders are the model, and they are newer than the confirmation.
+        self.assertIn('confirmed 2020-01-01, model changed since', page)
         self.assertNotIn('src="renders/X9-side.png"', page)
 
     def test_missing_files_exit_2(self):
@@ -312,8 +324,358 @@ class Page(unittest.TestCase):
         filed = research_page.build(folder)
         self.assertNotIn('<script', filed[0])
         self.assertEqual((bad, counts), filed[1:])
+        # The file version adds only its bar and "Print with ⌘P".
+        bar = '<div id="filebar">%s</div>' % research_page.e(research_page.FILEBAR)
+        self.assertEqual(filed[0].count(bar), 1)
         self.assertEqual(re.sub(r'(src|href)="/research/', r'\1="', page.replace(want.decode('utf-8'), '').replace(
-            '<script type="module" src="/research.js"></script>', '')), filed[0])
+            '<script type="module" src="/research.js"></script>', '')),
+            filed[0].replace(bar, '').replace('<span class="when">Print with ⌘P</span>', ''))
+        self.assertNotIn('Print with', page)
+
+
+# A plane with a part for each state of a photo's check (D25), a part with no photos, and notes.
+PHOTOS = ['S01-%02d-%s.png' % (i + 1, n) for i, n in enumerate(
+    ['passed', 'stale', 'mockup', 'carried', 'settled', 'nomatch', 'open', 'fixed', 'none', 'canopy', 'found'])]
+
+CHECKED_SOURCES = SOURCES.replace('files: [references/S01-01-top.png]',
+                                  'files: [%s]' % ', '.join('references/' + f for f in PHOTOS))
+
+CHECKED_SPEC = """# Spec: Test plane
+
+object: test_plane
+also_called: Flugzeug
+purpose: display model
+
+One plane built; the mock-up came first.
+
+## Airframes
+
+- **A1 The plane.**
+- **A2 The 2009 mock-up.** differs: mock wing
+
+## Parts
+
+- id: P01
+  name: fuselage
+  color: white
+  model: [Airframe]
+  refs: [%s]
+
+- id: P02
+  name: canopy
+  color: clear
+  model: [Canopy]
+  refs: [references/S01-10-canopy.png]
+
+- id: P03
+  name: wing tips
+  color: red
+
+## Features
+
+- id: F01
+  part: P02
+  name: canopy hinge
+  kind: moving
+  level: 1
+  slider: [canopy_angle]
+  range: 0 to 60 deg
+  says: opens forward
+
+- id: F02
+  part: P01
+  name: gear door
+  kind: moving
+  level: 2
+  slider: [canopy_angle]
+  says: drops down
+
+## Sizes
+
+- id: Z01
+  what: wingspan
+  value: 7.9 m
+  mm: 7900
+  from: S01
+  trust: 1
+  how: stated on the maker's page
+
+## Gaps
+
+- the cockpit inside: no picture
+""" % ', '.join('references/' + f for f in PHOTOS[:9] + PHOTOS[10:])
+
+T0 = '2026-12-10T10:00'
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(data, f)
+
+
+class Blocks(unittest.TestCase):
+    """The page of step 3.1: each photo beside the model, its pose and check lines, the parts'
+    status, the overview and the notes (D2, D3, D4, D8, D17, D18, D19, D25)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def stamps(self, *names):
+        return {n: research_page.stl_stamp(os.path.join(self.tmp, n)) for n in names}
+
+    def checked(self):
+        """The plane, its view.json and STLs, cameras with checks and the matches they were made on."""
+        for n in ('w.stl', 'c.stl'):
+            with open(os.path.join(self.tmp, n), 'w') as f:
+                f.write('solid x\nendsolid x\n')
+        cams = {f: {'by_eye': {'az': 30, 'el': 10, 'roll': 0}, 'airframe': 'A1'} for f in PHOTOS}
+        cams['S01-03-mockup.png']['airframe'] = 'A2'
+        cams['S01-09-none.png'] = {'method': 'none', 'why': 'the inside of the hangar', 'airframe': 'A1'}
+        cams['S01-02-stale.png']['pose'] = {'canopy_angle': 40}
+        cams['S01-02-stale.png']['pose_from'] = 'the frame stands about 40 degrees off the sill'
+        ok = {'result': 'passed', 'time': '2026-12-19T14:02', 'render': T0, 'differences': []}
+        cams['S01-01-passed.png']['check'] = dict(ok)
+        cams['S01-02-stale.png']['check'] = dict(ok)
+        cams['S01-04-carried.png']['check'] = dict(ok, carried='2026-12-19T15:30')
+        cams['S01-05-settled.png']['check'] = dict(ok, differences=[
+            {'n': 1, 'what': 'a person in the seat', 'found': T0, 'settled': "people aren't modelled"}])
+        cams['S01-06-nomatch.png']['check'] = dict(ok)
+        cams['S01-07-open.png']['check'] = dict(ok, result='open', differences=[
+            {'n': 1, 'what': 'the panel colour', 'found': T0, 'open': 'the sources disagree'}])
+        cams['S01-08-fixed.png']['check'] = dict(ok, differences=[
+            {'n': 1, 'what': 'the canopy frame was too thick', 'found': T0, 'fixed': 'model'}])
+        cams['S01-08-fixed.png']['past'] = [
+            {'result': 'passed', 'time': '2026-12-01T10:00', 'differences': [{'n': 9, 'what': 'old', 'fixed': 'model'}]},
+            {'result': 'differences', 'time': '2026-12-09T10:00', 'differences': [
+                {'n': 2, 'what': 'the camera sat 4 degrees low', 'fixed': 'camera'}]}]
+        cams['S01-11-found.png']['check'] = dict(ok, result='differences', differences=[
+            {'n': 1, 'what': 'the nose is too long', 'found': T0}])
+        cams['S01-10-canopy.png']['check'] = dict(ok)
+        view = {'parts': [{'name': 'Airframe', 'children': [{'name': 'Wing', 'stl': 'w.stl'}]},
+                          {'name': 'Canopy', 'stl': 'c.stl'}], 'params': {'canopy_angle': {'value': 0}}}
+        folder = make_folder(self.tmp, CHECKED_SOURCES, CHECKED_SPEC, ['S02-01-nose.png'] + PHOTOS, cams, view)
+        for f, cam in cams.items():
+            if cam.get('method') == 'none' or f == 'S01-06-nomatch.png':
+                continue
+            stem = os.path.join(folder, 'renders', 'match', f[:-4])
+            os.makedirs(os.path.dirname(stem), exist_ok=True)
+            tiny_png(stem + '.png')
+            tiny_png(stem + '.checked.png')
+            write_json(stem + '.json', {'camera': {k: cam[k] for k in research_page.CAMERA_KEYS if k in cam},
+                                        'pose': cam.get('pose'), 'time': T0, 'seconds': 1,
+                                        'stls': self.stamps('c.stl' if 'canopy' in f else 'w.stl')})
+        # The model changed after the stale one was drawn.
+        stale = os.path.join(folder, 'renders', 'match', 'S01-02-stale.json')
+        with open(stale) as f:
+            data = json.load(f)
+        data['stls']['w.stl'] = '1-1'
+        write_json(stale, data)
+        return folder
+
+    def note(self, folder, name, research, text='', picture=False, sign=True, **more):
+        notes = os.path.join(folder, '..', 'notes')
+        os.makedirs(notes, exist_ok=True)
+        note = dict({'kind': 'research', 'text': text, 'research': research}, **more)
+        if picture:
+            tiny_png(os.path.join(notes, name + '.png'))
+            note['picture'] = name + '.png'
+        path = os.path.join(notes, name + '.json')
+        write_json(path, note)
+        if sign:
+            testkey.sign(path)
+        return path
+
+    def page(self, folder):
+        page, bad, counts = research_page.build(folder)
+        return page
+
+    def block(self, page, pid):
+        return re.search(r'<section class="block card" id="%s">.*?</section>' % pid, page, re.S).group(0)
+
+    def pair(self, page, photo):
+        """The pair of a photo with its two lines."""
+        i = page.index('<img src="references/%s"' % photo)
+        start = page.rindex('<div class="pp">', 0, i)
+        return page[start:page.index('</div></div></div>', i) + 18]
+
+    def test_each_photo_beside_its_model_with_its_check_line(self):
+        folder = self.checked()
+        page = self.page(folder)
+        lines = {
+            'S01-01-passed.png': 'Passed 2026-12-19 14:02.',
+            'S01-02-stale.png': 'The model changed since this check.',
+            'S01-03-mockup.png': 'Not checked: The 2009 mock-up (mock wing).',
+            'S01-04-carried.png': "Passed 2026-12-19 14:02, carried over 15:30: the change doesn&#x27;t show in this photo.",
+            'S01-05-settled.png': 'Passed 2026-12-19 14:02. Settled: a person in the seat.',
+            'S01-06-nomatch.png': 'Not checked on this model yet.',
+            'S01-07-open.png': '1 difference open: the panel colour; the sources disagree, asked.',
+            'S01-08-fixed.png': 'Passed after 2 fixes: the canopy frame was too thick (model); '
+                                'the camera sat 4 degrees low (camera).',
+            'S01-09-none.png': 'No counterpart in the model: the inside of the hangar',
+            'S01-11-found.png': '1 difference found, not fixed yet: the nose is too long.',
+        }
+        p01 = self.block(page, 'P01')
+        for photo, line in lines.items():
+            pair = self.pair(p01, photo)
+            self.assertIn('>%s</div>' % line, pair, photo)
+        # The model beside each photo, or why it isn't there.
+        self.assertIn('src="renders/match/S01-01-passed.png"', self.pair(p01, 'S01-01-passed.png'))
+        self.assertIn('model changed since this render', self.pair(p01, 'S01-02-stale.png'))
+        self.assertNotIn('model changed since this render', self.pair(p01, 'S01-01-passed.png'))
+        self.assertIn('Another airframe: The 2009 mock-up', self.pair(p01, 'S01-03-mockup.png'))
+        self.assertIn('>Not drawn yet</div>', self.pair(p01, 'S01-06-nomatch.png'))
+        self.assertIn('>the inside of the hangar</div>', self.pair(p01, 'S01-09-none.png'))
+        # Pose lines, none for `none` or another airframe.
+        self.assertIn('Pose: canopy_angle 40. From the photo: the frame stands about 40 degrees off the sill.',
+                      self.pair(p01, 'S01-02-stale.png'))
+        self.assertIn('Pose: the defaults.', self.pair(p01, 'S01-01-passed.png'))
+        for photo in ('S01-03-mockup.png', 'S01-09-none.png'):
+            self.assertNotIn('Pose:', self.pair(p01, photo))
+        # A photo with no camera has no pose yet.
+        bare = research_page.build(make_folder(os.path.join(self.tmp, 'bare'), cameras={}))[0]
+        self.assertIn('No camera yet', bare)
+        self.assertNotIn('Pose:', bare)
+        # 10 photos, 8 counted (not none, not the mock-up), 4 passed.
+        self.assertIn('Photos passed 4 of 8', p01)
+        self.assertIn('Done: every photo passed on this model.', self.block(page, 'P02'))
+        # One block per part in spec.md's order, after the overview.
+        self.assertLess(page.index('id="overview"'), page.index('id="P01"'))
+        self.assertLess(page.index('id="P01"'), page.index('id="P02"'))
+        self.assertLess(page.index('id="P02"'), page.index('id="P03"'))
+        self.assertLess(page.index('id="P03"'), page.index('id="gaps"'))
+
+    def test_a_camera_or_pose_changed_since_the_match_is_stale(self):
+        folder = self.checked()
+        with open(os.path.join(folder, 'cameras.json')) as f:
+            cams = json.load(f)
+        cams['S01-01-passed.png']['by_eye']['az'] = 31
+        cams['S01-04-carried.png']['pose'] = {'canopy_angle': 10}
+        write_json(os.path.join(folder, 'cameras.json'), cams)
+        p01 = self.block(self.page(folder), 'P01')
+        for photo in ('S01-01-passed.png', 'S01-04-carried.png'):
+            self.assertIn('The model changed since this check.', self.pair(p01, photo))
+            self.assertIn('model changed since this render', self.pair(p01, photo))
+
+    def test_no_openscad_and_fusion(self):
+        folder = self.checked()
+        write_json(os.path.join(folder, 'renders', 'match', 'no-openscad.json'), {'time': T0})
+        p01 = self.block(self.page(folder), 'P01')
+        self.assertIn("Not checked: OpenSCAD isn&#x27;t installed.", self.pair(p01, 'S01-06-nomatch.png'))
+        self.assertIn('Passed 2026-12-19 14:02.', self.pair(p01, 'S01-01-passed.png'))
+        view = json.load(open(os.path.join(self.tmp, 'view.json')))
+        view['customize'] = {'fusion': 'plane.f3d'}
+        write_json(os.path.join(self.tmp, 'view.json'), view)
+        p01 = self.block(self.page(folder), 'P01')
+        self.assertIn('Not checked: no Fusion pose yet.', self.pair(p01, 'S01-02-stale.png'))
+        self.assertIn('Passed 2026-12-19 14:02.', self.pair(p01, 'S01-01-passed.png'))
+
+    def test_status_overview_and_notes(self):
+        folder = self.checked()
+        today = datetime.date.today().isoformat()
+        # P01 confirmed long ago: its model changed since. P02 confirmed today with a difference open.
+        with open(os.path.join(folder, 'spec.md'), encoding='utf-8') as f:
+            spec = f.read().replace('  model: [Airframe]\n', '  model: [Airframe]\n  confirmed: 2020-01-01\n')
+        with open(os.path.join(folder, 'spec.md'), 'w', encoding='utf-8') as f:
+            f.write(spec)
+        self.note(folder, today + '_100000', {'part': 'P02', 'on': 'paper'}, 'Confirmed P02 canopy',
+                  confirm=True, checks={'passed': 0, 'of': 1, 'open': 1})
+        evil = '<img src=x onerror=alert(1)>'
+        first = self.note(folder, today + '_100100', {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-passed.png'},
+                          evil, picture=True)
+        write_json(first[:-5] + '.answer.json', {'time': today + 'T10:05', 'text': 'Done: <b>fixed</b>'})
+        write_json(first[:-5] + '.answer-2.json', {'time': today + 'T10:09', 'text': 'and the second'})
+        self.note(folder, today + '_100200', {'part': 'P01', 'on': 'render', 'file': 'renders/match/S01-07-open.png'},
+                  'from elsewhere', picture=True, sign=False)
+        self.note(folder, today + '_100300', {'part': 'P03', 'on': 'paper'}, 'the tip', picture=True)
+        with open(os.path.join(folder, '..', 'notes', '.had'), 'w') as f:
+            f.write(today + '_100300.json\n')
+        page = self.page(folder)
+        p01, p02, p03 = (self.block(page, p) for p in ('P01', 'P02', 'P03'))
+        self.assertIn('confirmed 2020-01-01, model changed since', p01)
+        self.assertIn('confirmed %s, with 1 difference open' % today, p02)
+        self.assertIn('not confirmed yet', p03)
+        self.assertIn('spec.md names no model parts for P03, so any change to the model counts.', p03)
+        # The overview.
+        over = self.block(page, 'overview')
+        self.assertIn('1 of 3 parts confirmed, 1 with a difference open', over)
+        self.assertIn('<div class="v">7.9 m</div>', over)
+        self.assertIn('<p class="when intro">One plane built; the mock-up came first.</p>', over)
+        self.assertRegex(over, r'<tr><td>P02</td><td>canopy hinge</td><td><code>canopy_angle</code></td><td>0 to 60 deg</td></tr>')
+        self.assertRegex(over, r'<tr><td>P01</td><td>gear door</td><td><code>canopy_angle</code></td>'
+                               r'<td><span class="chip warn">range unknown</span></td></tr>')
+        # The notes under their part, every field as text, with the answers under them.
+        self.assertNotIn(evil, page)
+        self.assertIn(html_escape(evil), p01)
+        self.assertNotIn('<b>fixed</b>', page)
+        self.assertIn('Done: &lt;b&gt;fixed&lt;/b&gt;', p01)
+        self.assertLess(p01.index('Done: &lt;b&gt;'), p01.index('and the second'))
+        self.assertIn('marks on S01-01-passed.png', p01)
+        self.assertEqual(p01.count('not made on this computer'), 1)
+        self.assertIn('from elsewhere', p01[p01.index('not made on this computer') - 400:])
+        self.assertNotIn('from elsewhere', p03)
+        self.assertNotIn('the tip', p01)
+        # Waiting: the three notes not in .had; the sketch the agent has had is on P03.
+        self.assertIn('3 notes waiting for your agent', page)
+        self.assertIn('waiting for your agent', p01)
+        # The badge on a picture a note marked: the photo, and the match beside the open one.
+        self.assertIn('<span class="marked">marked</span>', self.pair(p01, 'S01-01-passed.png'))
+        self.assertIn('<span class="marked">marked</span>', self.pair(p01, 'S01-07-open.png'))
+        self.assertNotIn('marked</span>', self.pair(p01, 'S01-05-settled.png'))
+        # D19 on P03: its sketch, and the agent building from it.
+        self.assertIn('src="../notes/%s_100300.png"' % today, p03)
+        self.assertIn('Your agent is building it from your sketch.', p03)
+
+    def test_a_spec_with_parts_and_no_photos(self):
+        spec = """# Spec: Box\n\nobject: box\n\n## Parts\n\n- id: P01\n  name: base\n  color: grey\n\n- id: P02\n  name: lid\n  color: grey\n"""
+        folder = make_folder(self.tmp, SOURCES, spec, cameras={})
+        page = self.page(folder)
+        for pid in ('P01', 'P02'):
+            block = self.block(page, pid)
+            self.assertIn('<h3>Sketches <span class="when">0</span></h3>', block)
+            self.assertIn('None yet. Sketch opens blank paper; you can also draw over a render.', block)
+            self.assertIn('Not built yet.', block)
+        today = datetime.date.today().isoformat()
+        self.note(folder, today + '_090000', {'part': 'P01', 'on': 'paper'}, 'a base', picture=True)
+        page = self.page(folder)
+        self.assertIn('src="../notes/%s_090000.png"' % today, self.block(page, 'P01'))
+        self.assertNotIn('_090000.png', self.block(page, 'P02'))
+        self.assertIn('Not built yet.', self.block(page, 'P01'))      # no .had: not handed out
+
+    def test_a_linked_notes_folder_or_note_is_not_read(self):
+        folder = make_folder(self.tmp)
+        today = datetime.date.today().isoformat()
+        elsewhere = os.path.join(self.tmp, 'elsewhere')
+        os.makedirs(elsewhere)
+        note = {'kind': 'research', 'text': 'linked note', 'research': {'part': 'P01', 'on': 'paper'}}
+        write_json(os.path.join(elsewhere, today + '_090000.json'), note)
+        os.symlink(elsewhere, os.path.join(self.tmp, 'notes'))
+        self.assertNotIn('linked note', self.page(folder))
+        os.remove(os.path.join(self.tmp, 'notes'))
+        os.makedirs(os.path.join(self.tmp, 'notes'))
+        os.symlink(os.path.join(elsewhere, today + '_090000.json'), os.path.join(self.tmp, 'notes', today + '_090000.json'))
+        self.assertNotIn('linked note', self.page(folder))
+
+    def test_the_file_has_no_script_and_its_bar(self):
+        folder = self.checked()
+        page = self.page(folder)
+        self.assertNotIn('<script', page)
+        self.assertIn("<div id=\"filebar\">Opened as a file: everything is here to read and print, but drawing and "
+                      "notes need the viewer&#x27;s server. Ask your agent to open the viewer.</div>", page)
+        self.assertIn('Print with ⌘P', page)
+        for word in ('switch', 'Tell my agent', 'Confirm</', 'Sketch</'):
+            self.assertNotIn(word, page)
+        # Every picture opens large.
+        shown = re.findall(r'<label class="pic[^"]*" for="see-(pic\d+)"', page)
+        self.assertEqual(len(shown), page.count('<img ') - page.count('<div class="box"'))
+        for n in set(shown):
+            self.assertIn('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">' % (n, n), page)
+
+
+def html_escape(s):
+    import html
+    return html.escape(s, quote=True)
 
 
 VTT = '''WEBVTT
