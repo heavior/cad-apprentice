@@ -1060,6 +1060,41 @@ class ProjectChangesTest(Base):
         self.project.touch('view.json', good)
         self.until('() => document.getElementById("banner").hidden')
 
+    def test_older_tag_when_the_agents_latest_version_does_not_render(self):
+        """D7: a failed run writes behind into out/shown.json; the title gets "older", made like the
+        preview tag, with the times and the first failed line in its tooltip, and the parts stay."""
+        self.open()
+        d = self.project.dir
+        text = 'width = 40;\n'
+        (d / 'plate.scad').write_text(text)
+        (d / 'out').mkdir()
+        (d / 'out' / 'shown.scad').write_text(text)
+        info = {'design': 'plate.scad', 'at': '2026-12-17T14:32:05', 'mode': 'round',
+                'sha1': hashlib.sha1(text.encode()).hexdigest()}
+        why = 'FAILED: plate: ERROR: Parser error in file plate.scad, line 3'
+        late = {**info, 'behind': {'at': '2026-12-17T14:40:11', 'mode': 'live', 'why': why}}
+        self.project.touch('out/shown.json', json.dumps(late))
+        time.sleep(1)
+        self.assertEqual(self.page.locator('#title .older').count(), 0, 'view.json names no design yet')
+        data = json.loads((d / 'view.json').read_text())
+        self.project.touch('view.json', json.dumps({**data, 'customize': {'openscad': 'plate.scad'}}))
+        self.until('() => !!document.querySelector("#title .older")')
+        tag = self.page.locator('#title .older')
+        self.assertEqual(tag.inner_text(), 'older')
+        self.assertEqual(tag.get_attribute('class'), 'preview-tag older')
+        self.assertEqual(tag.get_attribute('title'),
+                         "Your agent's latest version doesn't render (14:40): showing the one from 14:32. " + why)
+        self.assertEqual(len(self.rows()), 5, 'the parts stay')
+        # Another design's snapshot says nothing of this one.
+        self.project.touch('out/shown.json', json.dumps({**late, 'design': 'other.scad'}))
+        self.until('() => !document.querySelector("#title .older")')
+        self.project.touch('out/shown.json', json.dumps(late))
+        self.until('() => !!document.querySelector("#title .older")')
+        # The next snapshot clears it.
+        self.project.touch('out/shown.json', json.dumps({**info, 'at': '2026-12-17T14:45:00'}))
+        self.until('() => !document.querySelector("#title .older")')
+        self.assertEqual(self.page.inner_text('#title'), 'Sample: a plate with a post and an arm')
+
     def test_stopped_server_shows_a_banner(self):
         self.open()
         self.project.stop()

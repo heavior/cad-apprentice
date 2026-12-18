@@ -216,6 +216,13 @@ def scene(project):
             raise BadInput('%s has no STL or STEP files' % folder)
     data.setdefault('title', project.name)
     style_parts(data['parts'], read_style(project))
+    # The agent's latest version doesn't render (D7): the page tags the title "older". Read only from
+    # the snapshot of the design view.json names.
+    if os.path.lexists(view):
+        d = customize.find(project, data)
+        b = (d.get('source') or {}).get('behind')
+        if b and all(isinstance(b.get(k), str) for k in ('at', 'mode', 'why')):
+            data['behind'] = {'at': b['at'], 'mode': b['mode'], 'why': b['why'], 'shown': d['source']['at']}
     return data
 
 

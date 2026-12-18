@@ -15,6 +15,8 @@ const FAST = 300;            // ms between looks at the render while one runs
 const QUEUE_WARN = 15;       // seconds a Fusion preview may sit in the runner's queue before the panel asks why
 const SLOW = 2000;           // ms between looks otherwise (the design file may change)
 const REBUILD_SHOWN = 600;   // seconds a failed rebuild after a Save stays in the status line
+// A Save's rebuild waits for the agent's round (D10).
+const SAVED_WAITING = 'Saved. The parts rebuild once your agent\'s round ends';
 const WIDE = matchMedia('(min-width: 700px)');
 const MORE = 'More';
 // A group whose name says "optional" ("Towers (optional)") starts folded, like More (D25).
@@ -32,6 +34,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameVals = (a, b) => !!a && !!b && Object.keys(b).length === Object.keys(a).length
   && Object.keys(b).every((k) => same(a[k], b[k]));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// What a preview waits for, and since when (D9): since is epoch seconds (status()'s busy_since).
+const waitingSince = (since) => {
+  const t = new Date(since * 1000);
+  const clock = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return `Waiting for your agent's build to finish, since ${clock} (${Math.max(0, Math.floor((Date.now() / 1000 - since) / 60))} min). Then the preview starts.`;
+};
 // The values without the drivers the page poses (a driver moves the parts and builds nothing): the ones
 // the model is built from.
 const unposed = (v, poses) => v && Object.fromEntries(Object.entries(v).filter(([k]) => !poses?.includes(k)));
@@ -741,7 +749,6 @@ export class Customize {
     const s = this.status;
     this.rows.clear();
     this.fields.replaceChildren();
-    this.design.textContent = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}` : '';
     const params = s.params ?? [];
     // One long list: each tab of the design is a block that folds, in file order, then More. A block
     // is open unless its name says optional; the person's own fold or unfold is kept for the next visit.
@@ -1028,22 +1035,27 @@ export class Customize {
     } else if (!s.available) {
       chip = 'Needs your agent'; tone = 'warn'; detail = err = s.why; agent = true;
       short = s.short || 'Customizer can\'t start';
+    } else if (s.state === 'busy' && s.rebuild?.state === 'waiting') {
+      chip = SAVED_WAITING; tone = 'busy';
+      words.push('Your new values wait for the parts to rebuild from the saved ones. Then the preview starts.');
     } else if (s.state === 'busy' && s.rebuild?.state === 'running') {
       chip = `Rebuilding the parts… ${s.rebuild.seconds} s`; tone = 'busy';
       words.push('Your new values wait for the parts to rebuild from the saved ones. Then the preview starts.');
     } else if (s.state === 'busy') {
       chip = 'Waiting'; tone = 'busy';
-      words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
+      words.push(s.busy_since != null ? waitingSince(s.busy_since) : `${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
     } else if (rendering) {
       // A Fusion render says where it really is: still in the runner's queue, or building, with the
       // step the build log names now. A request Fusion doesn't take soon is named as the likely cause.
       const st = s.stage;
-      const stuck = st?.step === 'queued' && st.for >= QUEUE_WARN;
+      // Behind the agent's own run, the wait is that run's (D9), not a Fusion that doesn't answer.
+      const stuck = st?.step === 'queued' && st.for >= QUEUE_WARN && s.busy_since == null;
       chip = s.state === 'stopping' ? 'Stopping…' : st?.step === 'queued' ? `Waiting for Fusion… ${secs} s`
         : st?.step === 'building' ? `Building in Fusion… ${secs} s`
         : s.kind === 'fusion' ? `Sending to Fusion… ${secs} s` : `Rendering… ${secs} s`;
       tone = stuck ? 'warn' : 'busy';
       if (s.state === 'stopping' && s.busy_why) words.push(`${s.busy_why[0].toUpperCase()}${s.busy_why.slice(1)}.`);
+      if (st?.step === 'queued' && s.busy_since != null) words.push(waitingSince(s.busy_since));
       if (stuck) words.push(`Fusion hasn't started the preview after ${Math.round(st.for)} s. Is Fusion open, with the CadApprenticeRunner add-in on (Utilities > Add-Ins)?`);
       else if (st?.step === 'building' && st.now) words.push(`Now: ${st.now}`);
     } else if (s.queued && !this.unsent) {
@@ -1068,6 +1080,8 @@ export class Customize {
         : `The model shows the last parameters that worked.${agent || s.last.short === 'Design changed' ? '' : ' Change a parameter to try again.'}`);
     } else if (stale) {
       chip = 'Not updated yet'; tone = 'warn';
+    } else if (s.rebuild?.state === 'waiting') {
+      chip = SAVED_WAITING; tone = 'busy';
     } else if (s.rebuild?.state === 'running') {
       chip = `Rebuilding the parts… ${s.rebuild.seconds} s`; tone = 'busy';
       words.push('Building the parts from the saved values. The model shows the preview until they\'re done.');
@@ -1097,12 +1111,16 @@ export class Customize {
     this.saveButton.classList.toggle('plain', urge);
     if (this.error || this.readError) { err = this.error || `Can't reach the Customizer (${this.readError}).`; short = ''; agent = false; }
     this.chip.textContent = chip;
-    this.chip.className = `chip ${tone}`;
+    this.chip.className = `chip ${tone}${chip === SAVED_WAITING ? ' long' : ''}`;    // a sentence: it wraps
+    // The design file changed since the parts on screen were built: previews use it as it was then (D8).
+    const foot = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}${s.built_at ? ` as built at ${s.built_at.slice(11, 16)}` : ''}` : '';
+    if (this.design.textContent !== foot) this.design.textContent = foot;
+    this.design.title = s.built_at ? 'Your agent changed the design since; previews use it as it was when the parts on screen were built, until its next round or live run.' : '';
     this.chip.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
     // The tool shows the state with the panel closed too (D34): a dot while values differ from the
     // design file's, a spinner while a preview builds, a red dot on a problem.
     const working = rendering || s.state === 'busy' || (!!s.queued && !this.unsent) || this.sending > 0
-      || s.rebuild?.state === 'running';
+      || ['running', 'waiting'].includes(s.rebuild?.state);
     const broken = !working && (tone === 'bad' || !s.available || !!this.error || this.offline);
     const state = broken ? 'error' : working ? 'working' : changed.length ? 'changed' : '';
     this.tool.dataset.state = state;

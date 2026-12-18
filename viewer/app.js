@@ -188,9 +188,13 @@ function apply(text) {
   params = data.params ?? {};
   shownValues = data.preview ? data.customizer_values ?? null : null;
   document.title = `${title} · viewer`;
+  // The agent's latest version doesn't render (serve.py's behind, D7): the parts are the last that did.
+  const b = data.behind;
   $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
     className: 'preview-tag', textContent: 'preview',
-    title: 'The view shows customized unsaved parameters' }) : '');
+    title: 'The view shows customized unsaved parameters' }) : '', b ? Object.assign(document.createElement('span'), {
+    className: 'preview-tag older', textContent: 'older',
+    title: `Your agent's latest version doesn't render (${b.at.slice(11, 16)}): showing the one from ${b.shown.slice(11, 16)}. ${b.why}` }) : '');
   $('title').title = title;
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values

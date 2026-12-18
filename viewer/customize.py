@@ -801,6 +801,16 @@ class Customizer:
             if 'why' not in d and (self.state == 'busy' and self.busy_why == WAIT_AGENT or
                                    (out['stage'] or {}).get('step') == 'queued'):
                 out['busy_since'] = self.agent_hold(d)[1]
+            # The design file changed since the parts on screen were built: previews use the snapshot,
+            # and the panel's foot says when it was built (D8).
+            out['built_at'] = None
+            if d.get('source'):
+                try:
+                    now = hashlib.sha1(read_plain(d['target']).encode('utf-8')).hexdigest()
+                except (OSError, ValueError):
+                    now = None
+                if now != d['source']['sha1']:
+                    out['built_at'] = d['source']['at']
             # Values changed since the model on screen was built; the drivers the page poses don't count,
             # as the page moves the parts for them.
             out['stale'] = values is not None and out['shown'] is not None and unposed(d, values) != unposed(d, out['shown'])

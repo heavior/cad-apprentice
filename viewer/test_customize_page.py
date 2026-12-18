@@ -11,6 +11,7 @@ slow, "fail" makes it fail. The server's Customizer is the real one, so the chip
 are the ones a person gets.
 """
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -1365,13 +1366,89 @@ class Panel(unittest.TestCase):
                 running.parent.mkdir(exist_ok=True)
                 running.write_text('%d\n' % os.getpid())
                 self.addCleanup(running.unlink, missing_ok=True)
+                since = time.time() - 185              # the agent's round started 3 min ago
+                os.utime(running, (since, since))
                 self.set_number('width', '44')
                 self.chip_is('Waiting')
-                self.assertIn("Waiting for your agent's build to finish. Then the preview starts.", self.says())
+                # It says what for and since when (D9).
+                self.assertIn("Waiting for your agent's build to finish, since %s (3 min). Then the preview starts."
+                              % time.strftime('%H:%M', time.localtime(since)), self.says())
                 self.assertTrue(pg.is_visible('#cz-status button:text-is("Stop")'))
                 running.unlink()
                 self.chip_is('Preview', 10000)
                 self.wait_body(44)
+
+    def test_the_foot_says_when_the_file_changed_since_the_build(self):
+        """D8: with a snapshot, the panel's foot names the design as built while the file differs from it,
+        and previews go on."""
+        d = self.project.dir
+        scad, view = d / 'box.scad', d / 'view.json'
+        keep = scad.read_text(), view.read_text()
+
+        def back():
+            scad.write_text(keep[0])
+            view.write_text(keep[1])
+            for n in ('shown.scad', 'shown.json'):
+                (d / 'out' / n).unlink(missing_ok=True)
+        self.addCleanup(back)
+        (d / 'out').mkdir(exist_ok=True)
+        (d / 'out' / 'shown.scad').write_text(keep[0])
+        (d / 'out' / 'shown.json').write_text(json.dumps({'design': 'box.scad', 'at': '2026-12-17T14:32:05',
+                                                          'mode': 'round', 'sha1': hashlib.sha1(keep[0].encode()).hexdigest()}))
+        view.write_text(json.dumps({**json.loads(keep[1]), 'customize': {'openscad': 'box.scad'}}))
+        foot = '() => document.querySelector("#cz .cz-design").textContent'
+        for size in WIDTHS:
+            with self.at(size):
+                pg = self.page
+                scad.write_text(keep[0])
+                pg.wait_for_function(foot + ' === "OpenSCAD · box.scad"')
+                self.assertIn(pg.get_attribute('#cz .cz-design', 'title'), ('', None))
+                scad.write_text(keep[0] + '// the agent changed it\n')
+                pg.wait_for_function(foot + ' === "OpenSCAD · box.scad as built at 14:32"')
+                self.assertEqual(pg.get_attribute('#cz .cz-design', 'title'),
+                                 'Your agent changed the design since; previews use it as it was when the parts on '
+                                 'screen were built, until its next round or live run.')
+                self.set_number('width', '44')
+                self.chip_is('Preview')
+                self.wait_body(44)
+                scad.write_text(keep[0])
+                pg.wait_for_function(foot + ' === "OpenSCAD · box.scad"')
+
+    def test_a_save_during_the_agents_round_says_when_the_parts_rebuild(self):
+        """D10: a Save while the agent's round runs goes ahead; its rebuild waits for the round, and the
+        chip says so in place of "Rebuilding the parts… N s"."""
+        d = self.project.dir
+        scad = d / 'box.scad'
+        keep = scad.read_text()
+        self.addCleanup(scad.write_text, keep)
+        running = d / 'out' / 'running'
+        running.parent.mkdir(exist_ok=True)
+        self.addCleanup(running.unlink, missing_ok=True)
+        # A round that waits while out/running is there, as scad_run's mark_running does.
+        waits = self.project.worker.parent / 'fake_waiting_round.py'
+        waits.write_text("import os, time\nwhile os.path.exists(os.path.join('out', 'running')):\n"
+                         "    time.sleep(0.05)\nprint('round done')\n")
+        c = self.project.c
+        self.addCleanup(setattr, c, 'rebuilders', c.rebuilders)
+        c.rebuilders = {'openscad': waits, 'fusion': waits}
+        with self.at('wide'):
+            pg = self.page
+            self.set_number('width', '45')
+            self.chip_is('Preview')
+            self.project.idle()
+            running.write_text('%d\n' % os.getpid())       # the agent's round starts
+            pg.click('#cz-head .exit button:text-is("Save")')
+            pg.wait_for_selector('.cz-save-row')
+            self.assertIn('Your agent is building right now. Saving changes the file mid-build.', pg.inner_text('.cz-save-warn'))
+            pg.click('.cz-save-foot .primary')
+            pg.wait_for_selector('#cz', state='hidden')
+            self.assertIn('width = 45;', scad.read_text(), 'the Save went ahead')
+            self.until(lambda: (self.project.c.status()['rebuild'] or {}).get('state') == 'waiting', 'the rebuild to wait')
+            pg.wait_for_function('() => document.querySelector("#t-custom").title.includes("Saved. The parts rebuild once your agent\'s round ends")')
+            pg.click('#t-custom')
+            self.chip_is("Saved. The parts rebuild once your agent's round ends")
+            running.unlink()                              # the round ends: the rebuild goes
+            self.until(lambda: not self.project.c.rebuilding, 'the rebuild to end')
 
     def test_off_when_the_design_cannot_run(self):
         view = self.project.dir / 'view.json'
@@ -1590,12 +1667,13 @@ class Joints(Near, unittest.TestCase):
         self.assertFalse(self.page.is_visible('#cz-status') and 'agent' in self.page.inner_text('#cz-status'),
                          'the panel waits for the agent')
         self.assertFalse(self.ev('() => document.querySelector("#cz-head .chip").textContent.startsWith("Not updated")'))
-        # A size waits for the agent's round, as before, and builds without the drivers once it ends.
+        # A size renders the snapshot at once, the agent's round or not (D6).
         self.page.fill('#czp-depth', '50')
         self.page.press('#czp-depth', 'Enter')
         end = time.time() + 5
-        while self.c.status()['state'] != 'busy':
-            self.assertLess(time.time(), end, 'the size did not wait for the agent')
+        while self.c.asked == asked:
+            self.assertLess(time.time(), end, 'the size never built a preview')
+            self.assertNotEqual(self.c.status()['state'], 'busy', 'the size waited for the agent')
             time.sleep(0.05)
 
     def test_the_driver_value_stays_and_is_saved(self):
@@ -2019,10 +2097,14 @@ class MoveParts(Near, unittest.TestCase):
 
     def test_esc_puts_the_value_back(self):
         pg = self.page
-        # The agent's round running, and a size waiting for it.
+        # The agent's round running, and a size waiting for it: with no snapshot, as a preview of the
+        # snapshot never waits (D6).
         running = self.dir / 'out' / 'running'
         running.write_text('%d\n' % os.getpid())
         self.addCleanup(running.unlink)
+        shown = self.dir / 'out' / 'shown.json'
+        self.addCleanup(shown.write_bytes, shown.read_bytes())
+        shown.unlink()
         pg.fill('#czp-depth', '45')
         pg.press('#czp-depth', 'Enter')
         end = time.time() + 5
