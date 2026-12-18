@@ -179,6 +179,10 @@ def main(argv):
     path, outdir = argv[1], argv[2]
     values = json.loads(argv[4])
     signal.signal(signal.SIGTERM, stop)
+    try:
+        os.nice(10)      # a preview yields to the agent's round, which may run beside it on every core (D6)
+    except (AttributeError, OSError):
+        pass
     os.makedirs(outdir, exist_ok=True)
     box = {}
     # The render runs in a thread so the main one is free to take SIGTERM at once.

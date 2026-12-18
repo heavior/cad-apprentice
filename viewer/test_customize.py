@@ -60,10 +60,17 @@ PARAMS = [
 
 # A rebuilder in place of scad_run.py and fusion_outputs.py: logs its arguments to rebuilt.log in the
 # project, and is steered by files there: rebuild_delay (seconds), rebuild_fail, held (Fusion's run
-# says "is already running" while it exists).
+# says "is already running" while it exists). A round waits while out/running is there, then holds it
+# with its own pid, as scad_run's mark_running does.
 FAKE_REBUILD = textwrap.dedent('''
     import json, os, sys, time
     open('rebuilt.log', 'a').write(json.dumps(sys.argv[1:]) + '\\n')
+    if sys.argv[2:3] == ['round'] and os.path.isdir('out'):
+        while os.path.exists(os.path.join('out', 'running')):
+            time.sleep(0.05)
+        open(os.path.join('out', 'running'), 'w').write('%d\\n' % os.getpid())
+        import atexit
+        atexit.register(os.remove, os.path.join('out', 'running'))
     if os.path.exists('rebuild_delay'):
         time.sleep(float(open('rebuild_delay').read()))
     if sys.argv[1] == 'run' and os.path.exists('held'):
@@ -1057,7 +1064,7 @@ class Rebuild(unittest.TestCase):
         (self.p / 'rebuild_delay').write_text('1.5')
         self.c.save({'width': 55}, {'width': 40})
         d = self.c.design()
-        self.assertEqual(self.c.busy(d), customize.WAIT_REBUILD)
+        self.assertEqual(self.c.preview_wait(d), customize.WAIT_REBUILD)
         self.assertTrue(self.c.save_rows(values={'width': 60})['rebuilding'])
         self.assertFalse(self.c.save_rows(values={'width': 60})['busy'], 'the rebuild is not the agent')
         self.c.set_values({'width': 60})
@@ -1066,7 +1073,7 @@ class Rebuild(unittest.TestCase):
         self.done()
         wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the preview after the rebuild')
         self.assertEqual(self.c.status()['shown']['width'], 60)
-        self.assertEqual(self.c.busy(d), '')
+        self.assertEqual(self.c.preview_wait(d), '')
 
     def test_a_save_during_a_rebuild_builds_once_more(self):
         (self.p / 'rebuild_delay').write_text('1')
@@ -1148,6 +1155,244 @@ class Rebuild(unittest.TestCase):
         r = self.done(c)
         self.assertEqual(r['state'], 'failed')
         self.assertTrue(r['error'])
+
+
+# A worker that reads its design as scad_preview.py does: the file, or with --from FILE that text.
+# Its parameters are the text's "name = number;" lines; a text with none doesn't read (a syntax
+# error, say). A render writes "started": the values, the text it read and where from.
+FAKE_SNAP = textwrap.dedent('''
+    import json, os, re, sys
+    args = sys.argv[1:]
+    src = None
+    if len(args) >= 2 and args[-2] == '--from':
+        src, args = args[-1], args[:-2]
+    text = open(src or args[0]).read()
+    vals = {m.group(1): int(m.group(2)) for m in re.finditer(r'^(\\w+) = (\\d+);', text, re.M)}
+    if args[1] == '--params':
+        if not vals:
+            sys.exit('ERROR: Parser error in %s' % os.path.basename(args[0]))
+        print(json.dumps({'params': [{'name': k, 'label': k, 'kind': 'number', 'value': v, 'low': 0, 'high': 1000,
+                                      'step': 1} for k, v in vals.items()], 'built_with': {}}))
+        sys.exit(0)
+    out, values = args[1], json.loads(args[3])
+    open(os.path.join(out, 'started'), 'w').write(json.dumps({'values': values, 'from': src, 'text': text}))
+    if vals:
+        open(os.path.join(out, 'body.stl'), 'w').write('solid x\\\\nendsolid x\\\\n')
+        r = {'ok': True, 'files': [{'stl': os.path.join(out, 'body.stl'), 'part': 'body', 'color': None}], 'seconds': 0.1}
+    else:
+        r = {'ok': False, 'short': 'Design error', 'error': 'ERROR: Parser error'}
+    open(os.path.join(out, 'result.json'), 'w').write(json.dumps(r))
+''')
+
+GOOD = 'width = 40;\nheight = 10;\n'
+
+
+class Snapshot(unittest.TestCase):
+    """Previews render the snapshot, the design as the parts on screen were built from it (D5, D6):
+    they never wait for the agent's round, and a design file the agent is changing doesn't break them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name)
+        (self.p / 'box.scad').write_text(GOOD)
+        (self.p / 'view.json').write_text(json.dumps({'parts': [], 'customize': {'openscad': 'box.scad'}}))
+        (self.p / 'out').mkdir()
+        self.snap(GOOD)
+        worker = self.p.parent / ('fake_snap_%s.py' % self.p.name)
+        worker.write_text(FAKE_SNAP)
+        self.addCleanup(worker.unlink)
+        self.c = customize.Customizer(self.p, lambda: json.loads((self.p / 'view.json').read_text()),
+                                      workers={'openscad': worker, 'fusion': worker})
+        closes(self, self.c)
+        self.busy_every = mock.patch.object(customize, 'BUSY_EVERY', 0.1)
+        self.busy_every.start()
+        self.addCleanup(self.busy_every.stop)
+
+    def snap(self, text, design='box.scad', at='2026-12-17T14:32:05', sha1=None):
+        # What a round writes when its view lands (scad_run.snapshot): the text, then the file naming it.
+        import hashlib
+        (self.p / 'out' / 'shown.scad').write_text(text)
+        (self.p / 'out' / 'shown.json').write_text(json.dumps(
+            {'design': design, 'at': at, 'mode': 'round', 'sha1': sha1 or hashlib.sha1(text.encode()).hexdigest()}))
+
+    def hold(self):
+        # The agent's round: out/running holds a live process.
+        sleeper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(lambda: (sleeper.kill(), sleeper.wait()))
+        (self.p / 'out' / 'running').write_text('%d\n' % sleeper.pid)
+        self.addCleanup(lambda: (self.p / 'out' / 'running').unlink(missing_ok=True))
+        return sleeper
+
+    def idle(self, limit=15):
+        wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the render', limit)
+        return self.c.status()
+
+    def started(self):
+        newest = max((p for p in (self.p / 'out' / 'preview').iterdir() if p.name.isdigit()), key=lambda f: int(f.name))
+        return newest, json.loads((newest / 'started').read_text())
+
+    def test_a_preview_answers_while_the_agents_round_runs(self):
+        self.hold()
+        self.c.set_values({'width': 55})
+        states = set()
+        wait_for(lambda: states.add(self.c.state) or (self.c.state == 'idle' and self.c.handled == self.c.asked), 'the render', 10)
+        s = self.c.status()
+        self.assertTrue(s['last']['ok'], s['last'])
+        self.assertNotIn('busy', states)
+        self.assertIsNone(s['busy_since'])
+        # The worker read a copy of the snapshot in the preview's own folder.
+        folder, started = self.started()
+        self.assertEqual(started['from'], str((folder / 'shown.scad').resolve()))
+        self.assertEqual((started['text'], started['values']['width']), (GOOD, 55))
+        # The Save dialog still warns of the agent's round.
+        self.assertEqual(self.c.save_rows()['busy'], customize.WAIT_AGENT)
+
+    def test_a_broken_design_keeps_its_parameters_and_previews(self):
+        (self.p / 'box.scad').write_text('width = ;\n')       # the agent's half-done edit
+        s = self.c.status()
+        self.assertTrue(s['available'], s['why'])
+        self.assertEqual([p['name'] for p in s['params']], ['width', 'height'])
+        self.c.set_values({'width': 60})
+        s = self.idle()
+        self.assertTrue(s['last']['ok'], s['last'])
+        self.assertEqual(self.started()[1]['text'], GOOD)
+
+    def test_new_parts_render_the_persons_values_again(self):
+        self.c.set_values({'width': 55})
+        self.idle()
+        asked = self.c.asked
+        newer = 'width = 40;\nheight = 12;\n'
+        (self.p / 'box.scad').write_text(newer)
+        self.snap(newer, at='2026-12-17T14:40:00')            # the round's new parts landed
+        self.c.status()
+        wait_for(lambda: self.c.asked > asked, 'the render on the new parts')
+        s = self.idle()
+        self.assertTrue(s['last']['ok'])
+        self.assertEqual(self.started()[1]['text'], newer)
+        self.assertEqual(self.started()[1]['values'], {'width': 55, 'height': 12})
+
+    def test_no_snapshot_means_the_wait(self):
+        for why, make in (('none', lambda: [(self.p / 'out' / f).unlink() for f in ('shown.scad', 'shown.json')]),
+                          ("another design's", lambda: self.snap(GOOD, design='other.scad')),
+                          ('a text that is not the one named', lambda: self.snap(GOOD, sha1='0' * 40))):
+            with self.subTest(why):
+                make()
+                sleeper = self.hold()
+                self.c.set_values({'width': 41 + len(why)})
+                wait_for(lambda: self.c.state == 'busy', 'the busy state')
+                s = self.c.status()
+                self.assertEqual(s['busy_why'], customize.WAIT_AGENT)
+                self.assertAlmostEqual(s['busy_since'], (self.p / 'out' / 'running').stat().st_mtime, delta=0.01)
+                sleeper.kill()
+                sleeper.wait()
+                s = self.idle()
+                self.assertTrue(s['last']['ok'])
+                self.assertIsNone(s['busy_since'])
+                self.assertIsNone(self.started()[1]['from'])
+                self.snap(GOOD)
+
+    def test_a_save_during_the_agents_round_waits_for_it(self):
+        sleeper = self.hold()
+        self.assertEqual(self.c.save_rows(values={'width': 70})['busy'], customize.WAIT_AGENT)
+        a = self.c.save({'width': 70}, {'width': 40})
+        self.assertEqual(a['saved'], ['width'])
+        self.assertEqual((self.p / 'box.scad').read_text(), 'width = 70;\nheight = 10;\n')
+        self.assertEqual(a['rebuild']['state'], 'waiting')
+        self.assertIn('wait for its "rebuild" note', [n for n in self.notes() if n['kind'] == 'customizer'][-1]['what_to_do'])
+        time.sleep(0.5)
+        self.assertEqual(self.c.status()['rebuild']['state'], 'waiting')
+        self.assertEqual(self.c.save_rows()['busy'], customize.WAIT_AGENT)      # the dialog still warns
+        # A preview meanwhile renders the snapshot: the parts on screen, built with width 40.
+        s = self.c.status()
+        self.assertEqual((s['baseline']['width'], s['defaults']['width']), (40, 70))
+        (self.p / 'rebuild_delay').write_text('1')
+        sleeper.kill()
+        sleeper.wait()
+        (self.p / 'out' / 'running').unlink()                  # scad_run clears a dead round's file
+        # Its own round holds out/running now: that isn't the agent's.
+        wait_for(lambda: (self.p / 'out' / 'running').exists(), 'the rebuild to start')
+        self.assertEqual(self.c.status()['rebuild']['state'], 'running')
+        self.assertEqual(self.c.save_rows()['busy'], '')
+        wait_for(lambda: self.c.status()['rebuild']['state'] == 'done', 'the rebuild', 10)
+        self.assertEqual(rebuilt(self.p), [[str((self.p / 'box.scad').resolve()), 'round', '--quiet']])
+        # The snapshot names what the parts were built from: view.json gets no built values.
+        self.assertNotIn('built_with', json.loads((self.p / 'view.json').read_text())['customize'])
+
+    def test_with_no_snapshot_the_built_values_wait_for_the_round(self):
+        for f in ('shown.scad', 'shown.json'):
+            (self.p / 'out' / f).unlink()
+        (self.p / 'rebuild_fail').write_text('')
+        sleeper = self.hold()
+        self.c.save({'width': 70}, {'width': 40})
+        # The agent's round writes view.json at its end: the Save doesn't write it meanwhile (D3).
+        self.assertNotIn('built_with', json.loads((self.p / 'view.json').read_text())['customize'])
+        sleeper.kill()
+        sleeper.wait()
+        (self.p / 'out' / 'running').unlink()
+        wait_for(lambda: self.c.status()['rebuild']['state'] == 'failed', 'the rebuild', 10)
+        # The rebuild failed: the parts on screen are still those built with width 40.
+        self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
+
+    def test_the_agents_edits_start_no_render(self):
+        self.c.set_values({'width': 55})
+        self.idle()
+        asked = self.c.asked
+        for n in range(3):
+            (self.p / 'box.scad').write_text('width = %d;\nheight = 10;\n' % (44 + n))
+            os.utime(self.p / 'box.scad', (time.time() + n + 1,) * 2)
+            self.c.status()
+            time.sleep(0.2)
+        self.assertEqual(self.c.asked, asked, 'an edit to the design file started a render')
+
+    def test_reset_goes_to_the_files_new_default(self):
+        self.hold()
+        self.c.set_values({'width': 55})
+        self.idle()
+        (self.p / 'box.scad').write_text('width = 48;\nheight = 10;\n')   # the agent, during its round
+        s = self.c.status()
+        self.assertEqual(s['baseline'], {'width': 40, 'height': 10})       # the parts on screen
+        self.assertEqual(s['defaults'], {'width': 48, 'height': 10})       # what Reset goes back to
+        self.c.set_values(s['defaults'])
+        s = self.idle()
+        self.assertTrue(s['last']['ok'])
+        self.assertEqual(self.started()[1]['values'], {'width': 48, 'height': 10})
+
+    def notes(self):
+        return [json.loads(f.read_text()) for f in sorted((self.p / 'notes').glob('*.json'))] \
+            if (self.p / 'notes').is_dir() else []
+
+
+@unittest.skipUnless(shutil.which('openscad') or os.environ.get('OPENSCAD') or
+                     Path('/Applications/OpenSCAD.app').exists(), 'OpenSCAD not found')
+class SnapshotWithOpenSCAD(unittest.TestCase):
+    """The real worker: a design file with a syntax error still previews, from the snapshot."""
+
+    def test_a_broken_design_previews_the_snapshot(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            text = ('/* [Size] */\n// Width of the box\nwidth = 20; // [10:5:40]\n\n/* [Hidden] */\npart = "all";\n'
+                    'parts = ["box"];\ncolors = [["box", ["white"]]];\n$color_only = "";\n$part_only = "";\n'
+                    'module paint(c) if ($color_only == "" || $color_only == c) color(c) children();\n'
+                    'module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_only == p))) '
+                    'children();\n\nin_part("box") paint("white") cube([width, 10, 10]);\n')
+            (p / 'box.scad').write_text('width = ;\n')
+            (p / 'out').mkdir()
+            (p / 'out' / 'shown.scad').write_text(text)
+            (p / 'out' / 'shown.json').write_text(json.dumps({'design': 'box.scad', 'at': '2026-12-17T14:32:05',
+                                                              'mode': 'round', 'sha1': hashlib.sha1(text.encode()).hexdigest()}))
+            (p / 'view.json').write_text(json.dumps({'parts': [], 'customize': {'openscad': 'box.scad'}}))
+            c = customize.Customizer(p, lambda: json.loads((p / 'view.json').read_text()))
+            closes(self, c)
+            s = c.status()
+            self.assertEqual([x['name'] for x in s['params']], ['width'], s['why'])
+            c.set_values({'width': 35})
+            wait_for(lambda: c.state == 'idle' and c.handled == c.asked, 'the render', 120)
+            s = c.status()
+            self.assertTrue(s['last']['ok'], s['last'])
+            self.assertEqual([f['part'] for f in c.files], ['box'])
+            self.assertGreater(os.path.getsize(c.files[0]['stl']), 0)
 
 
 class FusionRebuild(unittest.TestCase):
@@ -1406,15 +1651,15 @@ class FusionBusy(unittest.TestCase):
             c = customize.Customizer(t, lambda: None)
             d = {'kind': 'fusion', 'target': Path(t) / 'scripts' / 'fusion' / 'block'}
             with mock.patch.object(customize, 'fusion_scripts', lambda: scripts):
-                self.assertEqual(c.busy(d), '')
+                self.assertEqual(c.agent_running(d), '')
                 (scripts / 'block' / 'run.lock').write_text('%d preview.block-1' % os.getpid())
-                self.assertEqual(c.busy(d), '')                  # the panel's own preview
+                self.assertEqual(c.agent_running(d), '')          # the panel's own preview
                 (scripts / 'block' / 'run.lock').write_text('%d block-20261210-1' % os.getpid())
-                self.assertEqual(c.busy(d), customize.WAIT_AGENT)
+                self.assertEqual(c.agent_running(d), customize.WAIT_AGENT)
                 (scripts / 'block' / 'run.lock').write_text('999999 block-1')
-                self.assertEqual(c.busy(d), '')                  # left by a dead run
+                self.assertEqual(c.agent_running(d), '')          # left by a dead run
                 (scripts / 'block' / 'run.waiting').write_text('%d block-2' % os.getpid())
-                self.assertEqual(c.busy(d), customize.WAIT_AGENT)
+                self.assertEqual(c.agent_running(d), customize.WAIT_AGENT)
 
 
 class FusionSetup(unittest.TestCase):

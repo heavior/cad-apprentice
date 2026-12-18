@@ -19,7 +19,7 @@ agent. The design is written only by Save, on the person's yes in its dialog (sa
 values they tick become the design file's defaults, and OpenSCAD's view.json keeps the values the saved
 parts were built with ("customize.built_with") until the agent's next round builds them again.
 """
-import hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, threading, time
+import hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import unicodedata
 from pathlib import Path
 
@@ -115,7 +115,9 @@ def slow_detail(slow):
 
 def find(project, view=None):
     """Which design this project's Customizer renders: {"kind", "target", "design", "built_with"},
-    or {"why"} when there is none. view is view.json's data, if the project has one."""
+    or {"why"} when there is none. view is view.json's data, if the project has one. An OpenSCAD
+    design view.json names gets "source", its snapshot (shown_of), when there is one: previews
+    render that text (D5)."""
     project = Path(project).resolve()
     if view is not None and not isinstance(view, dict):
         return {'short': 'Fix view.json', 'why': 'view.json must be an object ({...}), not %s' % type(view).__name__}
@@ -130,7 +132,11 @@ def find(project, view=None):
             f = inside(project, c['openscad'])
             if f is None or f.suffix.lower() != '.scad' or not f.is_file():
                 return {'short': 'Fix view.json', 'why': 'view.json: "customize.openscad" (%s) is not a .scad file in the project' % c['openscad']}
-            return {'kind': 'openscad', 'target': f, 'design': f.relative_to(project).as_posix(), 'built_with': built}
+            d = {'kind': 'openscad', 'target': f, 'design': f.relative_to(project).as_posix(), 'built_with': built}
+            source = shown_of(f)
+            if source:
+                d['source'] = source
+            return d
         if isinstance(c.get('fusion'), str):
             name = c['fusion']
             d = project / 'scripts' / 'fusion' / name
@@ -160,6 +166,34 @@ def find(project, view=None):
                 % ', '.join([f.name for f in scads] + [d.name for d, _ in fusion])}
     return {'why': 'no design to customize: no .scad file and no Fusion script with a preview mode',
             'none': True}
+
+
+def shown_of(target):
+    """The snapshot of an OpenSCAD design (D5): the text the parts on screen were built from, which a
+    round or live writes into out/shown.scad, named by out/shown.json. {"text", "sha1", "at", "behind"}
+    when shown.json names this design and the text's SHA-1 is the one it names; None otherwise (no
+    snapshot yet, another design's, or a run stopped between the two writes). Read as plain files only
+    (read_plain), and not through a linked out/."""
+    out = Path(target).parent / 'out'
+    try:
+        if out.is_symlink():
+            return None
+        text = read_plain(out / 'shown.scad')
+        info = json.loads(read_plain(out / 'shown.json', 1 << 20))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(info, dict) or not isinstance(info.get('design'), str) or not isinstance(info.get('at'), str):
+        return None
+    sha1 = hashlib.sha1(text.encode('utf-8')).hexdigest()
+    if info.get('sha1') != sha1:
+        return None
+    try:
+        if (out.parent / info['design']).resolve() != Path(target).resolve():
+            return None
+    except (OSError, ValueError, RuntimeError):
+        return None
+    behind = info.get('behind')
+    return {'text': text, 'sha1': sha1, 'at': info['at'], 'behind': behind if isinstance(behind, dict) else None}
 
 
 def read(f):
@@ -570,6 +604,8 @@ class Customizer:
         self.rebuild_design = None # the design the running rebuild builds
         self.rebuild_interrupted = False  # close() wrote its note: the thread writes none
         self.rebuild_thread = None
+        self.rebuild_pid = None    # the pid of the rebuild's tool while it runs: its out/running isn't the agent's
+        self.built_later = {}      # {name: built value} a Save during a round leaves for keep_built, after it
         self.cv = threading.Condition()
         self.cache = {}            # (kind, target, stamp) -> the worker's --params answer
         self.stamp = None          # the last design stamp seen
@@ -630,7 +666,14 @@ class Customizer:
         # The design file's own values: what Reset goes back to and what "changed" means on the page
         # (D6). They differ from the built ones after a Save, until the agent's next round.
         defaults = dict(vals)
-        defaults.update({k: v for k, v in (answer.get('file_values') or {}).items() if k in vals and v is not None})
+        now = answer.get('file_values') or {}
+        if d.get('source'):
+            # The parameters are the snapshot's; the file may be newer (D5): its values, for the names both have.
+            try:
+                now = save_values.file_values('openscad', d['target'], list(vals))[0]
+            except (OSError, ValueError):
+                now = {}
+        defaults.update({k: v for k, v in now.items() if k in vals and v is not None})
         drivers = view.get('drivers') if isinstance(view, dict) else None
         return {**d, 'params': params, 'baseline': base, 'defaults': defaults, 'poses': poses(view, base),
                 'drivers': sorted(k for k in drivers if k in base) if isinstance(drivers, dict) else []}
@@ -640,15 +683,20 @@ class Customizer:
         return d['code'] if d['kind'] == 'fusion' else d['target']
 
     def key_of(self, d):
-        # The design's stamp: its file, and for Fusion the parameters its last round wrote.
+        # The design's stamp: its file, and for Fusion the parameters its last round wrote. With a
+        # snapshot, the snapshot's SHA-1 in place of the file (D5): the agent's edits to the design file
+        # start no render; a round or live that moves the snapshot does.
         stamps = []
+        source = d.get('source')
         more = [self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []
         if d['kind'] == 'openscad':           # the files of its own it includes: their parameters show too
             try:
-                more = [Path(g) for g in scad_params.includes(self.file_of(d))]
+                more = [Path(g) for g in scad_params.includes(self.file_of(d), source['text'] if source else None)]
             except (OSError, UnicodeDecodeError):
                 more = []
-        for g in [self.file_of(d)] + more:
+        if source:
+            stamps.append(('sha1', source['sha1']))
+        for g in ([] if source else [self.file_of(d)]) + more:
             try:
                 st = g.stat()
                 stamps.append((st.st_mtime_ns, st.st_size))
@@ -687,14 +735,28 @@ class Customizer:
         return a
 
     def read_params(self, d):
-        """The worker's --params answer, or the RuntimeError that says why there is none."""
+        """The worker's --params answer, or the RuntimeError that says why there is none. With a
+        snapshot, the snapshot's parameters, from a copy: a round that moves it meanwhile can't
+        change what the worker reads."""
+        cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), '--params']
+        copy = None
         try:
-            p = subprocess.run([self.python, str(self.workers[d['kind']]), str(d['target']), '--params'],
-                               capture_output=True, text=True, timeout=PARAMS_TIMEOUT, cwd=str(self.project))
+            if d.get('source'):
+                fd, copy = tempfile.mkstemp(prefix='shown.', suffix='.scad')
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(d['source']['text'].encode('utf-8'))
+                cmd += ['--from', copy]
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=PARAMS_TIMEOUT, cwd=str(self.project))
         except subprocess.TimeoutExpired:
             return RuntimeError('reading the parameters took over %d s' % PARAMS_TIMEOUT)
         except OSError as e:
             return RuntimeError("couldn't start the worker: %s" % e)
+        finally:
+            if copy:
+                try:
+                    os.remove(copy)
+                except OSError:
+                    pass
         try:
             answer = json.loads(p.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
@@ -733,7 +795,12 @@ class Customizer:
                    'queued': self.asked != self.handled and self.state == 'idle',
                    'previewing': self.files is not None,
                    'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None,
-                   'rebuild': self.rebuild_status()}
+                   'rebuild': self.rebuild_status(), 'busy_since': None}
+            # What a preview waits for, and since when (D9): the agent's build, before the worker starts
+            # (busy) or, for Fusion, while the worker waits for Fusion (queued).
+            if 'why' not in d and (self.state == 'busy' and self.busy_why == WAIT_AGENT or
+                                   (out['stage'] or {}).get('step') == 'queued'):
+                out['busy_since'] = self.agent_hold(d)[1]
             # Values changed since the model on screen was built; the drivers the page poses don't count,
             # as the page moves the parts for them.
             out['stale'] = values is not None and out['shown'] is not None and unposed(d, values) != unposed(d, out['shown'])
@@ -876,7 +943,8 @@ class Customizer:
                          'file': file, 'yours': mine[k], 'why': why.get(k), 'outside': outside(p, mine[k])})
         with self.cv:
             rebuilding = self.rebuilding
-        return {'rows': rows, 'design': d['design'], 'into': self.into(d, [r['name'] for r in rows]), 'busy': '' if rebuilding else self.busy(d),
+        # The rebuild's own round isn't the agent's (agent_hold): the dialog warns only of the agent's (D10).
+        return {'rows': rows, 'design': d['design'], 'into': self.into(d, [r['name'] for r in rows]), 'busy': self.agent_running(d),
                 'rebuilding': rebuilding,
                 'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
@@ -918,16 +986,22 @@ class Customizer:
             else:
                 changed = False
                 written = {k: v for k, v in values.items() if k not in skipped}
+                # Values left for the agent: its round builds everything, so no second build races it.
+                rebuild = bool(written) and not skipped
                 if written and d['kind'] == 'openscad':
-                    self.keep_built(d, written)
+                    built = {k: d['baseline'][k] for k in written}
+                    if self.rebuilding or (rebuild and self.agent_running(d)):
+                        # A round runs and writes view.json at its end: keep_built waits for the
+                        # rebuild's round to end, so the two never write it at once (D3).
+                        self.built_later = {**built, **self.built_later}
+                    else:
+                        self.keep_built(d, built)
                 # The design's new stamp, so the Save's own change starts no render: the screen stays
                 # the preview, now of the design's own values, until the agent's round builds them.
                 self.stamp = self.key_of(d)
                 current = self.current(d['baseline'])
                 self.noted, self.note_due, self.dirty = dict(current), None, False
                 self.seq += 1
-                # Values left for the agent: its round builds everything, so no second build races it.
-                rebuild = bool(written) and not skipped
                 spawn = self.start_rebuild(d, spawn=False) if rebuild else False
         if changed:
             raise FileChanged(self.save_rows()['rows'])
@@ -947,9 +1021,10 @@ class Customizer:
         out['rebuilding'] = rebuild
         return out
 
-    def keep_built(self, d, written):
+    def keep_built(self, d, built_now):
         # OpenSCAD reads its built values from view.json (scad_run writes "customize.built_with" each
         # round): a saved name keeps the value the parts on screen were built with, until the next round.
+        # built_now: {name: that value}. Written whole under another name and renamed (save_values.put).
         f = self.project / 'view.json'
         try:
             view = json.loads(read_plain(f))
@@ -963,8 +1038,8 @@ class Customizer:
         built = c.get('built_with')
         if not isinstance(built, dict):
             built = c['built_with'] = {}
-        for k in written:
-            built.setdefault(k, d['baseline'][k])
+        for k, v in built_now.items():
+            built.setdefault(k, v)
         save_values.put(f, json.dumps(view, indent=1, ensure_ascii=False))
 
     def save_note(self, d, saved, agent, rebuild=False):
@@ -1022,7 +1097,11 @@ class Customizer:
         if not r:
             return None
         now = time.time()
-        return {'state': r['state'], 'error': r['error'],
+        state = r['state']
+        if state == 'running' and self.rebuilding and (self.rebuild_design or {}).get('kind') == 'openscad' \
+                and self.agent_running(self.rebuild_design):
+            state = 'waiting'          # its round waits for the agent's to end (D10)
+        return {'state': state, 'error': r['error'],
                 'seconds': r['seconds'] if r['seconds'] is not None else round(now - r['started']),
                 'ago': round(now - r['ended'], 1) if r['ended'] else None}
 
@@ -1047,6 +1126,14 @@ class Customizer:
                     self.rebuilding = False
                     return             # close() already wrote the note
                 if not again:
+                    later, self.built_later = self.built_later, {}
+                    # A Save during a round: the parts on screen keep their built values in view.json,
+                    # unless a snapshot now names what they were built from (D5), or this round built them.
+                    if later and d['kind'] == 'openscad' and shown_of(d['target']) is None:
+                        try:
+                            self.keep_built(d, later)
+                        except OSError as e:
+                            print('view.json not written: %s' % e, flush=True)
                     seconds = round(time.time() - t0)
                     self.rebuild = {'state': 'done' if ok else 'failed', 'seconds': seconds, 'error': error,
                                     'started': t0, 'ended': time.time()}
@@ -1082,10 +1169,18 @@ class Customizer:
         return ok, error, '\n'.join((tail + '\n' + more).strip().splitlines()[-LOG_TAIL:])
 
     def run_tool(self, args, log=None):
-        # Runs a kit tool to its end, never killed; (ok, the error in a sentence, the last lines).
-        p = subprocess.run([self.python] + args, cwd=str(self.project), stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-        text = p.stdout.decode('utf-8', 'replace')
+        # Runs a kit tool to its end, never killed; (ok, the error in a sentence, the last lines). Its
+        # pid is kept while it runs: the out/running it writes is the rebuild's own, not the agent's (D10).
+        p = subprocess.Popen([self.python] + args, cwd=str(self.project), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        with self.cv:
+            self.rebuild_pid = p.pid
+        try:
+            stdout = p.communicate()[0]
+        finally:
+            with self.cv:
+                self.rebuild_pid = None
+        text = stdout.decode('utf-8', 'replace')
         if log is not None:
             try:
                 text = read_plain(log, errors='replace') + '\n' + text
@@ -1259,9 +1354,10 @@ class Customizer:
             if had and d['kind'] == 'fusion':
                 self.close_fusion_tab(d)
             return
-        # Wait for the agent's own round to end: the two would fight over the design.
+        # Wait for the agent's own round to end: the two would fight over the design. An OpenSCAD
+        # design with a snapshot never waits (D6).
         while True:
-            why = self.busy(d)
+            why = self.preview_wait(d)
             with self.cv:
                 if self.newer(n):
                     return self.give_up(n)
@@ -1272,17 +1368,23 @@ class Customizer:
                     self.started = self.started or time.time()
                     self.seq += 1
                 self.cv.wait(BUSY_EVERY)
+        # Built without the drivers the page poses: their STLs are drawn at the zero pose anyway.
         try:
             out = self.folder()
+            cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
+                   '--values', json.dumps(unposed(d, values))]
+            if d.get('source'):
+                # The snapshot, copied into the preview's folder: a round that moves it meanwhile can't
+                # change what the worker reads (D4).
+                copy = out / 'shown.scad'
+                copy.write_bytes(d['source']['text'].encode('utf-8'))
+                cmd += ['--from', str(copy)]
         except OSError as e:
             with self.cv:
                 self.last = {'ok': False, 'short': 'Preview failed', 'error': str(e)}
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
             return
-        # Built without the drivers the page poses: their STLs are drawn at the zero pose anyway.
-        cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
-               '--values', json.dumps(unposed(d, values))]
         with self.cv:
             closer, self.closer = self.closer, None
         if closer and closer.poll() is None:
@@ -1443,31 +1545,46 @@ class Customizer:
         self.state, self.busy_why, self.started = 'idle', '', None
         self.seq += 1
 
-    def busy(self, d):
-        """Why a preview must wait now, or ''. OpenSCAD: the agent's round writes out/running. Fusion:
-        the agent's run holds run.lock, or waits for it (run.waiting). The viewer's own rebuild after a
-        Save holds them too: it says so in its own words."""
+    def preview_wait(self, d):
+        """Why a preview must wait now, or ''. An OpenSCAD design with a snapshot never waits (D6): its
+        preview renders the snapshot, not the file a round is building. Else the agent's own build
+        (agent_running), and the viewer's own rebuild after a Save, which says so in its own words."""
+        if d.get('source'):
+            return ''
         with self.cv:
             if self.rebuilding:
                 return WAIT_REBUILD
+        return self.agent_running(d)
+
+    def agent_running(self, d):
+        """WAIT_AGENT while the agent's own build runs, else '': the Save dialog warns of it."""
+        return self.agent_hold(d)[0]
+
+    def agent_hold(self, d):
+        """(WAIT_AGENT, when it started, in epoch seconds) while the agent's own build runs, else ('', None).
+        OpenSCAD: the agent's round writes out/running. Fusion: the agent's run holds run.lock, or waits
+        for it (run.waiting). The viewer's own rebuild (rebuild_pid) isn't the agent's."""
+        own = self.rebuild_pid
         if d['kind'] == 'openscad':
             f = d['target'].parent / 'out' / 'running'
             try:
                 pid = int(read_plain(f, 100).split()[0])   # a project could ship a FIFO there
+                since = os.stat(f).st_mtime
             except (OSError, ValueError, IndexError):
-                return ''
-            return WAIT_AGENT if alive(pid) else ''
+                return '', None
+            return (WAIT_AGENT, since) if alive(pid) and pid != own else ('', None)
         # Fusion: the worker waits for run.lock itself; this only tells the panel why it waits.
         d_run = fusion_scripts() / d['target'].name
         for f in ('run.lock', 'run.waiting'):        # building now, or about to
             try:
                 text = (d_run / f).read_text().split()
                 pid, rid = int(text[0]), (text[1] if len(text) > 1 else '')
+                since = os.stat(d_run / f).st_mtime
             except (OSError, ValueError, IndexError):
                 continue
-            if alive(pid) and not rid.startswith(PREVIEW_ID):
-                return WAIT_AGENT
-        return ''
+            if alive(pid) and not rid.startswith(PREVIEW_ID) and pid != own:
+                return WAIT_AGENT, since
+        return '', None
 
     def result(self, out, code, err):
         try:
