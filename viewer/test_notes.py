@@ -24,6 +24,11 @@ import test_viewer as tv
 from test_viewer import Base, WIDE, POST, BAR, HOOK, PLATE, png_size
 
 
+def words_of(text):
+    """A text mark's words in the SVG: one <tspan> per line (Shift+Enter breaks a line)."""
+    return '\n'.join(t.text or '' for t in text)
+
+
 def setUpModule():
     tv.setUpModule()
 
@@ -282,7 +287,7 @@ def color_case(kind, color, custom=False):
         tags = [e.tag.replace(NS, '') for e in els]
         if kind == 'text':
             self.assertEqual(tags, ['text'])
-            self.assertEqual((els[0].get('fill'), els[0].get('stroke'), els[0].text), (color, '#fff', 'note'))
+            self.assertEqual((els[0].get('fill'), els[0].get('stroke'), words_of(els[0])), (color, '#fff', 'note'))
         elif kind == 'arrow':
             self.assertEqual(tags, ['path', 'path'])
             self.assertEqual((els[0].get('stroke'), els[0].get('fill')), (color, 'none'), 'the shaft')
@@ -827,14 +832,14 @@ class TextTest(Note):
         n, = note['marks']
         self.assertEqual((n['type'], n['text'], n['px']), ('text', 'hello there', list(A)))
         t, = list(root)
-        self.assertEqual((t.get('x'), t.get('y'), t.get('font-size'), t.get('dominant-baseline'), t.text), ('400', '150', '18', 'hanging', 'hello there'))
+        self.assertEqual((t.get('x'), t.get('y'), t.get('font-size'), t.get('dominant-baseline'), words_of(t)), ('400', '150', '18', 'hanging', 'hello there'))
 
     def test_unicode_saved_as_typed(self):
         words = 'Привет 世界 ✓ 🙂'
         self.write(A, words)
         f, note, root = self.save()
         self.assertEqual(note['marks'][0]['text'], words)
-        self.assertEqual(list(root)[0].text, words)
+        self.assertEqual(words_of(list(root)[0]), words)
         self.assertIn(words, f.read_text(encoding='utf-8'), 'the JSON keeps the letters, not \\u escapes')
 
     def test_markup_in_the_words_is_escaped_in_the_svg(self):
@@ -842,7 +847,7 @@ class TextTest(Note):
         self.write(A, words)
         f, note, root = self.save()
         self.assertIn('&lt;b&gt; &amp; &quot;q&quot;', f.with_suffix('.svg').read_text(encoding='utf-8'))
-        self.assertEqual((note['marks'][0]['text'], list(root)[0].text), (words, words))
+        self.assertEqual((note['marks'][0]['text'], words_of(list(root)[0])), (words, words))
 
     def test_very_long_words_saved_whole(self):
         words = 'abcd' * 75
@@ -852,7 +857,7 @@ class TextTest(Note):
         self.key('Enter')
         f, note, root = self.save()
         self.assertEqual(note['marks'][0]['text'], words)
-        self.assertEqual(len(list(root)[0].text), 300)
+        self.assertEqual(len(words_of(list(root)[0])), 300)
 
     def test_only_spaces_make_no_text(self):
         self.write(A, '    ')
