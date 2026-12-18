@@ -1334,7 +1334,12 @@ BAD_DECALS = {
     'object_not_list': ({'Ten': DECAL}, 'decals.json must be a list of decals, such as [{"name": "Roundel", "image": '
                         '"decals/roundel.svg", "part": "Body", "at": [0, 10, 5], "normal": [0, 1, 0], "up": [0, 0, 1], '
                         '"size": [20, 20]}]'),
-    'entry_is_text': (['Ten'], 'decals.json[0] needs a "name"'),
+    'entry_is_text': (['Ten'], 'decals.json[0] isn\'t an object: each decal is one, such as {"name": "Roundel", '
+                      '"image": "decals/roundel.svg", "part": "Body", "at": [0, 10, 5], "normal": [0, 1, 0], '
+                      '"up": [0, 0, 1], "size": [20, 20]}'),
+    'entry_is_a_list': ([DECAL, [DECAL]], 'decals.json[1] isn\'t an object: each decal is one, such as {"name": '
+                        '"Roundel", "image": "decals/roundel.svg", "part": "Body", "at": [0, 10, 5], "normal": [0, 1, 0], '
+                        '"up": [0, 0, 1], "size": [20, 20]}'),
     'no_name': ([decal(name=None)], 'decals.json[0] needs a "name"'),
     'blank_name': ([DECAL, decal(name=' ')], 'decals.json[1] needs a "name"'),
     'unknown_key': ([decal(colour='red')], 'decals.json: "Ten" has "colour"; a decal can have name, image, part, at, '
@@ -1342,6 +1347,9 @@ BAD_DECALS = {
     'no_part': ([decal(part=None)], 'decals.json: "Ten" needs "part"'),
     'no_up': ([decal(up=None)], 'decals.json: "Ten" needs "up"'),
     'part_is_list': ([decal(part=['deck'])], 'decals.json: "Ten": "part" must be text'),
+    'part_blank': ([decal(part=' ')], 'decals.json: "Ten": "part" is empty: name the part, its full path as the '
+                   'parts list shows it'),
+    'image_blank': ([decal(image='')], 'decals.json: "Ten": "image" must be text'),
     'at_two_numbers': ([decal(at=[0, 1])], 'decals.json: "Ten": "at" must be three numbers, such as [0, 0, 5]'),
     'normal_has_true': ([decal(normal=[0, True, 0])], 'decals.json: "Ten": "normal" must be three numbers, such as [0, 0, 5]'),
     'size_zero': ([decal(size=[20, 0])], 'decals.json: "Ten": "size" must be two numbers above 0, the width and '
@@ -1350,6 +1358,15 @@ BAD_DECALS = {
                    'height in mm, such as [20, 10]'),
     'depth_negative': ([decal(depth=-1)], 'decals.json: "Ten": "depth" must be a number above 0, in mm'),
     'depth_text': ([decal(depth='6')], 'decals.json: "Ten": "depth" must be a number above 0, in mm'),
+    # JSON's NaN and Infinity, which Python reads as numbers.
+    'at_nan': ('[{"name": "Ten", "image": "decals/ten.svg", "part": "deck", "at": [NaN, 0, 0], "normal": [0, 1, 0], '
+               '"up": [0, 0, 1], "size": [20, 10]}]', 'decals.json: "Ten": "at" must be three numbers, such as [0, 0, 5]'),
+    'size_infinity': ('[{"name": "Ten", "image": "decals/ten.svg", "part": "deck", "at": [0, 10, 5], "normal": [0, 1, 0], '
+                      '"up": [0, 0, 1], "size": [Infinity, 10]}]', 'decals.json: "Ten": "size" must be two numbers above '
+                      '0, the width and height in mm, such as [20, 10]'),
+    'depth_nan': ('[{"name": "Ten", "image": "decals/ten.svg", "part": "deck", "at": [0, 10, 5], "normal": [0, 1, 0], '
+                  '"up": [0, 0, 1], "size": [20, 10], "depth": NaN}]', 'decals.json: "Ten": "depth" must be a number '
+                  'above 0, in mm'),
     'mirror_w': ([decal(mirror='w')], 'decals.json: "Ten": "mirror" must be "x", "y" or "z"'),
     'normal_zero': ([decal(normal=[0, 0, 0])], 'decals.json: "Ten": "normal" must not be [0, 0, 0]'),
     'up_along_normal': ([decal(up=[0, -2, 0])], 'decals.json: "Ten": "up" must not be [0, 0, 0] or point along "normal"'),
@@ -1393,16 +1410,35 @@ class DecalsTest(Base):
         self.assertEqual((gone['error'], 'v' in gone), ('decals/gone.svg is missing', False))
         self.assertNotIn('error', other)
 
-    def test_folder_named_svg_is_missing(self):
+    def test_folder_named_svg_isnt_a_file(self):
         (self.project / 'decals' / 'dir.svg').mkdir()
         self.decals([decal(image='decals/dir.svg')])
-        self.assertEqual(serve.scene(self.project)['decals'][0]['error'], 'decals/dir.svg is missing')
+        self.assertEqual(serve.scene(self.project)['decals'][0]['error'], 'decals/dir.svg isn\'t a file: point "image" at the picture')
+
+    def test_decals_folder_linked_out_of_the_project_is_refused(self):
+        (self.project / 'decals' / 'ten.svg').unlink()
+        (self.project / 'decals').rmdir()
+        (self.root / 'away').mkdir()
+        (self.root / 'away' / 'ten.svg').write_bytes(SVG)
+        (self.project / 'decals').symlink_to(self.root / 'away')
+        self.assertIsNone(serve.decal_file(self.project, 'decals/ten.svg'))
+        self.decals([DECAL])
+        self.assertEqual(self.scene_error(), BAD_DECALS['image_outside_decals'][1])
+
+    def test_decals_folder_linked_inside_the_project_is_served(self):
+        (self.project / 'decals' / 'ten.svg').unlink()
+        (self.project / 'decals').rmdir()
+        (self.project / 'art').mkdir()
+        (self.project / 'art' / 'ten.svg').write_bytes(SVG)
+        (self.project / 'decals').symlink_to(self.project / 'art')
+        self.assertEqual(serve.decal_file(self.project, 'decals/ten.svg'), (self.project / 'art' / 'ten.svg').resolve())
+        self.assertIsNone(serve.decal_file(self.project, 'decals/../ten.svg'))
 
     def test_mirror_adds_a_reflected_copy(self):
-        self.decals([decal(mirror='y', at=[1, 10, 5], normal=[0, 1, 0.5], up=[0.2, 0, 1], depth=3)])
+        self.decals([decal(mirror='y', at=[1, 10, 5], normal=[0, 1, 0.5], up=[0.2, 0.3, 1], depth=3)])
         d, m = serve.scene(self.project)['decals']
         self.assertEqual(m['name'], 'Ten (mirror)')
-        self.assertEqual((m['at'], m['normal'], m['up']), ([1, -10, 5], [0, -1, 0.5], [0.2, 0, 1]))
+        self.assertEqual((m['at'], m['normal'], m['up']), ([1, -10, 5], [0, -1, 0.5], [0.2, -0.3, 1]))
         self.assertEqual((m['image'], m['size'], m['depth'], m['part'], m['v']),
                          (d['image'], d['size'], d['depth'], d['part'], d['v']))
         self.assertNotIn('mirror', m)
@@ -1456,6 +1492,31 @@ class HttpDecalsTest(HttpBase):
                              (200, kind, 'no-store', 'nosniff'), path)
             self.assertEqual(body, (self.project / 'decals' / f).read_bytes())
             self.assertEqual(h['content-security-policy'], serve.DECAL_POLICY)
+        # The policy itself: it runs nothing and fetches nothing, whatever the constant says.
+        rules = {r.split()[0]: r.split()[1:] for r in serve.DECAL_POLICY.split('; ')}
+        self.assertEqual(rules['default-src'], ["'none'"])
+        self.assertIn('sandbox', rules)
+        self.assertFalse({'script-src', 'script-src-elem', 'connect-src', 'object-src', 'frame-src'} & set(rules))
+        self.assertEqual(rules.get('img-src'), ['data:'])
+
+    def test_the_policy_follows_the_file_served_not_the_path_sent(self):
+        # %2f isn't a slash to the browser, so the path doesn't start /project/; the server serves the picture.
+        for path in ('/x%2f..%2fproject/decals/ten.svg', '/x/..%2Fproject/decals/ten.svg', '/project/./decals/ten.svg'):
+            code, h, body = self.get(path)
+            self.assertEqual((code, body), (200, SVG), path)
+            self.assertEqual(h['content-security-policy'], serve.DECAL_POLICY, path)
+        # A missing picture and the page keep their own; a model after a picture on one connection too.
+        self.assertEqual(self.get('/project/decals/gone.svg')[1]['content-security-policy'], serve.POLICY)
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            for path, policy in (('/project/decals/ten.svg', serve.DECAL_POLICY), ('/project/stl/deck.stl', serve.POLICY),
+                                 ('/x.svg', serve.POLICY)):
+                c.request('GET', path, headers={'Host': '127.0.0.1:%d' % self.port})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.getheader('Content-Security-Policy'), policy, path)
+        finally:
+            c.close()
 
     def test_models_keep_the_page_policy(self):
         self.assertEqual(self.get('/project/stl/deck.stl')[1]['content-security-policy'], serve.POLICY)
@@ -1504,6 +1565,8 @@ REFUSED_PATHS = {
     'decals_folder': '/project/decals',
     'decals_folder_named_svg': '/project/decals/dir.svg',
     'decals_link_outside': '/project/decals/out.svg',
+    'decals_encoded_dot_dot': '/project/decals/%2e%2e/logo.svg',
+    'decals_encoded_slashes': '/project/decals/..%2F..%2Foutside.svg',
 }
 
 
@@ -1701,16 +1764,20 @@ for _name, _path in REFUSED_PATHS.items():
 
 # Odd but harmless ways to name a project file: each sends exactly that file.
 SERVED_PATHS = {
-    'with_version_query': ('/project/stl/deck.stl?v=1-2', 'deck.stl', 'model/stl'),
-    'encoded_slash': ('/project/stl%2Fdeck.stl', 'deck.stl', 'model/stl'),
-    'double_slash': ('/project//stl/deck.stl', 'deck.stl', 'model/stl'),
-    'dot_part': ('/project/stl/./deck.stl', 'deck.stl', 'model/stl'),
-    'up_and_back_inside': ('/project/stl/sub/../deck.stl', 'deck.stl', 'model/stl'),
-    'space_in_name': ('/project/stl/my%20part.stl', 'my part.stl', 'model/stl'),
-    'unicode_name': ('/project/stl/' + '%D0%BC%D0%BE%D1%81%D1%82.stl', 'мост.stl', 'model/stl'),
-    'capital_suffix': ('/project/stl/ARM.STL', 'ARM.STL', 'model/stl'),
-    'stp_suffix': ('/project/stl/pcb.stp', 'pcb.stp', 'model/step'),
-    'link_inside': ('/project/stl/same.stl', 'deck.stl', 'model/stl'),
+    'with_version_query': ('/project/stl/deck.stl?v=1-2', 'stl/deck.stl', 'model/stl'),
+    'encoded_slash': ('/project/stl%2Fdeck.stl', 'stl/deck.stl', 'model/stl'),
+    'double_slash': ('/project//stl/deck.stl', 'stl/deck.stl', 'model/stl'),
+    'dot_part': ('/project/stl/./deck.stl', 'stl/deck.stl', 'model/stl'),
+    'up_and_back_inside': ('/project/stl/sub/../deck.stl', 'stl/deck.stl', 'model/stl'),
+    'space_in_name': ('/project/stl/my%20part.stl', 'stl/my part.stl', 'model/stl'),
+    'unicode_name': ('/project/stl/' + '%D0%BC%D0%BE%D1%81%D1%82.stl', 'stl/мост.stl', 'model/stl'),
+    'capital_suffix': ('/project/stl/ARM.STL', 'stl/ARM.STL', 'model/stl'),
+    'stp_suffix': ('/project/stl/pcb.stp', 'stl/pcb.stp', 'model/step'),
+    'link_inside': ('/project/stl/same.stl', 'stl/deck.stl', 'model/stl'),
+    'decal_with_version_query': ('/project/decals/ten.svg?v=1-2', 'decals/ten.svg', 'image/svg+xml'),
+    'decal_capital_suffix': ('/project/decals/TEN.SVG', 'decals/TEN.SVG', 'image/svg+xml'),
+    'decal_space_in_name': ('/project/decals/my%20roundel.svg', 'decals/my roundel.svg', 'image/svg+xml'),
+    'decal_png': ('/project/decals/sub/photo.png', 'decals/sub/photo.png', 'image/png'),
 }
 
 
@@ -1721,6 +1788,9 @@ class HttpServedPathsTest(HttpBase):
             (self.project / 'stl' / name).write_bytes(name.encode() + b'\n' + STL)
         (self.project / 'stl' / 'pcb.stp').write_bytes(STEP)
         (self.project / 'stl' / 'same.stl').symlink_to(self.project / 'stl' / 'deck.stl')
+        (self.project / 'decals' / 'sub').mkdir(parents=True)
+        for name in ('ten.svg', 'TEN.SVG', 'my roundel.svg', 'sub/photo.png'):
+            (self.project / 'decals' / name).write_bytes(name.encode() + b'\n' + SVG)
 
     def test_vendor_js_type(self):
         lib = self.root / 'lib'
@@ -1737,7 +1807,8 @@ def _served_test(path, name, kind):
     def test(self):
         code, h, body = self.get(path)
         self.assertEqual((code, h['content-type'], h['cache-control']), (200, kind, 'no-store'), path)
-        self.assertEqual(body, (self.project / 'stl' / name).read_bytes())
+        self.assertEqual(body, (self.project / name).read_bytes())
+        self.assertEqual(h['content-security-policy'], serve.DECAL_POLICY if kind.startswith('image/') else serve.POLICY, path)
     return test
 
 

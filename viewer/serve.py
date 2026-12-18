@@ -271,7 +271,9 @@ def read_decals(project):
     out = []
     for i, d in enumerate(entries):
         at = 'decals.json[%d]' % i
-        if not isinstance(d, dict) or not isinstance(d.get('name'), str) or not d['name'].strip():
+        if not isinstance(d, dict):
+            raise BadInput("%s isn't an object: each decal is one, such as %s" % (at, example[1:-1]))
+        if not isinstance(d.get('name'), str) or not d['name'].strip():
             raise BadInput('%s needs a "name"' % at)
         at = 'decals.json: "%s"' % d['name']
         for k in d:
@@ -281,6 +283,8 @@ def read_decals(project):
             if k not in d:
                 raise BadInput('%s needs "%s"' % (at, k))
         for k in ('image', 'part'):
+            if k == 'part' and isinstance(d[k], str) and not d[k].strip():
+                raise BadInput('%s: "part" is empty: name the part, its full path as the parts list shows it' % at)
             if not isinstance(d[k], str) or not d[k].strip():
                 raise BadInput('%s: "%s" must be text' % (at, k))
         for k in ('at', 'normal', 'up'):
@@ -304,11 +308,13 @@ def read_decals(project):
         f = decal_file(project, d['image'])
         try:
             st = f.stat()
-            if not stat.S_ISREG(st.st_mode):
-                raise OSError
-            d['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
         except OSError:
             d['error'] = '%s is missing' % d['image']
+        else:
+            if stat.S_ISREG(st.st_mode):
+                d['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
+            else:
+                d['error'] = "%s isn't a file: point \"image\" at the picture" % d['image']
         out.append(d)
         if 'mirror' in d:
             axis = 'xyz'.index(d['mirror'])
@@ -426,15 +432,18 @@ def project_file(project, rel):
 
 def decal_file(project, rel):
     """The .svg or .png at rel inside the project's decals/ folder, or None for anything else. The
-    check is on the file the name leads to, as in project_file."""
+    check is on the file the name leads to, as in project_file, and decals/ itself must lead to a
+    folder inside the project: a decals/ that links elsewhere hands out nothing."""
     if not isinstance(rel, str):
         return None
     try:
-        f = (project / rel).resolve()
-        folder = (project / 'decals').resolve()
+        root = Path(project).resolve()
+        f = (root / rel).resolve()
+        folder = (root / 'decals').resolve()
     except (ValueError, OSError, RuntimeError):
         return None
-    return f if f.suffix.lower() in DECAL_TYPES and f.is_relative_to(folder) and f != folder else None
+    return f if (f.suffix.lower() in DECAL_TYPES and f.is_relative_to(folder) and f != folder
+                 and folder.is_relative_to(root) and folder != root) else None
 
 
 def save_note(project, body, shown=None):
@@ -1170,7 +1179,8 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError:              # "GET http://[x": no path urlsplit can read, so no worker
             path = ''
         worker = path == '/step-worker.js'
-        picture = path.startswith('/project/') and posixpath.splitext(unquote(path))[1].lower() in DECAL_TYPES
+        # A decal's picture: chosen by the file do_GET serves, not by the path as sent (/x%2f..%2fproject/…).
+        picture = self.__dict__.pop('serving', None) in DECAL_TYPES
         self.send_header('Content-Security-Policy',
                          WORKER_POLICY if worker else DECAL_POLICY if picture else POLICY)
         self.send_header('X-Content-Type-Options', 'nosniff')   # a file runs only as what it says it is
@@ -1250,6 +1260,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(404)
             data = f.read_bytes()
             self.send_response(200)
+            self.serving = f.suffix.lower()          # end_headers picks the policy from it
             self.send_header('Content-Type', (MODELS.get(f.suffix.lower()) or (None, DECAL_TYPES[f.suffix.lower()]))[1])
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()

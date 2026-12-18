@@ -270,6 +270,9 @@ class Round(Folder):
     @needs_pillow
     def test_round_on_the_template(self):
         p = self.template()
+        decals = b'[{"name": "Ten", "image": "decals/ten.svg", "part": "body", "at": [0, 0, 1], "normal": [0, 0, 1],\n  "up": [0, 1, 0], "size": [10, 10]}]\n'
+        with open(os.path.join(self.dir, 'decals.json'), 'wb') as fh:      # the agent's own file
+            fh.write(decals)
         r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],
                            capture_output=True, text=True, timeout=900)
         log = r.stdout + r.stderr
@@ -280,6 +283,8 @@ class Round(Folder):
         self.assertTrue(run)
         view = read_json(os.path.join(self.dir, 'view.json'))
         self.assertTrue(view)
+        with open(os.path.join(self.dir, 'decals.json'), 'rb') as fh:
+            self.assertEqual(fh.read(), decals, 'a round leaves decals.json as the agent wrote it')
         for f in ('scene.scad',):
             self.assertTrue(os.path.exists(os.path.join(out, f)), f)
         pngs = [f for f in os.listdir(os.path.join(self.dir, 'pictures')) if f.endswith('.png')]

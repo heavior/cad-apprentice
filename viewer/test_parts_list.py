@@ -11,6 +11,9 @@ of their own for each test.
 """
 import json
 import os
+import re
+import struct
+import zlib
 import unittest
 
 import test_viewer as tv
@@ -1139,7 +1142,8 @@ class FolderLiveTest(ListBase):
 DECALS_DIR = tv.HERE / 'test_data' / 'decals'
 TEN, TEN_BACK, PLATE_TEN = 'Decals / Ten', 'Decals / Ten (mirror)', 'Decals / Plate ten'
 DIM = 0.25                               # parts.js: every other part while a row is hovered
-BUILT = '() => [...viewer.parts.decals.values()].every((d) => d.obj || d.error || !viewer.parts.leaves.get(d.part)?.obj)'   # laid, or can't be yet
+# Laid, or can't be yet; and the list drawn (it is drawn once, before the next frame).
+BUILT = '() => [...viewer.parts.decals.values()].every((d) => d.obj || d.error || !viewer.parts.leaves.get(d.part)?.obj) && !viewer.parts.drawWait'
 # A decal as drawn: its triangles, whether it shows, its opacity, its row's error.
 DECAL = '''(p) => { const d = viewer.parts.decals.get(p);
   const shows = !!d.obj && d.obj.visible && d.obj.parent.visible && !!d.obj.parent.parent;
@@ -1166,7 +1170,16 @@ def on_tube(x, z, side=-1):
 
 
 def white(c):
-    return min(c) > 170
+    return min(c) > 225                  # the decal's white reads 241-245; the bare tube 191-200
+
+
+def png(w, h, rgb):
+    """A plain w × h PNG of one colour."""
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    rows = b''.join(b'\0' + bytes(rgb) * w for _ in range(h))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
 
 
 def blue(c):
@@ -1205,6 +1218,16 @@ class DecalsTest(DecalsBase):
         self.assertEqual(rows[3]['pad'], '16px')
         self.assertEqual(self.at(TEN).locator('.note').text_content(), 'decal')
         self.until('() => [...document.querySelectorAll("#parts .thumb")].every((i) => i.complete && i.naturalWidth > 0)')
+        # A decal that fits its picture says only its path: no stretch warning, nothing else.
+        self.assertEqual(self.at(TEN).locator('.name').get_attribute('title'), TEN)
+
+    def test_decals_with_the_same_picture_and_size_share_one_texture(self):
+        self.open()
+        same, other, kept, width = self.ev('''([a, b, c]) => { const d = (p) => viewer.parts.decals.get(p).tex;
+          return [d(a) === d(b) && d(a).users === 2, d(a) !== d(c), viewer.parts.pictures.size, d(a).texture.image.width]; }''',
+                                           [TEN, TEN_BACK, PLATE_TEN])
+        self.assertEqual([same, other, kept], [True, True, 2])
+        self.assertEqual(width, 256, '8 px a mm, at least 256')
 
     def test_decals_take_only_faces_that_face_out(self):
         self.open()
@@ -1228,6 +1251,21 @@ class DecalsTest(DecalsBase):
                                                      on_tube(29.2, 10, 1), on_tube(27.2, 10, 1)])
         self.assertTrue(white(flag) and white(stem) and white(ring), ('mirror', flag, stem, ring))
         self.assertTrue(blue(under) and blue(hole), ('mirror', under, hole))
+
+    def test_the_decal_reaches_the_rim_of_its_disc_and_reads_from_a_slant(self):
+        # 6 mm above and below the axis the skin turns 37° from the decal's normal: the disc is blue there.
+        self.open()
+        self.look_from(0, -1, 0)
+        top, bottom = self.colors([on_tube(30, 16), on_tube(30, 4)])
+        self.assertTrue(blue(top) and blue(bottom), (top, bottom))
+        self.look_from(0, -1, 0.6)
+        flag, stem, hole, top = self.colors([on_tube(26.2, 12.2), on_tube(28, 10), on_tube(32.8, 10), on_tube(30, 16)])
+        self.assertTrue(white(flag) and white(stem), ('slant', flag, stem))
+        self.assertTrue(blue(hole) and blue(top), ('slant', hole, top))
+        # The decal lies on the skin itself: it is drawn pulled toward the eye, and leaves the depth alone,
+        # or it fights the skin. (The samples above don't show that fight on this machine's renderer.)
+        self.assertEqual(self.ev('''(p) => { const m = viewer.parts.decals.get(p).obj.material;
+          return [m.polygonOffset, m.polygonOffsetFactor < 0, m.depthWrite, m.transparent]; }''', TEN), [True, True, False, True])
 
     def test_its_eye_hides_it(self):
         self.open()
@@ -1289,9 +1327,15 @@ class DecalsTest(DecalsBase):
         self.assertNear(self.state()['target'], c, 1e-3)
 
     def test_picking_still_finds_the_part(self):
+        # The ray meets the tube's own mesh, not the decal on it, and the decal is no solid to pick.
         self.open()
         self.look_from(0, -1, 0)
         self.assertEqual(self.ev('(p) => T.hitAt(...T.screen(p))?.path', on_tube(30, 10)), 'Tube')
+        self.assertEqual(self.ev('''([p, d]) => { const v = viewer.view, [x, y] = T.screen(p), r = v.canvas.getBoundingClientRect();
+          v.hit(x - r.left, y - r.top);
+          const first = v.raycaster.intersectObjects(v.solids(), false)[0].object, tube = viewer.parts.leaves.get("Tube").obj;
+          return [first === tube.children[0], v.solids().includes(viewer.parts.decals.get(d).obj)]; }''', [on_tube(30, 10), TEN]),
+                         [True, False])
 
 
 class DecalsChangesTest(DecalsBase):
@@ -1303,16 +1347,148 @@ class DecalsChangesTest(DecalsBase):
         change(data)
         self.project.touch(rel, json.dumps(data))
 
-    def test_an_edited_picture_shows_within_one_poll(self):
+    def test_an_edited_picture_shows_within_two_polls(self):
         self.open()
         self.look_from(0, -1, 0)
         self.assertTrue(blue(self.colors([on_tube(32.8, 10)])[0]))
         v0 = self.ev('(p) => viewer.parts.decals.get(p).v', TEN)
         self.project.touch('decals/ten.svg', (DECALS_DIR / 'decals' / 'ten.svg').read_text().replace('#1a3a8c', '#e03131'))
+        # app.js polls every 2 s and takes a change once it reads it twice: two polls, then the picture.
         self.until('([p, v]) => { const d = viewer.parts.decals.get(p); return d.v !== v && d.obj && !d.job && d.key.includes(d.v); }',
-                   [TEN, v0], timeout=2000 + 3000)        # app.js polls every 2 s
+                   [TEN, v0])
         red = self.colors([on_tube(32.8, 10)])[0]
         self.assertTrue(red[0] > red[2] + 50, red)
+
+    def center(self, path):
+        return self.ev('(p) => new T.Box().setFromObject(viewer.parts.decals.get(p).obj).getCenter(new T.V()).toArray()', path)
+
+    def test_a_changed_entry_moves_its_decal(self):
+        self.open()
+        old, before = self.ev('(p) => viewer.parts.decals.get(p).obj.uuid', PLATE_TEN), self.center(PLATE_TEN)
+        self.edit('decals.json', lambda data: data[1].__setitem__('at', [5, 0, 2]))
+        self.until('([p, u]) => { const d = viewer.parts.decals.get(p); return d.obj && d.obj.uuid !== u && !d.job; }', [PLATE_TEN, old])
+        self.assertNear(self.center(PLATE_TEN), [before[0] + 5] + before[1:], 1e-3)
+
+    def test_removed_decals_leave_and_free_their_picture(self):
+        self.open()
+        self.ev('(p) => { window.freed = 0; viewer.parts.decals.get(p).tex.texture.addEventListener("dispose", () => freed++); }', TEN)
+        decals = '() => [...viewer.parts.leaves.get("%s").obj.children].filter((c) => c.userData.decal).map((c) => c.userData.decal.path)'
+        # Without its mirror, Ten keeps the picture they shared.
+        self.edit('decals.json', lambda data: data[0].pop('mirror'))
+        self.until('(p) => !viewer.parts.decals.has(p)', TEN_BACK)
+        self.assertEqual([self.ev(decals % 'Tube'), self.ev('() => freed')], [[TEN], 0])
+        self.assertEqual(self.ev('(p) => viewer.parts.decals.get(p).tex.users', TEN), 1)
+        self.edit('decals.json', lambda data: data.pop(1))
+        self.until('(p) => !viewer.parts.decals.has(p)', PLATE_TEN)
+        self.assertEqual(self.ev(decals % 'Plate'), [])
+        self.assertEqual(self.paths()[2:], ['Decals', TEN])
+        # None left: the group goes, and so does the picture.
+        self.project.touch('decals.json', '[]')
+        self.until('() => viewer.parts.decals.size === 0 && !viewer.parts.drawWait')
+        self.assertEqual(self.paths(), ['Tube', 'Plate'])
+        self.assertEqual([self.ev(decals % 'Tube'), self.ev('() => freed'), self.ev('() => viewer.parts.pictures.size')], [[], 1, 0])
+
+    def test_a_decal_moved_to_a_part_not_loaded_yet_leaves_its_old_part(self):
+        self.edit('view.json', lambda v: v['parts'][1].__setitem__('hidden', True))
+        self.open()
+        self.assertEqual(self.decal(PLATE_TEN)['tris'], 0)
+        self.edit('decals.json', lambda data: data[0].__setitem__('part', 'Plate'))
+        self.until('(p) => viewer.parts.decals.get(p).part === "Plate"', TEN)
+        self.until(BUILT)
+        on_tube_now = '() => [...viewer.parts.leaves.get("Tube").obj.children].filter((c) => c.userData.decal).length'
+        self.assertEqual([self.ev(on_tube_now), self.decal(TEN)['tris'], self.decal(TEN)['error']], [0, 0, None])
+        # Shown, the plate gets it; but no face of the plate is near the tube's spot.
+        self.at('Plate').locator('.eye').click()
+        self.until('(p) => viewer.parts.decals.get(p).error', TEN)
+        self.until(BUILT)
+        self.assertEqual(self.at(TEN).locator('.bad').get_attribute('title'),
+                         'No face of Plate faces out inside the decal\'s box: check its "at" and "normal"')
+        self.assertTrue(self.decal(PLATE_TEN)['shows'])
+
+    def test_a_decal_that_meets_no_face_says_so(self):
+        self.edit('decals.json', lambda data: data[0].__setitem__('at', [0, -60, 30]))     # 50 mm in front of the tube
+        self.open()
+        marks = {r['name']: r['bad'] for r in self.rows() if r['bad']}
+        self.assertEqual(marks, {'Ten · on Tube': 'No face of Tube faces out inside the decal\'s box: check its "at" and "normal"',
+                                 'Ten (mirror) · on Tube': 'No face of Tube faces out inside the decal\'s box: check its "at" and "normal"'})
+        self.assertTrue(self.decal(PLATE_TEN)['shows'])
+        # In a Customizer preview the part's shape changed, so the row says so instead.
+        self.ev("""() => { const data = structuredClone(viewer.parts.data); data.preview = true;
+          data.decals = data.decals.map((e) => e.name === 'Plate ten' ? { ...e, at: [0, 0, 40] } : e); viewer.parts.apply(data); }""")
+        self.until('(p) => viewer.parts.decals.get(p).error', PLATE_TEN)
+        self.until(BUILT)
+        self.assertEqual(self.at(PLATE_TEN).locator('.bad').get_attribute('title'),
+                         'No face of Plate faces out inside the decal\'s box in the Customizer preview, which changed the '
+                         'part\'s shape. The decal is placed for the saved part: leave its "at" and "normal" for that part. '
+                         'Showing the last version.')
+
+    def test_a_picture_the_browser_cant_read_marks_its_row(self):
+        self.project.touch('decals/bad.svg', b'not an svg')
+        self.edit('decals.json', lambda data: data[1].__setitem__('image', 'decals/bad.svg'))
+        self.open()
+        marks = {r['name']: r['bad'] for r in self.rows() if r['bad']}
+        self.assertEqual(marks, {'Plate ten · on Plate': "Can't open decals/bad.svg: not a picture the browser can read"})
+        self.assertTrue(self.decal(TEN)['shows'] and self.decal(TEN_BACK)['shows'])
+
+    def test_a_part_named_decals_moves_the_group_aside(self):
+        self.edit('view.json', lambda v: v['parts'][1].__setitem__('name', 'Decals'))
+        self.edit('decals.json', lambda data: data[1].__setitem__('part', 'Decals'))
+        self.open()
+        self.assertEqual(self.paths(), ['Tube', 'Decals', 'Decals (2)', 'Decals (2) / Ten', 'Decals (2) / Ten (mirror)',
+                                        'Decals (2) / Plate ten'])
+        self.assertEqual(self.names()[2:4], ['Decals (2) (3)', 'Ten · on Tube'])
+        self.assertTrue(self.decal('Decals (2) / Plate ten')['shows'])
+
+    def test_png_raster_size_and_stretch(self):
+        self.project.touch('decals/red.png', png(20, 20, (220, 30, 30)))
+
+        def change(data):
+            data[1]['image'] = 'decals/red.png'
+            data.append({'name': 'Long', 'image': 'decals/ten.svg', 'part': 'Plate', 'at': [0, 0, 2], 'normal': [0, 0, 1],
+                         'up': [0, 1, 0], 'size': [300, 10]})
+        self.edit('decals.json', change)
+        self.open()
+        self.look_from(0, 0, 1)
+        red, plate = self.colors([[0, 40, 2], [15, 40, 2]])
+        self.assertTrue(red[0] > red[2] + 100 and red[1] < 100, red)
+        self.assertFalse(red == plate, plate)
+        size = '(p) => { const i = viewer.parts.decals.get(p).tex.texture.image; return [i.width, i.height]; }'
+        self.assertEqual(self.ev(size, PLATE_TEN), [256, 256])
+        self.assertEqual(self.ev(size, 'Decals / Long'), [2048, 68], '8 px a mm, at most 2048')
+        self.assertEqual(self.at('Decals / Long').locator('.name').get_attribute('title'),
+                         'Decals / Long\nThe picture is 40 × 40 but the decal is 300 × 10 mm: it is stretched to fit')
+        self.assertEqual(self.at(PLATE_TEN).locator('.name').get_attribute('title'), PLATE_TEN)
+
+    def test_a_hostile_picture_runs_nothing_and_asks_nothing(self):
+        evil = (b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">'
+                b'<script>document.documentElement.setAttribute("data-ran", "1"); fetch("https://example.com/ran");</script>'
+                b'<rect width="40" height="40" fill="#1a3a8c"/>'
+                b'<image href="https://example.com/x.png" width="40" height="40"/>'
+                b'<foreignObject width="40" height="40"><div xmlns="http://www.w3.org/1999/xhtml">hi</div></foreignObject>'
+                b'</svg>')
+        self.project.touch('decals/evil.svg', evil)
+        self.edit('decals.json', lambda data: data[1].__setitem__('image', 'decals/evil.svg'))
+        # A request the page's policy blocks never reaches the network, so it never reaches this route.
+        left, away = [], re.compile(r'(https?|wss?)://(?!127\.)')
+        self.ctx.route(away, lambda route: (left.append(route.request.url), route.abort()))
+        self.addCleanup(self.ctx.unroute, away)
+        self.open()
+        self.look_from(0, 0, 1)
+        d = self.decal(PLATE_TEN)
+        self.assertTrue(d['shows'] or d['error'], d)
+        # Opened on its own, the picture's script doesn't run either.
+        self.page.goto(self.project.url + 'project/decals/evil.svg')
+        self.assertIsNone(self.page.evaluate('() => document.documentElement.getAttribute("data-ran")'))
+        self.assertEqual(left, [])
+
+    def test_many_decals_are_listed_in_one_draw(self):
+        self.open()
+        self.ev('() => { const p = viewer.parts, draw = p.draw; window.draws = 0; p.draw = function () { draws++; return draw.call(this); }; }')
+        self.edit('decals.json', lambda data: data.extend(dict(data[1], name='Copy %d' % i) for i in range(12)))
+        self.until('() => viewer.parts.decals.size === 15')
+        self.until(BUILT)
+        self.assertEqual(len(self.rows()), 2 + 1 + 15)
+        self.assertLessEqual(self.ev('() => draws'), 3)
 
     def test_a_reloaded_part_gets_its_decals_again(self):
         self.open()
