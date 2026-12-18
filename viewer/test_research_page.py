@@ -16,10 +16,12 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import threading
 import unittest
+import zlib
 
 from playwright.sync_api import sync_playwright
 from pypdf import PdfReader
@@ -62,6 +64,21 @@ def printed(folder, out):
         tab.close()
     return page, [p.extract_text() for p in PdfReader(out).pages]
 
+
+def png(path, w, h, colour=(40, 90, 160)):
+    """A w×h PNG with a gradient across it, written by hand (no Pillow in the browser tests)."""
+    def chunk(tag, data):
+        c = struct.pack('>I', len(data)) + tag + data
+        return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+    row = b'\x00' + b''.join(bytes(((c + x) % 256 for c in colour)) for x in range(w))
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(row * h, 1)) + chunk(b'IEND', b''))
+
+
+def png_size(path):
+    with open(path, 'rb') as f:
+        return struct.unpack('>II', f.read(24)[16:24])
 
 
 def flat(text):
@@ -315,6 +332,254 @@ class ServedPage(Served):
         self.assertEqual(note['text'], 'Problems in the research (%d):\n%s' % (
             len(data['problems']), '\n'.join('- ' + p for p in data['problems'])))
         self.assertEqual(note['research'], {'part': data['problems_part']})
+
+
+VIEW_LOCKED = 'Save or discard your marks to move the view'
+SAVE_HINT = 'Save sends the %s with your marks and this note to your agent, filed under %s. It shows on the block until your agent answers.'
+
+
+class TwoD(Served):
+    """Served, with renders, and what the 2D viewer's tests do."""
+
+    def make(self):
+        folder = super().make()
+        os.makedirs(os.path.join(folder, 'renders'), exist_ok=True)
+        for name, when in (('P01-side.png', 1000), ('P01-top.png', 2000), ('P02-side.png', 1000)):
+            path = os.path.join(folder, 'renders', name)
+            png(path, 120, 80, (200, 120, 40))
+            os.utime(path, (1765000000 + when, 1765000000 + when))
+        return folder
+
+    def where(self):
+        return self.tab.inner_text('#v2d .where')
+
+    def click_pic(self, part, i, which='photo'):
+        """Clicks a picture of part's block: the i-th photo, the model beside it, or the i-th render."""
+        sel = {'photo': '#%s .pp .pair > .pic:first-child', 'model': '#%s .pp .pair > .pic.model',
+               'render': '#%s .pic.render'}[which] % part
+        self.tab.locator(sel).nth(i).click(position={'x': 20, 'y': 20})
+        self.tab.wait_for_selector('#v2d:not([hidden])')
+        self.painted()
+
+    def pen(self, pics, i):
+        """Clicks the pen of the i-th of pics, which shows when the pointer is over its picture."""
+        pic = self.tab.locator(pics).nth(i)
+        pic.hover()
+        pic.locator('.pen').click()
+        self.painted()
+
+    def painted(self):
+        self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
+        self.tab.wait_for_timeout(50)
+
+    def canvas(self):
+        return self.tab.evaluate('[document.querySelector("#v2d .paper canvas").width, document.querySelector("#v2d .paper canvas").height]')
+
+    def mode_buttons(self):
+        return self.tab.evaluate('[...document.querySelectorAll("#v2d .papers button")].map(b => [b.textContent, b.disabled, b.title, b.classList.contains("on")])')
+
+    def mark(self):
+        """A pen stroke across the middle of the picture."""
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        self.tab.mouse.move(x - 30, y)
+        self.tab.mouse.down()
+        self.tab.mouse.move(x, y + 10, steps=4)
+        self.tab.mouse.move(x + 30, y, steps=4)
+        self.tab.mouse.up()
+        self.tab.wait_for_function('() => window.research.viewer.ann.locked')
+
+    def save(self, n):
+        self.tab.click('#v2d .exit .primary')
+        self.tab.wait_for_selector('#v2d', state='hidden')
+        return self.saved(n)
+
+
+
+class Viewer(TwoD):
+    """Step 4.2: the 2D viewer, photo2d.js."""
+
+    def test_opens_from_the_picture_and_from_its_pen(self):
+        self.open()
+        files = self.tab.evaluate('window.research.data.parts[0].photos.map(p => p.file)')
+        self.click_pic('P01', 2)
+        self.assertEqual(self.where(), 'P01 fuselage · photo 3 of 10')
+        self.assertEqual(self.tab.inner_text('#v2d .side h4'), os.path.basename(files[2]))
+        self.assertEqual(self.tab.inner_text('#v2d .papers .on'), 'Side by side')
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#v2d', state='hidden')
+        # The pen on the model beside a photo opens that photo, side by side.
+        self.pen('#P01 .pp .pair > .pic.model', 0)
+        self.assertEqual(self.where(), 'P01 fuselage · photo 1 of 10')
+        self.tab.keyboard.press('Escape')
+        self.pen('#P01 .pic.render', 1)
+        self.assertEqual(self.where(), 'P01 fuselage · render 2 of 2')
+        self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'P01-side.png')    # newest first
+        self.assertIn('View\nside', self.tab.inner_text('#v2d .side dl'))
+        self.assertTrue(self.tab.locator('#v2d .papers').is_hidden())
+        self.tab.keyboard.press('Escape')
+        self.click_pic('P02', 0, 'render')
+        self.assertEqual(self.where(), 'P02 canopy · render 1 of 1')
+        self.no_errors()
+
+    def test_the_three_modes(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.assertEqual(self.canvas(), [2 + 24 + 2, 2])          # the photo, a gap, the model as tall
+        self.assertEqual(self.tab.evaluate('window.research.viewer.block()'), {
+            'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-passed.png', 'mode': 'side',
+            'camera': self.tab.evaluate('window.research.data.parts[0].photos[0].camera')})
+        self.tab.click('#v2d .papers button:text-is("Model over the photo")')
+        self.painted()
+        self.assertEqual(self.canvas(), [2, 2])
+        self.assertEqual(self.tab.evaluate('window.research.viewer.block().mode'), 'over')
+        self.tab.click('#v2d .papers button:text-is("Photo only")')
+        self.assertEqual(self.tab.evaluate('window.research.viewer.block().mode'), 'photo')
+        self.assertEqual(self.tab.inner_text('#v2d .papers .on'), 'Photo only')
+        # A photo with no model from its camera shows alone; the other two say why they're grey.
+        self.tab.keyboard.press('Escape')
+        self.click_pic('P01', 5)
+        self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'S01-06-nomatch.png')
+        self.assertEqual(self.mode_buttons(), [
+            ['Side by side', True, 'No model from this camera yet', False],
+            ['Model over the photo', True, 'No model from this camera yet', False],
+            ['Photo only', False, '', True]])
+
+    def test_next_previous_and_the_filmstrip(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.tab.click('#v2d .navbtn.next')
+        self.painted()
+        self.assertEqual(self.where(), 'P01 fuselage · photo 2 of 10')
+        self.tab.keyboard.press('ArrowRight')
+        self.assertEqual(self.where(), 'P01 fuselage · photo 3 of 10')
+        self.tab.keyboard.press('ArrowLeft')
+        self.tab.keyboard.press('ArrowLeft')
+        self.tab.keyboard.press('ArrowLeft')      # round to the last render
+        self.assertEqual(self.where(), 'P01 fuselage · render 2 of 2')
+        # The filmstrip: the photos, then the renders, each kind labelled.
+        film = self.tab.evaluate('[...document.querySelectorAll("#v2d .film > *")].map(x => x.tagName === "IMG" ? x.title : x.textContent)')
+        photos = self.tab.evaluate('window.research.data.parts[0].photos.map(p => p.file)')
+        self.assertEqual(film, ['Photos'] + photos + ['Model', 'renders/P01-top.png', 'renders/P01-side.png'])
+        self.assertEqual(self.tab.get_attribute('#v2d .film img.on', 'title'), 'renders/P01-side.png')
+        self.tab.click('#v2d .film img[title="%s"]' % photos[3])
+        self.painted()
+        self.assertEqual(self.where(), 'P01 fuselage · photo 4 of 10')
+        self.assertEqual(self.tab.get_attribute('#v2d .film img.on', 'title'), photos[3])
+        # Typing in the note box moves nothing.
+        self.tab.click('#v2d .side textarea')
+        self.tab.keyboard.press('ArrowRight')
+        self.assertEqual(self.where(), 'P01 fuselage · photo 4 of 10')
+
+    def test_zoom_and_fit(self):
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        chip = '#v2d .zoom .chip'
+        fitted = self.tab.inner_text(chip)
+        self.assertRegex(fitted, r'^\d+%$')
+        box = self.tab.locator('#v2d .astage').bounding_box()
+        self.tab.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        self.tab.mouse.wheel(0, -400)
+        self.tab.wait_for_function('([s, f]) => document.querySelector(s).textContent !== f', arg=[chip, fitted])
+        self.assertGreater(int(self.tab.inner_text(chip)[:-1]), int(fitted[:-1]))
+        # A right drag pans it.
+        left = self.tab.evaluate('window.research.viewer.ann.ox')
+        self.tab.mouse.down(button='right')
+        self.tab.mouse.move(box['x'] + box['width'] / 2 + 80, box['y'] + box['height'] / 2, steps=4)
+        self.tab.mouse.up(button='right')
+        self.assertAlmostEqual(self.tab.evaluate('window.research.viewer.ann.ox') - left, 80, delta=2)
+        self.tab.click('#v2d .zoom button:text-is("Fit")')
+        self.assertEqual(self.tab.inner_text(chip), fitted)
+
+    def test_a_pen_mark_locks_the_view(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.mark()
+        for name, disabled, title, on in self.mode_buttons():
+            self.assertEqual((disabled, title), (True, VIEW_LOCKED), name)
+        for b in ('prev', 'next'):
+            self.assertEqual(self.tab.evaluate('b => [document.querySelector("#v2d .navbtn." + b).disabled, document.querySelector("#v2d .navbtn." + b).title]', b),
+                             [True, VIEW_LOCKED])
+        self.assertTrue(self.tab.locator('#v2d .vlock').is_visible())
+        self.assertEqual(self.tab.inner_text('#v2d .vlock'), VIEW_LOCKED)
+        self.assertEqual(self.tab.get_attribute('#v2d .film', 'title'), VIEW_LOCKED)
+        self.tab.keyboard.press('ArrowRight')
+        self.tab.locator('#v2d .film img').nth(4).click(force=True)
+        self.assertEqual(self.where(), 'P01 fuselage · photo 1 of 10')
+        # Undone, the view moves again.
+        self.tab.keyboard.press('Meta+z' if sys.platform == 'darwin' else 'Control+z')
+        self.tab.wait_for_function('() => !window.research.viewer.ann.locked')
+        self.assertTrue(self.tab.locator('#v2d .vlock').is_hidden())
+        self.assertEqual(self.mode_buttons()[0][:3], ['Side by side', False, ''])
+        self.tab.keyboard.press('ArrowRight')
+        self.assertEqual(self.where(), 'P01 fuselage · photo 2 of 10')
+
+    def test_discard_with_marks_asks_first(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.tab.click('#v2d .exit button:text-is("Discard")')      # no marks: it just closes
+        self.tab.wait_for_selector('#v2d', state='hidden')
+        self.click_pic('P01', 0)
+        self.mark()
+        self.tab.click('#v2d .exit button:text-is("Discard")')
+        self.tab.wait_for_selector('dialog#ask[open]')
+        self.assertIn('Discard your marks?', self.tab.inner_text('dialog#ask'))
+        self.tab.click('dialog#ask button:text-is("Keep")')
+        self.assertTrue(self.tab.locator('#v2d').is_visible())
+        self.assertTrue(self.tab.evaluate('window.research.viewer.ann.locked'))
+        self.tab.click('#v2d .exit button:text-is("Discard")')
+        self.tab.click('dialog#ask button:text-is("Discard")')
+        self.tab.wait_for_selector('#v2d', state='hidden')
+        self.assertEqual(self.notes(), [])
+
+    def test_a_note_on_a_photo_and_one_on_a_render(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.assertEqual(self.tab.inner_text('#v2d .side .hint'), SAVE_HINT % ('photo', 'P01'))
+        self.tab.fill('#v2d .side textarea', 'the nose is longer')
+        self.mark()
+        note = self.save(1)[0]
+        self.assertEqual(note['text'], 'the nose is longer')
+        self.assertEqual(note['research'], {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-passed.png',
+                                            'mode': 'side', 'camera': note['research']['camera']})
+        self.assertIsInstance(note['research']['camera'], dict)
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, 'notes', note['picture'])))
+        self.assertEqual(png_size(os.path.join(self.tmp, 'notes', note['picture']))[1], 2)
+        # Over a render, on another part.
+        self.click_pic('P02', 0, 'render')
+        self.assertEqual(self.tab.inner_text('#v2d .side .hint'), SAVE_HINT % ('render', 'P02'))
+        self.assertEqual(self.tab.input_value('#v2d .side textarea'), '')
+        self.tab.fill('#v2d .side textarea', 'the hinge is at the back')
+        self.mark()
+        note = self.save(2)[1]
+        self.assertEqual((note['text'], note['research']), ('the hinge is at the back',
+                                                            {'part': 'P02', 'on': 'render', 'file': 'renders/P02-side.png'}))
+        # After a reload the photo and the render say they have a note, and the notes show on their blocks.
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        first = self.tab.locator('#P01 .pp').nth(0)
+        self.assertEqual(first.locator('.pair > .pic:first-child .marked').count(), 1)
+        self.assertEqual(self.tab.locator('#P01 .marked').count(), 1)
+        self.assertEqual(self.tab.locator('#P02 .pic.render .marked').count(), 1)
+        self.assertIn('the nose is longer', self.tab.inner_text('#P01 .notes'))
+        self.assertIn('the hinge is at the back', self.tab.inner_text('#P02 .notes'))
+        self.no_errors()
+
+    def test_a_big_photo_side_by_side_saves_under_the_limit(self):
+        refs = os.path.join(self.folder, 'references')
+        png(os.path.join(refs, 'S01-01-passed.png'), 4032, 3024)
+        png(os.path.join(self.folder, 'renders', 'match', 'S01-01-passed.png'), 4032, 3024, (230, 230, 230))
+        self.open()
+        self.click_pic('P01', 0)
+        self.assertEqual(self.canvas(), [1600 + 24 + 1600, 1200])
+        self.tab.fill('#v2d .side textarea', 'big')
+        self.mark()
+        note = self.save(1)[0]
+        picture = os.path.join(self.tmp, 'notes', note['picture'])
+        self.assertLess(os.path.getsize(picture), serve.MAX_NOTE)
+        self.assertEqual(png_size(picture), (3224, 1200))
+        # Each mark says where it is, in the photo's own pixels.
+        self.assertTrue(all(m['on']['file'] == 'references/S01-01-passed.png' for m in note['marks'] if m.get('on')))
 
 
 if __name__ == '__main__':
