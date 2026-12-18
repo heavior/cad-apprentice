@@ -1316,6 +1316,161 @@ class HttpPostTest(HttpBase):
         self.assertFalse(self.notes().exists())
 
 
+# ===================================================================================== decals.json
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>'
+DECAL = {'name': 'Ten', 'image': 'decals/ten.svg', 'part': 'deck', 'at': [0, 10, 5], 'normal': [0, 1, 0],
+         'up': [0, 0, 1], 'size': [20, 10]}
+
+
+def decal(**kw):
+    d = dict(DECAL, **kw)
+    return {k: v for k, v in d.items() if v is not None}
+
+
+# decals.json that can't be used, and the exact words the person and the agent get back.
+BAD_DECALS = {
+    'not_json': ('[{', 'decals.json is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3 (char 2)'),
+    'object_not_list': ({'Ten': DECAL}, 'decals.json must be a list of decals, such as [{"name": "Roundel", "image": '
+                        '"decals/roundel.svg", "part": "Body", "at": [0, 10, 5], "normal": [0, 1, 0], "up": [0, 0, 1], '
+                        '"size": [20, 20]}]'),
+    'entry_is_text': (['Ten'], 'decals.json[0] needs a "name"'),
+    'no_name': ([decal(name=None)], 'decals.json[0] needs a "name"'),
+    'blank_name': ([DECAL, decal(name=' ')], 'decals.json[1] needs a "name"'),
+    'unknown_key': ([decal(colour='red')], 'decals.json: "Ten" has "colour"; a decal can have name, image, part, at, '
+                    'normal, up, size, depth, mirror'),
+    'no_part': ([decal(part=None)], 'decals.json: "Ten" needs "part"'),
+    'no_up': ([decal(up=None)], 'decals.json: "Ten" needs "up"'),
+    'part_is_list': ([decal(part=['deck'])], 'decals.json: "Ten": "part" must be text'),
+    'at_two_numbers': ([decal(at=[0, 1])], 'decals.json: "Ten": "at" must be three numbers, such as [0, 0, 5]'),
+    'normal_has_true': ([decal(normal=[0, True, 0])], 'decals.json: "Ten": "normal" must be three numbers, such as [0, 0, 5]'),
+    'size_zero': ([decal(size=[20, 0])], 'decals.json: "Ten": "size" must be two numbers above 0, the width and '
+                  'height in mm, such as [20, 10]'),
+    'size_three': ([decal(size=[20, 10, 2])], 'decals.json: "Ten": "size" must be two numbers above 0, the width and '
+                   'height in mm, such as [20, 10]'),
+    'depth_negative': ([decal(depth=-1)], 'decals.json: "Ten": "depth" must be a number above 0, in mm'),
+    'depth_text': ([decal(depth='6')], 'decals.json: "Ten": "depth" must be a number above 0, in mm'),
+    'mirror_w': ([decal(mirror='w')], 'decals.json: "Ten": "mirror" must be "x", "y" or "z"'),
+    'normal_zero': ([decal(normal=[0, 0, 0])], 'decals.json: "Ten": "normal" must not be [0, 0, 0]'),
+    'up_along_normal': ([decal(up=[0, -2, 0])], 'decals.json: "Ten": "up" must not be [0, 0, 0] or point along "normal"'),
+    'image_outside_decals': ([decal(image='ten.svg')], 'decals.json: "Ten": "image" must be an .svg or .png in the '
+                             'decals/ folder, such as "decals/roundel.svg"'),
+    'image_climbs_out': ([decal(image='decals/../ten.svg')], 'decals.json: "Ten": "image" must be an .svg or .png in '
+                         'the decals/ folder, such as "decals/roundel.svg"'),
+    'image_is_text_file': ([decal(image='decals/ten.txt')], 'decals.json: "Ten": "image" must be an .svg or .png in '
+                           'the decals/ folder, such as "decals/roundel.svg"'),
+    'two_named_alike': ([DECAL, DECAL], 'decals.json has two decals named "Ten"'),
+    'mirror_meets_a_name': ([decal(mirror='y'), decal(name='Ten (mirror)')],
+                            'decals.json has two decals named "Ten (mirror)"'),
+}
+
+
+class DecalsTest(Base):
+    def setUp(self):
+        super().setUp()
+        (self.project / 'decals').mkdir()
+        (self.project / 'decals' / 'ten.svg').write_bytes(SVG)
+
+    def decals(self, data):
+        (self.project / 'decals.json').write_text(data if isinstance(data, str) else json.dumps(data), encoding='utf-8')
+
+    def test_none_without_the_file(self):
+        self.assertNotIn('decals', serve.scene(self.project))
+
+    def test_entry_gets_the_version_of_its_picture(self):
+        self.decals([DECAL])
+        d, = serve.scene(self.project)['decals']
+        f = self.project / 'decals' / 'ten.svg'
+        self.assertEqual(d, dict(DECAL, v='%d-%d' % (f.stat().st_mtime_ns, len(SVG))))
+        self.assertNotIn('size', set(d) - set(DECAL))
+        before = d['v']
+        f.write_bytes(SVG + b'\n')
+        self.assertNotEqual(serve.scene(self.project)['decals'][0]['v'], before)
+
+    def test_missing_picture_is_that_decals_error(self):
+        self.decals([decal(image='decals/gone.svg'), decal(name='Other')])
+        gone, other = serve.scene(self.project)['decals']
+        self.assertEqual((gone['error'], 'v' in gone), ('decals/gone.svg is missing', False))
+        self.assertNotIn('error', other)
+
+    def test_folder_named_svg_is_missing(self):
+        (self.project / 'decals' / 'dir.svg').mkdir()
+        self.decals([decal(image='decals/dir.svg')])
+        self.assertEqual(serve.scene(self.project)['decals'][0]['error'], 'decals/dir.svg is missing')
+
+    def test_mirror_adds_a_reflected_copy(self):
+        self.decals([decal(mirror='y', at=[1, 10, 5], normal=[0, 1, 0.5], up=[0.2, 0, 1], depth=3)])
+        d, m = serve.scene(self.project)['decals']
+        self.assertEqual(m['name'], 'Ten (mirror)')
+        self.assertEqual((m['at'], m['normal'], m['up']), ([1, -10, 5], [0, -1, 0.5], [0.2, 0, 1]))
+        self.assertEqual((m['image'], m['size'], m['depth'], m['part'], m['v']),
+                         (d['image'], d['size'], d['depth'], d['part'], d['v']))
+        self.assertNotIn('mirror', m)
+        self.assertEqual(d['mirror'], 'y')
+
+    def test_mirror_x_and_z(self):
+        for axis, at in (('x', [-0, 10, 5]), ('z', [0, 10, -5])):
+            self.decals([decal(mirror=axis)])
+            self.assertEqual(serve.scene(self.project)['decals'][1]['at'], at, axis)
+
+    def test_png_is_accepted(self):
+        (self.project / 'decals' / 'photo.PNG').write_bytes(b'\x89PNG')
+        self.decals([decal(image='decals/photo.PNG')])
+        self.assertIn('v', serve.scene(self.project)['decals'][0])
+
+    def test_decals_json_as_a_link_is_refused(self):
+        (self.root / 'elsewhere.json').write_text(json.dumps([DECAL]))
+        (self.project / 'decals.json').symlink_to(self.root / 'elsewhere.json')
+        self.assertEqual(self.scene_error(), "decals.json isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it")
+
+    def test_picture_linked_from_outside_is_refused(self):
+        (self.root / 'outside.svg').write_bytes(SVG)
+        (self.project / 'decals' / 'out.svg').symlink_to(self.root / 'outside.svg')
+        self.decals([decal(image='decals/out.svg')])
+        self.assertIn('"image" must be an .svg or .png in the decals/ folder', self.scene_error())
+
+
+def _bad_decals_test(data, words):
+    def test(self):
+        self.decals(data)
+        self.assertEqual(self.scene_error(), words)
+    return test
+
+
+for _name, (_data, _words) in BAD_DECALS.items():
+    setattr(DecalsTest, 'test_bad_' + _name, _bad_decals_test(_data, _words))
+
+
+class HttpDecalsTest(HttpBase):
+    def setUp(self):
+        super().setUp()
+        (self.project / 'decals' / 'sub').mkdir(parents=True)
+        (self.project / 'decals' / 'ten.svg').write_bytes(SVG)
+        (self.project / 'decals' / 'sub' / 'photo.png').write_bytes(b'\x89PNG')
+
+    def test_pictures_are_served_with_their_types_and_a_closed_policy(self):
+        for path, kind, f in (('/project/decals/ten.svg', 'image/svg+xml', 'ten.svg'),
+                              ('/project/decals/sub/photo.png', 'image/png', 'sub/photo.png')):
+            code, h, body = self.get(path)
+            self.assertEqual((code, h['content-type'], h['cache-control'], h['x-content-type-options']),
+                             (200, kind, 'no-store', 'nosniff'), path)
+            self.assertEqual(body, (self.project / 'decals' / f).read_bytes())
+            self.assertEqual(h['content-security-policy'], serve.DECAL_POLICY)
+
+    def test_models_keep_the_page_policy(self):
+        self.assertEqual(self.get('/project/stl/deck.stl')[1]['content-security-policy'], serve.POLICY)
+
+    def test_scene_lists_the_decals(self):
+        (self.project / 'decals.json').write_text(json.dumps([DECAL]))
+        code, _, body = self.get('/scene.json')
+        self.assertEqual((code, json.loads(body)['decals'][0]['name']), (200, 'Ten'))
+
+    def test_bad_decals_json_is_the_scene_error(self):
+        (self.project / 'decals.json').write_text(json.dumps([decal(size=[1])]))
+        code, _, body = self.get('/scene.json')
+        self.assertEqual((code, json.loads(body)), (500, {'error': BAD_DECALS['size_three'][1]}))
+
+
 # Paths that must never send anything: escapes from the project, encoded tricks, folders.
 REFUSED_PATHS = {
     'project_dot_dot': '/project/../outside.stl',
@@ -1340,6 +1495,15 @@ REFUSED_PATHS = {
     'kit_folder': '/three/addons/',
     'vendor_root': '/vendor/',
     'vendor_no_slash': '/vendor',
+    'svg_outside_decals': '/project/logo.svg',
+    'svg_in_stl_folder': '/project/stl/logo.svg',
+    'svg_out_of_the_project': '/project/../outside.svg',
+    'svg_climbs_out_of_decals': '/project/decals/../logo.svg',
+    'decals_text_file': '/project/decals/notes.txt',
+    'decals_json': '/project/decals.json',
+    'decals_folder': '/project/decals',
+    'decals_folder_named_svg': '/project/decals/dir.svg',
+    'decals_link_outside': '/project/decals/out.svg',
 }
 
 
@@ -1495,6 +1659,12 @@ class HttpRefusedPathsTest(HttpBase):
         (self.project / 'stl' / 'loop.stl').symlink_to(self.project / 'stl' / 'loop.stl')
         (self.project / 'stl' / '.git').mkdir()
         (self.project / 'stl' / '.git' / 'x.stl').write_bytes(STL)
+        (self.project / 'decals' / 'dir.svg').mkdir(parents=True)
+        (self.project / 'decals' / 'notes.txt').write_text('no')
+        (self.project / 'decals.json').write_text('[]')
+        for f in (self.project / 'logo.svg', self.project / 'stl' / 'logo.svg', self.root / 'outside.svg'):
+            f.write_bytes(b'solid outside')
+        (self.project / 'decals' / 'out.svg').symlink_to(self.root / 'outside.svg')
 
     def test_absolute_path_outside(self):
         self.assertEqual(self.get('/project/' + str(self.root / 'outside.stl'))[0], 404)

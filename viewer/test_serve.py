@@ -207,7 +207,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn(b'<html', data)
         for path in ['/index.html', '/app.js', '/view3d.js', '/parts.js', '/cube.js', '/annotate.js', '/spacemouse.js',
-                     '/three/three.module.min.js', '/three/addons/loaders/STLLoader.js', '/step-worker.js',
+                     '/three/three.module.min.js', '/three/addons/loaders/STLLoader.js',
+                     '/three/addons/geometries/DecalGeometry.js', '/step-worker.js',
                      '/occt/occt-import-js.js', '/pins.js']:
             self.assertEqual(self.req('GET', path)[0], 200, path)
         # The STEP reader's wasm comes from jsDelivr or this computer's offline copy, not the kit.

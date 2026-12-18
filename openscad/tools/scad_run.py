@@ -261,7 +261,7 @@ def main():
     # A project from elsewhere can ship a link where the round writes or deletes: stop before any.
     scad.plain_folders(out, os.path.join(out, '.versions'), os.path.join(project, 'stl'),
                        os.path.join(project, 'stl', 'view'), os.path.join(project, 'pictures'),
-                       files=[os.path.join(project, f) for f in ('view.json', 'view-style.json')])
+                       files=[os.path.join(project, f) for f in ('view.json', 'view-style.json', 'decals.json')])
     os.makedirs(out, exist_ok=True)
     stem = os.path.splitext(os.path.basename(path))[0]
 
