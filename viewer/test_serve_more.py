@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -2234,3 +2235,268 @@ class NosniffTest(HttpBase):
     def test_every_answer_says_nosniff(self):
         for path in ('/', '/scene.json', '/nothing-here'):
             self.assertEqual(self.get(path)[1].get('x-content-type-options'), 'nosniff', path)
+
+
+# ============================================================ the research routes (R20, D14)
+
+RESEARCH_SOURCES = '''# Sources: Test plane
+
+- id: S01
+  pass: 1
+  kind: photo
+  trust: 2
+  title: Owner photo
+  link: https://example.com/owner
+  read: 2026-12-17
+  gives: side view
+  files: [references/S01-01-side.jpg, references/S01-02-nose.webp, references/S01-03-tail.gif, references/S01-04-top.jpeg]
+'''
+
+RESEARCH_SPEC = '''# Spec: Test plane
+
+object: test_plane
+
+## Parts
+
+- id: P01
+  name: fuselage
+  confirmed: 2026-12-17
+  refs: [references/S01-01-side.jpg, references/S01-02-nose.webp]
+
+- id: P02
+  name: tail
+  refs: [references/S01-03-tail.gif, references/S01-04-top.jpeg]
+'''
+
+# The research's pictures as served, and their types.
+RESEARCH_PICTURES = {'references/S01-01-side.jpg': 'image/jpeg', 'references/S01-02-nose.webp': 'image/webp',
+                     'references/S01-03-tail.gif': 'image/gif', 'references/S01-04-top.jpeg': 'image/jpeg',
+                     'renders/P01-side.png': 'image/png', 'renders/match/S01-01-side.png': 'image/png'}
+
+
+def make_research(project, spec=RESEARCH_SPEC, sources=RESEARCH_SOURCES, pictures=RESEARCH_PICTURES):
+    """project/research/ with spec.md, sources.md, cameras.json and a picture for each name; returns it."""
+    folder = project / 'research'
+    for rel in pictures:
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_bytes(b'picture ' + rel.encode())
+    (folder / 'spec.md').write_text(spec, encoding='utf-8')
+    (folder / 'sources.md').write_text(sources, encoding='utf-8')
+    (folder / 'cameras.json').write_text(json.dumps({'S01-01-side.jpg': {'by_eye': {'az': 90, 'el': 3, 'roll': 0}}}))
+    return folder
+
+
+NOTE_PNG = '2026-12-17_143650'
+
+
+class HttpResearchTest(HttpBase):
+    def setUp(self):
+        super().setUp()
+        self.research = make_research(self.project)
+        self.notes().mkdir()
+        for name in (NOTE_PNG, NOTE_PNG + '_2'):
+            (self.notes() / (name + '.png')).write_bytes(PNG_BYTES)
+
+    def test_the_page_is_built_now_for_the_server(self):
+        code, h, body = self.get('/research')
+        self.assertEqual((code, h['content-type'], h['content-security-policy']),
+                         (200, 'text/html; charset=utf-8', serve.POLICY))
+        page = body.decode('utf-8')
+        self.assertEqual(page, serve.research_page.build(str(self.research), served=True)[0])
+        self.assertIn('<script type="module" src="/research.js"></script>', page)
+        for rel in RESEARCH_PICTURES:
+            if rel.startswith('references/') or rel == 'renders/P01-side.png':
+                self.assertIn('src="/research/%s"' % rel, page)
+        # Built per request: a change in spec.md shows at once.
+        (self.research / 'spec.md').write_text(RESEARCH_SPEC.replace('fuselage', 'body'), encoding='utf-8')
+        self.assertIn('P01 body', self.get('/research')[2].decode('utf-8'))
+
+    def test_every_picture_comes_with_the_closed_policy(self):
+        for rel, kind in RESEARCH_PICTURES.items():
+            code, h, body = self.get('/research/' + rel)
+            self.assertEqual((code, h['content-type'], h['content-security-policy'], h['x-content-type-options']),
+                             (200, kind, serve.DECAL_POLICY, 'nosniff'), rel)
+            self.assertEqual(body, (self.research / rel).read_bytes(), rel)
+        for name in (NOTE_PNG, NOTE_PNG + '_2'):
+            code, h, body = self.get('/notes/%s.png' % name)
+            self.assertEqual((code, h['content-type'], h['content-security-policy'], body),
+                             (200, 'image/png', serve.DECAL_POLICY, PNG_BYTES), name)
+
+    def test_research_json(self):
+        code, h, body = self.get('/research.json')
+        self.assertEqual((code, h['content-type'], h['content-security-policy']), (200, 'application/json', serve.POLICY))
+        self.assertEqual(json.loads(body), {
+            'research': True, 'cameras': {'S01-01-side.jpg': {'by_eye': {'az': 90, 'el': 3, 'roll': 0}}},
+            'parts': [{'id': 'P01', 'name': 'fuselage', 'confirmed': '2026-12-17'},
+                      {'id': 'P02', 'name': 'tail', 'confirmed': None}]})
+        (self.research / 'cameras.json').write_text('{"x": 1}')
+        code, _, body = self.get('/research.json')
+        self.assertEqual(code, 500)
+        self.assertIn('cameras.json', json.loads(body)['error'])
+
+    def test_scene_says_when_there_is_research(self):
+        self.assertIs(json.loads(self.get('/scene.json')[2])['research'], True)
+        (self.research / 'spec.md').unlink()
+        self.assertNotIn('research', json.loads(self.get('/scene.json')[2]))
+
+    def test_research_that_links_out_is_refused_with_a_reason(self):
+        away = self.root / 'away'
+        self.research.rename(away)
+        (self.project / 'research').symlink_to(away)
+        code, h, body = self.get('/research')
+        self.assertEqual((code, h['content-security-policy']), (500, serve.POLICY))
+        self.assertIn(b'research/ leads out of the project', body)
+        self.assertNotIn(b'fuselage', body)
+        self.assertEqual(json.loads(self.get('/research.json')[2]), {'research': False})
+        self.assertNotIn('research', json.loads(self.get('/scene.json')[2]))
+        for rel in RESEARCH_PICTURES:
+            self.assertEqual(self.get('/research/' + rel)[0], 404, rel)
+
+    def test_a_linked_spec_is_refused_with_a_reason(self):
+        (self.root / 'spec.md').write_text(RESEARCH_SPEC.replace('fuselage', 'secret words'))
+        (self.research / 'spec.md').unlink()
+        (self.research / 'spec.md').symlink_to(self.root / 'spec.md')
+        code, _, body = self.get('/research')
+        self.assertEqual(code, 500)
+        self.assertIn(b"spec.md isn't a plain file", body)
+        self.assertNotIn(b'secret words', body)
+
+    def test_a_spec_with_no_sources_says_so(self):
+        (self.research / 'sources.md').unlink()
+        code, _, body = self.get('/research')
+        self.assertEqual(code, 500)
+        self.assertIn(b'sources.md not found in', body)
+
+    def test_a_page_that_cannot_be_built_says_where_to_look(self):
+        with mock.patch.object(serve.research_page, 'build', side_effect=KeyError('id')), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code, h, body = self.get('/research')
+        self.assertEqual(code, 500)
+        self.assertIn(b"the research page can't be built (the viewer's log says why)", body)
+        self.assertIn("KeyError('id')", err.getvalue())
+
+    def test_reading_writes_nothing(self):
+        before = sorted(p.relative_to(self.project) for p in self.project.rglob('*'))
+        for path in ('/research', '/research.json', '/research/references/S01-01-side.jpg', '/notes/%s.png' % NOTE_PNG):
+            self.assertEqual(self.get(path)[0], 200, path)
+        self.assertEqual(sorted(p.relative_to(self.project) for p in self.project.rglob('*')), before)
+
+
+class HttpNoResearchTest(HttpBase):
+    def test_a_project_with_no_research_gets_the_sketches_page(self):
+        code, h, body = self.get('/research')
+        self.assertEqual((code, h['content-type'], h['content-security-policy']),
+                         (200, 'text/html; charset=utf-8', serve.POLICY))
+        page = body.decode('utf-8')
+        self.assertIn('<h3>Sketches</h3>', page)
+        self.assertIn('None yet. Sketch opens blank paper.', page)
+        self.assertIn('<script type="module" src="/research.js"></script>', page)
+        self.assertEqual(page, serve.research_page.sketches_page(served=True))
+        self.assertEqual(json.loads(self.get('/research.json')[2]), {'research': False})
+        self.assertNotIn('research', json.loads(self.get('/scene.json')[2]))
+
+    def test_research_with_no_spec_yet_is_the_sketches_page(self):
+        (self.project / 'research' / 'references').mkdir(parents=True)
+        self.assertIn(b'<h3>Sketches</h3>', self.get('/research')[2])
+
+
+# Paths the research routes never send: escapes, other kinds of file, folders that link out, notes'
+# other files and names that aren't a note's.
+RESEARCH_REFUSED = {
+    'dot_dot_to_the_project': '/research/../view.json',
+    'dot_dot_out_of_references': '/research/references/../../secret.txt',
+    'encoded_dot_dot': '/research/references/%2e%2e/%2e%2e/secret.txt',
+    'encoded_slashes': '/research/references/..%2F..%2F..%2Foutside.jpg',
+    'out_of_the_project': '/research/../../outside.jpg',
+    'svg_in_references': '/research/references/logo.svg',
+    'svg_in_renders': '/research/renders/P01.svg',
+    'md_in_research': '/research/spec.md',
+    'md_in_references': '/research/references/notes.md',
+    'cameras_json': '/research/cameras.json',
+    'picture_beside_the_folders': '/research/top.png',
+    'picture_in_trace': '/research/trace/fit_S01.png',
+    'references_folder': '/research/references',
+    'research_folder_slash': '/research/',
+    'renders_link_out': '/research/renders/outside.jpg',
+    'picture_links_out': '/research/references/out.jpg',
+    'folder_named_jpg': '/research/references/dir.jpg',
+    'null_byte': '/research/references/S01-01-side.jpg%00.png',
+    'note_name_not_a_date': '/notes/a.png',
+    'note_name_with_words': '/notes/2026-12-17_143650_x.png',
+    'note_name_line_break': '/notes/2026-12-17_143650%0a.png',
+    'note_json': '/notes/2026-12-17_143650.json',
+    'note_svg': '/notes/2026-12-17_143650.svg',
+    'note_hidden_file': '/notes/.had',
+    'note_dot_dot': '/notes/../stl/deck.stl',
+    'note_in_a_subfolder': '/notes/sub/2026-12-17_143650.png',
+    'note_picture_is_a_link': '/notes/2026-12-17_143651.png',
+    'note_folder_only': '/notes/',
+}
+
+
+class HttpResearchRefusedTest(HttpBase):
+    def setUp(self):
+        super().setUp()
+        folder = make_research(self.project)
+        for f in (folder / 'references' / 'logo.svg', folder / 'renders' / 'P01.svg', folder / 'references' / 'notes.md',
+                  folder / 'top.png', self.root / 'outside.jpg'):
+            f.write_bytes(b'solid outside')
+        (folder / 'trace').mkdir()
+        (folder / 'trace' / 'fit_S01.png').write_bytes(b'solid outside')
+        (folder / 'references' / 'dir.jpg').mkdir()
+        (folder / 'references' / 'out.jpg').symlink_to(self.root / 'outside.jpg')
+        (self.root / 'renders').mkdir()
+        (self.root / 'renders' / 'outside.jpg').write_bytes(b'solid outside')
+        shutil.rmtree(folder / 'renders')
+        (folder / 'renders').symlink_to(self.root / 'renders')
+        self.notes().mkdir()
+        (self.notes() / 'sub').mkdir()
+        for f in ('2026-12-17_143650.json', '2026-12-17_143650.svg', 'a.png', '2026-12-17_143650_x.png',
+                  'sub/2026-12-17_143650.png', '2026-12-17_143650\n.png'):
+            (self.notes() / f).write_bytes(b'solid outside')
+        (self.notes() / '2026-12-17_143651.png').symlink_to(self.root / 'outside.jpg')
+
+
+def _research_refused_test(path):
+    def test(self):
+        code, h, body = self.get(path)
+        self.assertEqual(code, 404, path)
+        self.assertNotIn(b'solid outside', body)
+        self.assertEqual(h['content-security-policy'], serve.POLICY, path)
+    return test
+
+
+for _name, _path in RESEARCH_REFUSED.items():
+    setattr(HttpResearchRefusedTest, 'test_refused_' + _name, _research_refused_test(_path))
+
+
+class ResearchThreadsTest(unittest.TestCase):
+    """Two research pages built at once on the server's threads are each the page built alone (D1)."""
+
+    def test_two_builds_at_once_match_each_built_alone(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folders = []
+        for k, (part, n) in enumerate((('wing', 60), ('tail', 45))):
+            pictures = {'references/S01-%02d-%s.jpg' % (i, part): 'image/jpeg' for i in range(n)}
+            sources = RESEARCH_SOURCES.replace(RESEARCH_SOURCES.split('files: ')[1].strip(),
+                                               '[%s]' % ', '.join(pictures))
+            spec = RESEARCH_SPEC.replace('fuselage', part).replace(
+                '[references/S01-01-side.jpg, references/S01-02-nose.webp]', '[%s]' % ', '.join(pictures))
+            folders.append(str(make_research(Path(tmp.name) / ('p%d' % k), spec, sources, pictures)))
+        alone = [serve.research_page.build(f, served=True) for f in folders]
+        got = {}
+        self.addCleanup(sys.setswitchinterval, sys.getswitchinterval())
+        sys.setswitchinterval(1e-6)          # the threads take turns often, so a shared list would mix
+
+        def run(k):
+            got[k] = [serve.research_page.build(folders[k % 2], served=True) for _ in range(15)]
+        threads = [threading.Thread(target=run, args=(k,)) for k in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        for k in range(4):
+            self.assertEqual(len(got[k]), 15)
+            for page in got[k]:
+                self.assertEqual(page, alone[k % 2], k)

@@ -68,6 +68,7 @@ import contextlib
 import errno
 import binascii
 import hashlib
+import importlib.util
 import json
 import math
 import shlex
@@ -106,6 +107,22 @@ import save_values                    # noqa: E402
 data_folder = customize.data_folder   # the viewer's own files on this computer
 
 
+def load_research_page():
+    """The kit's tools/research_page.py, which builds the research page. Loaded by its path: tools/ on
+    sys.path would let the kit's trace.py stand in for Python's own."""
+    spec = importlib.util.spec_from_file_location('research_page', customize.KIT / 'tools' / 'research_page.py')
+    module = importlib.util.module_from_spec(spec)
+    keep = sys.dont_write_bytecode           # research_page.py turns it on for itself
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = keep
+    return module
+
+
+research_page = load_research_page()
+
+
 # The offline copies of the STEP reader and the 3D mouse library, under jsDelivr's own paths.
 # One folder, outside the kit; a tuple so tests can point it elsewhere.
 LIBS = (data_folder() / 'vendor',)
@@ -118,10 +135,14 @@ MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp':
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
-    'pins.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'pins.js', 'research.js', 'photo2d.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
 # The decals' pictures (decals.json), served from the project's decals/ folder only.
 DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}
+# The research's pictures (references/ and renders/) and the notes' pictures. No SVG: an SVG can hold a script.
+RESEARCH_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+                  '.gif': 'image/gif'}
+PICTURE_TYPES = {**DECAL_TYPES, **RESEARCH_TYPES}     # each sent with DECAL_POLICY
 
 
 def importmap_hash(html):
@@ -232,6 +253,9 @@ def scene(project):
     decals = read_decals(project)
     if decals is not None:
         data['decals'] = decals
+    folder = research_folder(project)
+    if folder and (folder / 'spec.md').is_file():
+        data['research'] = True        # the page offers the research beside the model
     return data
 
 
@@ -539,6 +563,88 @@ def decal_file(project, rel):
         return None
     return f if (f.suffix.lower() in DECAL_TYPES and f.is_relative_to(folder) and f != folder
                  and folder.is_relative_to(root) and folder != root) else None
+
+
+def research_folder(project):
+    """The project's research/, resolved, when it leads inside the project (not to the project itself);
+    else None. A research/ that links elsewhere hands out nothing, as decals/."""
+    try:
+        root = Path(project).resolve()
+        folder = (root / 'research').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return folder if folder.is_relative_to(root) and folder != root else None
+
+
+def research_file(project, rel):
+    """The picture at rel inside research/references/ or research/renders/ (D14 of the research viewer's
+    plan), or None for anything else. The check is on the file the name leads to, and each folder must
+    lead inside research/, as decal_file's."""
+    folder = research_folder(project)
+    if folder is None or not isinstance(rel, str):
+        return None
+    try:
+        f = (folder / rel).resolve()
+        subs = [(folder / n).resolve() for n in ('references', 'renders')]
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return f if f.suffix.lower() in RESEARCH_TYPES and any(
+        f.is_relative_to(s) and f != s and s.is_relative_to(folder) and s != folder for s in subs) else None
+
+
+def note_picture(project, name):
+    """notes/<name>.png, a note's picture, when name is a note's name and the file is a plain file in
+    notes/; else None."""
+    folder = project / 'notes'
+    if not NOTE_NAME.fullmatch(name) or folder.is_symlink():
+        return None
+    f = folder / (name + '.png')
+    return f if plain(f) else None
+
+
+def research_html(project):
+    """GET /research: the research page, built now from <project>/research/; with no research yet, the
+    page of a design made from nothing (D19). BadInput says why it can't be built."""
+    folder = research_folder(project)
+    if os.path.lexists(project / 'research') and folder is None:
+        raise BadInput("research/ leads out of the project, so the viewer doesn't serve it. "
+                       "Move the research folder into the project")
+    if folder is None or not os.path.lexists(folder / 'spec.md'):
+        return research_page.sketches_page(served=True)
+    research_files(folder)
+    return research_page.build(str(folder), served=True)[0]
+
+
+def research_files(folder):
+    """BadInput unless spec.md and sources.md are plain files in folder, and cameras.json too when it's
+    there: a project from elsewhere could put a link to one of the person's files in their place."""
+    for name in ('spec.md', 'sources.md', 'cameras.json'):
+        f = folder / name
+        if name == 'cameras.json' and not os.path.lexists(f):
+            continue
+        if not os.path.lexists(f):
+            raise BadInput('%s not found in %s' % (name, folder))
+        if not plain(f):
+            raise BadInput("%s isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it" % name)
+
+
+def research_json(project):
+    """GET /research.json: the parts in spec.md, with their names and when each was confirmed, and
+    cameras.json. {"research": false} with no research."""
+    folder = research_folder(project)
+    if folder is None or not os.path.lexists(folder / 'spec.md'):
+        return {'research': False}
+    research_files(folder)
+    try:
+        spec = research_page.parse(customize.read_plain(folder / 'spec.md'))
+        cameras = research_page.load_cameras(str(folder))
+    except OSError:
+        raise BadInput("research/spec.md can't be read")
+    except (ValueError, RecursionError) as e:
+        raise BadInput('research/cameras.json: %s' % e)
+    parts = spec[1].get('Parts', {'entries': []})['entries']
+    return {'research': True, 'cameras': cameras,
+            'parts': [{'id': p['id'], 'name': p.get('name', ''), 'confirmed': p.get('confirmed')} for p in parts]}
 
 
 def save_note(project, body, shown=None):
@@ -1275,7 +1381,7 @@ class Handler(SimpleHTTPRequestHandler):
             path = ''
         worker = path == '/step-worker.js'
         # A decal's picture: chosen by the file do_GET serves, not by the path as sent (/x%2f..%2fproject/…).
-        picture = self.__dict__.pop('serving', None) in DECAL_TYPES
+        picture = self.__dict__.pop('serving', None) in PICTURE_TYPES
         self.send_header('Content-Security-Policy',
                          WORKER_POLICY if worker else DECAL_POLICY if picture else POLICY)
         self.send_header('X-Content-Type-Options', 'nosniff')   # a file runs only as what it says it is
@@ -1364,6 +1470,43 @@ class Handler(SimpleHTTPRequestHandler):
                                         'oldest_s': None if oldest is None else round(time.time() - oldest, 1),
                                         'prompt': unread_prompt(self.project),
                                         'command': unread_command(self.project)})
+        if path == '/research':
+            if unquote(urlsplit(self.path).path) != '/research':
+                return self.send_error(404)      # /research/ would load the import map's ./three/ from /research/three/
+            try:
+                page = research_html(self.project).encode('utf-8')
+            except BadInput as e:
+                return self.send_error(500, None, str(e))
+            except Exception as e:      # a spec the page's builder chokes on: the log has the rest
+                print("can't build the research page: %r" % e, file=sys.stderr, flush=True)
+                return self.send_error(500, None, "the research page can't be built (the viewer's log says why)")
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
+        if path == '/research.json':
+            try:
+                return self.send_json(200, research_json(self.project))
+            except BadInput as e:
+                return self.send_json(500, {'error': str(e)})
+        if path.startswith('/research/') or path.startswith('/notes/'):
+            if path.startswith('/research/'):
+                f = research_file(self.project, path[len('/research/'):])
+            else:
+                name = path[len('/notes/'):]
+                f = note_picture(self.project, name[:-4]) if name.endswith('.png') else None
+            if f is None or not f.is_file():
+                return self.send_error(404)
+            data = f.read_bytes()
+            self.send_response(200)
+            self.serving = f.suffix.lower()          # end_headers picks the policy from it
+            self.send_header('Content-Type', RESEARCH_TYPES[f.suffix.lower()])
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path.startswith('/project/'):
             rel = path[len('/project/'):]
             f = project_file(self.project, rel) or decal_file(self.project, rel)

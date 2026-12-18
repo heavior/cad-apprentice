@@ -294,6 +294,27 @@ class Page(unittest.TestCase):
         code, _ = run_page(self.tmp)
         self.assertEqual(code, 2)
 
+    def test_served_page_holds_the_viewers_import_map_byte_for_byte(self):
+        # The server's policy lets only that map run, by the hash of its text.
+        folder = make_folder(self.tmp)
+        with open(os.path.join(os.path.dirname(HERE), 'viewer', 'index.html'), 'rb') as f:
+            want = re.search(rb'<script type="importmap">.*?</script>', f.read(), re.S).group(0)
+        page, bad, counts = research_page.build(folder, served=True)
+        self.assertEqual(page.encode('utf-8').count(want), 1)
+        self.assertIn('<script type="importmap">', page)
+        self.assertIn('<script type="module" src="/research.js"></script>', page)
+        # Its pictures under /research/; the rest as the file version.
+        srcs = re.findall(r'<img src="([^"]+)"', page)
+        self.assertTrue(srcs)
+        for s in srcs:
+            self.assertTrue(s.startswith('/research/'), s)
+            self.assertTrue(os.path.isfile(os.path.join(folder, s[len('/research/'):])), s)
+        filed = research_page.build(folder)
+        self.assertNotIn('<script', filed[0])
+        self.assertEqual((bad, counts), filed[1:])
+        self.assertEqual(re.sub(r'(src|href)="/research/', r'\1="', page.replace(want.decode('utf-8'), '').replace(
+            '<script type="module" src="/research.js"></script>', '')), filed[0])
+
 
 VTT = '''WEBVTT
 Kind: captions
