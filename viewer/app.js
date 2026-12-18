@@ -5,11 +5,12 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate } from './annotate.js';
-import { MEASURE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { MEASURE_LOCKED, MOVE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
 import { KEYS, isKey, keyName, fillTips } from './keys.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
 import { Measure } from './measure.js';
+import { Move } from './move.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL = 2000;                 // ms between looks at the project
@@ -38,11 +39,27 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked,
   pose: (values) => parts.pose(values) });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
-measure.onToggle = (on) => custom.setDocked(on);
+measure.onToggle = (on) => { custom.setDocked(on); if (on) move.setOn(false); };
+// Moving parts by dragging them (D14 of the joints plan): on with its tool or M, or Option-drag with no
+// tool on. Turning it on turns Measure off, and Measure it; Comment greys it out, as it does Measure.
+const move = new Move(view, parts, {
+  button: $('t-move'),
+  drive: (name, v, end) => custom.slide(name, v, end) ?? (parts.pose({ ...parts.values, [name]: v }), v),
+  about: (name) => custom.rows.get(name)?.p,
+  tip: (text, x, y) => {
+    if (text == null) { hideTip(); return; }
+    tip.hidden = false;
+    tip.textContent = text;
+    tip.style.left = `${x + 14}px`;
+    tip.style.top = `${y + 14}px`;
+  },
+  free: () => !measure.on && !notes.isOpen,
+});
+move.onToggle = (on) => { if (on && measure.on) measure.setOn(false); if (on) hideTip(); };
 measure.onGrow = () => custom.fitMeasure();
 // Measure alone floats over the model on a wide window: it ends above the view cube.
 new ResizeObserver(() => document.documentElement.style.setProperty('--cube', `${$('cubebox').offsetHeight}px`)).observe($('cubebox'));
-window.viewer = { view, parts, cube, notes, nav, custom, measure };     // for the browser tests and for looking around in the console
+window.viewer = { view, parts, cube, notes, nav, custom, measure, move };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
 // OpenSCAD's view keys (Z up, the front seen from -Y): ⌘4 top … ⌘9 back.
@@ -102,6 +119,7 @@ addEventListener('keydown', (e) => {
   // Nor while the Customizer renders or stops: its Esc stops the render.
   if (!e.defaultPrevented && !document.body.classList.contains('commenting')) {
     if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
+    if (isKey(e, KEYS.move) && !e.repeat && move.available()) { e.preventDefault(); move.setOn(!move.on); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
       e.preventDefault();
       if (measure.state().picks.length) measure.clear(); else measure.setOn(false);
@@ -176,6 +194,7 @@ function apply(text) {
   $('title').title = title;
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values
+  move.tableChanged();
 }
 
 // The Customizer values of the scene the picture shows: the preview's, with the drivers at the values
@@ -247,18 +266,19 @@ const tip = $('tip');
 let tipAt = null;
 // Its rows in the parts list get a dotted underline while the tip shows.
 function hideTip() { tip.hidden = true; parts.trace(null); }
-view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt) hideTip(); });
-view.canvas.addEventListener('pointerleave', () => { tipAt = null; hideTip(); });
+view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt && !move.grab) hideTip(); });
+view.canvas.addEventListener('pointerleave', () => { tipAt = null; if (!move.grab) hideTip(); });
 function drawTip() {
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
+  const moving = move.hover(h);      // with Move on: the mechanism lights up, and the tip names its driver
   if (!h) return hideTip();
   tip.hidden = false;
   parts.trace(h.leaf.path);
-  tip.textContent = h.leaf.path;
+  tip.textContent = moving ?? h.leaf.path;
   tip.style.left = `${e.clientX + 14}px`;
   tip.style.top = `${e.clientY + 14}px`;
 }
@@ -300,6 +320,9 @@ function openComments() {
   measure.pause(true);
   $('t-measure').disabled = true;
   $('t-measure').title = MEASURE_LOCKED;
+  move.pause(true);
+  $('t-move').disabled = true;
+  $('t-move').title = MOVE_LOCKED;
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
@@ -322,6 +345,9 @@ function closeComments() {
   const b = $('t-measure');
   b.disabled = false;
   b.title = `${b.dataset.tip} (${keyName(KEYS.measure)})`;
+  move.pause(false);
+  $('t-move').disabled = false;
+  $('t-move').title = `${$('t-move').dataset.tip} (${keyName(KEYS.move)})`;
 }
 
 // The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the
@@ -431,6 +457,7 @@ function tick(now) {
   measure.frame(drew);
   if (notes.isOpen) { if (drew) { paintPicture(); cameraMoved(); } } else cube.frame();
   drawScaleBar();
+  move.frame();
   if (!notes.isOpen && !measure.on) drawTip();
   requestAnimationFrame(tick);
 }

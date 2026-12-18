@@ -1,0 +1,234 @@
+// The Move tool (D14 of the joints plan): drag a part that moves to turn or slide it on its joints, as
+// Fusion's Move does. Grabbing a part moves its grip driver, the driver of the outermost joint in its
+// chain, and every part that moves with that driver follows. Option-drag (Alt on a PC) does the same
+// with no tool on. A drag anywhere else turns the view as always.
+//
+// One method for every joint: the point grabbed stays in the part's own frame, and each move of the
+// mouse looks for the driver value that puts that point, posed (the part's place · pose), closest to
+// the mouse on screen. Where the point hardly moves on screen as the value changes (a hinge seen
+// edge-on, a slide seen end-on), the value changes by one step per 4 px of mouse travel instead.
+// The page hands over drive(driver, value, end), which moves the driver as its slider does and gives
+// back the value as shown; about(driver), the panel's parameter for it; tip(text, x, y), null text
+// hiding it; and free(), whether Option-drag may move a part (not while Measure or Comment is on).
+import * as THREE from 'three';
+import { poseOf } from './parts.js';
+
+const EDGE_ON = 0.3;        // px the grabbed point moves on screen per step, under which the drag goes by travel
+const PX_PER_STEP = 4;      // px of mouse travel per step when it does
+const REFINE = 30;          // rounds narrowing in between the best step's neighbours
+const LIGHT = 0x1c3f66;     // the glow of the mechanism under the mouse
+
+export class Move {
+  constructor(view, parts, { button, drive, about, tip, free }) {
+    Object.assign(this, { view, parts, button, drive, about, tip, free });
+    this.on = false;
+    this.paused = false;            // while commenting
+    this.grab = null;               // the drag in progress
+    this.lit = new Set();           // the parts lit: the mechanism under the mouse
+    this.litDriver = null;
+    button.onclick = () => this.setOn(!this.on);
+    view.onPress = (e) => this.press(e);
+    const c = view.canvas;
+    c.addEventListener('pointermove', (e) => this.drag(e));
+    c.addEventListener('pointerup', () => this.letGo());
+    c.addEventListener('pointercancel', () => this.letGo());
+    c.addEventListener('pointerleave', () => { if (!this.grab) this.hover(null); });
+    // Esc during a drag puts the value back. Heard before anything else, and marked taken, so the same
+    // Esc doesn't also stop the Customizer's render or the agent's round.
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !this.grab) return;
+      e.preventDefault();
+      this.cancel();
+    }, true);
+  }
+
+  // Shown only for a design with drivers.
+  get table() { return this.parts.table; }
+  available() { return !!this.table && Object.keys(this.table.drivers ?? {}).length > 0; }
+
+  setOn(on) {
+    this.on = on && this.available();
+    this.button.classList.toggle('on', this.on);
+    this.button.setAttribute('aria-pressed', String(this.on));
+    if (!this.on) this.hover(null);
+    this.onToggle?.(this.on);
+  }
+
+  pause(paused) {
+    this.paused = paused;
+    if (paused) { this.cancel(); this.hover(null); }
+  }
+
+  // The joint table changed (a new scene): the tool shows when the design has drivers.
+  tableChanged() {
+    this.button.hidden = !this.available();
+    if (this.on && !this.available()) this.setOn(false);
+    if (this.grab && !this.table?.moving?.[this.grab.leaf.part]) this.cancel();
+    this.hover(null);
+  }
+
+  // The driver a part's drag moves, and whether it may: null for a part on no joint.
+  gripOf(leaf) {
+    const on = this.table?.moving?.[leaf?.part];
+    const d = on && this.table.drivers[on.grip];
+    return d ? { name: on.grip, ...d } : null;
+  }
+
+  // The parts that move with a driver: any joint in their chain has it as its driver.
+  mechanism(driver) {
+    const rows = new Map(this.table.joints.map((r) => [r.name, r])), out = new Set();
+    for (const [part, on] of Object.entries(this.table.moving)) {
+      for (let j = on.joint, seen = 0; rows.has(j) && seen < rows.size; j = rows.get(j).parent, seen++)
+        if (rows.get(j).by === driver) { out.add(part); break; }
+    }
+    return out;
+  }
+
+  // ----- the hover -----
+  // The page asks with the hit under the mouse (or null): the mechanism lights up, and the words for
+  // the tip come back (null: the page's own words).
+  hover(hit) {
+    const g = this.on && !this.paused && hit ? this.gripOf(hit.leaf) : null;
+    this.light(g ? g.name : null);
+    this.view.canvas.style.cursor = g && !g.rebuild ? 'grab' : '';
+    if (!g) return null;
+    if (g.rebuild) return `${hit.leaf.path} changes shape with ${this.label(g.name)}, so it moves on the slider only`;
+    return `${hit.leaf.path} · ${this.label(g.name)}: ${this.say(g.name, this.valueOf(g))}`;
+  }
+
+  // The driver's value the parts are posed at.
+  valueOf(g) { const v = this.parts.values[g.name]; return Number.isFinite(v) ? v : g.value; }
+
+  label(driver) { return this.about(driver)?.label || driver; }
+  say(driver, v) {
+    const p = this.about(driver);
+    return `${String(+(+v).toPrecision(12))}${p?.unit ? ` ${p.unit}` : ''}`;
+  }
+
+  light(driver) {
+    this.litDriver = driver;
+    const now = driver ? this.mechanism(driver) : new Set();
+    for (const leaf of this.parts.leaves.values()) {
+      if (!leaf.obj) continue;
+      const was = this.lit.has(leaf.part), on = now.has(leaf.part);
+      if (was && !on) { this.parts.paint(leaf); this.view.dirty = true; }
+    }
+    this.lit = now;
+    this.frame();
+  }
+
+  // Each frame: the lit parts keep their glow (the parts list's paint() clears it).
+  frame() {
+    if (!this.lit.size) return;
+    for (const leaf of this.parts.leaves.values()) {
+      const m = leaf.obj?.children[0].material;
+      if (m && this.lit.has(leaf.part) && m.emissive.getHex() !== LIGHT) { m.emissive.setHex(LIGHT); this.view.dirty = true; }
+    }
+  }
+
+  // ----- the drag -----
+  // A press with Move on, or an Option-drag with no tool on, over a part that can move: true takes it,
+  // and the view doesn't turn.
+  press(e) {
+    if (e.button !== 0 || this.paused || this.grab || e.shiftKey || e.ctrlKey || e.metaKey) return false;
+    if (!(this.on || (e.altKey && this.free()))) return false;
+    const r = this.view.canvas.getBoundingClientRect();
+    const h = this.view.hit(e.clientX - r.left, e.clientY - r.top);
+    const g = h && this.gripOf(h.leaf);
+    if (!g || g.rebuild) return false;
+    const leaf = h.leaf;
+    leaf.obj.updateMatrixWorld(true);
+    const local = h.point.clone().applyMatrix4(leaf.obj.matrixWorld.clone().invert());
+    const value = this.valueOf(g);
+    this.grab = { leaf, local, grip: g, start: value, value, at: [e.clientX - r.left, e.clientY - r.top] };
+    this.light(g.name);
+    this.view.canvas.style.cursor = 'grabbing';
+    this.showValue(e);
+    return true;
+  }
+
+  // Where the grabbed point is on the canvas (CSS px) with the grip driver at v, the others as they are.
+  screenAt(v) {
+    const { leaf, local, grip } = this.grab;
+    const m = leaf.place ? leaf.place.clone() : new THREE.Matrix4();
+    const pose = poseOf(this.table, leaf.part, { ...this.parts.values, [grip.name]: v });
+    if (pose) m.multiply(pose);
+    const p = local.clone().applyMatrix4(m).applyMatrix4(this.view.model.matrixWorld).project(this.view.camera);
+    return [(p.x + 1) / 2 * this.view.width, (1 - p.y) / 2 * this.view.height];
+  }
+
+  drag(e) {
+    const G = this.grab;
+    if (!G) return;
+    const r = this.view.canvas.getBoundingClientRect();
+    const at = [e.clientX - r.left, e.clientY - r.top];
+    const { min, max } = G.grip, step = G.grip.step > 0 ? G.grip.step : (max - min) / 100;
+    const clamp = (v) => Math.min(max, Math.max(min, v));
+    const v0 = G.value;
+    // How far the point moves on screen per step here, and which way as the value rises.
+    const up = clamp(v0 + step), down = clamp(v0 - step);
+    const [ax, ay] = this.screenAt(up), [bx, by] = this.screenAt(down);
+    const rate = up > down ? Math.hypot(ax - bx, ay - by) / ((up - down) / step) : 0;
+    let v;
+    if (rate < EDGE_ON) {
+      let dx = ax - bx, dy = ay - by, n = Math.hypot(dx, dy);
+      if (n < 1e-12) { dx = 0; dy = -1; n = 1; }       // no way at all: up on screen raises it
+      const travel = ((at[0] - G.at[0]) * dx + (at[1] - G.at[1]) * dy) / n;
+      v = clamp(v0 + (travel / PX_PER_STEP) * step);
+    } else {
+      const off = (x) => { const [sx, sy] = this.screenAt(x); return Math.hypot(sx - at[0], sy - at[1]); };
+      // Step each way while the point comes nearer the mouse, then refine between the best's neighbours.
+      let best = v0, bestOff = off(v0);
+      for (const sign of [1, -1]) {
+        let x = v0, d = off(v0);
+        for (;;) {
+          const nx = clamp(x + sign * step);
+          if (nx === x) break;
+          const nd = off(nx);
+          if (nd >= d) break;
+          x = nx; d = nd;
+        }
+        if (d < bestOff) { best = x; bestOff = d; }
+      }
+      let lo = clamp(best - step), hi = clamp(best + step);
+      for (let i = 0; i < REFINE && hi - lo > 1e-9; i++) {
+        const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+        if (off(a) < off(b)) hi = b; else lo = a;
+      }
+      v = (lo + hi) / 2;
+      if (off(best) < off(v)) v = best;
+    }
+    G.at = at;
+    if (v === G.value) { this.showValue(e); return; }
+    G.value = v;
+    G.shown = this.drive(G.grip.name, v);
+    this.showValue(e);
+  }
+
+  // The value next to the mouse during the drag: the panel may be closed.
+  showValue(e) {
+    const G = this.grab;
+    this.tip(`${this.label(G.grip.name)}: ${this.say(G.grip.name, G.shown ?? G.value)}`, e.clientX, e.clientY);
+  }
+
+  letGo() {
+    const G = this.grab;
+    if (!G) return;
+    this.grab = null;
+    if (G.shown !== undefined) this.drive(G.grip.name, G.value, true);     // a click alone moves nothing
+    this.view.canvas.style.cursor = this.on ? 'grab' : '';
+    if (!this.on) this.light(null);       // an Option-drag's glow goes with it
+    this.tip(null);
+  }
+
+  // Esc, or the pointer lost: the value goes back to where the drag began.
+  cancel() {
+    const G = this.grab;
+    if (!G) return;
+    this.grab = null;
+    if (G.shown !== undefined) this.drive(G.grip.name, G.start, true);
+    this.view.canvas.style.cursor = '';
+    if (!this.on) this.light(null);
+    this.tip(null);
+  }
+}

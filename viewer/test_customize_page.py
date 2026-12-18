@@ -12,6 +12,7 @@ are the ones a person gets.
 """
 import contextlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -1663,6 +1664,348 @@ class Joints(unittest.TestCase):
         self.assertEqual(line(), '')
 
 
+# The Move tool's drag: where the grabbed point is on the page now, and where it goes as the grip
+# driver takes each of some values, the other drivers as they are.
+GRABBED = '''() => { const g = viewer.move.grab; if (!g) return null; g.leaf.obj.updateMatrixWorld(true);
+  return T.screen(g.local.clone().applyMatrix4(g.leaf.obj.matrixWorld).toArray()); }'''
+PATH = '''([driver, vals]) => { const g = viewer.move.grab, p = viewer.parts, was = { ...p.values };
+  const out = vals.map((v) => { p.pose({ ...was, [driver]: v }); g.leaf.obj.updateMatrixWorld(true);
+    return T.screen(g.local.clone().applyMatrix4(g.leaf.obj.matrixWorld).toArray()); });
+  p.pose(was); return out; }'''
+
+
+class MoveParts(unittest.TestCase):
+    """The Move tool (D14): dragging a part that moves turns or slides it, its grip driver following
+    the mouse. The kit's hinged box, built with scad_run.py live, its handle moved with at and turn
+    to beside the box, where it slides to the right."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.dir = build('hinged_box.scad', ['live'])
+        view = json.loads((cls.dir / 'view.json').read_text())
+        for p in view['parts']:
+            if p['name'] == 'handle':
+                p.update({'at': [20, 0, 0], 'turn': [0, 0, 90]})
+        (cls.dir / 'view.json').write_text(json.dumps(view))
+        cls.srv, cls.url = serve_project(cls.dir)
+        cls.c = cls.srv.RequestHandlerClass.customizer
+        cls.ctx = tv.new_context(viewport=WIDTHS['wide'])
+        cls.base = {**view['params']}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.close()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.c.close()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.errors = []
+        self.c.stop_render()
+        self.idle()
+        self.c.set_values(self.base)
+        self.idle()
+        self.page = pg = self.ctx.new_page()
+        pg.on('pageerror', lambda e: self.errors.append(str(e)))
+        pg.add_init_script("if (!sessionStorage.t) { localStorage.clear(); sessionStorage.t = 1; }")
+        pg.goto(self.url)
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        pg.wait_for_function('() => document.querySelector("#cz-head .chip").textContent.startsWith("Saved design")',
+                             timeout=15000)
+
+    def tearDown(self):
+        self.page.close()
+        self.assertEqual(self.errors, [], 'errors in the page')
+
+    def idle(self, limit=60):
+        end = time.time() + limit
+        while not (self.c.state == 'idle' and self.c.handled == self.c.asked):
+            assert time.time() < end, 'the render never ended'
+            time.sleep(0.05)
+
+    def ev(self, js, arg=None):
+        return self.page.evaluate(js, arg)
+
+    def value(self, driver):
+        return float(self.page.input_value('#czp-' + driver))
+
+    def values(self):
+        return {k: self.value(k) for k in ('lid_angle', 'knob_angle', 'drawer_slide', 'flap_angle')}
+
+    def where(self, part, pts):
+        return self.ev(WHERE, [part, pts])
+
+    def press(self, part, p, alt=False):
+        """Presses the mouse on a point of a part (in the model's coordinates, as it sits now)."""
+        x, y = self.ev('(p) => T.screen(p)', p)
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), part)
+        self.page.mouse.move(x, y)
+        if alt:
+            self.page.keyboard.down('Alt')
+        self.page.mouse.down()
+        return x, y
+
+    def follow(self, driver, vals):
+        """Moves the mouse through where the grabbed point goes at each value: the point stays within
+        3 px of the mouse all the way, and the driver's box shows each value."""
+        self.assertIsNotNone(self.ev(GRABBED), 'the press grabbed nothing')
+        for v, (x, y) in zip(vals, self.ev(PATH, [driver, vals])):
+            self.page.mouse.move(x, y, steps=6)
+            gx, gy = self.ev(GRABBED)
+            self.assertLess(math.hypot(gx - x, gy - y), 3, f'{driver} {v}: the point left the mouse')
+            self.assertAlmostEqual(self.value(driver), v, delta=1.01)
+        return x, y
+
+    def turn_on(self):
+        self.page.click('#t-move')
+        self.assertTrue(self.ev('() => viewer.move.on'))
+
+    def test_the_tool(self):
+        pg = self.page
+        self.assertTrue(pg.is_visible('#t-move'))
+        self.assertEqual(pg.get_attribute('#t-move', 'title'),
+                         'Move: drag a part that moves to turn or slide it on its joints (M)')
+        pg.keyboard.press('m')
+        self.assertTrue(self.ev('() => viewer.move.on'))
+        self.assertEqual(pg.get_attribute('#t-move', 'aria-pressed'), 'true')
+        # Measure turns Move off, and Move turns Measure off.
+        pg.click('#t-measure')
+        self.assertEqual(self.ev('() => [viewer.measure.on, viewer.move.on]'), [True, False])
+        pg.click('#t-move')
+        self.assertEqual(self.ev('() => [viewer.measure.on, viewer.move.on]'), [False, True])
+        # Commenting greys it out, and says why; it comes back after.
+        pg.click('#t-comment')
+        pg.wait_for_selector('#annotate', state='visible')
+        self.assertTrue(pg.is_disabled('#t-move'))
+        self.assertEqual(pg.get_attribute('#t-move', 'title'), 'Save or discard your comment to move parts')
+        pg.click('#annotate button.plain:text-is("Discard")')
+        pg.wait_for_selector('#annotate', state='hidden')
+        self.assertFalse(pg.is_disabled('#t-move'))
+        self.assertEqual(pg.get_attribute('#t-move', 'title'),
+                         'Move: drag a part that moves to turn or slide it on its joints (M)')
+        x, y = self.press('lid', [15, 5, 32])
+        self.assertIsNotNone(self.ev(GRABBED), 'Move came back off')
+        pg.mouse.up()
+        pg.keyboard.press('m')
+        self.assertFalse(self.ev('() => viewer.move.on'))
+
+    def test_the_hover_lights_the_mechanism(self):
+        pg = self.page
+        self.turn_on()
+        glow = '() => Object.fromEntries([...viewer.parts.leaves.values()].map((l) => [l.name, l.obj.children[0].material.emissive.getHex() > 0]))'
+        x, y = self.ev('(p) => T.screen(p)', [15, 5, 32])
+        pg.mouse.move(x, y)
+        pg.wait_for_function('() => !document.getElementById("tip").hidden && document.getElementById("tip").textContent.includes("·")')
+        self.assertEqual(pg.inner_text('#tip'), 'lid · Lid angle: 0 °')
+        self.assertEqual(self.ev(glow), {'box': False, 'lid': True, 'stay': True, 'knob': True, 'drawer': False,
+                                         'handle': False, 'door_l': False, 'door_r': False})
+        self.assertIsNone(self.ev('() => viewer.parts.hotSet'))
+        # A door lights both doors; the box, nothing, and its tip is its name.
+        x, y = self.ev('(p) => T.screen(p)', [5, -26.5, 8])
+        pg.mouse.move(x, y)
+        pg.wait_for_function('() => document.getElementById("tip").textContent.startsWith("door_r")')
+        self.assertEqual(pg.inner_text('#tip'), 'door_r · Flap angle: 0 °')
+        self.assertEqual([k for k, v in self.ev(glow).items() if v], ['door_l', 'door_r'])
+        x, y = self.ev('(p) => T.screen(p)', [30, 10, 20])
+        pg.mouse.move(x, y)
+        pg.wait_for_function('() => document.getElementById("tip").textContent === "box"')
+        self.assertEqual([k for k, v in self.ev(glow).items() if v], [])
+        # Off, nothing lights up.
+        x, y = self.ev('(p) => T.screen(p)', [15, 5, 32])
+        pg.mouse.move(x, y)
+        pg.wait_for_function('() => document.getElementById("tip").textContent.startsWith("lid ·")')
+        pg.keyboard.press('m')
+        pg.mouse.move(x + 1, y)
+        pg.wait_for_function('() => document.getElementById("tip").textContent === "lid"')
+        self.assertEqual([k for k, v in self.ev(glow).items() if v], [])
+
+    def test_dragging_the_lid(self):
+        pg = self.page
+        self.turn_on()
+        asked = self.c.asked
+        self.press('lid', [15, 5, 32])
+        self.follow('lid_angle', [10, 30, 50, 70, 90])
+        self.assertRegex(pg.inner_text('#tip'), r'^Lid angle: (89|90|91) °$')
+        # The ends: the lid stops there, and so do the slider and its box.
+        p100, p110, p0, p10 = self.ev(PATH, ['lid_angle', [100, 110, 0, 10]])
+        pg.mouse.move(p110[0] + 4 * (p110[0] - p100[0]), p110[1] + 4 * (p110[1] - p100[1]), steps=8)
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '110')
+        self.assertEqual(self.ev('() => document.querySelector("#czp-lid_angle").closest(".cz-row").querySelector("input[type=range]").value'), '110')
+        pg.mouse.move(p0[0] + 4 * (p0[0] - p10[0]), p0[1] + 4 * (p0[1] - p10[1]), steps=12)
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '0')
+        self.follow('lid_angle', [20, 40, 60])
+        pg.mouse.up()
+        self.assertIsNone(self.ev('() => viewer.move.grab'))
+        # It rests on the value shown, and the stay arm follows it (100 degrees at 110).
+        a = self.value('lid_angle')
+        self.assertAlmostEqual(a, 60, delta=1.01)
+        t = math.radians(a)
+        self.assertEqual(self.where('lid', [[0, 20, 32]]), [[0, 20, 32]])
+        got = self.where('stay', [[31.5, 0, 24]])[0]
+        b = math.radians(a * 100 / 110)
+        for g, w in zip(got, [31.5, 14 - 14 * math.cos(b), 24 + 14 * math.sin(b)]):
+            self.assertAlmostEqual(g, w, delta=0.01)
+        got = self.where('lid', [[0, 10, 32]])[0]
+        for g, w in zip(got, [0, 20 - 10 * math.cos(t), 32 + 10 * math.sin(t)]):
+            self.assertAlmostEqual(g, w, delta=0.01)
+        # The value goes to the server as a slider's does, and builds nothing (D8).
+        end = time.time() + 5
+        while self.c.current(self.base)['lid_angle'] != a:
+            self.assertLess(time.time(), end, 'the value never reached the server')
+            time.sleep(0.05)
+        time.sleep(0.5)
+        self.assertEqual(self.c.asked, asked, 'the drag built a preview')
+
+    def test_dragging_the_stay_arm_moves_the_lid(self):
+        self.turn_on()
+        self.press('stay', [32.5, 0, 24])
+        self.follow('lid_angle', [15, 40, 70])
+        self.page.mouse.up()
+        self.assertAlmostEqual(self.value('lid_angle'), 70, delta=1.01)
+        self.assertEqual(self.value('knob_angle'), 0)
+
+    def test_dragging_the_knob_opens_the_lid(self):
+        self.turn_on()
+        self.press('knob', [3, -10, 35])
+        self.follow('lid_angle', [10, 35, 60])
+        self.page.mouse.up()
+        v = self.values()
+        self.assertAlmostEqual(v.pop('lid_angle'), 60, delta=1.01)
+        self.assertEqual(v, {'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0})
+
+    def test_dragging_the_drawer(self):
+        pg = self.page
+        self.ev(SLIDE, ['flap_angle', 90, 'door_l', []])        # the doors open, out of the way
+        self.turn_on()
+        x0, y0 = self.press('drawer', [-12, -20, 6])
+        x, y = self.follow('drawer_slide', [5, 15, 25])
+        # Along its rail by the mouse's travel: the mouse off to the side of the rail moves it no further.
+        dx, dy = x - x0, y - y0
+        n = math.hypot(dx, dy)
+        pg.mouse.move(x - 40 * dy / n, y + 40 * dx / n, steps=6)
+        self.assertAlmostEqual(self.value('drawer_slide'), 25, delta=1.01)
+        pg.mouse.up()
+        d = self.value('drawer_slide')
+        self.assertEqual(self.where('drawer', [[0, 0, 0]]), [[0, -d, 0]])
+
+    def test_dragging_either_door_moves_both(self):
+        pg = self.page
+        self.turn_on()
+        self.press('door_r', [5, -26.5, 8])
+        self.follow('flap_angle', [20, 45, 70])
+        pg.mouse.up()
+        a = self.value('flap_angle')
+        self.assertAlmostEqual(a, 70, delta=1.01)
+        # The left door turned the other way about its own hinge, as far.
+        t = math.radians(a)
+        got = self.where('door_l', [[-10.5, -25.75, 0]])[0]
+        for g, w in zip(got, [-20.5 + 10 * math.cos(t), -25.75 - 10 * math.sin(t), 0]):
+            self.assertAlmostEqual(g, w, delta=0.01)
+        # The left door works too, and so does closing them.
+        x, y = self.ev('(p) => T.screen(p)', [-20.5 + 14 * math.cos(t), -25.75 - 14 * math.sin(t), 8])
+        pg.mouse.move(x, y)
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'door_l')
+        pg.mouse.down()
+        self.follow('flap_angle', [50, 20])
+        pg.mouse.up()
+        self.assertAlmostEqual(self.value('flap_angle'), 20, delta=1.01)
+
+    def test_a_part_moved_with_at_and_turn(self):
+        # The handle sits beside the box (at, turn), so the drawer's slide moves it to the right.
+        self.turn_on()
+        self.press('handle', [42, 0, 9.5])
+        self.follow('drawer_slide', [5, 15, 30])
+        self.page.mouse.up()
+        d = self.value('drawer_slide')
+        self.assertAlmostEqual(d, 30, delta=1.01)
+        self.assertEqual(self.where('handle', [[0, -22, 8.5]]), [[42 + d, 0, 8.5]])
+        self.assertEqual(self.where('drawer', [[0, 0, 0]]), [[0, -d, 0]])
+
+    def test_option_drag(self):
+        pg = self.page
+        # With no tool on, Option-drag moves a part, and the view stays.
+        q = self.ev('() => T.state().q')
+        self.press('lid', [15, 5, 32], alt=True)
+        self.follow('lid_angle', [20, 45])
+        pg.mouse.up()
+        pg.keyboard.up('Alt')
+        self.assertAlmostEqual(self.value('lid_angle'), 45, delta=1.01)
+        self.assertEqual(self.ev('() => T.state().q'), q)
+        # While measuring it doesn't: it turns the view as always.
+        pg.click('#t-measure')
+        x, y = self.press('lid', self.where('lid', [[15, 5, 32]])[0], alt=True)
+        self.assertIsNone(self.ev('() => viewer.move.grab'))
+        pg.mouse.move(x + 40, y - 30, steps=5)
+        pg.mouse.up()
+        pg.keyboard.up('Alt')
+        self.assertAlmostEqual(self.value('lid_angle'), 45, delta=1.01)
+        self.assertNotEqual(self.ev('() => T.state().q'), q)
+
+    def test_esc_puts_the_value_back(self):
+        pg = self.page
+        # The agent's round running, and a size waiting for it.
+        running = self.dir / 'out' / 'running'
+        running.write_text('%d\n' % os.getpid())
+        self.addCleanup(running.unlink)
+        pg.fill('#czp-depth', '45')
+        pg.press('#czp-depth', 'Enter')
+        end = time.time() + 5
+        while self.c.status()['state'] != 'busy':
+            self.assertLess(time.time(), end, 'the size did not wait for the agent')
+            time.sleep(0.05)
+        pg.wait_for_function('() => viewer.custom.status?.state === "busy"')
+        self.turn_on()
+        self.press('lid', [15, 5, 32])
+        self.follow('lid_angle', [20, 40])
+        pg.keyboard.press('Escape')
+        self.assertIsNone(self.ev('() => viewer.move.grab'))
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '0')
+        self.assertEqual(self.where('lid', [[0, 10, 32]]), [[0, 10, 32]])
+        pg.mouse.move(400, 300, steps=4)           # the rest of the drag moves nothing
+        pg.mouse.up()
+        self.assertEqual(pg.input_value('#czp-lid_angle'), '0')
+        # The round still runs: the Esc was the drag's.
+        time.sleep(0.6)
+        self.assertEqual(self.c.status()['state'], 'busy')
+        self.assertEqual(self.ev('() => viewer.custom.status.state'), 'busy')
+        self.assertEqual(self.c.current(self.base)['lid_angle'], 0)
+
+    def test_a_drag_elsewhere_turns_the_view(self):
+        pg = self.page
+        self.turn_on()
+        for part, p in (('box', [30, 10, 20]), (None, None)):
+            q = self.ev('() => T.state().q')
+            if part:
+                x, y = self.press(part, p)
+            else:
+                x, y = self.ev('() => { const r = viewer.view.canvas.getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; }')
+                self.assertTrue(self.ev('([x, y]) => document.elementFromPoint(x, y) === viewer.view.canvas', [x, y]))
+                self.assertIsNone(self.ev('([x, y]) => T.hitAt(x, y)', [x, y]))
+                pg.mouse.move(x, y)
+                pg.mouse.down()
+            self.assertIsNone(self.ev('() => viewer.move.grab'))
+            pg.mouse.move(x + 40, y + 20, steps=5)
+            pg.mouse.up()
+            self.assertNotEqual(self.ev('() => T.state().q'), q, part)
+        self.assertEqual(self.values(), {'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0})
+
+    def test_the_lid_seen_edge_on(self):
+        # From the top, the shut lid's points go straight at the eye as it opens: the drag goes by the
+        # mouse's travel, up opening it.
+        pg = self.page
+        pg.keyboard.press('Meta+4')
+        pg.wait_for_function('() => !viewer.view.look')
+        self.turn_on()
+        x, y = self.press('lid', [15, 5, 32])
+        for i in range(1, 9):
+            pg.mouse.move(x, y - 2 * i)
+        self.assertGreater(self.value('lid_angle'), 0)
+        pg.mouse.up()
+        self.assertGreater(self.value('lid_angle'), 0)
+
+
 class RebuildDriver(unittest.TestCase):
     """hinged_box_rebuild: its handle widens as the drawer slides out, so the agent's round marks
     drawer_slide rebuild; the page still poses the drawer at once, and the value builds a preview."""
@@ -1681,6 +2024,32 @@ class RebuildDriver(unittest.TestCase):
         cls.srv.server_close()
         cls.c.close()
         cls.tmp.cleanup()
+
+    def test_a_part_that_changes_shape_moves_on_its_slider_only(self):
+        # The Move tool can't grab the drawer: its hover says why, and a drag on it turns the view.
+        errors = []
+        pg = self.ctx.new_page()
+        self.addCleanup(pg.close)
+        pg.on('pageerror', lambda e: errors.append(str(e)))
+        pg.goto(self.url)
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        pg.evaluate(SLIDE, ['flap_angle', 90, 'door_l', []])          # the doors open, out of the way
+        self.addCleanup(self.c.set_values, {'flap_angle': 0})
+        pg.click('#t-move')
+        x, y = pg.evaluate('(p) => T.screen(p)', [-12, -20, 6])
+        self.assertEqual(pg.evaluate('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'drawer')
+        pg.mouse.move(x, y)
+        pg.wait_for_function('() => document.getElementById("tip").textContent.startsWith("drawer ")')
+        self.assertEqual(pg.inner_text('#tip'), 'drawer changes shape with Drawer slide, so it moves on the slider only')
+        q = pg.evaluate('() => T.state().q')
+        pg.mouse.down()
+        self.assertIsNone(pg.evaluate('() => viewer.move.grab'))
+        pg.mouse.move(x - 40, y + 20, steps=5)
+        pg.mouse.up()
+        self.assertNotEqual(pg.evaluate('() => T.state().q'), q)
+        self.assertEqual(pg.input_value('#czp-drawer_slide'), '0')
+        self.assertEqual(errors, [], 'errors in the page')
 
     def test_the_driver_builds(self):
         self.assertTrue(json.loads((self.dir / 'view.json').read_text())['drivers']['drawer_slide']['rebuild'])
@@ -1727,6 +2096,7 @@ class NoDesign(unittest.TestCase):
         pg.wait_for_timeout(500)
         self.assertFalse(pg.is_visible('#cz'))
         self.assertFalse(pg.is_visible('#t-custom'))
+        self.assertFalse(pg.is_visible('#t-move'))
         self.assertEqual(pg.locator('#stage').bounding_box()['width'], 1400)
 
 

@@ -115,7 +115,7 @@ BIG_STL = 50 * 1024 * 1024           # in the stl/ fallback, a file this big sta
 MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp': ('step', 'model/step')}
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
-    'keys.js', 'words.js', 'measure.js', 'measure-core.js',
+    'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
     'pins.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'occt/occt-import-js.js')}}
 

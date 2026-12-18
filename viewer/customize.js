@@ -96,6 +96,7 @@ export class Customize {
     this.out = new Map();              // name → the limit its value breaks: built only after a yes
     this.okd = new Map();              // name → the value outside its limits the person said yes to
     this.rows = new Map();             // name → { p, row, set(v), reset, err }
+    this.exact = null;                 // a dragged part's driver at its exact value: {name: value}
     this.timer = null;                 // a render waiting for the values to rest
     this.sending = 0;                  // POSTs on their way
     this.posts = 0;                    // POSTs sent so far: a look sent before the last one is old news
@@ -170,8 +171,9 @@ export class Customize {
         if (!document.querySelector('dialog[open]') && !this.update.disabled) this.send();
         return;
       }
-      // Escape stops a render, unless it's closing something else (the comments, a list, the dialog).
-      if (e.key === 'Escape' && !document.body.classList.contains('commenting') && !this.saving && !this.asking && ['rendering', 'busy'].includes(this.status?.state)
+      // Escape stops a render, unless it's closing something else (the comments, a list, the dialog,
+      // a part's drag).
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.body.classList.contains('commenting') && !this.saving && !this.asking && ['rendering', 'busy'].includes(this.status?.state)
           && !e.target.closest('select')) this.cancel();
     });
   }
@@ -459,13 +461,29 @@ export class Customize {
   // Poses the moving parts at the panel's values at once, before any answer from the server (D8 of the
   // joints plan), and says so when they sit as the real object never does (a NOT_TOGETHER box).
   posed() {
-    this.pose?.(this.vals ?? {});
+    this.pose?.({ ...(this.vals ?? {}), ...this.exact });
     const box = together(this.table, this.vals);
     this.apart.hidden = !box;
     if (box) {
       const [a, b] = box.map((n) => this.rows.get(n)?.p.label || n);
       this.apart.textContent = `The real object never sits like this: ${a} and ${b} together.`;
     }
+  }
+
+  // A part dragged in the view moves its driver as the driver's slider does (D14 of the joints plan):
+  // the parts pose at the exact value, and the slider, its box and the server get it rounded to the
+  // slider's step. end: the drag is over, and the parts pose at the rounded value too. The value as
+  // shown, or null when the panel has no such slider.
+  slide(name, v, end = false) {
+    const r = this.rows.get(name);
+    if (!r?.set || !this.vals) return null;
+    const { low, step } = r.p;
+    const shown = step > 0 ? +((isNum(low) ? low : 0) + Math.round((v - (isNum(low) ? low : 0)) / step) * step).toPrecision(12) : v;
+    this.exact = end ? null : { [name]: v };
+    r.mark(shown);
+    this.change({ [name]: shown }, SLIDE_WAIT);
+    r.set(shown);
+    return shown;
   }
 
   async post(path, body) {

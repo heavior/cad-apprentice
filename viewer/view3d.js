@@ -257,10 +257,11 @@ export class View3D {
   // Drag turns about the point under the mouse; right-drag, middle-drag or shift-drag moves;
   // the wheel (or a trackpad pinch) zooms toward the mouse. No glide after letting go.
   // The comment layer over the view hands its presses here too, until the first mark.
+  // onPress(e) sees each press first: true when it takes it (a part dragged by the Move tool).
   mouse() {
     const el = this.canvas;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); this.grab(e); });
+    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); if (!this.onPress?.(e)) this.grab(e); });
     el.addEventListener('pointermove', (e) => this.drag(e));
     el.addEventListener('pointerup', () => this.letGo());
     el.addEventListener('pointercancel', () => this.letGo());
