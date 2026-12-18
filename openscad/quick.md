@@ -80,6 +80,7 @@ it tell you when it ends. Don't wait in `sleep` loops: write the README meanwhil
 | `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps, all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps, except whole-number parameters). Run it before you call a design done |
 | `scad_run.py <f>.scad night` | `check` plus 200 random sets (15-minute limit), half of them between the slider steps (not for whole numbers) |
 | `scad_run.py <f>.scad live:box,lid` | Only these parts' STLs for the viewer, no checks or pictures: after each improvement, in the background, so the person watches the work live (rule BASIC-4). Plain `live` redraws every part and `view.json` |
+| `scad_run.py <f>.scad hinges` | For a design with moving parts: the round's hinge test at more poses, 9 inside each driver's range and each pair on a 3 × 3 grid. Run it after changing a moving part, before you call the design done (rule SCAD-34) |
 | `scad_run.py <f>.scad changed` | Lines changed since the last round that passed: the person's own edits, which you keep |
 | `project_doc.py <f>.scad` | Writes `README.md` from the file and the last runs; prints the blocks left "to write by hand" |
 

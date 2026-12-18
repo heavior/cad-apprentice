@@ -114,6 +114,7 @@ has its own `.gitignore`; never share it (rule SCAD-26).
 | `stl` | Parts and colors with their checks, no pictures and no part-overlap check (that runs in a round); prints the command that builds the `.3mf` print project |
 | `live` | The viewer's STLs (`stl/view`) and `view.json` only, at the design's own detail: no checks, no pictures, no print STLs, and not a round that passed. Its log is `out/live.log` |
 | `live:box,lid` | The viewer's STLs of these parts only; the rest of the view stays. After each improvement, in the background, so the person watches the work live (rule BASIC-4). Each file is moved in whole, so the viewer never loads half of one, and a part that fails keeps its last good STL. A round already running makes it stop at once |
+| `hinges` | A round whose hinge test also tries 9 values inside each driver's range and each pair of drivers on a 3 × 3 grid, for a design with moving parts (rule SCAD-34). Run it after changing a moving part, before saying it's done |
 | `changed` | What changed in the design since the last round that passed |
 
 Values for one round: `-D width=80 -D 'corners="sharp"'`. They aren't saved in the design. In a
