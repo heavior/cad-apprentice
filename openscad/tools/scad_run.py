@@ -26,12 +26,15 @@ The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
   check or night)  out/hinges.md and out/hinges-cache.json (the hinge test of a design with joints)
-  out/scene.scad (what the pictures show)  out/shown.scad and out/shown.json (the design's text as
-  the parts in stl/view were built from, with its time, mode and SHA-1; the viewer's Customizer
-  previews it, and `behind` says the last run failed)  out/.versions/NNN.scad (each design that
-  passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs; a second round of the design waits up
-  to 30 minutes for it, the viewer's Customizer only when it has no out/shown.scad to preview). stl mode leaves the pictures,
-  stl/view and view.json as they were.
+  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that passed a round)
+  out/.last-built.scad (the last one)
+  out/shown.scad and out/shown.json: the design as the parts in stl/view were built from, with its time,
+  mode and SHA-1. The viewer's Customizer previews it. If the last run failed, shown.json has a `behind`
+  entry with the time and the first failed line.
+  out/running: its process id, while it runs. A second round of the design waits up to 30 minutes for
+  it; the viewer's Customizer waits only when it has no out/shown.scad to preview.
+stl mode leaves the pictures, stl/view and view.json as they were. A one-part design's view is its
+stl/all*.stl, so there stl mode writes out/shown.scad and out/shown.json too.
 -D values are the base the parameter test steps around.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
 only the checks and the parameter test matter.
@@ -88,18 +91,26 @@ def keep(out, path, text=None):
 
 
 def move_in(files, folder):
-    """Moves each entry's STL into folder whole (os.replace), then removes the STLs there that aren't
-    among them: the folder ends with this run's set, and never holds half a file."""
-    if not files and not os.path.isdir(folder):
-        return
-    os.makedirs(folder, exist_ok=True)
+    """Moves each entry's STL into folder whole (os.replace), so the folder never holds half a file.
+    Returns their names, for prune()."""
     names = set()
+    if not files and not os.path.isdir(folder):
+        return names
+    os.makedirs(folder, exist_ok=True)
     for t in files:
         if os.path.exists(t['stl']):
             final = os.path.join(folder, os.path.basename(t['stl']))
             os.replace(t['stl'], final)
             t['stl'] = final
         names.add(os.path.basename(t['stl']))
+    return names
+
+
+def prune(folder, names):
+    """Removes the STLs in folder that aren't among names: the folder ends with this run's set. For the
+    viewer's STLs, after view.json names the new set, so it never names a file that is gone."""
+    if not os.path.isdir(folder):
+        return
     for f in os.listdir(folder):
         if f.endswith('.stl') and f not in names:
             os.remove(os.path.join(folder, f))
@@ -153,13 +164,13 @@ def write_whole(path, data):
     os.replace(tmp, path)
 
 
-SHOWN = {}   # the run's snapshot: out, design, mode, at, text; written once it is out/shown.scad and .json
+SHOWN = {}   # the run's snapshot: out, project, design, mode, at, text; written once it is out/shown.scad and .json
 
 
 def take_snapshot(out, project, path, mode, text):
     """Readies the snapshot of a run that holds out/running (a round, check, night, hinges or live): the
     text it renders, written by snapshot() when its view parts land."""
-    SHOWN.update(out=out, design=os.path.relpath(path, project), mode=mode,
+    SHOWN.update(out=out, project=project, design=os.path.relpath(path, project), mode=mode,
                  at=time.strftime('%Y-%m-%dT%H:%M:%S'), text=text, written=False)
 
 
@@ -178,7 +189,7 @@ def behind(why):
     """A run that failed before its parts landed: out/shown.json gets behind (when, the mode, the first
     failed line), so the page says the parts on screen are an older version. The next snapshot clears it."""
     s = SHOWN
-    if not s or s['written']:
+    if not s or s['written'] or s['mode'] == 'stl':
         return
     f = os.path.join(s['out'], 'shown.json')
     try:
@@ -186,9 +197,13 @@ def behind(why):
             info = json.load(fh)
     except (OSError, ValueError):
         return
-    if not isinstance(info, dict):
+    # The snapshot of another design in this folder: this run's failure says nothing of its parts.
+    if not isinstance(info, dict) or info.get('design') != s['design']:
         return
-    info['behind'] = {'at': s['at'], 'mode': s['mode'], 'why': str(why)[:200]}
+    why = str(why)
+    for p in sorted({s['project'], os.path.realpath(s['project'])}, key=len, reverse=True):
+        why = why.replace(p + os.sep, '')      # no full path: it holds the account name
+    info['behind'] = {'at': time.strftime('%Y-%m-%dT%H:%M:%S'), 'mode': s['mode'], 'why': why[:200]}
     write_whole(f, (json.dumps(info, indent=1, ensure_ascii=False) + '\n').encode('utf8'))
 
 
@@ -287,11 +302,13 @@ def live(path, project, out, stem, mode, defines, a):
             was = old.get('drivers') if isinstance(old.get('drivers'), dict) else {}
             for n, x in table['drivers'].items():
                 x['rebuild'] = bool(isinstance(was.get(n), dict) and was[n].get('rebuild'))
+    names = set()
     for t in view:
         if t['result'].ok:
             final = os.path.join(view_dir, os.path.basename(t['stl']))
             os.replace(t['stl'], final)
             t['stl'] = final
+            names.add(os.path.basename(final))
             log('part %s%s: %.1f s' % (t['part'], ' in %s' % t['color'] if len(lay['colors'][t['part']]) > 1 else '',
                                       t['result'].seconds))
         else:
@@ -300,11 +317,8 @@ def live(path, project, out, stem, mode, defines, a):
     if probs:
         table = None
     if only is None and not failed and not probs:
-        keep_files = {os.path.basename(t['stl']) for t in view}
-        for f in os.listdir(view_dir):
-            if f.endswith('.stl') and f not in keep_files:
-                os.remove(os.path.join(view_dir, f))
         view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines, text), path, defines, table)
+        prune(view_dir, names)
         log('view.json: %d part%s' % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
     elif table and not failed and old:
         old.update({k: table[k] for k in scad_parts.TABLE_KEYS})
@@ -488,7 +502,9 @@ def main():
     aside, view_aside = os.path.join(out, 'print'), os.path.join(out, 'view')
     for d in (aside, view_aside):
         shutil.rmtree(d, ignore_errors=True)
-    with_view = mode != 'stl' and lay['parts'] == ['all']
+    with_view = lay['parts'] == ['all']
+    if mode == 'stl' and with_view:
+        take_snapshot(out, project, path, mode, text)
     # The print files get fine curves; a round for the viewer keeps the design's own fast ones.
     given = {k for k, _ in defines}
     fine = [(k, v) for k, v in PRINT_DETAIL if mode == 'stl' and k not in given]
@@ -497,7 +513,7 @@ def main():
     done = scad_parts.export(path, aside, defines + fine, timeout=a.timeout * (4 if fine else 1), jobs=a.jobs, lay=lay,
                              text=text)
     if not with_view:
-        move_in(done, stl)
+        prune(stl, move_in(done, stl))
     for r in done:
         what = r['part'] + (' in %s' % r['color'] if r['color'] else '')
         if r.get('empty'):
@@ -626,24 +642,28 @@ def main():
         step('pictures', s)
     params = favorites(path, defines, text)
     binary = 0
-    if not failed and mode != 'stl':
+    if not failed and (mode != 'stl' or with_view):
         # Every view STL rendered and the overlap check passed: the view lands whole, then view.json
         # names it, then the snapshot.
         if with_view:
             binary = sum(mesh.to_binary(r['stl']) for r in done if os.path.exists(r['stl']))
-            move_in(done, stl)
-        view_dir = os.path.join(stl, 'view')
-        move_in([t for t in view if os.path.dirname(t['stl']) == view_aside], view_dir)
-        if scene:
-            scad_parts.picture_scene(view, scene)     # the scene loads the STLs where they are now
-        view_json(project, stem.replace('_', ' '), view, lay, params, path, defines, table)
-        # No path in the log: a full path holds the account name, and the folder gets shared.
-        log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
-            % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
+            names = move_in(done, stl)
+        if mode != 'stl':
+            view_dir = os.path.join(stl, 'view')
+            view_names = move_in([t for t in view if os.path.dirname(t['stl']) == view_aside], view_dir)
+            if scene:
+                scad_parts.picture_scene(view, scene)     # the scene loads the STLs where they are now
+            view_json(project, stem.replace('_', ' '), view, lay, params, path, defines, table)
+            # No path in the log: a full path holds the account name, and the folder gets shared.
+            log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
+                % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
+            prune(view_dir, view_names)
+        if with_view:
+            prune(stl, names)
         snapshot()
         for d in (aside, view_aside):
             shutil.rmtree(d, ignore_errors=True)
-    elif failed and mode != 'stl':
+    elif failed:
         behind(failed[0])
     failed += hinge_failed
 
@@ -809,7 +829,7 @@ def end_log(e):
         why = e if isinstance(e, SystemExit) else '%s: %s' % (type(e).__name__, e)
         log('CHECK FAILED: %s' % why)
         log('CHECK FAILED')
-        behind(why)
+        behind(why if isinstance(e, SystemExit) else 'the run crashed: %s' % why)
     log.close()
 
 

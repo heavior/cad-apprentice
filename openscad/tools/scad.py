@@ -515,7 +515,7 @@ class Log:
 
 def read_design(path):
     """A design's text as a run reads it once, at its start, and renders throughout: UTF-8, its line ends
-    as in the file, so sha12() of the text is sha12() of the file."""
+    as in the file, so sha12() of the text is sha12() of the file when the file is UTF-8."""
     return Path(path).read_bytes().decode('utf8', 'replace')
 
 

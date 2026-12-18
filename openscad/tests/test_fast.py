@@ -1875,6 +1875,47 @@ class Shown(Folder):
             self.assertNotIn('behind', info)
             self.assertEqual(sorted(os.listdir(out)), ['shown.json', 'shown.scad'], 'no temporary file left')
 
+    def test_behind_marks_only_this_designs_snapshot_with_the_time_it_failed(self):
+        out = os.path.join(self.dir, 'out')
+        os.makedirs(out)
+        a = self.write('a.scad', 'cube(1);\n')
+        b = self.write('b.scad', 'cube(2);\n')
+        with mock.patch.dict(scad_run.SHOWN, clear=True):
+            scad_run.take_snapshot(out, self.dir, a, 'round', 'cube(1);\n')
+            scad_run.snapshot()
+            json_a = read_text(os.path.join(out, 'shown.json'))
+            # Another design in the folder fails: a's snapshot says nothing of it.
+            scad_run.take_snapshot(out, self.dir, b, 'round', 'cube(2);\n')
+            scad_run.behind('b breaks')
+            self.assertEqual(read_text(os.path.join(out, 'shown.json')), json_a)
+            # stl writes no behind (D7).
+            scad_run.take_snapshot(out, self.dir, a, 'stl', 'cube(3);\n')
+            scad_run.behind('a breaks in stl')
+            self.assertEqual(read_text(os.path.join(out, 'shown.json')), json_a)
+            # a fails later than it started: behind gives the time it failed, and no folder path.
+            scad_run.take_snapshot(out, self.dir, a, 'round', 'cube(3);\n')
+            started = scad_run.SHOWN['at']
+            with mock.patch.object(scad_run.time, 'strftime', return_value='2026-12-17T23:59:59'):
+                scad_run.behind('%s: no such file %s' % (a, os.path.join(os.path.realpath(self.dir), 'lib', 'x.scad')))
+            behind = scad.shown(out)[1]['behind']
+            self.assertNotEqual(started, '2026-12-17T23:59:59')
+            self.assertEqual(behind['at'], '2026-12-17T23:59:59')
+            self.assertEqual(behind['why'], 'a.scad: no such file %s' % os.path.join('lib', 'x.scad'))
+
+    def test_a_run_that_crashes_marks_behind(self):
+        out = os.path.join(self.dir, 'out')
+        os.makedirs(out)
+        p = self.write('d.scad', 'cube(1);\n')
+        with mock.patch.dict(scad_run.SHOWN, clear=True), mock.patch.object(scad_run, 'OPEN_LOG', []):
+            scad_run.take_snapshot(out, self.dir, p, 'round', 'cube(1);\n')
+            scad_run.snapshot()
+            scad_run.take_snapshot(out, self.dir, p, 'round', 'cube(2);\n')
+            scad_run.OPEN_LOG.append(scad.Log(os.path.join(out, 'run.log'), quiet=True))
+            scad_run.end_log(KeyError('x'))
+            self.assertEqual(scad.shown(out)[1]['behind']['why'], "the run crashed: KeyError: 'x'")
+            self.assertEqual(read_text(os.path.join(out, 'run.log')).splitlines()[-2:],
+                             ["CHECK FAILED: KeyError: 'x'", 'CHECK FAILED'])
+
 
 class FromElsewhere(Folder):
     """A project made elsewhere (a cloned repo, a downloaded zip) can ship a link or a FIFO where a tool

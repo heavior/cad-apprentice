@@ -857,6 +857,9 @@ sys.exit(r.returncode)
             for f in names:
                 self.assertEqual(tri(os.path.join(self.dir, sub, f)), tri(os.path.join(old, sub, f)), f)
         self.assertEqual(read_text(os.path.join(self.dir, 'out', '.last-built.scad')), text)
+        # The favorites in view.json and the record's stamp are the old text's too.
+        self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['params']['width'], 60)
+        self.assertEqual(read_json(os.path.join(self.dir, 'out', 'last-run.json'))['script'], scad.sha12(p, text))
         self.assertNotIn('<stdin>', read_text(os.path.join(self.dir, 'out', 'run.log')))
         r = run(p, 'live', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -912,11 +915,22 @@ class Snapshot(Folder):
         self.assertIn(old, text)
         Path(p).write_text(text.replace(old, new), encoding='utf8')
 
+    def landed_in_order(self, folder):
+        # The STLs land in folder, then view.json names them, then the STLs it no longer names go
+        # (old.stl, put there before the run), then the snapshot: by the times the files and the folder
+        # last changed (a file moved in or removed changes its folder's).
+        mtime = lambda *f: os.stat(os.path.join(self.dir, *f)).st_mtime_ns
+        self.assertNotIn('old.stl', os.listdir(os.path.join(self.dir, folder)))
+        self.assertLess(mtime('view.json'), mtime(folder), 'old.stl went after view.json stopped naming it')
+        self.assertLessEqual(mtime(folder), mtime('out', 'shown.json'), 'the snapshot comes last')
+
     def test_a_round_that_fails_leaves_what_is_shown(self):
         p = self.template()
         text = read_text(p)
+        self.write('stl/view/old.stl', 'solid old\nendsolid old\n')
         r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.landed_in_order(os.path.join('stl', 'view'))
         shown, info = self.shown()
         self.assertEqual(shown, text)
         self.assertEqual(set(info), {'design', 'at', 'mode', 'sha1'})
@@ -969,27 +983,60 @@ class Snapshot(Folder):
         self.assertEqual(read_text(os.path.join(self.dir, 'out', 'shown.json')), json_before)
 
     def test_a_one_part_design_that_fails_keeps_its_stl(self):
-        p = self.write('d.scad', design(TOP, '$fa = 6; $fs = 0.4;\nin_part("all") paint("white") cube([width, 10, 10]);',
-                                        parts='', colors='["all", ["white"]]'))
+        p = self.write('d.scad', design(TOP, '$fa = 6; $fs = 0.4;\nin_part("all") paint("white") cube([width, 10, 10]);\n'
+                                        'in_part("all") paint("red") translate([0, 0, 10]) cube([width, 10, 10]);',
+                                        parts='', colors='["all", ["white", "red"]]'))
+        text = read_text(p)
+        self.write('stl/old.stl', 'solid old\nendsolid old\n')
         r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        all_stl = os.path.join(self.dir, 'stl', 'all.stl')
-        data = Path(all_stl).read_bytes()
+        self.landed_in_order('stl')
+        stls = lambda: {f: Path(self.dir, 'stl', f).read_bytes() for f in sorted(os.listdir(os.path.join(self.dir, 'stl')))
+                        if f.endswith('.stl')}
+        data = stls()
+        self.assertEqual(sorted(data), ['all.stl', 'all_red.stl', 'all_white.stl'])
         view = read_text(os.path.join(self.dir, 'view.json'))
-        self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['stl'], 'stl/all.stl')
+        self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['children'][0]['stl'], 'stl/all_white.stl')
         self.assertEqual(self.shown()[1]['mode'], 'round')
         self.edit(p, 'cube([width, 10, 10]);', 'cube([width, 10, 10]); assert(false, "broken");')
         r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
         self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(Path(all_stl).read_bytes(), data)
+        self.assertEqual(stls(), data)
         self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
         self.assertIn('behind', self.shown()[1])
+        # Every part renders, and a check fails after (a cube in no color): the same.
+        unpainted = text + 'in_part("all") translate([0, 0, 20]) cube(10);\n'
+        Path(p).write_text(unpainted, encoding='utf8')
+        r = self.scad_run(p, 'round', '--no-pictures', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('colors add up to', read_text(os.path.join(self.dir, 'out', 'run.log')))
+        self.assertEqual(stls(), data)
+        self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
+        # stl swaps the STLs on screen here, so it writes the snapshot when its checks pass (D2), and
+        # leaves them and it alone when they fail; it never writes behind.
+        Path(p).write_text(text.replace('width = 20;', 'width = 25;'), encoding='utf8')
+        r = self.scad_run(p, 'stl', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotEqual(stls(), data)
+        self.assertEqual(sorted(stls()), sorted(data))
+        self.assertEqual(read_text(os.path.join(self.dir, 'view.json')), view)
+        shown, info = self.shown()
+        self.assertEqual((shown, info['mode']), (read_text(p), 'stl'))
+        self.assertNotIn('behind', info)
+        data, json_before = stls(), read_text(os.path.join(self.dir, 'out', 'shown.json'))
+        Path(p).write_text(unpainted, encoding='utf8')
+        r = self.scad_run(p, 'stl', '--quiet')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(stls(), data)
+        self.assertEqual(read_text(os.path.join(self.dir, 'out', 'shown.json')), json_before)
 
     def test_live_writes_the_snapshot_when_its_parts_rendered(self):
         p = self.template()
         text = read_text(p)
+        self.write('stl/view/old.stl', 'solid old\nendsolid old\n')
         r = self.scad_run(p, 'live', '--quiet')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.landed_in_order(os.path.join('stl', 'view'))
         self.assertEqual(self.shown()[0], text)
         self.assertEqual(self.shown()[1]['mode'], 'live')
         self.edit(p, 'width = 60;', 'width = 70;')
