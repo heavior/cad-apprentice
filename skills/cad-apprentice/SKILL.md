@@ -119,6 +119,10 @@ The `demos/` are full design projects made with the kit. You don't need to read 
   It writes the entry file, its manifest and a starter `build.py` (a rounded block with every mode)
   into `PROJECT_DIR/scripts/fusion/NAME/`, and copies the entry file into Fusion's Scripts folder.
   Then replace the block with the real design.
+- **A design from nothing** (no real object to copy): write its parts down first, in
+  `research/spec.md` with `object`, `purpose` and `## Parts` from the person's description, no
+  `refs`, and a `research/sources.md` with its heading only (the cad-apprentice-research skill,
+  § The person's notes). The person sketches and confirms each part on the viewer's Research side.
 - **Run designs with the runner,** in a background shell:
   `python3 <kit>/fusion/tools/fusion_outputs.py run NAME --mode saved`. It checks the
   script first and stops on a problem. `collect` copies the pictures and STLs into the project.

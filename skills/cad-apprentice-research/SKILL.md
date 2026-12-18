@@ -24,7 +24,8 @@ Everything goes in `<project>/research/`:
 | `references/` | the pictures, named `S03-01-side.jpg` (source id, number, view), and video frames as the frame tool names them (`S07-f03-1m24s.jpg`) |
 | `shape.md` | the shape spec: traced profiles, sections and outlines, and the detail positions (§ Trace the shape) |
 | `trace/` | the tracing script, its tables (`trace.json`) and the overlays of the trace on each photo; the overlays hold the photo, so they are git-ignored like `references/` |
-| `renders/` | the latest renders of each part from the model, `P01-side.png` (part id, view), written by the builder (§ The model beside the photos) |
+| `renders/` | the latest renders of each part from the model, `P01-side.png` (part id, view), written by the builder (§ The model beside the photos); `renders/match/` holds the model drawn from each photo's camera |
+| `cameras.json` | each photo's airframe, camera, pose and checks (§ The model beside the photos) |
 | `index.html` | the research page, written by the page tool |
 
 **Pictures and frames are other people's work.** Before you save the first one, add
@@ -58,7 +59,9 @@ object is a reference to look at, never a file you load into the build.
    a real picture (Pillow opens it, it isn't a thumbnail under 300 px), and look at it. Note its
    view (front, side, top, three-quarter, close-up) and whether it is square-on from far away:
    only those are good for measuring ratios. Some image hosts refuse a browser's User-Agent from a
-   script and want a plain client name instead; try that before giving up on a picture.
+   script and want a plain client name instead; try that before giving up on a picture. As you
+   save each photo, write its airframe, its camera by eye and its pose into
+   `research/cameras.json` (§ The model beside the photos).
 6. **Videos:** for every part with fewer than two sides in pictures, or no close-up, look for a
    video that shows it, and pull frames at the times it is on screen. Run the frame tool on the link. It keeps still frames and captions and deletes the
    video:
@@ -80,7 +83,9 @@ object is a reference to look at, never a file you load into the build.
    With one source for the sizes, check its ratios on a square-on picture (span to length, height to
    length) and write the result in that size's `how`.
 8. **Parts and features.** Break the object into parts: one per piece that looks different,
-   moves or has its own color. Then number the features, each with its kind (below) and a level:
+   moves or has its own color. Make sense of each before any tracing (rule DESIGN-38): its entry
+   says what it does on the object (`does:`) and how it is made, joined and held (`made:`).
+   Then number the features, each with its kind (below) and a level:
    1 the overall shape, 2 the large features, 3 small detail. Give every part a close-up where
    one exists. **Every part that moves on the real object moves in the model,** set by its own
    parameter (an angle for a hinge, a distance for a slide): doors, lids, a canopy, control
@@ -155,6 +160,11 @@ builder never reads a body size off a photo by eye.
    Note where the photos disagree with each other (perspective, a bank, a lens) and which one won;
    a disagreement left open blocks modelling that region. Check the sections in a front or rear
    view too. The trace ends at the last measured station and holds nothing past it.
+   Traced points are noisy (rule DESIGN-38): fit each edge and section the simplest shape the part
+   really has (straight lines, arcs, smooth curves; `tables.straighten` in `trace/config.json`
+   straightens a wing or fin outline), keep a wobble, a kink or a step only where a photo clearly shows it, and give
+   the fit's largest miss in `shape.md`. Then ask of each line whether it makes sense on the real
+   object.
 7. **Write `shape.md`:** the tables (or a pointer to `trace/shape.scad` and the config that made
    it), the scale of each picture, what was bridged or guessed, and the overlays' file names.
    Offer the overlays to the person with the research page; nothing waits for them, but the
@@ -186,6 +196,86 @@ the researched spec and confirm one by one" (2026-12-17).
   the file and shows the newest render first; a render whose name starts with no part id is reported.
 - **When the person confirms a part,** add `confirmed: <date>` to its entry in `spec.md`. The page
   shows it, and says "the model has changed since" when a render is newer.
+
+Every photo of the object gets a render of the model from the same camera, of the same thing, in
+the same configuration, and you check the two side by side, one photo at a time, and fix every
+inconsistency (rule DESIGN-37). Until there is a model, steps 1 and 2 only.
+
+1. **What the photo shows and from where,** as you save it, in `research/cameras.json`. Its
+   `airframe`: which of `spec.md`'s `## Airframes` it shows, from your tags (step 0); a photo of
+   another airframe is filed and not checked, and its line says why. Its camera by eye: from
+   outside, `by_eye` with `az`, `el` and `roll`; taken inside the object (a cockpit, a cabin,
+   looking down over a sill), `"inside": true` and `by_eye` with `eye` and `look` in mm in the
+   model's frame. A lens that bends straight lines (a helmet or action camera): `"lens_kind":
+   "wide"`. A close-up cut from a bigger photo: `"crop": true`. A photo with nothing of the model
+   in it (a test rig, a hangar, the real object's inside structure): `"method": "none"` and
+   `why`. A drawing: `"method": "drawing"` and its `view`, with the scale from its scale bar or a
+   size it states.
+2. **Its configuration:** `pose`, each moving part's parameter as the photo shows it (`{"canopy_angle":
+   40, "gear_nose_angle": 90}`), and `pose_from`, a few words on what in the photo shows it. Leave
+   out what the photo doesn't show.
+3. **Fit the camera:** `tools/trace.py fit research/ --project .`. It needs the object's colour in
+   `trace/config.json`'s `mask` (and a photo's own entry when a box must be cleared, such as a
+   tow bar). A photo taken inside, or with no clean outline, needs `points` first: 6 or more
+   things you can name in the photo and in the model, their pixel read off `trace.py grid
+   research/ PHOTO` (it writes `trace/grid_<photo>.png`), their mm from the posed model (the
+   part's placement in the design, or the posed STL), never from a size read off the same photo,
+   2 or more off the plane the rest share. Look at `trace/fit_<photo>.png`; a camera left
+   `by_eye` gets a better start or more points.
+4. **Render the match:** `tools/trace.py match research/ --project .` (`--part P09` for one
+   part's photos first). It draws each stale photo's render from its camera in its pose, into
+   `research/renders/match/`, and for you `trace/pair_<photo>.png`, the photo and the render side
+   by side, and `trace/over_<photo>.png`, one laid over the other. A render that didn't change
+   keeps its check.
+5. **Check, one photo at a time.** Open `trace/pair_<photo>.png` (the overlay, or `--crop` for a
+   close-up, when a detail is small) and compare: the outline, the proportions, each modelled
+   part's place and size, the moving parts' positions, the colours by name, the markings.
+   Record each difference: `trace.py verdict research/ PHOTO --difference "the canopy frame is
+   twice as thick as in the photo"`. None: `--passed`. Each part the pair shows also gets the
+   look of rule DESIGN-38: would it make sense as a piece of the real object?
+6. **Settle what isn't an inconsistency,** with no question: shades and light (a preview has flat
+   colours), a wide lens's bending near the edges, people, stands, tow bars, ground equipment and
+   props, wear, dirt, rivets and panel lines, detail under 4 px in the pair, colours and markings
+   on the same airframe in other paint, and what `spec.md`'s `## Left out` lists once the person
+   has answered on it: propose that list to them before your first check, and until they answer,
+   record what it would cover as `--open N "waits on your answer about ## Left out"`. Settle with
+   `--settled 2 "a person in the seat"`.
+7. **Fix every inconsistency,** in the model, or in the camera or the pose if they are what's
+   wrong; match again (the new check carries the difference over with its number), check again,
+   and record what fixed it: `--fixed 1 model "frame from 40 to 20 mm"`. Mark fixed only what
+   your change touched: the tool checks that the picture changed, not where. If it is still
+   there after the redraw, record the try all the same (`--fixed 1 model "what you tried"`),
+   then `--difference "…" --again 1`; one that comes back later is recorded the same way, and
+   `--again` finds its number in the photo's earlier checks. Ask the person instead (`--open 1
+   "why"`) when the sources disagree, the photo is unclear, the fix would change a size or a
+   colour a trusted source or `decisions.md` gives, the same one comes back after two fixes (the
+   tool then refuses a third), or a part still has one after three rounds. Their answer is a
+   decision (`--fixed 1 decision "…"` and a line in `decisions.md`).
+8. **A part is done** when every photo of it (`refs` and `closeup`) has passed on the current
+   model (a photo of another airframe doesn't count): `trace.py verdict research/ --part P09`
+   says so, or what is left. After a change to a part, match and check its photos before you say
+   it's done.
+9. **Watch the cost.** Read a pair only when its check is old or missing. Before a pass (all the
+   pairs one change made stale) would read more than 120 pictures, tell the person and ask.
+10. **Rebuild the page.** It shows each pair with its pose and its check, so the person can see
+   what you checked and confirm the part, at any time.
+
+## The person's notes
+
+The person can write on the research page in the viewer (its Research side): a note on a photo, a
+render or a sketch, words for a part, or Confirm. Each is a research note in `notes/`, filed by its
+part id, and you hear it through the cad-apprentice-viewer skill's `--watch` like any note: `note
+notes/NAME.json (research, P09, photo S15-01.jpg): …`. Act on it, then answer it in the part's
+thread, the answer on stdin: `python3 <kit>/viewer/serve.py PROJECT_DIR --answer NAME`. The page
+shows it under the note. Then tell the person in a line in chat. A Confirm note, `(research, P04,
+confirm)`, means writing `confirmed: <date>` in that part's entry in `spec.md`. A note that decides
+something (a size, a colour, a part confirmed) also goes into `decisions.md` (rule BASIC-9); one
+that only points at a mistake doesn't. A difference you can't fix and the person settles is a
+decision too.
+
+**A design from nothing** has no photos to research: write `research/spec.md` from the person's
+description, with `object`, `purpose` and `## Parts`, no `refs`, and a `sources.md` with its
+heading only. Their sketches on the research page are notes on those parts.
 
 ## Trust and kinds
 
@@ -244,6 +334,8 @@ axes: x forward, y left, z up; origin at ... (your proposal when no source gives
 - id: P01
   name: fuselage
   color: white with a blue stripe
+  does: carries the wing, the tail and the cockpit
+  made: a moulded shell in two halves, bonded along the top; the wing bolts through it
   refs: [references/S01-01-top.jpg]
   closeup: [references/S04-02-nose.jpg]
 
@@ -276,3 +368,58 @@ A part may also have `confirmed: 2026-12-17`, the day the person said its render
 photos (§ The model beside the photos). `mm` is for lengths only; an angle or a weight has `value` alone. A size estimated from a known
 object has `from: estimate` and says in `how` which object, which
 picture and what it measured.
+
+Once the model exists, a part also has `model: [Airframe / Wing left, Airframe / Wing right]`, the
+model's parts that make it, as `view.json`'s groups name them, joined with ` / `; a part with none
+counts any change to the model. A `moving` feature may also have `slider: [canopy_angle]`, the
+parameter that moves it, and `range: 0-45°` (from a source, else left out).
+
+When the research shows more than one airframe or look of the object, `spec.md` lists them, and its
+header names the one the model builds. `## Left out` lists what the model leaves out on purpose,
+proposed to the person (§ The model beside the photos):
+
+```
+builds: A1
+
+## Airframes
+
+- **A1 EX-88004, red 2016-17.**
+- **A2 EX-88004, primer 2015.** differs: paint
+- **A3 The 2009 mock-up.** differs: mock wing, gear and cockpit; black paint
+
+## Left out
+
+- the antenna
+```
+
+`differs: paint` is the one value the tools read: those photos are checked but for colours and
+markings. Any other `differs:` makes another airframe, whose photos aren't checked. A research with
+no `## Airframes` has one, the build, and its photos need no `airframe`.
+
+`cameras.json`, one entry per picture, by file name:
+
+```json
+{
+  "S03-13-side.jpg": {"airframe": "A1", "by_eye": {"az": 90, "el": 3, "roll": 0},
+                      "pose": {"canopy_angle": 0}, "pose_from": "canopy shut"},
+  "S15-01-cockpit.jpg": {"airframe": "A1", "inside": true,
+                         "by_eye": {"eye": [0, 2400, 1350], "look": [0, 1500, 1100], "roll": 0},
+                         "points": [{"name": "stick top", "px": [812, 640], "mm": [0, 1720, 980]}],
+                         "pose": {"canopy_angle": 40}, "pose_from": "canopy open"}
+}
+```
+
+`az` turns the camera round the object, 0 in front and 90 on its left side; `el` is its height and
+`roll` the picture's turn, in degrees; `eye` and `look` are in mm in the model's frame. You write
+`airframe`, `by_eye`, `inside`, `points`, `pose`, `pose_from`, `lens_kind`, `crop`, `view`, `why`
+and, for a drawing or a photo with nothing of the model, `method`. `trace.py fit` writes `fit` and
+`method`, `match` writes `match`, and `verdict` writes `check`, with the earlier checks in `past`.
+
+`trace/config.json` for the fit: `mask` is the object's colour in every photo, and `photos` gives a
+photo its own (`trace.py`'s header says the fields):
+
+```json
+{"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
+ "photos": {"S03-13-side.jpg": {"mask": {"hue": [230, 20], "min_sat": 50, "min_val": 18},
+                                "clear": [[440, 305, 640, 427]]}}}
+```

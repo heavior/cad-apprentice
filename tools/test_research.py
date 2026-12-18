@@ -772,5 +772,44 @@ class FramesEndToEnd(unittest.TestCase):
         self.assertTrue(os.path.isfile(video))      # the original stays
 
 
+def skill(name):
+    with open(os.path.join(os.path.dirname(HERE), 'skills', name, 'SKILL.md'), encoding='utf-8') as f:
+        return f.read()
+
+
+class Skills(unittest.TestCase):
+    """The skills name what R20 gives the agent (step 5.1 of the research viewer's plan)."""
+
+    def test_the_research_skill_names_the_loop_and_the_notes(self):
+        text = skill('cad-apprentice-research')
+        for words in ('trace.py fit', 'trace.py match', 'trace.py verdict', 'cameras.json', '`airframe`',
+                      '`pose`', '--settled', 'research note', '--answer', '`model:', '`slider:', '`range:',
+                      'builds: A1', '## Airframes', '## Left out', '`mask`', '`photos`', 'DESIGN-37', 'DESIGN-38'):
+            self.assertIn(words, text)
+        self.assertIn('`check` (the tables', text)   # trace.py check still lays the tables over the photos
+        self.assertIn('## The model beside the photos', text)
+
+    def test_the_research_skills_examples_read_as_the_tools_read_them(self):
+        text = skill('cad-apprentice-research')
+        for block in re.findall(r'```json\n(.*?)```', text, re.S):
+            json.loads(block)
+        spec = next(b for b in re.findall(r'```\n(.*?)```', text, re.S) if '## Airframes' in b)
+        parsed = research_page.parse(spec)
+        self.assertEqual(parsed[0].get('builds'), 'A1')
+        self.assertEqual(research_page.airframes(parsed), {
+            'A1': ('EX-88004, red 2016-17', ''), 'A2': ('EX-88004, primer 2015', 'paint'),
+            'A3': ('The 2009 mock-up', 'mock wing, gear and cockpit; black paint')})
+
+    def test_the_openscad_skill_matches_each_photo(self):
+        text = skill('cad-apprentice-openscad')
+        for words in ('DESIGN-37', 'DESIGN-38', 'trace.py match', '(rules DESIGN-30 to DESIGN-34, DESIGN-37)'):
+            self.assertIn(words, text)
+
+    def test_the_viewer_skill_has_the_research_side(self):
+        text = skill('cad-apprentice-viewer')
+        for words in ('Research side', '--answer', '(research, P04, confirm)'):
+            self.assertIn(words, text)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -116,6 +116,14 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
   numbers. Then act. Don't tell the person to tell you about the note.
+- **The Research side:** the page's switch, 3D model | Research, opens the research page of the
+  project's `research/` folder on the same server, at `/research` (with no research yet, a place for
+  sketches). Notes the person leaves there are research notes, filed by part: `(research, P09,
+  photo S15-01.jpg)` on the `--watch` line for a note on a picture, `(research, P04)` for words on a
+  part, `(research, P04, confirm)` for Confirm. The cad-apprentice-research skill, § The person's
+  notes, says what each asks of you. Answer each in its part's thread, the answer on stdin:
+  `python3 <kit>/viewer/serve.py PROJECT_DIR --answer NAME`; the page shows it under the note. Then
+  mark the note read as above.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.
