@@ -460,14 +460,14 @@ export class Customize {
   }
 
   // Poses the moving parts at the panel's values at once, before any answer from the server (a driver
-  // builds nothing), and says so when they sit as the real object never does (a NOT_TOGETHER box).
+  // builds nothing), and says so when they sit as the object never does (a NOT_TOGETHER box).
   posed() {
     this.pose?.({ ...(this.vals ?? {}), ...this.exact });
     const box = together(this.table, this.vals);
     this.apart.hidden = !box;
     if (box) {
       const [a, b] = box.map((n) => this.rows.get(n)?.p.label || n);
-      this.apart.textContent = `The real object never sits like this: ${a} and ${b} together.`;
+      this.apart.textContent = `The object never sits like this: ${a} and ${b} together.`;
     }
   }
 

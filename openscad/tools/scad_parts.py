@@ -565,7 +565,7 @@ def joint_table(echoes, ranges, parts, file_values=True):
         x = drivers[d]
         if file_values and all(isinstance(x[k], (int, float)) and not isinstance(x[k], bool)
                                for k in ('value', 'min', 'max')) and not x['min'] <= x['value'] <= x['max']:
-            say('%s = %s is outside its range %s to %s in the Moving parts tab: widen the range to the real '
+            say('%s = %s is outside its range %s to %s in the Moving parts tab: widen the range to the '
                 'object\'s, or set a value inside it (rule SCAD-34)'
                 % (d, scad.literal(x['value']), scad.literal(x['min']), scad.literal(x['max'])))
 
@@ -591,7 +591,7 @@ def joint_table(echoes, ranges, parts, file_values=True):
                 ok = False
         not_together.append(box)
         if file_values and ok and all(lo <= drivers[n]['value'] <= hi for n, lo, hi in box):
-            say('the file\'s values sit inside NOT_TOGETHER %s %s and %s %s, a state the real object never takes: '
+            say('the file\'s values sit inside NOT_TOGETHER %s %s and %s %s, a state the object never takes: '
                 'set the file\'s values outside it (rule SCAD-34)'
                 % (box[0][0], [box[0][1], box[0][2]], box[1][0], [box[1][1], box[1][2]]))
     table = {'joints': [{k: r[k] for k in ('name', 'kind', 'parent', 'axis', 'pivot', 'by', 'driving', 'curve')}

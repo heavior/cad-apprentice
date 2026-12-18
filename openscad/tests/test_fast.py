@@ -472,7 +472,7 @@ class JointTable(unittest.TestCase):
                       jrow('lid', 'lid_angle', axis=(-1, 0, 0), pivot=(0, 7123.456789123, -60.123456789), value=v)
                       for e in self.good()]
             self.assertProblem(echoes, 'lid_angle = %s is outside its range 0 to 90 in the Moving parts tab: widen '
-                               'the range to the real object\'s, or set a value inside it (rule SCAD-34)'
+                               'the range to the object\'s, or set a value inside it (rule SCAD-34)'
                                % scad.literal(v), ranges=ranges)
             # A preview's values are the person's: the table still poses them, with no problem.
             self.assertEqual(scad_parts.joint_table(echoes, ranges, PARTS, file_values=False)[1], [])

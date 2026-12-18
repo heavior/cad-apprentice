@@ -227,8 +227,8 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
 - **Moving parts.** A design with parts that move has a first group, Moving parts, with one slider
   per mechanism: a lid's angle, a drawer's travel. Moving one builds nothing; the page turns or
   slides the parts at once, and the Move tool's drags move the same slider. Their values still count
-  as changed, for Save and for the agent's note. When the values sit in a state the real object
-  never takes, a line under the values says "The real object never sits like this", naming the
+  as changed, for Save and for the agent's note. When the values sit in a state the object
+  never takes, a line under the values says "The object never sits like this", naming the
   two; nothing stops the values. A part whose shape changes with its slider builds a preview, as any
   other value does.
 - **Wrong values.** A box that isn't a number, or a value of the wrong kind, turns red with what it

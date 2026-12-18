@@ -436,7 +436,7 @@ class Joints(Folder):
         d, r, log = self.round('_grows', extra=['-D', 'knob_angle=120'])
         self.assertEqual(r.returncode, 1, log)
         self.assertIn('knob_angle = 120 is outside its range 0 to 90 in the Moving parts tab: widen the range to '
-                      'the real object\'s, or set a value inside it (rule SCAD-34)', log)
+                      'the object\'s, or set a value inside it (rule SCAD-34)', log)
 
     def test_trials_leave_the_drivers_alone(self):
         # A joint's driver moves parts: the hinge test tries it, the parameter test never does.

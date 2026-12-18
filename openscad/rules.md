@@ -322,7 +322,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   parts move.
   - **One driver per mechanism.** A driver is a visible parameter with a range in the file's first
     tab, `/* [Moving parts] */`: `lid_angle = 0; // [0:110]` in degrees, or `drawer_slide = 0; //
-    [0:35]` in mm. Its name ends in `_angle` or `_slide`, and its range is the real object's. It is
+    [0:35]` in mm. Its name ends in `_angle` or `_slide`, and its range is the object's. It is
     the angle or travel of one joint, its driving joint, which takes it straight:
     `hinge("lid", [-1, 0, 0], [0, depth / 2, height + lid_t], "lid_angle", lid_angle)`. Each joint
     has one driver; every other joint of the mechanism follows it through a function of its value:
@@ -337,15 +337,17 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     which the viewer turns whole. The round's pose check draws each moving part at its driver's ends
     and compares it with its zero-pose mesh moved by its joints. A part that differs gets a REBUILD
     line, and the viewer builds a preview for that driver instead of turning the parts. That is right
-    only for a part whose shape changes with its driver; otherwise its pivot or axis is wrong.
-  - **The design is assembled in "all":** each part sits where it is on the real object at the
+    only for a part whose shape changes with its driver; otherwise its pivot or axis is wrong. Its
+    still check draws every other part at each driver's ends and compares it with its own mesh: one
+    that differs, whose shape changes with that driver, gets a REBUILD line too.
+  - **The design is assembled in "all":** each part sits where it is on the object at the
     file's driver values, not side by side (rule SCAD-5) or on one plate (rule SCAD-25), and its
     decisions say so. A part's print orientation goes inside its own module, for `part == "lid"`.
     The joints move nothing when `part` names one part, so a printed part is never tilted.
   - **A `FIT` holds at the file's values only.** At every other pose its parts must not clash, so a
     fit that holds a door shut keeps that door's driver shut in the file.
   - **Pairs.** Two drivers whose parts can reach each other are tried at their four end
-    combinations. A state the real object never takes is declared once, as
+    combinations. A state the object never takes is declared once, as
     `echo("NOT_TOGETHER", "drawer_slide", [1, 35], "flap_angle", [0, 80]);`: the drawer out while the
     doors in front of it are open less than 80°, since the real box opens its doors first. Poses
     inside it aren't tested, and the file's values sit outside it. Write one only from the real
