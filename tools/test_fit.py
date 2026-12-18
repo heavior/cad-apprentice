@@ -235,6 +235,19 @@ class FitPoints(unittest.TestCase):
         self.assertEqual(C.method(f), 'by_eye')
         self.assertIn('mark points nearer and farther from the camera', C.unsure_words(f))
 
+    def test_the_fit_command_prints_what_unsure_points_leave_free(self):
+        mm = np.array([[x, 0, z] for x in (-400, -200, 0, 200, 400) for z in (300, 500, 700)], float)
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, 'references'))
+        Image.new('RGB', PHOTO).save(os.path.join(root, 'references', 'wall.jpg'))
+        entry = {'inside': True, 'by_eye': self.BY_EYE, 'points': marked(mm, self.EYE, self.LOOK, 5, 70, noise=1)}
+        line = T.fit_from_points(root, 'wall.jpg', entry)
+        self.assertEqual(entry['method'], 'by_eye')
+        self.assertIn("by_eye, error ", line)
+        self.assertIn("; the points don't fix ", line)
+        self.assertIn('mark points nearer and farther from the camera', line)
+
     def test_points_on_one_face_tilted_to_the_camera_fix_it(self):
         # a panel 1000 by 700 mm whose face is turned 45 degrees from the camera's line of sight (D23 refused any
         # points on one plane; only a face square to the camera leaves the depth free)

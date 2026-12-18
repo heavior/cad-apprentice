@@ -252,6 +252,30 @@ class ServedPage(Served):
         # The 3D page looks for a 3Dconnexion mouse's driver, which isn't there: only the scripts' errors count.
         self.assertEqual([x for x in self.said if x.startswith('pageerror')], [])
 
+    def test_every_picture_opens_large_a_documents_and_one_put_in_by_hand(self):
+        # His rule, 2026-12-18: "EVERY SINGLE IMAGE MUST BE ENLARGABLE".
+        os.makedirs(os.path.join(self.folder, 'figures'))
+        test_research.tiny_png(os.path.join(self.folder, 'figures', 'curves.png'))
+        with open(os.path.join(self.folder, 'tail.md'), 'w', encoding='utf-8') as f:
+            f.write('# The tail\n\n![the curves](figures/curves.png)\n')
+        self.open()
+        self.tab.click('#docs label.pic')
+        self.assertTrue(self.tab.is_visible('.box:has(img[src="/research/figures/curves.png"])'))
+        self.tab.click('.box:has(img[src="/research/figures/curves.png"]) .shut', position={'x': 5, 'y': 5})
+        self.assertFalse(self.tab.is_visible('.box:has(img[src="/research/figures/curves.png"])'))
+        # A picture put in the page by hand, in no label of the page's own.
+        self.tab.evaluate("""() => { const i = document.createElement('img'); i.id = 'hand';
+            i.src = '/research/figures/curves.png'; i.style.width = '80px'; document.querySelector('#docs').append(i); }""")
+        self.tab.click('#hand')
+        self.tab.wait_for_selector('#big img[src$="/research/figures/curves.png"]')
+        self.assertTrue(self.tab.is_visible('#big'))
+        self.tab.keyboard.press('Escape')
+        self.assertEqual(self.tab.locator('#big').count(), 0)
+        self.tab.click('#hand')
+        self.tab.click('#big', position={'x': 5, 'y': 5})
+        self.assertEqual(self.tab.locator('#big').count(), 0)
+        self.no_errors()
+
     def test_print_calls_print(self):
         self.tab.add_init_script('window.print = () => { window.printed = (window.printed || 0) + 1; }')
         self.open()

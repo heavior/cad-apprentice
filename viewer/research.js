@@ -231,8 +231,30 @@ document.addEventListener('click', async (e) => {
     e.preventDefault();               // not the large view: the viewer is the large view here
     const p = partOf(pic.dataset.part), i = +pic.dataset.i;
     (await open2d()).show(p, i, 'side');
+    return;
   }
+  // Every other picture opens large too (his rule: every image can be enlarged), one the page's own
+  // label doesn't open already: say one put in the page by hand.
+  const img = t.closest('img');
+  if (img && !img.closest('label, .box, #big')) large(img);
+  else if (t.closest('#big')) $('#big').remove();
 });
+
+// A picture large, over the page, as the page's own large view; a click or Escape closes it.
+function large(img) {
+  $('#big')?.remove();
+  const box = document.createElement('div'), p = document.createElement('p'), big = document.createElement('img');
+  box.id = 'big';
+  box.className = 'box';
+  box.style.display = 'block';
+  box.title = 'close';
+  big.src = img.currentSrc || img.src;
+  big.alt = img.alt;
+  p.append(big);
+  box.append(p);
+  document.body.append(box);
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#big')?.remove(); });
 
 window.addEventListener('beforeprint', () => {
   // The cover says when it was printed, not when the server built the page (D12).

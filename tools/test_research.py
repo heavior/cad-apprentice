@@ -193,6 +193,54 @@ class Page(unittest.TestCase):
                 self.assertRegex(box.group(0), r'<a href="#S0[12]">S0[12]</a>, trust ')
         self.assertNotIn('source unknown', page)
 
+    def test_a_picture_added_by_hand_opens_large_too(self):
+        # His rule, 2026-12-18: "EVERY SINGLE IMAGE MUST BE ENLARGABLE". A research document beside spec.md
+        # shows a figure, and links it too; another picture sits in figures/ with no document.
+        folder = make_folder(self.tmp)
+        os.makedirs(os.path.join(folder, 'figures'))
+        for f in ('curves.png', 'loose.png'):
+            tiny_png(os.path.join(folder, 'figures', f))
+        with open(os.path.join(folder, 'tail.md'), 'w', encoding='utf-8') as f:
+            f.write('# The tail and belly\n\nPicture: [figures/curves.png](figures/curves.png).\n\n'
+                    '![the curves across the body](figures/curves.png)\n\nAnd [a photo](references/S01-01-top.png).\n')
+        code, out = run_page(folder)
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
+        docs = page[page.index('<section class="block card" id="docs">'):]
+        docs = docs[:docs.index('</section>')]
+        self.assertIn('<h3><a href="tail.md">The tail and belly</a> <span class="when">tail.md</span></h3>', docs)
+        shown = re.findall(r'<label class="pic" for="see-(pic\d+)" title="([^"]+)"><img src="([^"]+)"', docs)
+        self.assertEqual([s for _, _, s in shown], ['figures/curves.png', 'references/S01-01-top.png', 'figures/loose.png'])
+        self.assertIn('<figcaption>the curves across the body</figcaption>', docs)
+        for n, _, src in shown:
+            self.assertRegex(page, r'<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
+                                   r'<label class="shut" for="see-%s" title="close"></label><p><img src="%s"'
+                             % (n, n, n, re.escape(src)))
+        # Every picture on the page, these too, is in a label that opens it large.
+        self.assertEqual(len(re.findall(r'<label class="pic[^"]*" for="see-', page)),
+                         page.count('<img ') - page.count('<div class="box"'))
+        self.assertIn('<a class="row" href="#docs"><span class="name">Research notes</span><span class="when">2</span></a>',
+                      page)
+
+    def test_a_documents_picture_the_page_cannot_show_is_reported(self):
+        folder = make_folder(self.tmp)
+        os.makedirs(os.path.join(folder, 'notes-pics'))
+        tiny_png(os.path.join(folder, 'notes-pics', 'a.png'))
+        with open(os.path.join(folder, 'more.md'), 'w', encoding='utf-8') as f:
+            f.write('![gone](figures/gone.png) ![elsewhere](notes-pics/a.png) ![out](../../x.png) '
+                    '![web](https://example.com/p.jpg) ![drawn](figures/d.svg) [a page](other.md)\n')
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        for line in ('more.md: picture figures/gone.png not found',
+                     "more.md: picture notes-pics/a.png isn't one the page can show (put it in figures/ as a PNG, "
+                     "JPEG, WebP or GIF, and name it from there: figures/a.png)",
+                     "more.md: picture ../../x.png isn't one the page can show",
+                     "more.md: picture figures/d.svg isn't one the page can show",
+                     'more.md shows a picture from the web (https://example.com/p.jpg): save it in figures/'):
+            self.assertIn(line, out)
+        self.assertNotIn('other.md', out)
+
     def test_a_picture_from_no_source_is_reported(self):
         spec = SPEC.replace('references/S01-01-top.png', 'references/found.png', 1)
         folder = make_folder(self.tmp, spec=spec, pictures=('S01-01-top.png', 'S02-01-nose.png', 'found.png'))
@@ -523,7 +571,7 @@ class Blocks(unittest.TestCase):
             'S01-04-carried.png': "Passed 2026-12-19 14:02, carried over 15:30: the change doesn&#x27;t show in this photo.",
             'S01-05-settled.png': 'Passed 2026-12-19 14:02. Settled: a person in the seat.',
             'S01-06-nomatch.png': 'Not checked on this model yet.',
-            'S01-07-open.png': '1 difference open: the panel colour; the sources disagree, asked.',
+            'S01-07-open.png': '1 difference open, to ask the person: the panel colour; the sources disagree.',
             'S01-08-fixed.png': 'Passed after 2 fixes: the canopy frame was too thick (model); '
                                 'the camera sat 4 degrees low (camera).',
             'S01-09-none.png': 'No counterpart in the model: the inside of the hangar',
@@ -720,6 +768,47 @@ the nose
 '''
 
 
+class CheckLines(unittest.TestCase):
+    """The page says what the verdict tool says (step 6.2's review): a difference found and one open both
+    shown, each with its part, every one fixed or settled but not passed yet, and a pose with a default
+    written out drawing the same match."""
+    MATCH = {'stale': False, 'checked': True, 'data': {'time': T0}}
+
+    def line(self, *diffs, result='differences'):
+        cam = {'method': 'fitted', 'check': {'result': result, 'render': T0, 'differences': list(diffs)}}
+        return research_page.check_of(cam, self.MATCH, {}, False, False)
+
+    def test_a_difference_found_and_one_open_are_both_shown_with_their_parts(self):
+        c = self.line({'n': 1, 'what': 'the tip is square', 'part': 'P02'},
+                      {'n': 2, 'what': 'the panel colour', 'open': 'the sources disagree'}, result='open')
+        self.assertEqual((c['line'], c['state'], c['open']),
+                         ('1 difference found, not fixed yet: the tip is square (P02). 1 difference open, to ask '
+                          'the person: the panel colour; the sources disagree.', 'open', 1))
+
+    def test_every_difference_fixed_or_settled_is_not_shown_as_not_checked(self):
+        c = self.line({'n': 1, 'what': 'a person in the seat', 'settled': "people aren't modelled"},
+                      {'n': 2, 'what': 'the fin', 'fixed': 'model'})
+        self.assertEqual((c['state'], c['passed'], c['cls']), ('reviewed', False, 'warn'))
+        self.assertTrue(c['line'].startswith('Every difference is fixed or settled'), c['line'])
+
+    def test_a_pose_key_written_at_its_default_leaves_the_match_current(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        folder = os.path.join(root, 'research')
+        os.makedirs(os.path.join(folder, 'renders', 'match'))
+        write_json(os.path.join(root, 'view.json'), {'params': {'canopy_angle': {'value': 0}}})
+        with open(os.path.join(root, 'w.stl'), 'w') as f:
+            f.write('solid w\nendsolid w\n')
+        stem = os.path.join(folder, 'renders', 'match', 'a')
+        tiny_png(stem + '.png')
+        cam = {'method': 'fitted', 'fit': {'az': 10}}
+        write_json(stem + '.json', {'camera': {'method': 'fitted', 'fit': {'az': 10}}, 'pose': {}, 'time': T0,
+                                    'stls': {'w.stl': research_page.stl_stamp(os.path.join(root, 'w.stl'))}})
+        self.assertFalse(research_page.match_of(folder, 'references/a.png', dict(cam, pose={'canopy_angle': 0.0}))['stale'])
+        m = research_page.match_of(folder, 'references/a.png', dict(cam, pose={'canopy_angle': 40}))
+        self.assertEqual((m['stale'], m['why']), (True, ['pose']))
+
+
 class Frames(unittest.TestCase):
     def test_parse_time(self):
         self.assertEqual(research_frames.parse_time('1:24'), 84.0)
@@ -864,14 +953,18 @@ DESIGN_38 = (
     'the model are read through that. Traced points are noisy: fit each edge and section the '
     'simplest shape the part really has (straight lines, arcs, smooth curves), keep a wobble, a '
     "kink or a step only where a photo clearly shows it, and give the fit's largest miss in the "
-    "shape spec. Before a part counts as done, look at it with an engineer's common sense and ask "
+    'shape spec. An outline has a notch only where the background shows through it: a shadow line '
+    'inside the body is not an edge, whatever the mask made of it. '
+    "Before a part counts as done, look at it with an engineer's common sense and ask "
     'whether it makes sense as a piece of the real object: what it does, how it was made, what '
     'holds it, how it meets what\'s around it. "Does a broken line make sense here? Is the piece '
     'solid? Should it be connected?" are examples of that look, not a list to tick off; the '
     "question is open. Whatever wouldn't make sense on the real object is fixed, or asked about, "
     "never left. Why: on 2026-12-18 SR-10's wing edges, traced point by point, wobbled 20-30 mm "
     'on a wing with straight edges, and the same look found a strip between flap and aileron that '
-    "doesn't exist, a step in the flap's edge and a bracket hanging in the air.")
+    "doesn't exist, a step in the flap's edge and a bracket hanging in the air; and its rear "
+    'outline from S03-10 had two notches up beside the belly that followed shadows, not the '
+    'background.')
 
 
 class Rules(unittest.TestCase):

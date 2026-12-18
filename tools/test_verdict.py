@@ -192,12 +192,13 @@ class Records(Toy, unittest.TestCase):
         self.assertEqual(self.verdict('--settled', '2', "people aren't modelled"),
                          "a.png: difference 2 settled: people aren't modelled")
         self.assertEqual(self.verdict('--open', '3', 'the sources disagree'),
-                         'a.png: difference 3 open: the sources disagree; ask the person')
+                         'a.png: difference 3 open, to ask the person: the sources disagree')
         c = self.entry()['check']
         self.assertEqual(c['result'], 'open')
         self.assertEqual(c['differences'][1]['settled'], "people aren't modelled")
         self.assertEqual(c['differences'][2]['open'], 'the sources disagree')
-        self.assertEqual(self.line(), '1 difference open: the panel colour; the sources disagree, asked.')
+        self.assertEqual(self.line(), '1 difference found, not fixed yet: the fin is too tall. '     # both shown
+                                      '1 difference open, to ask the person: the panel colour; the sources disagree.')
         self.assertEqual(self.verdict('--fixed', '3', 'decision', 'he chose red, decisions.md'),
                          'a.png: difference 3 fixed (decision)')
         d3 = self.entry()['check']['differences'][2]
@@ -461,7 +462,8 @@ class Numbers(Toy, unittest.TestCase):
         self.verdict('--fixed', '3', 'decision', 'he says 25 mm', ok=False)      # his answer comes after asking
         self.verdict('--open', '3', 'it came back after two fixes')
         code, out, _ = run('verdict', self.research, '--part', 'P01')
-        self.assertTrue(out.startswith('P01: asked, 1 difference open, waiting for the person; 0 of 3 photos passed'), out)
+        self.assertTrue(out.startswith('P01: not done, 0 of 3 photos passed, 1 difference to ask the person about; '
+                                       'left:'), out)
         self.verdict('--fixed', '3', 'decision', 'he says 25 mm, decisions.md')
 
 
@@ -492,15 +494,15 @@ class Done(Toy, unittest.TestCase):
             self.draw(f, x=21)                                      # unchanged pictures: carried over
         self.assertEqual(self.part(), 'P01: done, every photo of it passed on this model (3)\n')
 
-    def test_a_part_with_an_inconsistency_open_says_asked(self):
+    def test_a_part_with_an_inconsistency_open_says_it_is_to_ask_the_person_about(self):
         for f in ('a.png', 'feat.png', 'near.png'):
             self.draw(f)
             self.verdict('--passed', photo=f)
         self.verdict('--difference', 'the panel colour', photo='near.png')
         self.verdict('--open', '1', 'the sources disagree', photo='near.png')
-        self.assertEqual(self.part(), 'P01: asked, 1 difference open, waiting for the person; 2 of 3 photos passed; '
-                                      'left:\n  near.png: 1 difference open: the panel colour; the sources '
-                                      'disagree, asked.\n')
+        self.assertEqual(self.part(), 'P01: not done, 2 of 3 photos passed, 1 difference to ask the person about; '
+                                      'left:\n  near.png: Difference 1, the panel colour: open, to ask the person: '
+                                      'the sources disagree.\n')
 
     def test_a_photo_with_no_camera_is_left(self):
         cams = self.cams()
@@ -537,7 +539,8 @@ class Loop(unittest.TestCase):
             self.assertEqual(code, 2)                               # B before the fix
             self.assertIn("it can't pass: difference 1", out)
             code, out, _ = run('verdict', research, 'side.png', '--fixed', '1', 'model', 'the fin 400 mm back')
-            self.assertEqual((code, out), (0, 'side.png: difference 1 fixed (model)\n'))
+            self.assertEqual((code, out), (0, 'side.png: difference 1 fixed (model); every difference is fixed or '
+                                              'settled: record --passed once the pair shows nothing else\n'))
             code, out, _ = run('verdict', research, 'side.png', '--passed')
             self.assertEqual((code, out), (0, 'side.png: Passed after 1 fix: the fin is 400 mm too far forward (model).\n'))
             with open(os.path.join(research, 'cameras.json')) as f:
@@ -679,7 +682,8 @@ class SkillLoop(unittest.TestCase):
             self.assertEqual(code, 0, out + err)
             self.assertIn('drawn, a new check carrying difference 1', out)
             code, out, _ = self.trace('verdict', 'research/', 'open.png', '--fixed', '1', 'model', 'height from 30 to 40')
-            self.assertEqual((code, out), (0, 'open.png: difference 1 fixed (model)\n'))
+            self.assertEqual((code, out), (0, 'open.png: difference 1 fixed (model); every difference is fixed or '
+                                              'settled: record --passed once the pair shows nothing else\n'))
             code, out, _ = self.trace('verdict', 'research/', 'open.png', '--passed')
             self.assertEqual((code, out), (0, 'open.png: Passed after 1 fix: the box is 10 mm too low (model).\n'))
             # The change redrew the other photo too: its new check carries the person over, settled, and waits
@@ -697,6 +701,157 @@ class SkillLoop(unittest.TestCase):
             # 10. The page shows the pair's line.
             page, _, _ = R.build(research)
             self.assertIn('Passed after 1 fix: the box is 10 mm too low (model).', page)
+
+
+TWO_PARTS = SPEC.replace("""
+## Features""", """
+- id: P02
+  name: wing
+  refs: [references/a.png]
+
+## Features""")
+
+LEFT_NONE = 'every difference is fixed or settled: record --passed once the pair shows nothing else'
+
+
+@need()
+class Review(Toy, unittest.TestCase):
+    """The second review of the verdict: what settling the last difference says, a difference in one part,
+    what a part's line shows, the person not asked yet, a pose with its defaults written out, one call to
+    settle something that isn't an inconsistency, and a photo's state."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.research, 'spec.md'), 'w') as f:
+            f.write(TWO_PARTS)
+
+    def part(self, pid):
+        code, out, err = run('verdict', self.research, '--part', pid)
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def state(self, photo='a.png'):
+        code, out, err = run('verdict', self.research, photo)
+        self.assertEqual(code, 0, out + err)
+        return out
+
+    def test_settling_the_last_difference_says_to_pass_it_and_doesnt(self):
+        self.draw()
+        self.verdict('--difference', 'a person in the seat')
+        self.assertEqual(self.verdict('--settled', '1', "people aren't modelled"),
+                         "a.png: difference 1 settled: people aren't modelled; " + LEFT_NONE)
+        self.assertEqual(self.entry()['check']['result'], 'differences')
+        self.assertIn('  a.png: Every difference is fixed or settled: record --passed once the pair shows nothing '
+                      'else.\n', self.part('P01'))
+        self.assertTrue(self.state().startswith('a.png: Every difference is fixed or settled'))
+        self.verdict('--passed')
+        self.assertNotIn('a.png', self.part('P01'))
+
+    def test_a_difference_in_one_part_holds_back_only_that_part(self):
+        for f in ('a.png', 'feat.png', 'near.png'):
+            self.draw(f)
+            self.verdict('--passed', photo=f)
+        self.draw(x=40)                                    # a.png's picture changed: a new check
+        self.assertEqual(self.verdict('--difference', 'the wing tip is square', '--part', 'P02'),
+                         'a.png: difference 1 recorded in P02')
+        self.assertEqual(self.entry()['check']['differences'][0]['part'], 'P02')
+        self.assertEqual(self.part('P01'), 'P01: done, every photo of it passed on this model (3)\n')
+        self.assertEqual(self.part('P02'), 'P02: not done, 0 of 1 photos passed; left:\n  a.png: Difference 1 '
+                                           '(P02), the wing tip is square: found, not fixed yet.\n')
+        self.verdict('--difference', 'the panel colour')    # no part: it holds back every part of the photo
+        self.assertIn('a.png: Difference 2, the panel colour: found, not fixed yet.', self.part('P01'))
+        self.assertIn('Difference 1 (P02)', self.part('P02'))
+        self.assertNotIn('Difference 1', self.part('P01'))
+
+    def test_a_part_is_carried_kept_on_again_and_checked_against_spec(self):
+        self.draw()
+        self.verdict('--difference', 'the wing tip is square', '--part', 'P02')
+        self.change_model()
+        self.assertIn('a new check carrying difference 1', self.draw(x=40))
+        self.assertEqual(self.entry()['check']['differences'][0]['part'], 'P02')
+        self.verdict('--fixed', '1', 'model', 'rounded the tip')
+        self.verdict('--difference', 'the tip is square again', '--again', '1')
+        self.assertEqual(self.entry()['check']['differences'][-1]['part'], 'P02')
+        self.assertEqual(self.verdict('--difference', 'x', '--part', 'P09', ok=False),
+                         'a.png: refused: spec.md has no part P09')
+        self.draw('near.png')
+        self.assertEqual(self.verdict('--difference', 'the hatch', '--part', 'P02', photo='near.png'),
+                         "near.png: difference 1 recorded in P02; near.png isn't one of P02's photos in spec.md, so "
+                         "P02's verdict doesn't count it")
+        code, _, err = run('verdict', self.research, 'a.png', '--passed', '--part', 'P01')
+        self.assertEqual(code, 2)
+        self.assertIn('--part goes with --difference or --settled new', err)
+
+    def test_a_parts_line_shows_the_open_difference_and_the_one_not_fixed(self):
+        self.draw()
+        self.verdict('--difference', 'the fin is too tall')
+        self.verdict('--difference', 'the panel colour')
+        self.assertEqual(self.verdict('--open', '2', 'the sources disagree'),
+                         'a.png: difference 2 open, to ask the person: the sources disagree')
+        out = self.part('P01')
+        self.assertEqual(out.splitlines()[0], 'P01: not done, 0 of 3 photos passed, 1 difference to ask the person '
+                                              'about; left:')
+        self.assertIn('  a.png: Difference 1, the fin is too tall: found, not fixed yet. Difference 2, the panel '
+                      'colour: open, to ask the person: the sources disagree.\n', out)
+        self.assertNotIn('asked', out)
+        self.assertNotIn('waiting', out)
+
+    def test_a_default_written_out_keeps_the_check(self):
+        with open(os.path.join(self.tmp, 'view.json'), 'w') as f:
+            json.dump({'parts': [{'name': 'body', 'stl': 'body.stl'}], 'params': {'canopy_angle': 0}}, f)
+        self.draw()
+        self.verdict('--difference', 'the canopy is shut')
+        cams = self.cams()
+        cams['a.png']['pose'] = {'canopy_angle': 0}
+        self.save(cams)
+        self.assertIn("the check is carried over", self.draw())
+        self.assertEqual(self.verdict('--fixed', '1', 'pose', 'the canopy at 0', ok=False),
+                         "a.png: refused: the pose hasn't changed since difference 1 was found")
+        cams = self.cams()
+        cams['a.png']['pose'] = {'canopy_angle': 60}
+        self.save(cams)
+        self.assertIn('a new check', self.draw(x=40))
+        self.verdict('--fixed', '1', 'pose', 'the canopy open 60')
+
+    def test_settled_new_records_and_settles_in_one_call(self):
+        self.draw()
+        self.assertEqual(self.verdict('--settled', 'new', 'a person in the seat'),
+                         'a.png: difference 1 recorded and settled: a person in the seat; ' + LEFT_NONE)
+        d = self.entry()['check']['differences'][0]
+        self.assertEqual((d['n'], d['what'], d['settled']), (1, 'a person in the seat', 'a person in the seat'))
+        self.verdict('--passed')
+        # on a check that passed: it stays passed, and the number goes on
+        self.assertEqual(self.verdict('--settled', 'new', 'a ladder', '--part', 'P02'),
+                         'a.png: difference 2 recorded and settled in P02: a ladder')
+        self.assertEqual(self.entry()['check']['result'], 'passed')
+        self.assertEqual(self.entry()['check']['differences'][1]['part'], 'P02')
+        self.assertEqual(self.verdict('--settled', 'new', ' ', ok=False),
+                         'a.png: refused: --settled new needs what it is')
+        self.assertEqual(self.verdict('--settled', 'two', 'x', ok=False),
+                         'a.png: refused: --settled takes the number of a difference, not "two"')
+
+    def test_a_photo_alone_says_where_it_stands(self):
+        self.assertEqual(self.state(), 'a.png: Not checked on this model yet.\n  No match yet: run trace.py match.\n'
+                                       '  Pose: the defaults.\n')
+        self.draw()
+        self.verdict('--difference', 'the fin is too tall', '--part', 'P01')
+        self.verdict('--difference', 'a person')
+        self.verdict('--settled', '2', 'not modelled')
+        self.verdict('--difference', 'the panel colour')
+        self.verdict('--open', '3', 'the sources disagree')
+        self.change_model()
+        self.draw(x=40)
+        self.verdict('--fixed', '1', 'model', 'the fin 20 mm lower')
+        lines = self.state().splitlines()
+        self.assertEqual(lines[1], '  Match drawn 2026-12-18 10:00:02.')
+        self.assertEqual(lines[2], '  Pose: the defaults.')
+        self.assertEqual(lines[3:], [
+            '  Difference 1 (P01), the fin is too tall: fixed (model): the fin 20 mm lower.',
+            '  Difference 2, a person: settled: not modelled.',
+            '  Difference 3, the panel colour: open, to ask the person: the sources disagree.'])
+        self.change_model()
+        self.assertIn('stale: the model changed', self.state())
+        self.assertEqual(self.state('rig.png'), 'rig.png: No counterpart in the model: a test rig\n')
 
 
 if __name__ == '__main__':

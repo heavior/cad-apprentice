@@ -2386,6 +2386,12 @@ class HttpResearchTest(HttpBase):
         self.assertIn(b"the research page can't be built (the viewer's log says why)", body)
         self.assertIn("KeyError('id')", err.getvalue())
 
+    def test_a_figure_a_research_document_shows_is_sent(self):
+        (self.research / 'figures').mkdir()
+        (self.research / 'figures' / 'curves.png').write_bytes(b'picture curves')
+        code, h, body = self.get('/research/figures/curves.png')
+        self.assertEqual((code, h['content-type'], body), (200, 'image/png', b'picture curves'))
+
     def test_reading_writes_nothing(self):
         before = sorted(p.relative_to(self.project) for p in self.project.rglob('*'))
         for path in ('/research', '/research.json', '/research/references/S01-01-side.jpg', '/notes/%s.png' % NOTE_PNG):
@@ -2548,6 +2554,8 @@ RESEARCH_REFUSED = {
     'out_of_the_project': '/research/../../outside.jpg',
     'svg_in_references': '/research/references/logo.svg',
     'svg_in_renders': '/research/renders/P01.svg',
+    'svg_in_figures': '/research/figures/curves.svg',
+    'md_beside_spec': '/research/tail.md',
     'md_in_research': '/research/spec.md',
     'md_in_references': '/research/references/notes.md',
     'cameras_json': '/research/cameras.json',
@@ -2576,8 +2584,9 @@ class HttpResearchRefusedTest(HttpBase):
     def setUp(self):
         super().setUp()
         folder = make_research(self.project)
+        (folder / 'figures').mkdir()
         for f in (folder / 'references' / 'logo.svg', folder / 'renders' / 'P01.svg', folder / 'references' / 'notes.md',
-                  folder / 'top.png', self.root / 'outside.jpg'):
+                  folder / 'figures' / 'curves.svg', folder / 'tail.md', folder / 'top.png', self.root / 'outside.jpg'):
             f.write_bytes(b'solid outside')
         (folder / 'trace').mkdir()
         (folder / 'trace' / 'fit_S01.png').write_bytes(b'solid outside')

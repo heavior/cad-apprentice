@@ -517,6 +517,60 @@ def mini(files, by_id, owner, boxes, root):
     return '<div class="mini">%s</div>' % ''.join(out) if out else ''
 
 
+# The research's own documents beside spec.md (tail-belly.md, say) and their pictures (his rule, 2026-12-18: "EVERY
+# SINGLE IMAGE MUST BE ENLARGABLE"): each picture a document shows or links opens large on the page, as every other.
+# A document's pictures come from these folders, as files the viewer's server sends.
+FIGURE_DIRS = ('figures', 'references', 'renders')
+FIGURE_TYPES = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
+DOC_PIC = re.compile(r'\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
+
+
+def documents_of(folder):
+    """-> (docs, figures, problems). docs: [(name, title, [(picture, its words)])] for each .md in folder
+    but spec.md and sources.md, with each picture it shows (![words](figures/x.png)) or links, once;
+    figures: the pictures in figures/ that no document names; problems: a picture the page can't show."""
+    docs, bad = [], []
+    names = sorted(f for f in os.listdir(folder) if f.lower().endswith('.md') and f not in ('spec.md', 'sources.md'))
+    for name in names:
+        path = os.path.join(folder, name)
+        if not plain(path) or os.path.getsize(path) > JSON_MAX:
+            bad.append("%s isn't a plain file under 4 MB, so the page doesn't read it" % name)
+            continue
+        with open(path, encoding='utf-8', errors='replace') as f:
+            text = f.read()
+        title = next((l[2:].strip() for l in text.splitlines() if l.startswith('# ')), '') or name
+        pics = []
+        for words, ref in DOC_PIC.findall(text):
+            ref = ref.split('#')[0].split('?')[0]
+            if not ref.lower().endswith(IMAGES):
+                continue
+            if re.match(r'[a-z][a-z0-9+.-]*:', ref, re.I):
+                bad.append('%s shows a picture from the web (%s): save it in figures/ so the page can show it large'
+                           % (name, ref))
+                continue
+            rel = os.path.normpath(ref).replace(os.sep, '/')
+            if (os.path.isabs(ref) or rel.split('/')[0] not in FIGURE_DIRS or not rel.lower().endswith(FIGURE_TYPES)
+                    or os.path.islink(os.path.join(folder, rel.split('/')[0]))):
+                bad.append("%s: picture %s isn't one the page can show (put it in figures/ as a PNG, JPEG, WebP or "
+                           "GIF, and name it from there: figures/%s)" % (name, ref, os.path.basename(ref)))
+            elif not plain(os.path.join(folder, rel)):
+                bad.append('%s: picture %s not found' % (name, ref))
+            else:
+                words = '' if words.strip() in (ref, rel, os.path.basename(ref)) else words.strip()
+                have = [i for i, (r, _) in enumerate(pics) if r == rel]
+                if not have:
+                    pics.append((rel, words))
+                elif words and not pics[have[0]][1]:
+                    pics[have[0]] = (rel, words)
+        docs.append((name, title, pics))
+    named = {r for _, _, ps in docs for r, _ in ps}
+    d = os.path.join(folder, 'figures')
+    figures = [] if os.path.islink(d) or not os.path.isdir(d) else [
+        'figures/' + f for f in sorted(os.listdir(d)) if f.lower().endswith(FIGURE_TYPES)
+        and plain(os.path.join(d, f)) and 'figures/' + f not in named]
+    return docs, figures, bad
+
+
 def renders_of(folder, part_ids):
     """{part id: [(path, mtime)]} from renders/, newest first; and the renders that name no part."""
     d = os.path.join(folder, 'renders')
@@ -777,8 +831,9 @@ def match_of(folder, f, cam):
     """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'why', 'checked',
     'drawn_ns'}, or None when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp},
     "time", "seconds"}, and "pose_hash" when a build drew the pose (D22); stale when an STL it drew
-    changed or is gone, the photo's camera or pose changed since, or today's design gives the pose
-    another hash. why: what changed, of 'model', 'camera' and 'pose' (empty when it isn't stale);
+    changed or is gone, the photo's camera or pose changed since (a key written at its default is
+    the key left out, photo_match.normal_pose), or today's design gives the drawn pose another hash.
+    why: what changed, of 'model', 'camera' and 'pose' (empty when it isn't stale);
     drawn_ns: the picture's mtime."""
     stem = os.path.splitext(os.path.basename(f))[0]
     base = os.path.join(folder, 'renders', 'match', stem)
@@ -794,14 +849,32 @@ def match_of(folder, f, cam):
         why.append('model')
     if data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}:
         why.append('camera')
-    if (data.get('pose') or {}) != (cam.get('pose') or {}):
+    if normal_pose(project, data.get('pose')) != normal_pose(project, cam.get('pose')):
         why.append('pose')
     if not why and data.get('pose_hash'):
         design = design_of(project)
-        if design is None or pose_hash(design, cam.get('pose') or {}) != data['pose_hash']:
+        drawn = data.get('pose') if isinstance(data.get('pose'), dict) else {}
+        if design is None or pose_hash(design, drawn) != data['pose_hash']:
             why.append('model')
     return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': bool(why), 'why': why,
             'checked': plain(base + '.checked.png'), 'drawn_ns': os.stat(base + '.png').st_mtime_ns}
+
+
+def normal_pose(project, pose):
+    """The pose without the keys at their defaults (photo_match.normal_pose, with view.json)."""
+    if not isinstance(pose, dict):
+        return {}
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import photo_match
+    return photo_match.normal_pose(read_json(os.path.join(project, 'view.json')) or {}, pose)
+
+
+def what_of(d):
+    """A difference's words, with its part when it names one: "the flap's edge (P07)"."""
+    part = d.get('part')
+    return '%s (%s)' % (d.get('what', ''), part) if isinstance(part, str) and part else str(d.get('what', ''))
 
 
 def pose_line(cam):
@@ -858,7 +931,8 @@ def check_of(cam, match, frames, fusion, no_openscad):
     """D25's check under a pair, as a dict: line, cls, counted (the photo counts toward the part's
     checks: not `none`, not another airframe), passed, open (its differences still open), and state,
     one of none, other_airframe, no_fusion_pose, no_openscad, unchecked, old (a check of an earlier
-    picture, or of an earlier camera or pose), found, open, passed."""
+    picture, or of an earlier camera or pose), found, open, reviewed (every difference fixed or
+    settled, not passed yet), passed."""
     def out(line, cls, counted, state, passed=False, open_=0):
         return {'line': line, 'cls': cls, 'counted': counted, 'passed': passed, 'open': open_, 'state': state}
 
@@ -887,15 +961,19 @@ def check_of(cam, match, frames, fusion, no_openscad):
         return out('The model changed since this check.', 'warn', True, 'old')
     diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     still = [d for d in diffs if d.get('open')]
-    if still:
-        return out('%s open: %s' % (plural(len(still), 'difference'), ' '.join(
-            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, 'open', open_=len(still))
-    if check['result'] != 'passed':
-        new = [d for d in diffs if not d.get('fixed') and not d.get('settled')]
+    new = [d for d in diffs if not d.get('open') and not d.get('fixed') and not d.get('settled')]
+    if still or (new and check['result'] != 'passed'):
+        said = []
         if new:
-            return out('%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
-                str(d.get('what', '')) for d in new)), 'warn', True, 'found')
-        return out('Not checked on this model yet.', '', True, 'unchecked')
+            said.append('%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
+                what_of(d) for d in new)))
+        if still:
+            said.append('%s open, to ask the person: %s' % (plural(len(still), 'difference'), ' '.join(
+                '%s; %s.' % (what_of(d), d['open']) for d in still)))
+        return out(' '.join(said), 'warn', True, 'open' if still else 'found', open_=len(still))
+    if check['result'] != 'passed':
+        return out('Every difference is fixed or settled: not passed yet, the pair waits for another look.',
+                   'warn', True, 'reviewed')
     done = since_pass(cam)
     fixes = [d for d in done if d.get('fixed')]
     settled = [d for d in done if d.get('settled')]
@@ -1065,6 +1143,8 @@ def page_and_data(folder, served=False, notes_dir=None):
                     bad.append('%s: picture %s comes from no source (list it in a source\'s files)' % (x['id'], f))
     part_ids = {p['id'] for p in parts}
     renders, loose_renders = renders_of(folder, part_ids)
+    docs, figures, doc_bad = documents_of(folder)
+    bad += doc_bad
     for f in loose_renders:
         bad.append('%s: its name starts with no part id (name it like renders/P01-side.png)' % f)
     try:
@@ -1236,6 +1316,20 @@ def page_and_data(folder, served=False, notes_dir=None):
         blocks.append('<section class="block card" id="loose"><div class="bhead"><h2>Features with no known part</h2></div>'
                       '<div class="feats">%s</div></section>' % ''.join(feat_html(x) for x in loose))
 
+    if docs or figures:
+        fig = lambda rel, words, doc: '<figure>%s<figcaption>%s</figcaption></figure>' % (
+            pic(root + rel, '%s%s' % (e(words or os.path.basename(rel)), ' · from %s' % e(doc) if doc else ''), boxes,
+                title=rel), e(words or os.path.basename(rel)))
+        # Served, the document itself isn't sent (the server sends pictures only), so its title is no link.
+        out = ['<div class="doc"><h3>%s <span class="when">%s</span></h3>%s</div>' % (
+            e(title) if served else '<a href="%s">%s</a>' % (e(name), e(title)), e(name),
+            '<div class="strip">%s</div>' % ''.join(fig(r, w, name) for r, w in ps) if ps else '') for name, title, ps in docs]
+        if figures:
+            out.append('<div class="doc"><h3>Figures <span class="when">%d</span></h3><div class="strip">%s</div></div>'
+                       % (len(figures), ''.join(fig(r, '', '') for r in figures)))
+        blocks.append('<section class="block card" id="docs"><div class="bhead"><h2>Research notes</h2></div>%s</section>'
+                      % ''.join(out))
+
     # The overview (D18).
     ok = sum(1 for w, c, _ in state.values() if w and not c)
     with_open = sum(1 for w, c, o in state.values() if w and not c and o)
@@ -1301,8 +1395,10 @@ def page_and_data(folder, served=False, notes_dir=None):
                '' if served else '<span class="when">Print with ⌘P</span>'))
     toc = ('<nav id="toc" class="card"><a class="row" href="#overview"><span class="dot blank"></span>'
            '<span class="name"><b>Overview</b></span></a>%s<a class="row sep" href="#gaps"><span class="name">What no source shows'
-           '</span><span class="when">%d</span></a><a class="row" href="#sources"><span class="name">Sources</span>'
-           '<span class="when">%d</span></a></nav>' % (''.join(rows), len(gaps), len(src)))
+           '</span><span class="when">%d</span></a>%s<a class="row" href="#sources"><span class="name">Sources</span>'
+           '<span class="when">%d</span></a></nav>' % (''.join(rows), len(gaps), '<a class="row" href="#docs"><span class='
+                                                      '"name">Research notes</span><span class="when">%d</span></a>' % (
+                                                          len(docs) + bool(figures)) if docs or figures else '', len(src)))
     body = '%s%s\n<div id="wrap">%s<main>\n%s\n</main></div>\n%s' % (
         '' if served else '<div id="filebar">%s</div>' % e(FILEBAR), top, toc,
         '\n'.join([''.join(o)] + blocks + tail), '\n'.join(boxes.html))

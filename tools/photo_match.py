@@ -24,6 +24,8 @@ FOV = 22.5                  # degrees: OpenSCAD's vertical view angle, the same 
 GLASS = 0.3                 # the opacity of a see-through part (estimated to read as glass)
 BACKGROUND = (255, 255, 229)    # the Cornfield color scheme's background, made white
 LENS = 50                   # degrees: the lens of a camera by eye that names none (photo_camera.LENS_START)
+START = 2.366               # a camera by eye's az and el: its distance in the model's largest size, where the fit
+                            # starts (photo_camera.fit, the old fill angle of 30 degrees)
 NEAR, FAR = 0.1, 100        # OpenSCAD clips at these times D, D the distance from its eye to its centre (§ 2)
 # D8's compare: pixels that differ by more than LEVELS in any colour are a change; it can't be seen when its
 # thickest region is under TOLERANCE px thick in the 1600 px render. Set in step 1.5 on SR-10's scale: see
@@ -69,10 +71,13 @@ def openscad():
 
 # --- The camera ------------------------------------------------------------------------------------------
 
-def camera_of(entry, size):
+def camera_of(entry, size, pts=None):
     """The camera to draw a photo's match from, for its size (W, H) px: {position, target, up, lens, centre,
     right, back} as photo_camera.camera() gives them (D7), or {'view': …} for a drawing. A fitted or rough
-    camera draws its fit; a camera by eye its eye, look, roll and lens (LENS when it names none)."""
+    camera draws its fit; a camera by eye its eye, look, roll and lens (LENS when it names none), or, from
+    outside, its az, el and roll, looking at the middle of the model's box (pts, the posed model's points)
+    from its distance, or START times the model's largest size, where trace.py fit starts. With az and el
+    and no pts, it checks them and returns None: the model's box comes after the build."""
     np, pc = _np(), _kit()[2]
     method = entry.get('method')
     if method == 'drawing':
@@ -90,17 +95,40 @@ def camera_of(entry, size):
     elif _triple(by_eye.get('eye')) and _triple(by_eye.get('look')):
         az, el = pc.look_angles(by_eye['eye'], by_eye['look'])
         r, u, b = pc.axes(az, el, by_eye.get('roll', 0))
-        lens = by_eye.get('lens', LENS)
-        if not _number(lens) or not 1 <= lens <= 170:
-            raise MatchError('by_eye\'s lens is the vertical view angle in degrees, 1 to 170, not %r' % (lens,))
         cam = {'position': list(by_eye['eye']), 'target': list(by_eye['look']), 'up': [round(float(v), 4) for v in u],
-               'lens': lens, 'centre': [0, 0]}
+               'lens': _lens(by_eye), 'centre': [0, 0]}
+    elif 'az' in by_eye or 'el' in by_eye:
+        if 'az' not in by_eye or 'el' not in by_eye:
+            raise MatchError('by_eye needs both az and el, the camera\'s angles in degrees')
+        for k in ('az', 'el', 'roll'):
+            if not _number(by_eye.get(k, 0)):
+                raise MatchError('by_eye\'s %s is an angle in degrees, not %r' % (k, by_eye.get(k)))
+        distance = by_eye.get('distance')
+        if distance is not None and (not _number(distance) or distance <= 0):
+            raise MatchError('by_eye\'s distance is the camera\'s distance from the middle of the model in mm, '
+                             'not %r' % (distance,))
+        lens = _lens(by_eye)
+        if pts is None:
+            return None
+        lo, hi = pts.min(0), pts.max(0)
+        look = (lo + hi) / 2
+        r, u, b = pc.axes(by_eye['az'], by_eye['el'], by_eye.get('roll', 0))
+        eye = look + b * (distance or START * float((hi - lo).max()))
+        cam = {'position': [round(float(v), 1) for v in eye], 'target': [round(float(v), 1) for v in look],
+               'up': [round(float(v), 4) for v in u], 'lens': lens, 'centre': [0, 0]}
     else:
-        raise MatchError('no camera to draw from: method %s with no eye and look in by_eye. Run trace.py fit, '
-                         'or give by_eye an "eye", a "look" and a "lens"' % (method or 'unset'))
+        raise MatchError('no camera to draw from: give by_eye its az and el (from outside), or an eye and a look '
+                         '(from inside), or run trace.py fit')
     cam = dict(cam, size=list(size), right=[float(v) for v in r], back=[float(v) for v in b])
     cam['up'] = [float(v) for v in u]
     return cam
+
+
+def _lens(by_eye):
+    lens = by_eye.get('lens', LENS)
+    if not _number(lens) or not 1 <= lens <= 170:
+        raise MatchError('by_eye\'s lens is the vertical view angle in degrees, 1 to 170, not %r' % (lens,))
+    return lens
 
 
 def _np():
@@ -245,12 +273,41 @@ def joint_table(t):
     return t if isinstance(t, dict) and t.get('moving') and t.get('joints') is not None and t.get('drivers') else None
 
 
+def defaults(view):
+    """D22: the value each pose key takes when the pose leaves it out: a driver's value in view.json's joint
+    table, else the value view.json's params give it (what the view STLs were built with)."""
+    out = {}
+    for k, v in ((view or {}).get('params') or {}).items():
+        out[k] = v.get('value') if isinstance(v, dict) else v
+    table = joint_table(view)
+    for k, d in (table['drivers'] if table else {}).items():
+        if isinstance(d, dict) and 'value' in d:
+            out[k] = d['value']
+    return out
+
+
+def same_value(a, b):
+    """True when a pose value is its default: numbers by value (40 and 40.0), anything else as it is."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if _number(a) and _number(b):
+        return float(a) == float(b)
+    return a == b
+
+
+def normal_pose(view, pose):
+    """The pose without the keys set to their defaults: a key written at its default is the key left out
+    (D22), so both draw from the same build and neither makes a match stale."""
+    d = defaults(view)
+    return {k: v for k, v in (pose or {}).items() if not (k in d and same_value(v, d[k]))}
+
+
 def needs_build(view, pose):
     """D22: True when the pose needs a build: a value that isn't a driver of view.json's joint table, or one
-    marked rebuild."""
+    marked rebuild. A key at its default needs none."""
     table = joint_table(view)
     drivers = table['drivers'] if table else {}
-    return any(k not in drivers or drivers[k].get('rebuild') for k in pose)
+    return any(k not in drivers or drivers[k].get('rebuild') for k in normal_pose(view, pose))
 
 
 # Builds that failed in this run, by folder: the same design and values would fail the same way again.
@@ -307,7 +364,7 @@ def model(project, pose, log=print):
     placed by part_pose() on the table its STLs came with; one without joints is posed by its build."""
     scad_parts, rp = _kit()[1], _kit()[3]
     entries, view = view_entries(project)
-    pose = pose or {}
+    pose = normal_pose(view, pose)
     h, built = None, 0.0
     table = joint_table(view)
     if needs_build(view, pose):
@@ -374,13 +431,14 @@ def scene(entries, matrix, path):
     return path
 
 
-def render(entries, cam, photo_size, png, timeout=None, long=LONG):
+def render(entries, cam, photo_size, png, timeout=None, long=LONG, pts=None):
     """Draws the match into png (a preview render on white, the photo's shape, long px on its long side).
     Returns (seconds, D). Raises MatchError when OpenSCAD fails or the clip planes can't hold."""
     scad = _kit()[0]
     from PIL import Image
     size = size_of(photo_size, long)
-    pts = points(entries)
+    if pts is None:
+        pts = points(entries)
     if 'view' in cam:
         m, D = orthographic(cam['view'], size, photo_size, pts)
         proj = '--projection=o'
@@ -453,10 +511,13 @@ def match(research, photo, entry, project=None, log=print):
     cam = camera_of(entry, size_of(photo_size))
     pose = entry.get('pose') if isinstance(entry.get('pose'), dict) else {}
     entries, h, built = model(project, pose, log)
+    pts = points(entries)
+    if cam is None:
+        cam = camera_of(entry, size_of(photo_size), pts)
     stem = os.path.splitext(photo)[0]
     png = os.path.join(folder, stem + '.png')
     seconds, D = [], []
-    write_atomic(png, lambda tmp: seconds.append(render(entries, cam, photo_size, tmp)))
+    write_atomic(png, lambda tmp: seconds.append(render(entries, cam, photo_size, tmp, pts=pts)))
     drawn = {k: cam[k] for k in ('position', 'target', 'up', 'lens', 'centre', 'size') if k in cam}
     if 'view' in cam:
         drawn = {'view': cam['view'], 'size': list(size_of(photo_size))}
@@ -466,7 +527,7 @@ def match(research, photo, entry, project=None, log=print):
             'time': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
             'seconds': round(time.time() - t0 - built, 1), 'drawn': drawn}
     if h:
-        data['pose_hash'] = h
+        data['pose_hash'] = rp.pose_hash(rp.design_of(project), pose)   # the photo's pose, as match_of hashes it
     write_json(os.path.join(folder, stem + '.json'), data)
     pictures(research, photo, png)
     return dict(data, built=round(built, 1))

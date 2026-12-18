@@ -19,7 +19,11 @@ the git history.
   part. Before tracing or modelling, the agent first makes sense of the object, what each part does
   and how it is made, joined and held, and looks at each finished part with an engineer's common
   sense. Each new detail the build finds or a note brings goes back into the research, with a
-  close-up of it, so later renders are checked against every detail.
+  close-up of it, so later renders are checked against every detail. Every picture on the page opens
+  full size on a click, a picture added by hand too: the agent's own figures and research notes
+  beside the spec show under Research notes. A traced outline has a notch only where the background
+  shows through it, never along a shadow inside the body. Under each pair the page shows every
+  difference still to fix or to ask you about, with its part.
 
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or

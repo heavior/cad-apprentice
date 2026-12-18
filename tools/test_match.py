@@ -3,7 +3,7 @@ Run from the kit folder:
 uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_match.py
 They skip without numpy, pillow and scipy, and without OpenSCAD.
 """
-import io, json, math, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, math, os, re, shutil, subprocess, sys, tempfile, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -457,6 +457,103 @@ class Files(unittest.TestCase):
             self.assertIn('side.png: refused: renders/match links out of the research folder, so nothing is written '
                           'there', out)
             self.assertEqual(sorted(os.listdir(tmp)), ['p'])
+
+
+@unittest.skipIf(np is None, 'needs numpy, pillow and scipy')
+class PoseDefaults(unittest.TestCase):
+    """D22: a pose key written at its default is the key left out, so it builds and draws nothing new."""
+
+    VIEW = {'params': {'canopy_angle': 0, 'gear_down': True, 'paint': 'white', 'door': {'value': 80}},
+            'moving': {'lid': {'joint': 'hinge'}}, 'joints': [],
+            'drivers': {'lid_angle': {'value': 40, 'min': 0, 'max': 110}}}
+
+    def test_keys_at_their_defaults_drop_out(self):
+        pose = {'canopy_angle': 0.0, 'gear_down': True, 'paint': 'white', 'door': 80, 'lid_angle': 40}
+        self.assertEqual(M.normal_pose(self.VIEW, pose), {})
+        self.assertEqual(M.normal_pose(self.VIEW, {'canopy_angle': 90, 'gear_down': 1, 'lid_angle': 60}),
+                         {'canopy_angle': 90, 'gear_down': 1, 'lid_angle': 60})    # 1 isn't true
+        self.assertEqual(M.normal_pose({}, {'canopy_angle': 0}), {'canopy_angle': 0})
+        self.assertEqual(M.normal_pose(self.VIEW, None), {})
+
+    def test_a_key_at_its_default_needs_no_build(self):
+        self.assertFalse(M.needs_build(self.VIEW, {'canopy_angle': 0, 'lid_angle': 40}))
+        self.assertTrue(M.needs_build(self.VIEW, {'canopy_angle': 0, 'paint': 'red'}))
+        self.assertFalse(M.needs_build(self.VIEW, {'lid_angle': 70}))     # a driver: part_pose moves it
+
+    def test_the_check_isnt_new_when_a_default_is_written_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, 'view.json'), 'w') as f:
+                json.dump(self.VIEW, f)
+            self.assertTrue(T.same_pose(tmp, {}, {'canopy_angle': 0, 'lid_angle': 40.0}))
+            self.assertFalse(T.same_pose(tmp, {}, {'canopy_angle': 10}))
+
+
+@need()
+class PoseDefaultsBuilt(unittest.TestCase):
+    """D22 with OpenSCAD: a pose with a default written out reuses the build of the same pose without it."""
+
+    def test_one_build_for_a_pose_with_and_without_its_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            research = hinged(os.path.join(tmp, 'p'), rebuild=True)
+            root = os.path.dirname(research)
+            plain = dict(BOX_CAMERA, pose={'lid_angle': 80})
+            spelt = dict(BOX_CAMERA, pose={'lid_angle': 80, 'knob_angle': 0, 'drawer_slide': 0.0})
+            log = lambda *a: None
+            first = M.match(research, 'box.png', plain, log=log)
+            self.assertGreater(first['built'], 0)
+            again = M.match(research, 'box.png', spelt, log=log)
+            self.assertEqual(again['built'], 0)                    # the same build, not a second one
+            self.assertEqual(again['pose'], spelt['pose'])         # the match keeps the pose as written
+            self.assertFalse(R.match_of(research, 'box.png', spelt)['stale'])
+            poses = os.path.join(root, 'out', 'poses')
+            self.assertEqual(len(os.listdir(poses)), 1)
+            with redirect_stdout(io.StringIO()):
+                T.clean_poses(root, {'box.png': spelt})
+            self.assertEqual(len(os.listdir(poses)), 1)            # the photo still uses it
+            # the defaults alone: no build at all
+            d = M.match(research, 'box.png', dict(BOX_CAMERA, pose={'lid_angle': 40, 'knob_angle': 0}), log=log)
+            self.assertNotIn('pose_hash', d)
+            self.assertEqual(d['built'], 0)
+
+
+@need()
+class ByEyeAngles(unittest.TestCase):
+    """D5, D24: a camera by eye written as az, el and roll is drawn as the fit starts: looking at the middle of
+    the model's box from 2.366 times its largest size, or from its distance."""
+
+    def test_az_and_el_are_drawn_from_the_middle_of_the_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cam = {'method': 'by_eye', 'by_eye': {'az': 90, 'el': 0, 'roll': 0}}
+            research, _ = research_with(tmp, {'side.png': cam, 'far.png': dict(cam, by_eye=dict(cam['by_eye'],
+                                                                                                distance=20000))})
+            code, out, err = run('match', research)
+            self.assertEqual(code, 0, out + err)
+            self.assertIn('side.png: the defaults', out)
+            folder = os.path.join(research, 'renders', 'match')
+            with open(os.path.join(folder, 'side.json')) as f:
+                drawn = json.load(f)['drawn']
+            # the body and fin: x -400..400, y -3500..3500, z 0..2200; az 90 is the left side, +x
+            self.assertEqual(drawn['target'], [0.0, 0.0, 1100.0])
+            self.assertAlmostEqual(drawn['position'][0], 2.366 * 7000, delta=1)
+            self.assertAlmostEqual(drawn['position'][1], 0, delta=1)
+            self.assertAlmostEqual(drawn['position'][2], 1100, delta=1)
+            self.assertEqual(drawn['lens'], M.LENS)
+            with open(os.path.join(folder, 'far.json')) as f:
+                self.assertAlmostEqual(json.load(f)['drawn']['position'][0], 20000, delta=1)
+            # the model is in the picture: something drawn near its middle
+            a = np.asarray(Image.open(os.path.join(folder, 'side.png')).convert('RGB')).astype(int)
+            ys, xs = np.nonzero((a < 235).any(2))
+            self.assertAlmostEqual(xs.mean() / a.shape[1], 0.5, delta=0.1)
+
+    def test_what_a_camera_by_eye_is_missing_is_said_in_plain_words(self):
+        size = (1600, 1200)
+        for by_eye, words in (({}, 'give by_eye its az and el (from outside), or an eye and a look (from inside)'),
+                              ({'el': 10}, 'by_eye needs both az and el'),
+                              ({'az': 'left', 'el': 0}, "by_eye's az is an angle in degrees, not 'left'"),
+                              ({'az': 90, 'el': 0, 'distance': -5}, "by_eye's distance is the camera's distance")):
+            with self.assertRaisesRegex(M.MatchError, re.escape(words)):
+                M.camera_of({'method': 'by_eye', 'by_eye': by_eye}, size)
+        self.assertIsNone(M.camera_of({'method': 'by_eye', 'by_eye': {'az': 90, 'el': 0}}, size))
 
 
 if __name__ == '__main__':

@@ -33,22 +33,30 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 trace/pair_<photo>.png (the photo and the match side by side) and
                                 trace/over_<photo>.png (the match at 50% over the photo). With no PHOTO, the
                                 photos whose match is missing or stale; --all, every one; --part, that part's
-                                photos first. A pose the view STLs can't show is built into DIR/out/poses/.
+                                photos first. A camera by eye with az and el and no fit looks at the middle of
+                                the model from by_eye's "distance" (mm), or from 2.4 times the model's size, as
+                                fit starts. A pose the view STLs can't show is built into DIR/out/poses/; a
+                                pose key at its default is the key left out.
                                 --crop writes trace/pair_<photo>_crop.png, the same box of the photo and its
                                 match, for a detail too small in the pair. Needs OpenSCAD. When a photo has a
                                 check, a redraw whose picture changed, or a new camera or pose, starts a new
                                 check that carries the differences not fixed; one whose picture didn't change
                                 keeps the check, carried over (D8).
-  verdict RESEARCH_DIR PHOTO --passed | --difference "WHAT" [--again N] | --fixed N model|camera|pose|decision
-          "HOW" | --settled N "WHY" | --open N "WHY"
+  verdict RESEARCH_DIR PHOTO --passed | --difference "WHAT" [--again N] [--part P] | --fixed N
+          model|camera|pose|decision "HOW" | --settled N "WHY" | --settled new "WHAT" [--part P] | --open N "WHY"
                                 records what the agent saw in the photo's pair, in its "check" in cameras.json
                                 (earlier checks in "past"), and keeps the picture checked as
-                                renders/match/<photo>.checked.png. Refuses a record that says more than
+                                renders/match/<photo>.checked.png. --part names the part a difference is in, so
+                                it holds back only that part; --settled new records one that isn't an
+                                inconsistency, settled at once. Refuses a record that says more than
                                 happened: a pass on a stale match or with a difference neither fixed nor
                                 settled, a fix to the model with no changed picture since, to the camera or the
-                                pose with none changed, a third fix of one that came back twice.
+                                pose with none changed, a third fix of one that came back twice. Fixing or
+                                settling the last difference doesn't pass the photo: look again, then --passed.
+  verdict RESEARCH_DIR PHOTO    says where the photo stands: its check, match and pose, and each difference
+                                since it last passed.
   verdict RESEARCH_DIR --part P  says whether the part is done (every photo of it passed on this model), or
-                                what is left and why.
+                                what is left and why. A difference that names another part doesn't hold it back.
 
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
@@ -72,6 +80,9 @@ tail, and the real length between them are the scale):
         that are not the object (a stand, a person), taken out of the mask.
   bridge: pixel ranges [x0, x1] where the line isn't the body's skin (an antenna, a wheel, an open door):
         a straight line from one end to the other.
+  A notch in an outline is real only where the background shows through it. A shadow line inside the
+        body is not an edge: a notch that follows one is the mask's mistake, fixed in the mask (a hand
+        "png", "hand" points or a bridge), never kept (rule DESIGN-38).
   hand: points [x px, y px] read by eye where the mask fails, for the side's top line; they replace the
         trace between the first and last x. Name each in shape.md.
   outlines: wings, fins, tails. rows: [from, to, step] distances in photo pixels from the centreline (plan;
@@ -626,8 +637,10 @@ def fit_from_points(research, photo, entry):
     entry['fit'], entry['method'] = f, photo_camera.method(f, entry.get('lens_kind'))
     draw_points(research, photo, entry['points'], f)
     bound = ', '.join('%s on its bound' % n for n in f['on_bound'])
-    return '%s, error %.2f%% of the diagonal, lens %.1f degrees, %.1f s%s' % (
-        entry['method'], f['error'], f['lens'], f['seconds'], ', ' + bound if bound else '')
+    unsure = photo_camera.unsure_words(f)
+    return '%s, error %.2f%% of the diagonal, lens %.1f degrees, %.1f s%s%s' % (
+        entry['method'], f['error'], f['lens'], f['seconds'], ', ' + bound if bound else '',
+        '; ' + unsure if unsure else '')
 
 
 def command_grid(research, photo):
@@ -658,6 +671,7 @@ def command_fit(research, names, project=None):
     default, photos = load_photos(research)
     pictures, frames = read_research(research)
     models, refused = {}, 0
+    view = research_page.read_json(os.path.join(project, 'view.json')) or {}
     for photo in names or sorted(set(pictures) | set(cams)):
         entry = cams.get(photo, {})
         why = why_skipped(entry, frames)
@@ -677,8 +691,9 @@ def command_fit(research, names, project=None):
         if why:
             print('%s: %s' % (photo, why))
             continue
+        import photo_match
         pose = entry.get('pose')
-        key = json.dumps(pose, sort_keys=True)
+        key = json.dumps(photo_match.normal_pose(view, pose if isinstance(pose, dict) else {}), sort_keys=True)
         try:
             if key not in models:
                 models[key] = photo_camera.sample(photo_camera.load_model(project, pose))
@@ -771,7 +786,7 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
             print('%s: refused: %s' % (photo, e))
             refused += 1
             continue
-        did = follow(research, photo, entry, d)
+        did = follow(research, photo, entry, d, project)
         if did:
             save_cameras(research, cams)
         print('%s: %s, %.1f s%s, drawn%s' % (photo, photo_match.words(d['pose']), d['seconds'],
@@ -793,7 +808,7 @@ def clean_poses(project, cams):
     design = research_page.design_of(project)
     if design is None:
         return
-    used = {research_page.pose_hash(design, e['pose']) for e in cams.values()
+    used = {research_page.pose_hash(design, photo_match.normal_pose(view, e['pose'])) for e in cams.values()
             if isinstance(e, dict) and isinstance(e.get('pose'), dict) and e.get('method') != 'none'
             and photo_match.needs_build(view, e['pose'])}
     gone = photo_match.clean_poses(project, used)
@@ -827,6 +842,14 @@ def pose_of(entry):
     return entry.get('pose') if isinstance(entry.get('pose'), dict) else {}
 
 
+def same_pose(project, a, b):
+    """D22: two poses are the same when they differ only in keys written at their defaults."""
+    import photo_match
+    view = research_page.read_json(os.path.join(project, 'view.json')) or {}
+    return (photo_match.normal_pose(view, a if isinstance(a, dict) else {})
+            == photo_match.normal_pose(view, b if isinstance(b, dict) else {}))
+
+
 def match_base(research, photo):
     return os.path.join(research, 'renders', 'match', os.path.splitext(photo)[0])
 
@@ -834,7 +857,7 @@ def match_base(research, photo):
 def carry(check):
     """What a new check takes over from the one before (D25): every difference not fixed, with its number,
     when it was found and how often it came back; a settled one still settled, an open one still open."""
-    return [{k: d[k] for k in ('n', 'what', 'found', 'again', 'settled', 'open') if k in d}
+    return [{k: d[k] for k in ('n', 'what', 'part', 'found', 'again', 'settled', 'open') if k in d}
             for d in check.get('differences') or [] if isinstance(d, dict) and not d.get('fixed')]
 
 
@@ -845,7 +868,7 @@ def to_past(entry, check):
     entry['past'] = past[last:]
 
 
-def follow(research, photo, entry, data):
+def follow(research, photo, entry, data, project=None):
     """D8, D25: brings a photo's check up to its match as drawn now (data, the match's .json). A redraw whose
     picture changed, by change() against the picture the check was made on, or a new camera or pose, starts a
     new check carrying the differences not fixed, and the old one goes to past; one whose picture didn't
@@ -862,7 +885,8 @@ def follow(research, photo, entry, data):
         check.update(render=t, **drawn)
         check.pop('carried', None)
         return 'moved'
-    if (check.get('camera') == drawn['camera'] and (check.get('pose') or {}) == drawn['pose']
+    if (check.get('camera') == drawn['camera']
+            and same_pose(project or os.path.join(research, '..'), check.get('pose'), drawn['pose'])
             and os.path.isfile(base + CHECKED) and not os.path.islink(base + CHECKED)
             and photo_match.change(base + '.png', base + CHECKED) <= photo_match.TOLERANCE):
         check['carried'] = t
@@ -915,11 +939,45 @@ def number(text, what):
         raise Refused('%s takes the number of a difference, not "%s"' % (what, text))
 
 
+def add_difference(check, past, what, t, again=0, part=None, settled=None):
+    """A new difference in the check, numbered on from every difference since the photo last passed."""
+    d = {'n': 1 + max([x.get('n') for c in past + [check] for x in c.get('differences') or []
+                       if isinstance(x, dict) and isinstance(x.get('n'), int)] or [0]),
+         'what': what, 'found': t, 'again': again}
+    if part:
+        d['part'] = part
+    if settled:
+        d['settled'] = settled
+    check['differences'].append(d)
+    return d
+
+
+def part_note(research, photo, part):
+    """Refused when spec.md has no such part; words to add when the photo isn't one of the part's."""
+    try:
+        photos = part_photos(research, part)
+    except ConfigError as e:
+        raise Refused(str(e))
+    return '' if photo in photos else (
+        "; %s isn't one of %s's photos in spec.md, so %s's verdict doesn't count it" % (photo, part, part))
+
+
+LEFT_NONE = 'every difference is fixed or settled: record --passed once the pair shows nothing else'
+
+
+def left_in(check, part=None):
+    """The check's differences neither fixed nor settled; with part, only those of that part or of none."""
+    return [d for d in check.get('differences') or [] if isinstance(d, dict) and not d.get('fixed')
+            and not d.get('settled') and (part is None or d.get('part') in (None, part))]
+
+
 def record(research, photo, entry, m, a):
     """Writes one verdict into the photo's check (D25), its match m (match_of()) followed already. Returns the
     words to print, None for the check's line. Refused: the reason."""
     import photo_match
     data = m['data']
+    settle_new = bool(a.settled) and a.settled[0] == 'new'
+    note = part_note(research, photo, a.part) if getattr(a, 'part', None) else ''
     if not isinstance(entry.get('check'), dict):
         entry['check'] = {'render': data['time'], 'camera': camera_hash(data.get('camera') or {}),
                           'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}, 'differences': []}
@@ -941,7 +999,7 @@ def record(research, photo, entry, m, a):
     elif a.difference is not None:
         if not a.difference.strip():
             raise Refused('--difference needs what differs')
-        again = 0
+        again, part = 0, a.part
         if a.again is not None:
             old = find(check, a.again) or next((find(c, a.again) for c in reversed(past) if find(c, a.again)), None)
             if old is None:
@@ -949,18 +1007,26 @@ def record(research, photo, entry, m, a):
             if not old.get('fixed'):
                 raise Refused('difference %d isn\'t fixed, so it can\'t have come back' % a.again)
             again = (old.get('again') or 0) + 1
+            part = part or old.get('part')
         if check.get('result') == 'passed':
             # it passed on this picture: the pass stays in past, and the new difference starts a check of its own
             to_past(entry, check)
             check = dict({k: check[k] for k in ('render', 'carried', 'camera', 'pose') if k in check},
                          differences=carry(check))
             entry['check'], past, first = check, entry['past'], False
-        d = {'n': 1 + max([x.get('n') for c in past + [check] for x in c.get('differences') or []
-                           if isinstance(x, dict) and isinstance(x.get('n'), int)] or [0]),
-             'what': a.difference.strip(), 'found': t, 'again': again}
-        check['differences'].append(d)
-        said = 'difference %d recorded%s' % (d['n'], ', again %d after difference %d was fixed' % (d['again'], a.again)
-                                             if a.again is not None else '')
+        d = add_difference(check, past, a.difference.strip(), t, again, part)
+        said = 'difference %d recorded%s%s%s' % (
+            d['n'], ' in %s' % part if part else '',
+            ', again %d after difference %d was fixed' % (d['again'], a.again) if a.again is not None else '', note)
+    elif settle_new:
+        # something in the photo that isn't an inconsistency (a person in the seat): found and settled at once
+        why = a.settled[1].strip()
+        if not why:
+            raise Refused('--settled new needs what it is')
+        d = add_difference(check, past, why, t, part=a.part, settled=why)
+        said = 'difference %d recorded and settled%s: %s%s' % (d['n'], ' in %s' % a.part if a.part else '', why, note)
+        if check.get('result') != 'passed' and not left_in(check):
+            said += '; ' + LEFT_NONE
     else:
         (opt, n, why) = (('fixed', a.fixed[0], a.fixed[2]) if a.fixed else
                          ('settled', a.settled[0], a.settled[1]) if a.settled else ('open', a.open[0], a.open[1]))
@@ -987,7 +1053,7 @@ def record(research, photo, entry, m, a):
                               'change the model, run trace.py match, then look again' % n)
             if kind == 'camera' and where.get('camera') == camera_hash(entry):
                 raise Refused('the camera hasn\'t changed since difference %d was found' % n)
-            if kind == 'pose' and (where.get('pose') or {}) == pose_of(entry):
+            if kind == 'pose' and same_pose(os.path.join(research, '..'), where.get('pose'), pose_of(entry)):
                 raise Refused('the pose hasn\'t changed since difference %d was found' % n)
             d.update(fixed=kind, how=why.strip(), fixed_at=t)
             said = 'difference %d fixed (%s)' % (n, kind)
@@ -997,9 +1063,11 @@ def record(research, photo, entry, m, a):
         else:
             d.pop('settled', None)
             d['open'] = why.strip()
-            said = 'difference %d open: %s; ask the person' % (n, d['open'])
+            said = 'difference %d open, to ask the person: %s' % (n, d['open'])
         if 'open' in d and opt != 'open':
             d['asked'] = d.pop('open')
+        if opt != 'open' and check.get('result') != 'passed' and not left_in(check):
+            said += '; ' + LEFT_NONE
     if any(d.get('open') for d in check['differences']):
         check['result'] = 'open'
     elif not a.passed and not (check.get('result') == 'passed' and a.settled):
@@ -1042,9 +1110,73 @@ def command_verdict(research, photo, a):
         return 2
     save_cameras(research, cams)
     if said is None:
-        said = research_page.check_line(entry, research_page.match_of(research, photo, entry), frames, False,
-                                        no_openscad(research))[0]
+        said = check_words(entry, research_page.match_of(research, photo, entry), frames, no_openscad(research))
     print('%s: %s' % (photo, said))
+    return 0
+
+
+def sentence(text):
+    text = text.strip()
+    return text[:1].upper() + text[1:] + ('' if text.endswith(('.', '!', '?')) else '.')
+
+
+def current(entry, m):
+    """The photo's check, when it has a record and stands for the match as drawn now; else None."""
+    c = entry.get('check') if entry else None
+    if isinstance(c, dict) and c.get('result') in RESULTS and m is not None and research_page.check_current(c, m):
+        return c
+    return None
+
+
+def check_words(entry, m, frames, gone):
+    """The check's line as the research page gives it, but for a check with nothing left that isn't passed
+    yet, which the page shows as not checked: that one waits for --passed."""
+    c = current(entry, m)
+    if c is not None and c.get('result') != 'passed' and not left_in(c):
+        return sentence(LEFT_NONE)
+    return research_page.check_line(entry, m, frames, False, gone)[0]
+
+
+def difference_words(d):
+    """One difference as a sentence: its number, part, what, and where it stands."""
+    if d.get('fixed'):
+        state = 'fixed (%s): %s' % (d['fixed'], d.get('how', ''))
+    elif d.get('settled'):
+        state = 'settled: %s' % d['settled']
+    elif d.get('open'):
+        state = 'open, to ask the person: %s' % d['open']
+    else:
+        state = 'found, not fixed yet'
+    out = 'Difference %s%s, %s: %s' % (d.get('n'), ' (%s)' % d['part'] if d.get('part') else '', d.get('what', ''),
+                                       state.rstrip('.'))
+    if d.get('asked'):
+        out += '; the person was asked: %s' % d['asked'].rstrip('.')
+    if d.get('again'):
+        out += '; it came back %s after a fix' % {1: 'once', 2: 'twice'}.get(d['again'], '%s times' % d['again'])
+    return out + '.'
+
+
+def command_state(research, photo):
+    """Prints where a photo stands: its check, its match and pose, and each difference since it last passed."""
+    cams = load_cameras(research)
+    _, frames = read_research(research)
+    entry = cams.get(photo)
+    if entry is None:
+        print('%s: no camera in cameras.json yet' % photo)
+        return 0
+    m = research_page.match_of(research, photo, entry)
+    print('%s: %s' % (photo, check_words(entry, m, frames, no_openscad(research))))
+    if entry.get('method') == 'none':
+        return 0
+    if m is None:
+        print('  No match yet: run trace.py match.')
+    else:
+        print('  Match drawn %s%s.' % (str(m['data'].get('time') or '?').replace('T', ' '),
+                                      ', stale: the %s changed' % ' and the '.join(m['why']) if m['stale'] else ''))
+    print('  ' + research_page.pose_line(entry))
+    if isinstance(entry.get('check'), dict):
+        for d in research_page.since_pass(entry):
+            print('  ' + difference_words(d))
     return 0
 
 
@@ -1067,7 +1199,7 @@ def command_part(research, pid):
     cams = load_cameras(research)
     _, frames = read_research(research)
     gone = no_openscad(research)
-    left, counted, passed, asked = [], 0, 0, 0
+    left, counted, passed, ask = [], 0, 0, 0
     for photo in photos:
         entry = cams.get(photo)
         if entry is not None and (entry.get('method') == 'none' or other_airframe(photo, entry, frames)):
@@ -1080,11 +1212,16 @@ def command_part(research, pid):
         if passed_now(entry, m):
             passed += 1
             continue
-        check = entry.get('check') if isinstance(entry.get('check'), dict) else {}
-        still = [d for d in check.get('differences') or [] if isinstance(d, dict) and d.get('open')]
-        asked += len(still)
+        check = current(entry, m)
         if m is not None and m['stale']:
             why = 'its match is stale (the %s changed): run trace.py match' % ' and the '.join(m.get('why') or ['model'])
+        elif check is not None and check.get('result') != 'passed':
+            mine = left_in(check, pid)
+            if not mine and left_in(check):
+                passed += 1                 # what is left there is another part's
+                continue
+            ask += sum(1 for d in mine if d.get('open'))
+            why = ' '.join(difference_words(d) for d in mine) or sentence(LEFT_NONE)
         else:
             why = research_page.check_line(entry, m, frames, False, gone)[0]
         left.append((photo, why))
@@ -1093,9 +1230,8 @@ def command_part(research, pid):
     elif not left:
         print('%s: done, every photo of it passed on this model (%d)' % (pid, counted))
     else:
-        print('%s: %s%d of %d photos passed; left:' % (
-            pid, 'asked, %s open, waiting for the person; ' % research_page.plural(asked, 'difference') if asked else
-            'not done, ', passed, counted))
+        ask = ', %s to ask the person about' % research_page.plural(ask, 'difference') if ask else ''
+        print('%s: not done, %d of %d photos passed%s; left:' % (pid, passed, counted, ask))
         for photo, why in left:
             print('  %s: %s' % (photo, why))
     return 0
@@ -1133,7 +1269,8 @@ def main():
                                             'grid, verdict: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
     ap.add_argument('--project', help='fit, match: the folder with view.json, if not the research\'s parent')
-    ap.add_argument('--part', help='match: this part\'s photos first; verdict: whether the part is done')
+    ap.add_argument('--part', help='match: this part\'s photos first; verdict: whether the part is done, or with '
+                                   '--difference or --settled new, the part the difference is in')
     ap.add_argument('--all', action='store_true', help='match: every photo, not only the stale ones')
     ap.add_argument('--crop', nargs=5, metavar=('PHOTO', 'X0', 'Y0', 'X1', 'Y1'),
                     help='match: the same box of the photo and its match, side by side')
@@ -1142,8 +1279,9 @@ def main():
     v.add_argument('--difference', metavar='WHAT', help='verdict: one inconsistency between the photo and the match')
     v.add_argument('--fixed', nargs=3, metavar=('N', 'KIND', 'HOW'),
                    help='verdict: difference N fixed in the model, camera, pose, or by his decision')
-    v.add_argument('--settled', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N isn\'t an inconsistency')
-    v.add_argument('--open', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N goes to the person')
+    v.add_argument('--settled', nargs=2, metavar=('N', 'WHY'),
+                   help='verdict: difference N isn\'t an inconsistency; N new records one that is settled at once')
+    v.add_argument('--open', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N is to ask the person about')
     ap.add_argument('--again', type=int, metavar='N', help='verdict, with --difference: it came back after N was fixed')
     a = ap.parse_args()
     try:
@@ -1164,9 +1302,13 @@ def main():
             if not a.rest and a.part:
                 return command_part(a.research, a.part)
             records = a.passed or any(x is not None for x in (a.difference, a.fixed, a.settled, a.open))
-            if len(a.rest) != 1 or not records:
-                ap.error('verdict needs a photo and one of --passed, --difference, --fixed, --settled, --open; '
-                         'or --part P')
+            if len(a.rest) != 1:
+                ap.error('verdict needs a photo, with one of --passed, --difference, --fixed, --settled, --open '
+                         'or none to see where it stands; or --part P')
+            if a.part and a.difference is None and not (a.settled and a.settled[0] == 'new'):
+                ap.error('--part goes with --difference or --settled new, or alone for the part\'s verdict')
+            if not records:
+                return command_state(a.research, photo_names(a.research, a.rest)[0])
             return command_verdict(a.research, photo_names(a.research, a.rest)[0], a)
         elif a.command == 'grid':
             if len(a.rest) != 1:

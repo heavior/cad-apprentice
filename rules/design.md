@@ -276,7 +276,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   what each one does, how each is made, joined and held, and what moves and how. The trace and the
   model are read through that. Traced points are noisy: fit each edge and section the simplest
   shape the part really has (straight lines, arcs, smooth curves), keep a wobble, a kink or a step
-  only where a photo clearly shows it, and give the fit's largest miss in the shape spec. Before a
+  only where a photo clearly shows it, and give the fit's largest miss in the shape spec. An
+  outline has a notch only where the background shows through it: a shadow line inside the body
+  is not an edge, whatever the mask made of it. Before a
   part counts as done, look at it with an engineer's common sense and ask whether it makes sense
   as a piece of the real object: what it does, how it was made, what holds it, how it meets what's
   around it. "Does a broken line make sense here? Is the piece solid? Should it be connected?" are
@@ -284,7 +286,8 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 SR-10's wing
   edges, traced point by point, wobbled 20-30 mm on a wing with straight edges, and the same look
   found a strip between flap and aileron that doesn't exist, a step in the flap's edge and a
-  bracket hanging in the air.
+  bracket hanging in the air; and its rear outline from S03-10 had two notches up beside the
+  belly that followed shadows, not the background.
 - DESIGN-39. **The research keeps every detail the model learns.** For a model of a real
   object, whenever the build finds a new detail or gets new feedback (a close-up that settles a
   shape, a size read off another photo, a person's note, a part seen for the first time), the agent

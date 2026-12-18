@@ -578,15 +578,16 @@ def research_folder(project):
 
 
 def research_file(project, rel):
-    """The picture at rel inside research/references/ or research/renders/ (D14 of the research viewer's
-    plan), or None for anything else. The check is on the file the name leads to, and each folder must
+    """The picture at rel inside research/references/, research/renders/ or research/figures/ (D14 of the
+    research viewer's plan; figures/ for a picture a research document shows, his rule of 2026-12-18 that
+    every picture opens large), or None for anything else. The check is on the file the name leads to, and each folder must
     lead inside research/, as decal_file's."""
     folder = research_folder(project)
     if folder is None or not isinstance(rel, str):
         return None
     try:
         f = (folder / rel).resolve()
-        subs = [(folder / n).resolve() for n in ('references', 'renders')]
+        subs = [(folder / n).resolve() for n in ('references', 'renders', 'figures')]
     except (ValueError, OSError, RuntimeError):
         return None
     return f if f.suffix.lower() in RESEARCH_TYPES and any(
