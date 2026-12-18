@@ -173,6 +173,7 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
         table = view_table(view, ranges, lay['parts'])[0]
         for t in view:
             t['pose'] = part_pose(table, t['part'])
+            t['moving'] = t['part'] in table['moving']
     return view
 
 
@@ -412,9 +413,12 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
                         'echo("FIT", "%s", "%s", squeeze) (rule SCAD-7)' % (a, b, v, deep, a, b)), None
             return None, None
         if not clash:
+            # A fit holds at the file's pose (rule SCAD-34): a driver set open in the file pulls it apart.
+            held = (', or a driver holds them apart: keep it at its closed value in the file (rule SCAD-34)'
+                    if any(t.get('moving') for t in by[a] + by[b]) else '')
             return ('parts %s and %s are a declared fit (%.2f mm) but no longer press into each other where '
                     'they sit in "all": the grip is gone. Never clear a declared fit to pass a check; set its '
-                    'depth, or drop the FIT echo if the design changed (rule SCAD-7)' % (a, b, fit)), None
+                    'depth, or drop the FIT echo if the design changed (rule SCAD-7)%s' % (a, b, fit, held)), None
         if deep > FIT_DEEP * fit + TOUCH_MM:
             return ('parts %s and %s share %.2f mm³, about %.2f mm deep where they sit in "all": deeper than '
                     'their declared fit of %.2f mm, so more than the fit presses in. Find what else of one '
@@ -435,7 +439,7 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
 
 
 MOVING_TAB = 'moving parts'   # the Customizer tab the drivers sit in, first in the file (rule SCAD-34)
-FAR = 1e6                     # a number of the joint table this big or more (a pivot a kilometre away) is a slip
+FAR = 1e6                     # a number of the joint table this big or more (a pivot a kilometer away) is a slip
 
 
 def driver_ranges(params, defines=()):
@@ -464,10 +468,11 @@ def joined(t):
     return tidy(round(t[0] + t[1] * 1e-6 + t[2] * 1e-12, 12))
 
 
-def joint_table(echoes, ranges, parts):
+def joint_table(echoes, ranges, parts, file_values=True):
     """The joint table from one run's echoes (JOINT, ON_JOINT and NOT_TOGETHER lines, rule SCAD-34):
     ({'joints': [...], 'moving': {...}, 'drivers': {...}, 'not_together': [...]}, [problem lines]).
-    ranges is driver_ranges(); parts is the design's parts list."""
+    ranges is driver_ranges(); parts is the design's parts list. file_values: the drivers' values are the
+    file's, so one outside its range or inside a NOT_TOGETHER is a problem; a preview's are the person's."""
     probs = []
     say = lambda line: probs.append(line) if line not in probs else None
     rows, on = [], {}
@@ -514,7 +519,7 @@ def joint_table(echoes, ranges, parts):
             say('joint "%s" hangs on "%s", which is no joint: $joint is set only by hinge() and slide() '
                 '(rule SCAD-34)' % (r['name'], r['parent']))
         if any(abs(v) >= FAR for v in r['axis'] + r['pivot']):
-            say('joint "%s": its pivot or axis has a number of a million or more (a pivot a kilometre away): '
+            say('joint "%s": its pivot or axis has a number of a million or more (a pivot a kilometer away): '
                 'a slip in the units? (rule SCAD-34)' % r['name'])
 
     def chain(j):
@@ -556,6 +561,13 @@ def joint_table(echoes, ranges, parts):
         value = by_name[driving[0]]['value'] if len(driving) == 1 else None
         drivers[d] = dict(ranges[d], value=ranges[d]['value'] if value is None else value,
                           joint=driving[0] if len(driving) == 1 else None, rebuild=False)
+        # The table poses a driver only inside its range, while OpenSCAD draws the value it's given.
+        x = drivers[d]
+        if file_values and all(isinstance(x[k], (int, float)) and not isinstance(x[k], bool)
+                               for k in ('value', 'min', 'max')) and not x['min'] <= x['value'] <= x['max']:
+            say('%s = %s is outside its range %s to %s in the Moving parts tab: widen the range to the real '
+                'object\'s, or set a value inside it (rule SCAD-34)'
+                % (d, scad.literal(x['value']), scad.literal(x['min']), scad.literal(x['max'])))
 
     not_together = []
     for e in echoes:
@@ -578,7 +590,7 @@ def joint_table(echoes, ranges, parts):
                     % (n, lo, hi, drivers[n]['min'], drivers[n]['max']))
                 ok = False
         not_together.append(box)
-        if ok and all(lo <= drivers[n]['value'] <= hi for n, lo, hi in box):
+        if file_values and ok and all(lo <= drivers[n]['value'] <= hi for n, lo, hi in box):
             say('the file\'s values sit inside NOT_TOGETHER %s %s and %s %s, a state the real object never takes: '
                 'set the file\'s values outside it (rule SCAD-34)'
                 % (box[0][0], [box[0][1], box[0][2]], box[1][0], [box[1][1], box[1][2]]))
@@ -658,10 +670,11 @@ def joint_ranges(path, defines=(), params=None):
     return driver_ranges(params if params is not None else scad_params.read(path), defines)
 
 
-def view_table(view, ranges, parts, moving=None):
+def view_table(view, ranges, parts, moving=None, file_values=True):
     """The joint table from the runs of export_view (see joint_table()): (table, [problem lines]). Every run
     echoes every JOINT and NOT_TOGETHER, so they come from one run, and each part's ON_JOINT from the run
-    that drew it. moving: the last table's moving, for the parts these runs didn't draw (live:a,b)."""
+    that drew it. moving: the last table's moving, for the parts these runs didn't draw (live:a,b).
+    file_values: see joint_table()."""
     ok = [t for t in view if t['result'].ok and hasattr(t['result'], 'echoes')]
     if not ok:
         return ({'joints': [], 'moving': {}, 'drivers': {}, 'not_together': []},
@@ -670,7 +683,7 @@ def view_table(view, ranges, parts, moving=None):
     echoes += [e for t in ok for e in t['result'].echoes if e and e[0] == 'ON_JOINT']
     drawn = {t['part'] for t in ok}
     echoes += [['ON_JOINT', p, m['joint']] for p, m in (moving or {}).items() if p not in drawn]
-    return joint_table(echoes, ranges, parts)
+    return joint_table(echoes, ranges, parts, file_values)
 
 
 TABLE_KEYS = ('joints', 'moving', 'drivers', 'not_together')

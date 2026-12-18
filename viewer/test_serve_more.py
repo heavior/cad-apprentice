@@ -1427,6 +1427,45 @@ class HttpCustomizeTest(HttpBase):
         self.assertEqual(self.get('/scene.json')[0], 200)
         self.assertEqual(self.c.swap.call_count, 1)
 
+    def test_a_bad_preview_table_fails_only_the_preview(self):
+        # The preview's joint table can't pose its parts: the scene still comes, posed by view.json's
+        # table, and says why; with no table that fits, the parts stay where they are drawn.
+        good = {'parts': [{'name': 'box', 'stl': 'stl/deck.stl'}, {'name': 'lid', 'stl': 'stl/deck.stl'}],
+                'joints': [{'name': 'lid', 'kind': 'revolute', 'parent': '', 'axis': [-1, 0, 0], 'pivot': [0, 20, 32],
+                            'by': 'lid_angle', 'driving': True, 'curve': None}],
+                'moving': {'lid': {'joint': 'lid', 'grip': 'lid_angle'}},
+                'drivers': {'lid_angle': {'min': 0, 'max': 110, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': True}},
+                'not_together': []}
+        self.view(good)
+
+        def swap(data, curve=[[0, 0]], parts=None):
+            data['joints'] = [dict(data['joints'][0], curve=curve)]
+            data['drivers'] = {'lid_angle': dict(data['drivers']['lid_angle'], max=60)}
+            if parts is not None:
+                data['parts'] = parts
+            data['preview'] = True
+            return data
+        self.c.swap.side_effect = swap
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code, scene = self.answer(self.get('/scene.json'))
+        self.assertEqual(code, 200)
+        for k in ('joints', 'moving', 'drivers', 'not_together'):
+            self.assertEqual(scene[k], good[k], k)
+        self.assertIn('"curve" must be two or more pairs of numbers', scene['preview_table_problem'])
+        self.assertIn('"curve" must be two or more pairs of numbers', err.getvalue())
+        # view.json's table names a part the preview doesn't have: no table, nothing moves.
+        self.c.swap.side_effect = lambda d: swap(d, parts=[{'name': 'box', 'stl': 'stl/deck.stl'}])
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, scene = self.answer(self.get('/scene.json'))
+        self.assertEqual(code, 200)
+        self.assertFalse(any(k in scene for k in ('joints', 'moving', 'drivers', 'not_together')))
+        self.assertIn('preview_table_problem', scene)
+        # A good preview table is the preview's own.
+        self.c.swap.side_effect = lambda d: swap(d, curve=None)
+        code, scene = self.answer(self.get('/scene.json'))
+        self.assertEqual((code, scene['drivers']['lid_angle']['max']), (200, 60))
+        self.assertNotIn('preview_table_problem', scene)
+
     def test_a_comment_on_a_preview_says_so(self):
         with contextlib.redirect_stdout(io.StringIO()):
             rel = json.loads(self.post('/notes', GOOD_NOTE)[2])['saved']

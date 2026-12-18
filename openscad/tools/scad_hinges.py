@@ -1,10 +1,15 @@
-"""The hinge test of a .scad design with joints (rule SCAD-34): the pose check and the clash check. scad_run.py
-runs it in each round at the drivers' ends, and in its hinges mode at more values (D9 of the joints plan).
+"""The hinge test of a .scad design with joints (rule SCAD-34): the pose check, the still check and the clash
+check. scad_run.py runs it in each round at the drivers' ends, which keeps a round quick, and in its hinges
+mode at more values.
 
-The pose check: each part that moves with a driver, drawn for real at the driver's min and max (and its middle
-in hinges), must be its zero-pose mesh (the view STLs) moved by the joint table. When it isn't, the part
+The pose check: each part that moves with a driver, drawn by OpenSCAD at the driver's min and max (and its
+middle in hinges), must be its zero-pose mesh (the view STLs) moved by the joint table. When it isn't, the part
 changes shape with the driver, or its joint's pivot or axis isn't the geometry's; that driver is marked
 "rebuild" in view.json, so the viewer builds a preview for it.
+
+The still check: each other part, drawn as its view STL was but with the driver at those values, must be that
+STL. A part that changes with a driver that doesn't move it (a box that grows as the lid opens) marks the
+driver "rebuild" too.
 
 The clash check: each driver at its min and at its max, the others at the file's values; and each pair of
 drivers whose swept boxes meet (their parts can reach each other) at its four end combinations. hinges adds 9
@@ -14,9 +19,10 @@ parts that may meet there is intersected as in the parts check: a shared space o
 than TOUCH_MM is a clash. A declared FIT holds at the file's pose only: anywhere else its parts must not clash.
 
 It writes out/hinges.md (what it tried and found, the skipped poses, a close-up of each clash in out/hinges/)
-and out/hinges-cache.json: each render and pair that passed, keyed by the SHA-256 of the STLs it read (and
-of the design, for a render) and the poses it used, so a round of a design that didn't change runs no
-OpenSCAD for it.
+and out/hinges-cache.json: each render and pair that passed, keyed by the OpenSCAD version, the SHA-256 of
+the STLs it compared with and the poses or -D values it used; a render also keeps the SHA-256 of every file
+OpenSCAD read for it (the design and what it includes, uses or imports, from its -d depfile) and counts only
+while they are the same. A round of a design that didn't change runs no OpenSCAD for it.
 """
 import hashlib, itertools, json, math, os, shutil, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +37,7 @@ INSIDE = 9          # hinges: values inside each driver's range, evenly spaced
 POSE_SHARE = 1e-4   # a part drawn posed may differ from its moved mesh by OVERLAP_MM3 plus this share of it
 SAME = 1e-7         # two matrices this close are the same pose
 CACHE_MAX = 20000   # entries out/hinges-cache.json keeps, the last used first
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def chain(table, part):
@@ -65,7 +71,7 @@ def corners(box):
 
 
 def posed_box(box, m):
-    """The box round a box's 8 corners moved by m."""
+    """The box around a box's 8 corners moved by m."""
     pts = [point(m, c) for c in corners(box)]
     return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]
 
@@ -139,7 +145,8 @@ def swept_boxes(table, boxes):
 
 
 def driver_pairs(table, swept):
-    """The pairs of drivers whose swept boxes meet (D15), in the table's order."""
+    """The pairs of drivers whose swept boxes meet, in the table's order: only their parts can reach each other,
+    so only they are tried together."""
     ds = [d for d in table['drivers'] if d in swept]
     return [(a, b) for a, b in itertools.combinations(ds, 2) if meet(swept[a], swept[b])]
 
@@ -259,8 +266,9 @@ class Test:
         self.used = {}
         self.shas = {}
         self.rebuild, self.problems, self.lines = [], [], []
-        self.runs = {'pose': 0, 'clash': 0, 'pictures': 0}
-        self.cached = {'pose': 0, 'clash': 0}
+        self.runs = {'pose': 0, 'still': 0, 'clash': 0, 'pictures': 0}
+        self.cached = {'pose': 0, 'still': 0, 'clash': 0}
+        self.openscad = None
 
     def load(self):
         try:
@@ -281,15 +289,26 @@ class Test:
             f.write('\n')
 
     def hit(self, k, what):
-        if k in self.old:
-            self.used[k] = what
-            return True
-        return False
+        """Whether k passed before: a pair's entry is its words; a drawing's also holds the SHA-256 of each file
+        OpenSCAD read for it, and counts only while every one of them is the same."""
+        old = self.old.get(k)
+        if old is None:
+            return False
+        if isinstance(old, dict):
+            reads = old.get('reads')
+            if not isinstance(reads, dict) or not reads or any(self.sha(f) != s for f, s in reads.items()):
+                return False
+        self.used[k] = old
+        return True
 
     def sha(self, f):
+        """A file's SHA-256, None when it can't be read."""
         if f not in self.shas:
-            with open(f, 'rb') as fh:
-                self.shas[f] = hashlib.sha256(fh.read()).hexdigest()
+            try:
+                with open(f, 'rb') as fh:
+                    self.shas[f] = hashlib.sha256(fh.read()).hexdigest()
+            except OSError:
+                self.shas[f] = None
         return self.shas[f]
 
     def stls(self, part):
@@ -309,6 +328,9 @@ class Test:
             self.pose_check(work)
             self.pose_seconds = time.time() - t0
             t0 = time.time()
+            self.still_check(work)
+            self.still_seconds = time.time() - t0
+            t0 = time.time()
             self.clash_check(work, shots)
             self.clash_seconds = time.time() - t0
         finally:
@@ -323,71 +345,166 @@ class Test:
         table = self.table
         base = file_values(table)
         ranges = [[n, d['min'], d['max']] for n, d in table['drivers'].items()]
-        design = hashlib.sha256(open(self.path, 'rb').read()).hexdigest()
+        given = [(n, y) for n, y in self.defines if n not in ('$unposed', '$drivers', '$part_only', '$color_only')]
         todo = []
         self.pose_tried = 0
         for d, x in table['drivers'].items():
-            xs = [x['min'], x['max']] + ([(x['min'] + x['max']) / 2] if self.sweep else [])
-            for v in dict.fromkeys(num(v) for v in xs):
+            for v in self.ends(x):
                 for p in [p for p in table['moving'] if p in self.files and d in part_drivers(table, p)]:
                     # At the file's values a part drawn where it sits is its view STL: nothing to compare.
                     if v == base[d] and scad_parts.part_pose(table, p) is None:
                         continue
                     self.pose_tried += 1
                     what = '%s at %s = %s' % (p, d, scad.literal(v))
-                    k = key('pose', design, sorted((n, scad.literal(y)) for n, y in self.defines), d, v, self.stls(p))
+                    defines = [(n, y) for n, y in given if n != d] + [(d, v), ('$unposed', False), ('$drivers', ranges),
+                                                                       ('$part_only', p)]
+                    k = key('pose', self.version(), [[n, scad.literal(y)] for n, y in defines], self.stls(p))
                     if self.hit(k, what):
                         self.cached['pose'] += 1
                         continue
-                    todo.append((d, v, p, what, k))
-        given = [(n, y) for n, y in self.defines if n not in ('$unposed', '$drivers', '$part_only', '$color_only')]
+                    todo.append(dict(d=d, v=v, p=p, what=what, k=k, defines=defines))
 
         def one(job):
-            d, v, p, what, k = job
-            fd, real = tempfile.mkstemp(suffix='.stl', dir=work)
-            os.close(fd)
-            defines = [(n, y) for n, y in given if n != d] + [(d, v), ('$unposed', False), ('$drivers', ranges),
-                                                               ('$part_only', p)]
-            r = scad.run(self.path, real, defines=defines, timeout=self.timeout)
+            p = job['p']
+            whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
+            real, r = self.draw(job, work)
             if r.empty and not r.warnings and not r.timed_out:
-                # Gone at this pose: all of it differs.
-                return job, sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh')), '', 1
+                return job, whole, '', 1                 # gone at this pose: all of it differs
             if not r.ok:
                 return job, None, r.why(), 1
-            m = pose(table, p, {d: v})
-            mine = self.mesh_text(p, m)
-            got = 'import(%s);' % json.dumps(os.path.abspath(real))
-            fd, w = tempfile.mkstemp(suffix='.scad', dir=work)
-            os.close(fd)
-            with open(w, 'w') as f:
-                f.write('union() { difference() { %s %s } difference() { %s %s } }\n' % (got, mine, mine, got))
-            diff = w[:-5] + '.stl'
-            r2 = scad.run(w, diff, timeout=self.timeout)
-            if r2.empty:
-                return job, 0.0, '', 2
-            if not r2.ok:
-                return job, None, 'the comparison did not run: %s' % r2.why(), 2
-            return job, abs(mesh.volume(diff)), '', 2
+            dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)),
+                                  self.mesh_text(p, pose(table, p, {job['d']: job['v']})), work)
+            return job, dv, why, 2
 
         with ThreadPoolExecutor(self.jobs) as ex:
             res = list(ex.map(one, todo))
-        marked = []
-        for (d, v, p, what, k), dv, why, n in res:
+        for job, dv, why, n in res:
             self.runs['pose'] += n
-            whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
+            whole = sum(t['mesh']['volume'] for t in self.files[job['p']] if t.get('mesh'))
             if dv is None:
-                self.problems.append('the pose check could not draw %s posed: %s (rule SCAD-34)' % (what, why))
+                self.problems.append('the pose check could not draw %s posed: %s (rule SCAD-34)' % (job['what'], why))
             elif dv > OVERLAP_MM3 + POSE_SHARE * whole:
                 self.rebuild.append('%s: drawn posed it differs from its zero-pose mesh moved by the joint table by '
                                     '%.2f mm³: the part changes shape with the driver, or its declared pivot or axis '
                                     'isn\'t the geometry\'s (a transform around the joint? rule SCAD-34). The viewer '
-                                    'rebuilds the design for %s' % (what, dv, d))
-                if d not in marked:
-                    marked.append(d)
+                                    'rebuilds the design for %s' % (job['what'], dv, job['d']))
+                self.mark(job['d'])
             else:
-                self.used[k] = what
-        for d in marked:
-            table['drivers'][d]['rebuild'] = True
+                self.keep(job)
+
+    # The still check: the parts a driver doesn't move must keep their shape as it moves.
+
+    def still_check(self, work):
+        """Each part a driver doesn't move, drawn as its view STL was (the zero pose, its color) but with the
+        driver at its min and max (hinges: and its middle), must be that STL: the page poses the driver without
+        a build, so a part that grows with it would show wrong. A drawing the same to the byte needs no
+        comparison."""
+        table = self.table
+        base = file_values(table)
+        todo = []
+        self.still_tried = 0
+        for d, x in table['drivers'].items():
+            off = [p for p in self.files if d not in (part_drivers(table, p) if p in table['moving'] else [])]
+            for v in self.ends(x):
+                if v == base[d]:
+                    continue                             # the view STLs are drawn at the file's values
+                for p in off:
+                    for t in self.files[p]:
+                        if 'defines' not in t:
+                            continue
+                        self.still_tried += 1
+                        what = '%s at %s = %s' % (p, d, scad.literal(v))
+                        defines = [(n, y) for n, y in t['defines'] if n != d] + [(d, v)]
+                        k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], self.sha(t['stl']))
+                        if self.hit(k, what):
+                            self.cached['still'] += 1
+                            continue
+                        todo.append(dict(d=d, v=v, p=p, t=t, what=what, k=k, defines=defines))
+
+        def one(job):
+            t = job['t']
+            whole = t['mesh']['volume'] if t.get('mesh') else 0.0
+            real, r = self.draw(job, work)
+            if r.empty and not r.warnings and not r.timed_out:
+                return job, whole, '', 1
+            if not r.ok:
+                return job, None, r.why(), 1
+            if open(real, 'rb').read() == open(t['stl'], 'rb').read():
+                return job, 0.0, '', 1
+            dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)),
+                                  'import(%s);' % json.dumps(os.path.abspath(t['stl'])), work)
+            return job, dv, why, 2
+
+        with ThreadPoolExecutor(self.jobs) as ex:
+            res = list(ex.map(one, todo))
+        # A part's colors add up: it differs by the sum of theirs, against the whole part.
+        by = {}
+        for job, dv, why, n in res:
+            self.runs['still'] += n
+            b = by.setdefault((job['d'], job['v'], job['p']), dict(jobs=[], dv=0.0, why=None, what=job['what']))
+            b['jobs'].append(job)
+            if dv is None:
+                b['why'] = b['why'] or why
+            else:
+                b['dv'] += dv
+        for (d, v, p), b in by.items():
+            whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
+            if b['why'] is not None:
+                self.problems.append('the still check could not draw %s: %s (rule SCAD-34)' % (b['what'], b['why']))
+            elif b['dv'] > OVERLAP_MM3 + POSE_SHARE * whole:
+                self.rebuild.append('%s: drawn at that value it differs from its mesh by %.2f mm³, though the joint '
+                                    'table doesn\'t move it with %s: its shape changes with the driver (rule SCAD-34). '
+                                    'The viewer rebuilds the design for %s' % (b['what'], b['dv'], d, d))
+                self.mark(d)
+            else:
+                for job in b['jobs']:
+                    self.keep(job)
+
+    # What both checks share.
+
+    def ends(self, x):
+        """A driver's values to draw at: its min and max, and its middle in hinges."""
+        xs = [x['min'], x['max']] + ([(x['min'] + x['max']) / 2] if self.sweep else [])
+        return list(dict.fromkeys(num(v) for v in xs))
+
+    def version(self):
+        if self.openscad is None:
+            self.openscad = scad.version()
+        return self.openscad
+
+    def draw(self, job, work):
+        """Renders a job's defines to an STL in work, with a depfile: (the STL, the result). job['reads'] gets
+        {file: SHA-256} of every file OpenSCAD read (the design, what it includes, uses and imports), or None."""
+        fd, real = tempfile.mkstemp(suffix='.stl', dir=work)
+        os.close(fd)
+        dep = real[:-4] + '.d'
+        r = scad.run(self.path, real, defines=job['defines'], timeout=self.timeout, extra=['-d', dep])
+        files = scad.read_depfile(dep)
+        reads = {f: self.sha(f) for f in files} if files else None
+        job['reads'] = reads if reads and None not in reads.values() else None
+        return real, r
+
+    def differ(self, a, b, work):
+        """The volume of a and b's difference both ways (OpenSCAD code each): (mm³, None) or (None, why)."""
+        fd, w = tempfile.mkstemp(suffix='.scad', dir=work)
+        os.close(fd)
+        with open(w, 'w') as f:
+            f.write('union() { difference() { %s %s } difference() { %s %s } }\n' % (a, b, b, a))
+        diff = w[:-5] + '.stl'
+        r = scad.run(w, diff, timeout=self.timeout)
+        if r.empty:
+            return 0.0, None
+        if not r.ok:
+            return None, 'the comparison did not run: %s' % r.why()
+        return abs(mesh.volume(diff)), None
+
+    def keep(self, job):
+        """A drawing that passed goes in the cache with the files it read, when the depfile named them all."""
+        if job.get('reads'):
+            self.used[job['k']] = {'what': job['what'], 'reads': job['reads']}
+
+    def mark(self, d):
+        self.table['drivers'][d]['rebuild'] = True
 
     # The clash check.
 
@@ -401,7 +518,7 @@ class Test:
             pairs = to_check(table, {p: b for p, b in self.boxes.items() if p in self.files}, vals)
             ks = []
             for a, b, ma, mb in pairs:
-                k = key('pair', self.stls(a), rounded(ma), self.stls(b), rounded(mb))
+                k = key('pair', self.version(), self.stls(a), rounded(ma), self.stls(b), rounded(mb))
                 ks.append((a, b, k))
                 if k not in jobs:
                     jobs[k] = (a, b, ma, mb, vals)
@@ -529,6 +646,9 @@ class Test:
         out = ['pose check: %s of moving parts at the drivers\' %s (%d from the cache), %s, %.1f s'
                % (plural(self.pose_tried, 'posed drawing'), 'ends and middles' if self.sweep else 'ends',
                   self.cached['pose'], plural(self.runs['pose'], 'OpenSCAD run'), self.pose_seconds),
+               'still check: %s of the parts a driver doesn\'t move, at its %s (%d from the cache), %s, %.1f s'
+               % (plural(self.still_tried, 'drawing'), 'ends and middle' if self.sweep else 'ends',
+                  self.cached['still'], plural(self.runs['still'], 'OpenSCAD run'), self.still_seconds),
                'clash check: %s, %s of parts that may meet (%d from the cache), %s%s, %.1f s'
                % (plural(len(self.poses), 'pose'), plural(n_pairs, 'pair'), self.cached['clash'],
                   plural(self.runs['clash'], 'OpenSCAD run'),
@@ -552,8 +672,8 @@ class Test:
         table = self.table
         name = os.path.splitext(os.path.basename(self.path))[0]
         L = ['# The hinge test of %s (%s)' % (name, self.mode), '',
-             '%s. Rule SCAD-34: the pose check and the clash check, %s. The drivers not named in a pose sit at '
-             'the file\'s values.' % (time.strftime('%Y-%m-%d %H:%M'),
+             '%s. Rule SCAD-34: the pose check, the still check and the clash check, %s. The drivers not named in a '
+             'pose sit at the file\'s values.' % (time.strftime('%Y-%m-%d %H:%M'),
                                      'at more values (scad_run.py hinges)' if self.sweep else
                                      'at the drivers\' ends (scad_run.py hinges tries more values)'), '',
              'Drivers: %s.' % ', '.join('%s = %s (%s to %s)' % (d, scad.literal(x['value']), scad.literal(x['min']),
@@ -568,13 +688,14 @@ class Test:
                             ' ![close-up](hinges/%s)' % c['picture'] if c.get('picture') else ''))
         else:
             L.append('None.')
-        L += ['', '## Pose check', '']
+        L += ['', '## Pose check and still check', '']
         L += ['- ' + x for x in self.rebuild] or ['Every moving part, drawn posed, is its zero-pose mesh moved by '
-                                                  'the joint table.']
+                                                  'the joint table, and every other part keeps its shape as the '
+                                                  'drivers move.']
         L += ['', '## Poses tried', '']
         for vals, ks in self.tried:
             L.append('- %s: %s' % (pose_text(table, vals), ', '.join('%s and %s' % (a, b) for a, b, _ in ks)
-                                   if ks else 'no pair to check (none comes near that the file\'s pose doesn\'t already cover)'))
+                                   if ks else 'no pair to check beyond those the file\'s pose already covers'))
         if not self.tried:
             L.append('None.')
         L += ['', '## Poses skipped', '']
@@ -582,7 +703,8 @@ class Test:
         probs = [p for p in self.problems if not p.startswith('at ')]
         if probs:
             L += ['', '## Checks that could not run', ''] + ['- ' + p for p in probs]
-        L += ['', 'OpenSCAD runs: pose check %d, clash check %d, close-ups %d; from the cache: %d renders, %d pairs.'
-              % (self.runs['pose'], self.runs['clash'], self.runs['pictures'], self.cached['pose'], self.cached['clash'])]
+        L += ['', 'OpenSCAD runs: pose check %d, still check %d, clash check %d, close-ups %d; from the cache: %d '
+              'renders, %d pairs.' % (self.runs['pose'], self.runs['still'], self.runs['clash'], self.runs['pictures'],
+                                      self.cached['pose'] + self.cached['still'], self.cached['clash'])]
         with open(os.path.join(self.out, 'hinges.md'), 'w', encoding='utf8') as f:
             f.write('\n'.join(L) + '\n')

@@ -6,7 +6,7 @@ Usage: scad_run.py design.scad [MODE] [-D name=value ...] [--jobs N] [--timeout 
 MODE:
   round                (the default) lint, parts, checks, pictures, view.json
   hinges               a round whose hinge test (rule SCAD-34) tries more poses: 9 values inside each driver's
-                       range, its middle in the pose check, the pairs of drivers on a 3 × 3 grid
+                       range, its middle in the pose and still checks, the pairs of drivers on a 3 × 3 grid
   check                a round, then the parameter test: ends, steps, extremes, 12 random sets (seed 1)
   check:a,b            ... only for these parameters
   check:extremes       ... only these stages (ends, steps, extremes, random=N, seed=S)
@@ -188,18 +188,26 @@ def live(path, project, out, stem, mode, defines, a):
     os.makedirs(view_dir, exist_ok=True)
     view = scad_parts.export_view(path, aside, defines, a.timeout, a.jobs, lay, only=only)
     failed = []
-    # A design with joints: the table from these runs' echoes, the parts not drawn from view.json's.
+    # A design with joints: the table from these runs' echoes, the parts not drawn from view.json's. Which
+    # drivers need a rebuild only a round's hinge test finds, so those flags stay the last view.json's.
     ranges = scad_parts.joint_ranges(path, defines)
-    table, old, probs = None, {}, []
+    table, old, probs, no_table = None, {}, [], False
     if ranges is not None and all(t['result'].ok for t in view):
-        if only is not None:
-            try:
-                with open(os.path.join(project, 'view.json'), encoding='utf8') as f:
-                    old = json.load(f)
-            except (OSError, ValueError):
-                pass
-        moving = old.get('moving') if isinstance(old, dict) and isinstance(old.get('moving'), dict) else {}
-        table, probs = scad_parts.view_table(view, ranges, lay['parts'], moving)
+        try:
+            with open(os.path.join(project, 'view.json'), encoding='utf8') as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            pass
+        old = old if isinstance(old, dict) else {}
+        moving = old.get('moving') if isinstance(old.get('moving'), dict) else None
+        if only is not None and moving is None:
+            # No table to take the other parts from: theirs would read as joints with no part.
+            no_table = True
+        else:
+            table, probs = scad_parts.view_table(view, ranges, lay['parts'], moving if only is not None else {})
+            was = old.get('drivers') if isinstance(old.get('drivers'), dict) else {}
+            for n, x in table['drivers'].items():
+                x['rebuild'] = bool(isinstance(was.get(n), dict) and was[n].get('rebuild'))
     for t in view:
         if t['result'].ok:
             final = os.path.join(view_dir, os.path.basename(t['stl']))
@@ -219,10 +227,12 @@ def live(path, project, out, stem, mode, defines, a):
                 os.remove(os.path.join(view_dir, f))
         view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines), path, defines, table)
         log('view.json: %d part%s' % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
-    elif table and not failed and isinstance(old, dict) and old:
+    elif table and not failed and old:
         old.update({k: table[k] for k in scad_parts.TABLE_KEYS})
         write_view_json(project, old)
         log('view.json: the joint table')
+    if no_table and not failed:
+        log('view.json has no joint table yet: run plain live or a round to add it')
     log('time: %.0f s; not a round: run one for the checks and pictures' % (time.time() - t0))
     for f in failed:
         log('CHECK FAILED: ' + f + ' (the viewer keeps its last good STL)')
@@ -481,9 +491,10 @@ def main():
         for n in fit_notes:
             log(n)
         step('view', s)
-    # The hinge test (rule SCAD-34): each moving part posed for real against its mesh moved by the table, and
-    # the parts at the drivers' ends for clashes. Its clashes fail the round after view.json is written, so
-    # the viewer shows the design that clashes.
+    # The hinge test (rule SCAD-34): each moving part rendered in its pose, against its mesh moved by the
+    # table, each other part at the drivers' ends against its own mesh, and the parts at the drivers' ends
+    # for clashes. Its clashes fail the round after view.json is written, so the viewer shows the design
+    # that clashes.
     hinge_failed = []
     if mode != 'stl' and not failed and table:
         s = time.time()

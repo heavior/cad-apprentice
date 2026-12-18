@@ -536,8 +536,8 @@ def alive(pid):
 
 
 def poses(view, base):
-    """The drivers the page poses without a build (D8 of the joints plan): those of view.json's joint
-    table that aren't marked rebuild, among the parameters."""
+    """The drivers the page poses without a build, as their parts only move (rule SCAD-34): those of
+    view.json's joint table that aren't marked rebuild, among the parameters."""
     drivers = view.get('drivers') if isinstance(view, dict) else None
     if not isinstance(drivers, dict):
         return []
@@ -546,13 +546,17 @@ def poses(view, base):
 
 def unposed(d, values):
     """The values without the drivers the page poses: what a preview builds, and what tells whether
-    the model on screen is still the one built (D8)."""
+    the model on screen is still the one built."""
     return {k: v for k, v in values.items() if k not in d.get('poses', ())} if values is not None else None
 
 
 class Customizer:
-    def __init__(self, project, view_reader, workers=None, python=sys.executable, rebuilders=None, fusion_up=None):
+    def __init__(self, project, view_reader, workers=None, python=sys.executable, rebuilders=None, fusion_up=None,
+                 table_check=None):
         self.project = Path(project).resolve()
+        # (data, where) -> raises with the reason when a joint table can't pose the parts; serve.py's
+        # check_table. A preview whose table fails it fails, and the last good model stays.
+        self.table_check = table_check
         # Names this project to the page, which keeps the person's choices (Update live, folded
         # groups) per project: every project is served on the same port, so they share a browser store.
         self.key = hashlib.sha1(str(self.project).encode()).hexdigest()[:12]
@@ -627,7 +631,9 @@ class Customizer:
         # (D6). They differ from the built ones after a Save, until the agent's next round.
         defaults = dict(vals)
         defaults.update({k: v for k, v in (answer.get('file_values') or {}).items() if k in vals and v is not None})
-        return {**d, 'params': params, 'baseline': base, 'defaults': defaults, 'poses': poses(view, base)}
+        drivers = view.get('drivers') if isinstance(view, dict) else None
+        return {**d, 'params': params, 'baseline': base, 'defaults': defaults, 'poses': poses(view, base),
+                'drivers': sorted(k for k in drivers if k in base) if isinstance(drivers, dict) else []}
 
     def file_of(self, d):
         # The file Save writes: the .scad, or the Fusion build code with PARAMS.
@@ -728,7 +734,8 @@ class Customizer:
                    'previewing': self.files is not None,
                    'stage': self.stage(d) if self.state in ('rendering', 'stopping') else None,
                    'rebuild': self.rebuild_status()}
-            # Values changed since the model on screen was built (D8); the drivers the page poses don't count.
+            # Values changed since the model on screen was built; the drivers the page poses don't count,
+            # as the page moves the parts for them.
             out['stale'] = values is not None and out['shown'] is not None and unposed(d, values) != unposed(d, out['shown'])
             return out
 
@@ -760,17 +767,20 @@ class Customizer:
             raise BadValues('expected {"name": value}')
         if not isinstance(allow, (list, tuple)) or not all(isinstance(k, str) for k in allow):
             raise BadValues('expected {"outside": ["name", ...]}')
-        new = check(d['params'], values, d['baseline'], d['defaults'], set(allow))
+        # A driver stays inside its range: the joint table poses it only there, and a value outside
+        # fails the round (rule SCAD-34). The design's range is the one to widen.
+        allow = set(allow) - set(d.get('drivers', ()))
+        new = check(d['params'], values, d['baseline'], d['defaults'], allow)
         with self.cv:
             # A POST of only the changed names keeps the yes for a held value it doesn't touch.
-            self.allow = set(allow) | {k for k in self.allow if k not in values}
+            self.allow = allow | {k for k in self.allow if k not in values}
             before = self.current(d['baseline'])
             merged = {**before, **new}
             self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
             self.dirty = True
             if unposed(d, merged) == unposed(d, before):
-                # Only drivers the page poses: nothing to build, and nothing waits for the agent's round
-                # (D8). The model on screen is now at these values; the note waits for them to rest.
+                # Only drivers the page poses: nothing to build, and nothing waits for the agent's round.
+                # The model on screen is now at these values; the note waits for them to rest.
                 if self.files is not None:
                     self.shown.update({k: merged[k] for k in d['poses']})
                 if self.asked == self.handled:
@@ -792,7 +802,7 @@ class Customizer:
 
     def posed(self, d, values):
         # Under the lock: values with the drivers the page poses at the person's values now, which a
-        # driver moved since these values were taken may have changed (D8).
+        # driver moved since these values were taken may have changed.
         now = self.current(d['baseline'])
         return {**values, **{k: now[k] for k in d.get('poses', ()) if k in now}}
 
@@ -1237,7 +1247,7 @@ class Customizer:
                 self.want = {k: v for k, v in values.items() if v != d['baseline'][k]}
         if unposed(d, values) == unposed(d, d['baseline']):
             # All back to the built values, but for drivers the page poses: the saved parts again, no
-            # render (D7, D8).
+            # render (D7); the page poses those drivers.
             with self.cv:
                 values = self.posed(d, values)
                 had = self.files is not None or self.tab_open
@@ -1270,7 +1280,7 @@ class Customizer:
                 self.state, self.started, self.handled = 'idle', None, n
                 self.seq += 1
             return
-        # Built without the drivers the page poses: their STLs are drawn at the zero pose anyway (D8).
+        # Built without the drivers the page poses: their STLs are drawn at the zero pose anyway.
         cmd = [self.python, str(self.workers[d['kind']]), str(d['target']), str(out),
                '--values', json.dumps(unposed(d, values))]
         with self.cv:
@@ -1400,6 +1410,12 @@ class Customizer:
             files = self.check_files(r.get('files'), out)
             if files is None:
                 r = {'ok': False, 'short': 'Preview failed', 'error': 'the worker named files outside its folder'}
+        if r.get('ok') and self.table_check and any(k in r for k in TABLE_KEYS):
+            try:
+                self.table_check({'parts': [{'name': f['part']} for f in files],
+                                  **{k: r[k] for k in TABLE_KEYS if k in r}}, 'the preview')
+            except Exception as e:
+                r = {'ok': False, 'short': 'Joint table problem', 'error': str(e)}
         if r.get('ok'):
             values = self.posed(d, values)
             self.files, self.shown = files, dict(values)

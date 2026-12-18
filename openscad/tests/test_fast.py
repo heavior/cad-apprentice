@@ -3,7 +3,7 @@ helpers, mesh checks and the project document's helpers.
 
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
-import math, os, unittest
+import math, os, shutil, tempfile, unittest
 from unittest import mock
 
 from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow
@@ -258,7 +258,8 @@ class JointLint(Folder):
         self.assertEqual(self.errors(joint_design()), [])
 
     def test_the_test_boxes(self):
-        # Every hinged box passes but the one with a rotate() round the stay arm's hinge (D12).
+        # Every hinged box passes but the one with a rotate() around the stay arm's hinge, which moves the
+        # frame its pivot and axis are in.
         here = os.path.dirname(os.path.abspath(__file__))
         for v in ('', '_clash', '_squash', '_rebuild', '_together'):
             found = scad_lint.lint(os.path.join(here, 'hinged_box%s.scad' % v))
@@ -463,6 +464,22 @@ class JointTable(unittest.TestCase):
             jrow('lid', 'lid_angle', driving=False)]
         self.assertProblem(echoes, 'lid_angle has no driving joint')
 
+    def test_a_driver_outside_its_range(self):
+        # The page poses a driver only inside its range, so a file value outside it is a problem.
+        for v in (110, -5, 90.5):
+            ranges = dict(RANGES, lid_angle=dict(RANGES['lid_angle'], value=v))
+            echoes = [e if e[:3] != ['JOINT', 'revolute', 'lid'] else
+                      jrow('lid', 'lid_angle', axis=(-1, 0, 0), pivot=(0, 7123.456789123, -60.123456789), value=v)
+                      for e in self.good()]
+            self.assertProblem(echoes, 'lid_angle = %s is outside its range 0 to 90 in the Moving parts tab: widen '
+                               'the range to the real object\'s, or set a value inside it (rule SCAD-34)'
+                               % scad.literal(v), ranges=ranges)
+            # A preview's values are the person's: the table still poses them, with no problem.
+            self.assertEqual(scad_parts.joint_table(echoes, ranges, PARTS, file_values=False)[1], [])
+        for v in (0, 90, 45.5):
+            ranges = dict(RANGES, lid_angle=dict(RANGES['lid_angle'], value=v))
+            self.assertFalse(any('outside its range' in p for p in self.problems(self.good(), ranges=ranges)), v)
+
     def test_not_together(self):
         nt = lambda *a: self.good() + [['NOT_TOGETHER'] + list(a)]
         self.assertProblem(nt('lid_angle', [1, 90], 'flap_angle', [0, 80]), 'NOT_TOGETHER names flap_angle, which moves no joint')
@@ -471,8 +488,10 @@ class JointTable(unittest.TestCase):
         self.assertProblem(nt('lid_angle', [90, 1], 'door_angle', [0, 80]), 'is not a NOT_TOGETHER')
         self.assertProblem(nt('lid_angle', [0, 90], 'door_angle', [0, 80]), 'the file\'s values sit inside NOT_TOGETHER')
         self.assertFalse(any('sit inside' in p for p in self.problems(nt('lid_angle', [1, 90], 'door_angle', [0, 80]))))
+        self.assertEqual(scad_parts.joint_table(nt('lid_angle', [0, 90], 'door_angle', [0, 80]), RANGES, PARTS,
+                                                file_values=False)[1], [])
 
-    def test_a_pivot_a_kilometre_away(self):
+    def test_a_pivot_a_kilometer_away(self):
         self.assertProblem(self.good() + [jrow('far', 'lid_angle', driving=False, pivot=(0, 2e6, 0)),
                                           ['ON_JOINT', 'box', 'far']], 'joint "far": its pivot or axis has a number of a million')
 
@@ -680,6 +699,17 @@ class Hinges(unittest.TestCase):
         self.assertEqual(pairs(flap_angle=90), [])
         # A part on no joint never moves: two of those are never paired.
         self.assertEqual(pairs(), [])
+
+    def test_the_files_a_run_read(self):
+        # OpenSCAD's depfile: Make's form, a space in a path written as "\\ ", the design as it was named.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        dep = os.path.join(d, 'a.dep')
+        with open(dep, 'w') as f:
+            f.write('out/x.stl: \\\n\tdesign.scad \\\n\t/lib/my\\ parts/$#a.scad \\\n\t/lib/b.stl\n')
+        self.assertEqual(scad.read_depfile(dep, cwd='/proj'),
+                         ['/proj/design.scad', '/lib/my parts/$#a.scad', '/lib/b.stl'])
+        self.assertIsNone(scad.read_depfile(os.path.join(d, 'none.dep')))
 
     def test_cache_keys(self):
         # A pair is passed again only with the same STLs at the same poses (rounded to 1e-9, -0 as 0).
