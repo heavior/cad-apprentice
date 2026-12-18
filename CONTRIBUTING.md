@@ -49,7 +49,8 @@ what the person using the kit can do now, or what no longer goes wrong.
 - **Library changes,** in Fusion through the runner add-in: the tests in
   [fusion/tests/README.md](fusion/tests/README.md). They run in throwaway designs.
 - **`tools/cad.py`, `tools/check.py` and the installer:** `python3 -m unittest discover tools`.
-- **OpenSCAD tools,** with OpenSCAD and BOSL2 installed: `python3 -m unittest discover openscad/tests`.
+- **OpenSCAD tools,** with OpenSCAD, BOSL2 and Pillow installed (without Pillow the picture tests are
+  skipped): `python3 -m unittest discover openscad/tests`.
 - **3MF tools and `slicer.py`:** quit every slicer first, then `python3 3dprinting/tests/run_tests.py`, as
   [3dprinting/3mf-test-scenarios.md](3dprinting/3mf-test-scenarios.md) says.
 - **Viewer:** in `viewer/`, `python3 -m unittest test_serve test_serve_more` and the browser tests, as

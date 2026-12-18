@@ -372,7 +372,8 @@ def shoot_all(path, outdir, views=('iso', 'front', 'top', 'side'), part=None, de
     wrong = [v for v in views if v not in VIEWS]
     if wrong:
         raise SystemExit('no view called %s; the views are %s' % (', '.join(wrong), ', '.join(VIEWS)))
-    todo = [(v, os.path.join(outdir, '%s_%s.png' % (stem, v))) for v in views]
+    # A view asked for twice is shot once: two threads drawing one png would race.
+    todo = [(v, os.path.join(outdir, '%s_%s.png' % (stem, v))) for v in dict.fromkeys(views)]
     def one(t):
         # One view that breaks (Pillow, a full disk) fails alone; the others are still drawn.
         try:

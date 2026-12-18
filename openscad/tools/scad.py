@@ -569,10 +569,17 @@ class Log:
         self.f.close()
 
 
+NOT_UTF8 = "%s isn't UTF-8 text: save it as UTF-8 (the editor's encoding setting) and run again"
+
+
 def read_design(path):
     """A design's text as a run reads it once, at its start, and renders throughout: UTF-8, its line ends
-    as in the file, so sha12() of the text is sha12() of the file when the file is UTF-8."""
-    return Path(path).read_bytes().decode('utf8', 'replace')
+    as in the file, so sha12() of the text is sha12() of the file. A file that isn't UTF-8 stops the run
+    with words, before it renders anything."""
+    try:
+        return Path(path).read_bytes().decode('utf8')
+    except UnicodeDecodeError:
+        raise SystemExit(NOT_UTF8 % path)
 
 
 def shown(out):

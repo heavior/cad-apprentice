@@ -23,30 +23,32 @@ INCLUDE = re.compile(r'^\s*include\s*<([^>]+)>')
 TEXT_MAX = 8 << 20     # bytes: an included file past this isn't read
 
 
+def read_utf8(path):
+    """A file's text, or OSError saying it isn't UTF-8 (in place of a UnicodeDecodeError's codec words)."""
+    try:
+        return Path(path).read_text(encoding='utf8')
+    except UnicodeDecodeError:
+        raise OSError(scad.NOT_UTF8 % path)
+
+
 def own_includes(path, text=None):
     """[(line, file)] for each `include <x>` of the file that names a file of the design's own, found
     beside the file (a fit scene that pulls in the part, say). A library (BOSL2 and the like, found on
     OpenSCAD's library path) isn't one: its values are never the person's to set. text: the file's
     text as the run read it, when given."""
-    out, block = [], False
+    out = []
     if text is None:
         if Path(path).stat().st_size > TEXT_MAX:
             return out
-        try:
-            text = Path(path).read_text(encoding='utf8')
-        except UnicodeDecodeError:
-            raise OSError("%s isn't UTF-8 text" % path)
-    for n, line in enumerate(text.splitlines(), 1):
-        if block:
-            block = '*/' not in line
-            continue
+        text = read_utf8(path)
+    import scad_lint            # here, not at the top: scad_lint imports this file
+    # Comments blanked out (line numbers kept): an include in a /* */ opened mid-line is no include.
+    for n, line in enumerate(scad_lint.no_comments(text).splitlines(), 1):
         m = INCLUDE.match(line)
         if m:
             f = (Path(path).parent / m.group(1)).resolve()
             if f.is_file():
                 out.append((n, f))
-        elif line.lstrip().startswith('/*') and '*/' not in line:
-            block = True
     return out
 
 
@@ -271,7 +273,7 @@ def read(path, text=None):
     text: the design's text as the run read it, in place of the file's."""
     fav = customizer(path, text) if text is not None else None
     if text is None:
-        text = Path(path).read_text(encoding='utf8')
+        text = read_utf8(path)
         fav = customizer(path)
     params = []
     for a in top_level(text):

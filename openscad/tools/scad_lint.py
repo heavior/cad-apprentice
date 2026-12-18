@@ -379,7 +379,7 @@ def lint(path, publish=False, text=None):
     text: the design's text as the run read it, in place of the file's."""
     given = text
     if text is None:
-        text = Path(path).read_text(encoding='utf8')
+        text = scad_params.read_utf8(path)
     found = []
     add = lambda lvl, no, msg: found.append((lvl, no, msg))
     lines = code_lines(text)

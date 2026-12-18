@@ -340,7 +340,7 @@ def declared_fits(view, lay=None):
         for e in scad.echoes(t['result'], 'FIT'):
             ok = (len(e) >= 3 and isinstance(e[0], str) and isinstance(e[1], str) and e[0] != e[1]
                   and e[0] in parts and e[1] in parts and isinstance(e[2], (int, float))
-                  and not isinstance(e[2], bool) and e[2] >= FIT_MIN)
+                  and not isinstance(e[2], bool) and math.isfinite(e[2]) and e[2] >= FIT_MIN)
             if not ok:
                 line = ('echo("FIT", %s) is not a fit: write echo("FIT", "part", "other part", mm) with two '
                         'different parts from parts and how deep they press in per side, at least %g mm '
@@ -349,7 +349,13 @@ def declared_fits(view, lay=None):
                 if line not in probs:
                     probs.append(line)
                 continue
-            found[tuple(sorted(e[:2]))] = float(e[2])
+            key = tuple(sorted(e[:2]))
+            if key in found and found[key] != float(e[2]):
+                line = ('the fit of %s and %s is declared twice, %g mm and %g mm: keep one echo("FIT") for the '
+                        'pair (rule SCAD-7)' % (key[0], key[1], found[key], float(e[2])))
+                if line not in probs:
+                    probs.append(line)
+            found[key] = float(e[2])
     return found, probs
 
 
@@ -518,9 +524,11 @@ def joint_table(echoes, ranges, parts, file_values=True):
         elif any(not math.isfinite(v) for p in r['curve'] for v in p):
             say('joint "%s": its curve is not finite (nan or inf) somewhere in its driver\'s range (rule SCAD-34)'
                 % r['name'])
+            r['curve'] = None       # said: nothing reads it (curve_at would)
         elif any(b[0] <= a[0] for a, b in zip(r['curve'], r['curve'][1:])) or len(r['curve']) < 2:
             say('joint "%s": its curve\'s driver values don\'t rise, so %s\'s range is empty or runs '
                 'backwards (rule SCAD-34)' % (r['name'], r['by']))
+            r['curve'] = None
         if r['parent'] and r['parent'] not in by_name:
             say('joint "%s" hangs on "%s", which is no joint: $joint is set only by hinge() and slide() '
                 '(rule SCAD-34)' % (r['name'], r['parent']))
@@ -697,7 +705,8 @@ TABLE_KEYS = ('joints', 'moving', 'drivers', 'not_together')
 
 def curve_at(curve, x):
     """A joint's angle or travel at driver value x: its curve read straight between points and held at
-    its ends, as OpenSCAD's lookup() does."""
+    its ends, as OpenSCAD's lookup() does. The curve is one joint_table() let through: two points or
+    more, its x rising."""
     if x <= curve[0][0]:
         return curve[0][1]
     for (x0, y0), (x1, y1) in zip(curve, curve[1:]):

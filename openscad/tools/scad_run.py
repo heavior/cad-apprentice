@@ -418,6 +418,7 @@ def main():
     stem = os.path.splitext(os.path.basename(path))[0]
 
     if a.mode == 'changed':
+        scad.read_design(path)      # a design that isn't UTF-8 stops here, with words
         n, last = versions(out, path)
         if last is None:
             print('no round has passed yet, so there is nothing to compare with')
@@ -441,7 +442,7 @@ def main():
 
     if trials and trials['only']:
         # A misspelt name or stage word should stop the run now, not after a whole round.
-        known = {p['name'] for p in scad_params.read(path)}
+        known = {p['name'] for p in scad_params.read(path, scad.read_design(path))}
         missing = [n for n in trials['only'] if n not in known]
         if missing:
             raise SystemExit('%s: no such parameter. After check: give parameter names, or the stages %s, '

@@ -74,8 +74,10 @@ def check(shared, fits, names):
                          'in per side, in mm, at least %g (less is a touch a printer can\'t make)'
                          % (k[0], k[1], v, FIT_MIN))
         elif not set(k) <= set(names):
-            probs.append("the fit of %s and %s can't be checked: no part named %s"
-                         % (k[0], k[1], ' or '.join(sorted(set(k) - set(names)))))
+            gone = sorted(set(k) - set(names))
+            probs.append("the fit of %s and %s can't be checked: %s"
+                         % (k[0], k[1], 'no part named %s' % gone[0] if len(gone) == 1
+                            else 'neither is the name of a part'))
     for a, b, mm3, deep in shared:
         key = tuple(sorted((a, b)))
         fit = fits.get(key)

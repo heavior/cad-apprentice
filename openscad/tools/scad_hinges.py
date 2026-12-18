@@ -44,7 +44,7 @@ POSE_SHARE = 1e-4   # a part drawn posed may differ from its moved mesh by OVERL
 SAME = 1e-7         # two matrices this close are the same pose
 CACHE_MAX = 20000   # entries out/hinges-cache.json keeps, the last used first
 CACHE_VERSION = 2
-KIT_NAMES = ('$unposed', '$drivers', '$part_only', '$color_only')    # the kit's own -D names, never the person's
+KIT_NAMES = ('$unposed', '$drivers', '$part_only', '$color_only', '$part_skip')    # the kit's own -D names, never the person's
 
 
 def chain(table, part):
@@ -317,9 +317,12 @@ class Test:
         keep = {k: v for k, v in self.old.items() if k not in self.used}
         keep.update(self.used)
         items = list(keep.items())[-CACHE_MAX:]
-        with open(self.cache_file, 'w', encoding='utf8') as f:
+        # Written aside and moved in whole: a run killed mid-write leaves the old cache, not half of one.
+        part = self.cache_file + '.part'
+        with open(part, 'w', encoding='utf8') as f:
             json.dump({'version': CACHE_VERSION, 'passed': dict(items)}, f, indent=0)
             f.write('\n')
+        os.replace(part, self.cache_file)
 
     def hit(self, k, what):
         """Whether k passed before: a pair's entry is its words; a drawing's also holds the SHA-256 of each file

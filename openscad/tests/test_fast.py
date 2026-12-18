@@ -2192,3 +2192,72 @@ class FromElsewhere(Folder):
         t.start()
         t.join(5)
         self.assertEqual(got, [''])
+
+
+class SecondAudit(Folder):
+    """The OpenSCAD findings of the research-viewer branch's audit, one test each."""
+
+    def test_a_design_that_is_not_utf8_is_refused_with_words(self):
+        p = os.path.join(self.dir, 'l1.scad')
+        Path(p).write_bytes(b'// caf\xe9\ncube(1);\n')
+        with self.assertRaises(SystemExit) as e:
+            scad.read_design(p)
+        self.assertIn("isn't UTF-8 text", str(e.exception))
+        for read in (scad_params.read, scad_params.own_includes, scad_lint.lint):
+            with self.assertRaises(OSError) as e:
+                read(p)
+            self.assertIn("isn't UTF-8 text", str(e.exception))
+        # A UTF-8 design reads as its bytes: the record's stamp is the file's.
+        good = self.write('ok.scad', '// café\r\ncube(1);\n')
+        self.assertEqual(scad.read_design(good).encode('utf8'), Path(good).read_bytes())
+
+    def test_an_include_inside_a_block_comment_opened_mid_line_is_none(self):
+        self.write('part.scad', 'arm_t = 1.4; // [0.8:0.2:1.6]\n')
+        self.write('other.scad', 'w = 2; // [1:1:9]\n')
+        scene = self.write('scene.scad', 'x = 1; /* old\ninclude <part.scad>\n*/ include <other.scad>\n'
+                                         'include <other.scad>\n')
+        got = [(n, f.name) for n, f in scad_params.own_includes(scene)]
+        # Line 3's include comes after the comment closes: OpenSCAD reads it, so it counts.
+        self.assertEqual(got, [(3, 'other.scad'), (4, 'other.scad')])
+
+    def test_a_curve_the_table_refuses_is_never_read(self):
+        jt = JointTable()
+        for name, curve in (('e', []), ('r', [[0, 0], [0, 90]])):
+            echoes = jt.good() + [jrow(name, 'lid_angle', driving=False, curve=curve), ['ON_JOINT', 'box', name]]
+            table, probs = jt.table(echoes)
+            self.assertTrue(any('joint "%s": its curve\'s driver values don\'t rise' % name in p for p in probs), probs)
+            row = [r for r in table['joints'] if r['name'] == name][0]
+            self.assertIsNone(row['curve'])
+            self.assertEqual(scad_parts.joint_matrix(row, 45), scad_parts.IDENTITY)   # no IndexError, no ZeroDivisionError
+
+    def test_a_fit_is_finite_and_a_pair_declared_twice_is_said(self):
+        class R:
+            ok = True
+            def __init__(self, echoes):
+                self.echoes = echoes
+        view = lambda *fits: [{'part': 'clip', 'result': R([['FIT'] + list(f) for f in fits])},
+                              {'part': 'post', 'result': R([])}]
+        found, probs = scad_parts.declared_fits(view(('clip', 'post', float('inf'))))
+        self.assertEqual(found, {})
+        self.assertTrue(any('is not a fit' in p for p in probs), probs)
+        found, probs = scad_parts.declared_fits(view(('clip', 'post', 0.3), ('post', 'clip', 0.5)))
+        self.assertTrue(any('declared twice, 0.3 mm and 0.5 mm' in p for p in probs), probs)
+        found, probs = scad_parts.declared_fits(view(('clip', 'post', 0.3), ('post', 'clip', 0.3)))
+        self.assertEqual((found, probs), ({('clip', 'post'): 0.3}, []))
+
+    def test_a_view_asked_for_twice_is_shot_once(self):
+        # Two threads drawing one png would race: each view is shot once, in the order asked.
+        import scad_pictures
+        shot = []
+        def shoot(path, png, view, *a, **kw):
+            shot.append(view)
+            return scad.Result(), None
+        with mock.patch.object(scad_pictures, 'shoot', shoot):
+            got = scad_pictures.shoot_all(self.write('d.scad', 'cube(1);\n'), self.dir, views=['iso', 'iso', 'top', 'iso'])
+        self.assertEqual(sorted(shot), ['iso', 'top'])
+        self.assertEqual([os.path.basename(png) for png, r in got], ['model_iso.png', 'model_top.png'])
+
+    def test_part_skip_is_the_kits_and_the_cache_is_replaced_whole(self):
+        self.assertIn('$part_skip', scad_hinges.KIT_NAMES)
+        src = Path(scad_hinges.__file__).read_text(encoding='utf8')
+        self.assertIn("os.replace(part, self.cache_file)", src)

@@ -113,6 +113,11 @@ the git history.
     - `--jobs 0` is one run per processor in every tool.
     - A scene in a subfolder still shows and saves its part's parameters, but a file it includes
       from outside the project is never read or written.
+    - A design that isn't UTF-8 is refused with words, before anything renders.
+    - An `include` inside a `/* */` comment that opens mid-line is not read.
+    - A view asked for twice in `--views` is drawn once.
+    - A pair of parts given two different fit depths is a problem.
+  - **Viewer:** Save that writes into several files writes all of them or none.
   - **Printing:** `settings_3mf.py --filament N` never changes the other filaments' values.
   - **Fusion:** a fit of NaN or infinity is refused.
   - **Videos:** `research_frames.py` takes a local file, or a link that starts with http:// or
