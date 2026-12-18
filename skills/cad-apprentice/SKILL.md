@@ -162,12 +162,12 @@ DESIGN-30 to DESIGN-34).
 After each change to a part, its render goes beside its photos on the research page, with the time
 (the research skill, § The model beside the photos), so the person confirms the parts one by one.
 
-**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos
-and drawn panel lines are SVG files in `decals/`, text as paths, placed in `decals.json`
-(`viewer/README.md`, "Decals"), never thin coloured bodies. Find each one's `at`, `normal` and
-`up` with `python3 <kit>/tools/decals.py place stl/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
-or engraved marks are geometry; when the person asks for the object in coloured pieces, those
-pieces are parts.
+**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos and
+drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
+(`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
+with `python3 <kit>/tools/decals.py place STL --from X,Y,Z --dir DX,DY,DZ`, where STL is the part's
+file as `view.json` names it (`stl/view/<part>.stl` in OpenSCAD). Raised or engraved marks are
+geometry; when the person asks for the object in colored pieces, those pieces are parts.
 
 ## Evolving the library
 

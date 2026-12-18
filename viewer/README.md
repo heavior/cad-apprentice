@@ -71,11 +71,12 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   the groups it's in (a folded group is as far as it goes).
 - **Decals:** the pictures laid on the parts (`decals.json`, below) sit in a group of their own at
   the end of the list, **Decals**, one row each with a small picture, a "decal" tag and the part it
-  is on: `Roundel left · on Body / Red`. Its eye hides one decal, the group's eye hides them all. A
-  decal shows only while its part does: hiding the part hides it and greys its row. It is
-  see-through with its part and fades with it while another row is hovered. Double-click its row to
-  fill the view with it. A click on the view picks the part under it. A row with `!` says what is
-  wrong with that decal; the others still draw.
+  is on: `Roundel left · on Body / Red`. Its eye switches it from shown to see-through to hidden,
+  as for a part; the group's eye switches them all. A decal shows only while its part does: hiding
+  the part hides it and greys its row. It is see-through with its part and fades with it while
+  another row is hovered. Double-click its row to fill the view with it. A click on a decal in the
+  view picks the part under it. A row with `!` says what is wrong with that decal; the others still
+  draw.
 - **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
   always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
@@ -378,14 +379,14 @@ to load.
 
 ### Decals: `decals.json`
 
-**Paint, stickers, numbers, stripes and logos are decals, not thin coloured bodies** (rule
-DESIGN-35): an SVG file in `PROJECT_DIR/decals/`, its text turned into paths, laid on a part's skin
+**Paint, stickers, numbers, stripes and logos are decals** ([rules/design.md](../rules/design.md)):
+an SVG file in `PROJECT_DIR/decals/`, its text turned into paths, laid on a part's skin
 by an entry in `PROJECT_DIR/decals.json`. Like `view-style.json`, it is the agent's own file: no
-runner writes it, and the OpenSCAD runner leaves it alone. Keep both in git with the design.
+runner writes it. Keep both in git with the design.
 
 ![The decals demo in the viewer: a roundel on each side of the body and a number on a fin, each a row of its own under Decals](../demos/decals-openscad/pictures/viewer.png)
 
-*The demo in [demos/decals-openscad/](../demos/decals-openscad/README.md): a roundel on each side of the body and a number on a fin, each a row of its own under Decals.*
+*The demo in [demos/decals-openscad/](../demos/decals-openscad/README.md).*
 
 ```json
 [
@@ -396,9 +397,9 @@ runner writes it, and the OpenSCAD runner leaves it alone. Keep both in git with
 ]
 ```
 
-- `name`: shown in the list, one per decal. `image`: an `.svg` (or a `.png`, a photo of a real
-  sticker) in `decals/`. `part`: the full path of one part as the list shows it (`"Group / Part"`),
-  not a group.
+- `name`: shown in the list; no two decals share one. `image`: an `.svg` (or a `.png`, a photo of a
+  real sticker) in `decals/`. `part`: the full path of one part as the list shows it (`"Group /
+  Part"`), not a group.
 - `at`, `normal` and `up` are in **the part's STL file coordinates, in mm**, before its `at` and
   `turn` in `view.json`: the decal moves and turns with its part. `at` is a point on the skin,
   `normal` points out of the skin there, `up` is the way the picture's top points. Seen from outside,
@@ -413,15 +414,15 @@ runner writes it, and the OpenSCAD runner leaves it alone. Keep both in git with
   picture not reflected, so text reads right on both sides. `"x"` and `"z"` work the same way.
 - **To find `at`, `normal` and `up`,** cast a ray at the part's STL with the kit's tool and paste
   what it prints:
-  `python3 <kit>/tools/decals.py place stl/body.stl --from 120,-80,30 --dir 0,1,0`.
+  `python3 <kit>/tools/decals.py place stl/view/body.stl --from 120,-80,30 --dir 0,1,0`.
   The suggested `up` is the part's +z laid on the skin (+x on a skin that faces up or down); give
   `--up` for another.
 - A broken `decals.json` (not JSON, a key missing or of the wrong kind) stops the view with a message
   naming the decal, as a bad `view.json` does. A missing picture, a missing part or a group as `part`
   only marks that decal's row with `!`.
 - A decal is a projection along `normal`, not a wrap: where the skin turns more than about 60° away
-  from it, the picture stretches. A stripe right round a body is one decal per side.
-- Change the SVG or the entry and the view follows within one poll, as it does for a part.
+  from it, the picture stretches. A stripe all the way around a body is one decal per side.
+- Change the SVG or the entry and the view follows within 2 s, as it does for a part.
 
 ### STEP files
 

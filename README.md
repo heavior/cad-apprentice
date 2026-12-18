@@ -45,6 +45,9 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
   Show, fade or hide each part or group in the parts list.
+- **Decals.** Paint, stickers, numbers, stripes and logos are pictures laid on a part's skin. The
+  viewer draws them on curved parts, moves them with their part and lists them in a Decals group
+  with an eye each.
 - **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
   two of them, as in Fusion.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the

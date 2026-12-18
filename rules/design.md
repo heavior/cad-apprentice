@@ -227,9 +227,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   low-poly, off the traced outline, or missing the spec's details is sent back at once, with what
   is wrong, before the builder goes on. Waiting for the end to look is how a night is lost.
 - DESIGN-35. **Markings are decals, not bodies.** Paint, stickers, numbers, stripes, logos and drawn
-  panel lines (colour you can't feel on the real object) are SVG files in `decals/`, text as paths,
-  placed in `decals.json` (the viewer's README says how), not thin coloured bodies. Raised or
-  engraved marks are geometry. When the person asks for the object in coloured pieces, those pieces
-  are parts. Why: thin bodies of colour cost modelling time, flicker in the view where they meet the
-  skin, and print as slivers.
+  panel lines (color you can't feel on the real object) are SVG files (a PNG for a photo of a real
+  sticker) in `decals/`, text as paths, placed in `decals.json` (the viewer's README says how), not
+  thin colored bodies. Raised or engraved marks are geometry. When the person asks for the object in
+  colored pieces, those pieces are parts. Why: thin bodies of color cost modelling time, flicker in
+  the view where they meet the skin, and print as slivers.
 

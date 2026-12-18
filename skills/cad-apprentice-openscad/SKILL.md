@@ -81,12 +81,12 @@ before time goes into a cockpit, gear or other small parts. An agent that hands 
 another agent or a long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-34).
 
-**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos
-and drawn panel lines are SVG files in `decals/`, text as paths, placed in `decals.json`
-(`viewer/README.md`, "Decals"), never thin coloured bodies. Find each one's `at`, `normal` and
-`up` with `python3 <kit>/tools/decals.py place stl/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
-or engraved marks are geometry; when the person asks for the object in coloured pieces, those
-pieces are parts.
+**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos and
+drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
+(`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
+with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
+or engraved marks are geometry; when the person asks for the object in colored pieces, those pieces
+are parts.
 
 ## Other jobs
 
