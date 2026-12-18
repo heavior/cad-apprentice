@@ -1029,6 +1029,12 @@ class Snapshot(Folder):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(stls(), data)
         self.assertEqual(read_text(os.path.join(self.dir, 'out', 'shown.json')), json_before)
+        # Another one-part design in this folder, which the viewer doesn't show: its stl run leaves the
+        # shown design's snapshot alone.
+        other = self.write('e.scad', text.replace('width = 20;', 'width = 30;'))
+        r = self.scad_run(other, 'stl', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(read_text(os.path.join(self.dir, 'out', 'shown.json')), json_before)
 
     def test_live_writes_the_snapshot_when_its_parts_rendered(self):
         p = self.template()

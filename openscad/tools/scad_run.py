@@ -167,6 +167,17 @@ def write_whole(path, data):
 SHOWN = {}   # the run's snapshot: out, project, design, mode, at, text; written once it is out/shown.scad and .json
 
 
+def shows(project, path):
+    """Whether view.json names this design: an stl run of a one-part design moves the snapshot only when
+    the viewer shows that design, so another design's snapshot in the same folder stays."""
+    try:
+        with open(os.path.join(project, 'view.json'), encoding='utf8') as f:
+            named = json.load(f)['customize']['openscad']
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return os.path.normpath(named) == os.path.relpath(path, project)
+
+
 def take_snapshot(out, project, path, mode, text):
     """Readies the snapshot of a run that holds out/running (a round, check, night, hinges or live): the
     text it renders, written by snapshot() when its view parts land."""
@@ -178,6 +189,8 @@ def snapshot():
     """out/shown.scad, the design as the parts on screen were built from it, then out/shown.json, which
     names it: the viewer's previews render it. Clears behind."""
     s = SHOWN
+    if not s:
+        return     # an stl run of a design the viewer doesn't show takes no snapshot
     data = s['text'].encode('utf8')
     write_whole(os.path.join(s['out'], 'shown.scad'), data)
     info = {'design': s['design'], 'at': s['at'], 'mode': s['mode'], 'sha1': hashlib.sha1(data).hexdigest()}
@@ -503,7 +516,7 @@ def main():
     for d in (aside, view_aside):
         shutil.rmtree(d, ignore_errors=True)
     with_view = lay['parts'] == ['all']
-    if mode == 'stl' and with_view:
+    if mode == 'stl' and with_view and shows(project, path):
         take_snapshot(out, project, path, mode, text)
     # The print files get fine curves; a round for the viewer keeps the design's own fast ones.
     given = {k for k, _ in defines}
