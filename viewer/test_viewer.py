@@ -584,6 +584,25 @@ class ViewTest(Base):
         self.until('() => document.getElementById("tip").hidden')
         self.assertEqual(self.ev(traced), [], 'off the parts, nothing is underlined')
 
+    def test_a_long_name_tip_stays_in_a_narrow_window(self):
+        # At 375 px a name wider than the window wraps inside it, 8 px from each side.
+        name = 'Post Ø16 with a name much longer than a phone is wide, ' * 2
+
+        def rename(route):
+            data = route.fetch().json()
+            for p in data['parts']:
+                if p['name'] == POST:
+                    p['name'] = name.strip()
+            route.fulfill(json=data)
+
+        self.open(routes=[('**/scene.json*', rename)], viewport={'width': 375, 'height': 800})
+        self.page.mouse.move(*self.ev('() => T.screen([-20, 0, 50])'))
+        self.until('() => !document.getElementById("tip").hidden')
+        t = self.ev('''() => { const r = document.getElementById('tip').getBoundingClientRect();
+          return { text: document.getElementById('tip').textContent, left: r.left, right: r.right }; }''')
+        self.assertEqual(t['text'], name.strip())
+        self.assertTrue(8 <= t['left'] and t['right'] <= 375 - 8, t)
+
     def test_drag_turns_about_the_point_under_the_mouse(self):
         self.open()
         p = [20, -15, 6]
