@@ -3,7 +3,7 @@ redraw starts or carries over, past, and when a part is done. Run from the kit f
 uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_verdict.py
 They skip without numpy, pillow and scipy; the loop end to end skips without OpenSCAD too.
 """
-import io, json, os, shutil, sys, tempfile, time, unittest
+import io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -16,7 +16,7 @@ try:
     import research_page as R
     import trace as T
     from test_fit import write_stl
-    from test_match import SIDE, box, research_with
+    from test_match import BOX, SCAD_TOOLS, SIDE, box, research_with
     sys.path.pop(0)
     OPENSCAD = M.openscad()
 except ImportError:
@@ -545,6 +545,158 @@ class Loop(unittest.TestCase):
             self.assertEqual(b['differences'][0]['fixed'], 'model')
             self.assertEqual(b['result'], 'passed')
             self.assertEqual(len(b['differences']), 1)
+
+
+SKILL = os.path.join(os.path.dirname(HERE), 'skills', 'cad-apprentice-research', 'SKILL.md')
+
+BOX_SPEC = """# Spec: Box
+
+object: box
+builds: A1
+
+## Airframes
+- **A1 The box.**
+
+## Parts
+
+- id: P01
+  name: box
+  refs: [references/open.png, references/shut.png]
+"""
+
+BOX_SOURCES = """# Sources: Box
+
+- id: S01
+  pass: 1
+  kind: photo
+  trust: 2
+  title: Box photos
+  files: [references/open.png, references/shut.png]
+"""
+
+# Where each photo was taken from, the lid's angle in it, and the camera by eye that starts its fit.
+SHOTS = {'open.png': ([-200, -60, 120], 60), 'shut.png': ([190, -90, 90], 0)}
+LOOK = [30, 20, 30]
+
+
+@need(openscad=True)
+class SkillLoop(unittest.TestCase):
+    """Step 5.1, his rule of 2026-12-18: on a project with one part, two photos and a joint, the loop as the
+    research skill spells it runs as written, its commands from the project folder: fit, match, a difference,
+    a fix, a settled one, a pass, and --part says done; the page line reads "Passed after 1 fix"."""
+
+    def live(self, height):
+        with open(self.design) as f:
+            text = f.read()
+        with open(self.design, 'w') as f:
+            f.write(re.sub(r'^height = \d+;', 'height = %d;' % height, text, count=1, flags=re.M))
+        r = subprocess.run([sys.executable, os.path.join(SCAD_TOOLS, 'scad_run.py'), self.design, 'live', '--quiet'],
+                           capture_output=True, text=True, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def trace(self, *argv):
+        """A command as the skill writes it, run from the project folder."""
+        old = os.getcwd()
+        os.chdir(self.root)
+        try:
+            return run(*argv)
+        finally:
+            os.chdir(old)
+
+    def cams(self):
+        with open(os.path.join(self.root, 'research', 'cameras.json')) as f:
+            return json.load(f)
+
+    def test_the_loop_as_the_skill_spells_it(self):
+        with open(SKILL) as f:
+            skill = f.read()
+        for form in ('`tools/trace.py fit research/ --project .`', '`tools/trace.py match research/ --project .`',
+                     'trace.py verdict research/ PHOTO --difference "', 'None: `--passed`', '`--settled 2 "',
+                     '`--fixed 1 model "', '`trace.py verdict research/ --part P09`'):
+            self.assertIn(form, skill)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.root = os.path.join(tmp, 'box')
+            os.makedirs(os.path.join(self.root, 'research', 'references'))
+            os.makedirs(os.path.join(self.root, 'research', 'trace'))
+            self.design = os.path.join(self.root, 'box.scad')
+            with open(BOX) as f:
+                text = f.read().replace('["white"]', '["red"]').replace('paint("white")', 'paint("red")')
+            with open(self.design, 'w') as f:
+                f.write(text)
+            research = os.path.join(self.root, 'research')
+            # The photos: the box 40 mm high, drawn from each photo's own camera with its lid as the photo has it.
+            self.live(40)
+            for name, (eye, lid) in SHOTS.items():
+                Image.new('RGB', (400, 300), 'white').save(os.path.join(research, 'references', name))
+                M.match(research, name, {'method': 'by_eye', 'by_eye': {'eye': eye, 'look': LOOK, 'lens': 30},
+                                         'pose': {'lid_angle': lid}}, log=lambda *a: None)
+                shutil.copy(os.path.join(research, 'renders', 'match', name), os.path.join(research, 'references', name))
+            shutil.rmtree(os.path.join(research, 'renders'))
+            for f in os.listdir(os.path.join(research, 'trace')):
+                os.remove(os.path.join(research, 'trace', f))
+            # The model as it stands, 10 mm too low; the research as steps 1 and 2 write it.
+            self.live(30)
+            for name, text in (('spec.md', BOX_SPEC), ('sources.md', BOX_SOURCES)):
+                with open(os.path.join(research, name), 'w') as f:
+                    f.write(text)
+            with open(os.path.join(research, 'trace', 'config.json'), 'w') as f:
+                json.dump({'mask': {'hue': [236, 16], 'min_sat': 70, 'min_val': 18}}, f)
+            cams = {}
+            for name, (eye, lid) in SHOTS.items():
+                az, el = (round(v) for v in M._kit()[2].look_angles(eye, LOOK))
+                cams[name] = {'airframe': 'A1', 'method': 'by_eye', 'by_eye': {'az': az + 8, 'el': el - 5, 'roll': 0},
+                              'pose': {'lid_angle': lid}, 'pose_from': 'the lid as the photo shows it'}
+            with open(os.path.join(research, 'cameras.json'), 'w') as f:
+                json.dump(cams, f)
+
+            # 3. Fit the camera.
+            code, out, err = self.trace('fit', 'research/', '--project', '.')
+            self.assertEqual(code, 0, out + err)
+            for name, e in self.cams().items():
+                self.assertIn(e['method'], ('fitted', 'rough'), (name, out))
+            # 4. Render the match.
+            code, out, err = self.trace('match', 'research/', '--project', '.')
+            self.assertEqual(code, 0, out + err)
+            for name in SHOTS:
+                self.assertTrue(os.path.exists(os.path.join(research, 'renders', 'match', name)), name)
+                self.assertTrue(os.path.exists(os.path.join(research, 'trace', 'pair_' + name)), name)
+            # 5. Check each photo: a difference on one, on the other a person who isn't one (6. settled).
+            code, out, _ = self.trace('verdict', 'research/', 'open.png', '--difference', 'the box is 10 mm too low')
+            self.assertEqual((code, out), (0, 'open.png: difference 1 recorded\n'))
+            code, out, _ = self.trace('verdict', 'research/', 'shut.png', '--difference', 'a person beside the box')
+            self.assertEqual((code, out), (0, 'shut.png: difference 1 recorded\n'))
+            code, out, _ = self.trace('verdict', 'research/', 'shut.png', '--settled', '1', 'a person')
+            self.assertEqual(code, 0, out)
+            code, out, _ = self.trace('verdict', 'research/', 'shut.png', '--passed')
+            self.assertEqual(code, 0, out)
+            code, out, _ = self.trace('verdict', 'research/', '--part', 'P01')
+            self.assertEqual(out.splitlines()[0], 'P01: not done, 1 of 2 photos passed; left:')
+            self.assertIn('open.png', out)
+            # 7. Fix it in the model, match again (the new check carries difference 1), record the fix, pass.
+            time.sleep(1)                       # a match's time is to the second
+            self.live(40)
+            code, out, err = self.trace('match', 'research/', '--project', '.')
+            self.assertEqual(code, 0, out + err)
+            self.assertIn('drawn, a new check carrying difference 1', out)
+            code, out, _ = self.trace('verdict', 'research/', 'open.png', '--fixed', '1', 'model', 'height from 30 to 40')
+            self.assertEqual((code, out), (0, 'open.png: difference 1 fixed (model)\n'))
+            code, out, _ = self.trace('verdict', 'research/', 'open.png', '--passed')
+            self.assertEqual((code, out), (0, 'open.png: Passed after 1 fix: the box is 10 mm too low (model).\n'))
+            # The change redrew the other photo too: its new check carries the person over, settled, and waits
+            # for a look on the new model.
+            shut = self.cams()['shut.png']
+            self.assertEqual(shut['past'][-1]['result'], 'passed')
+            self.assertNotIn('result', shut['check'])
+            self.assertEqual([(d['n'], d.get('settled')) for d in shut['check']['differences']], [(1, 'a person')])
+            code, out, _ = self.trace('verdict', 'research/', 'shut.png', '--passed')
+            self.assertEqual(code, 0, out)
+            # 8. The part is done.
+            code, out, _ = self.trace('verdict', 'research/', '--part', 'P01')
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out.splitlines()[0], r'^P01: done')
+            # 10. The page shows the pair's line.
+            page, _, _ = R.build(research)
+            self.assertIn('Passed after 1 fix: the box is 10 mm too low (model).', page)
 
 
 if __name__ == '__main__':
