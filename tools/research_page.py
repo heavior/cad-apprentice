@@ -386,9 +386,9 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 .papers button{border:0;background:none;color:#b4c2da;border-radius:5px;padding:3px 9px;font-weight:600}
 .papers button.on{background:#fff;color:#1b2a4a}.papers button:disabled{opacity:.4;cursor:not-allowed}
 .vlock{color:#ffd43b;font-size:12px}
-.vbody{flex:1;display:flex;min-height:0}.vstage{flex:1;position:relative;overflow:hidden;min-width:0}
-#v2d .astage{position:absolute;inset:0;overflow:hidden;touch-action:none;background:#e9ecef;outline:none}
-#v2d .vstage.filmed .astage{bottom:70px}
+.vbody{flex:1;display:flex;min-height:0}.vstage{flex:1;position:relative;overflow:hidden;min-width:0;background:#e9ecef}
+#v2d .astage{position:absolute;inset:40px 60px;overflow:hidden;touch-action:none;background:#e9ecef;outline:none}
+#v2d .vstage.filmed .astage{bottom:110px}
 .paper{position:absolute;box-shadow:0 2px 14px rgba(0,0,0,.18)}#v2d .afit{display:none!important}
 .paper canvas,.paper svg{position:absolute;inset:0;width:100%;height:100%;display:block}.paper svg{touch-action:none}
 .atext{position:absolute;border:1px dashed var(--accent);background:rgba(255,255,255,.85);font-weight:600;font-family:Helvetica,Arial,sans-serif;padding:0;margin:-1px;line-height:1.15;outline:none;resize:none;overflow:hidden;white-space:pre;display:block}

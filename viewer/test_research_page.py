@@ -582,5 +582,162 @@ class Viewer(TwoD):
         self.assertTrue(all(m['on']['file'] == 'references/S01-01-passed.png' for m in note['marks'] if m.get('on')))
 
 
+HINT = {
+    'blank': 'A sketch of a part from nothing: blank or grid paper, the same pens as everywhere. It goes to your agent like any note, filed under the part.',
+    'grid': 'Grid squares are not millimetres: write the sizes you mean.',
+    'render': 'The render is faded under your pen so you can draw how the part should be. The sketch keeps which render it was drawn over.',
+    'photo': 'The photo is faded under your pen so you can draw how the part should be. The sketch keeps which photo it was drawn over.',
+}
+
+
+class Paper(TwoD):
+    """Step 4.3: paper (D10), and the Sketches block of a project with no research (D19)."""
+
+    def sketch(self, part):
+        self.tab.click('#%s [data-sketch]' % part)
+        self.tab.wait_for_selector('#v2d:not([hidden])')
+        self.painted()
+
+    def paper(self, label):
+        self.tab.click('#v2d .papers button:text-is("%s")' % label)
+        self.painted()
+
+    def hints(self):
+        return self.tab.evaluate('[...document.querySelectorAll("#v2d .side .hint")].map(h => h.textContent)')
+
+    def test_blank_and_grid(self):
+        self.open()
+        self.sketch('P01')
+        self.assertEqual(self.where(), 'Sketch · P01 fuselage · on blank paper')
+        self.assertEqual(self.canvas(), [1600, 1000])
+        self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'Sketch for P01')
+        self.assertEqual(self.hints(), [HINT['blank'], SAVE_HINT % ('sketch', 'P01')])
+        self.assertEqual(self.tab.evaluate('document.querySelectorAll("#v2d .film img.on").length'), 0)
+        self.assertTrue(self.tab.locator('#v2d .navbtn.next').is_hidden())
+        self.tab.fill('#v2d .side textarea', 'a fairing here')
+        self.mark()
+        note = self.save(1)[0]
+        self.assertEqual((note['text'], note['research']), ('a fairing here', {'part': 'P01', 'on': 'paper', 'paper': 'blank'}))
+        self.assertEqual(png_size(os.path.join(self.tmp, 'notes', note['picture'])), (1600, 1000))
+        self.sketch('P01')
+        self.paper('Grid')
+        self.assertEqual(self.where(), 'Sketch · P01 fuselage · on grid paper')
+        self.assertEqual(self.hints(), [HINT['grid'], SAVE_HINT % ('sketch', 'P01')])
+        # Grid lines, not millimetres: a pixel on a line is the grid's grey, one beside it white.
+        self.assertEqual(self.tab.evaluate('Array.from(document.querySelector("#v2d .paper canvas").getContext("2d").getImageData(40, 30, 2, 1).data)'),
+                         [0xe7, 0xed, 0xf3, 255, 255, 255, 255, 255])
+        self.mark()
+        note = self.save(2)[1]
+        self.assertEqual(note['research'], {'part': 'P01', 'on': 'paper', 'paper': 'grid'})
+        # Both show in P01's Sketches strip after a reload, and nowhere else.
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.assertEqual(self.tab.locator('#P01 .pic.sketchpic').count(), 2)
+        self.assertEqual(self.tab.locator('.pic.sketchpic').count(), 2)
+
+    def test_over_a_render_and_over_a_photo(self):
+        self.open()
+        photos = self.tab.evaluate('window.research.data.parts[0].photos.map(p => p.file)')
+        self.sketch('P01')
+        self.paper('Over a render')
+        self.assertEqual(self.where(), 'Sketch · P01 fuselage · over the render top, faded')    # the newest
+        self.assertEqual(self.canvas(), [120, 80])
+        self.assertEqual(self.hints(), [HINT['render'], SAVE_HINT % ('sketch', 'P01')])
+        self.assertEqual(self.tab.get_attribute('#v2d .film img.on', 'title'), 'renders/P01-top.png')
+        # The filmstrip picks the picture under the pen.
+        self.tab.click('#v2d .film img[title="renders/P01-side.png"]')
+        self.painted()
+        self.assertEqual(self.where(), 'Sketch · P01 fuselage · over the render side, faded')
+        # Faded: the render shows at 35%, in grey, on white.
+        r, g, b, a = self.tab.evaluate('Array.from(document.querySelector("#v2d .paper canvas").getContext("2d").getImageData(60, 40, 1, 1).data)')
+        self.assertEqual((r, a), (g, 255))
+        self.assertGreater(r, 200)
+        self.mark()
+        note = self.save(1)[0]
+        self.assertEqual(note['research'], {'part': 'P01', 'on': 'paper', 'paper': 'render', 'file': 'renders/P01-side.png'})
+        self.assertTrue(all(m['on'] == {'file': 'renders/P01-side.png', 'px': m['on']['px']} for m in note['marks']))
+        self.sketch('P01')
+        self.paper('Over a photo')
+        self.assertEqual(self.hints(), [HINT['photo'], SAVE_HINT % ('sketch', 'P01')])
+        self.assertEqual(self.tab.get_attribute('#v2d .film img.on', 'title'), photos[0])
+        self.tab.click('#v2d .film img[title="%s"]' % photos[2])
+        self.painted()
+        self.assertEqual(self.where(), 'Sketch · P01 fuselage · over the photo %s, faded' % os.path.basename(photos[2])[:-4])
+        # A render picked in the filmstrip puts the render under the pen.
+        self.tab.click('#v2d .film img[title="renders/P01-top.png"]')
+        self.painted()
+        self.assertEqual(self.tab.inner_text('#v2d .papers .on'), 'Over a render')
+        self.tab.click('#v2d .film img[title="%s"]' % photos[2])
+        self.painted()
+        self.tab.fill('#v2d .side textarea', 'the hatch is here')
+        self.mark()
+        note = self.save(2)[1]
+        self.assertEqual((note['text'], note['research']), ('the hatch is here', {'part': 'P01', 'on': 'paper', 'paper': 'photo', 'file': photos[2]}))
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.assertEqual(self.tab.locator('#P01 .pic.sketchpic').count(), 2)
+
+
+class Sketches(Served):
+    """D19: a project with no research, and one whose spec has parts and no photos."""
+
+    def make(self):
+        return None
+
+    def test_with_no_research_a_sketch_has_no_part(self):
+        self.open()
+        self.assertEqual(self.tab.get_attribute('#sketches .compose textarea', 'placeholder'), 'A note for your agent')
+        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Research')
+        self.tab.click('#sketches [data-sketch]')
+        self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
+        self.assertEqual(self.tab.inner_text('#v2d .where'), 'Sketch · on blank paper')
+        self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'Sketch')
+        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll("#v2d .side .hint")].map(h => h.textContent)'), [
+            HINT['blank'], 'Save sends the sketch with your marks and this note to your agent. It shows on the block until your agent answers.'])
+        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll("#v2d .papers button")].map(b => [b.textContent, b.disabled, b.title])'), [
+            ['Blank', False, ''], ['Grid', False, ''], ['Over a render', True, 'No render to draw over yet'],
+            ['Over a photo', True, 'No photo to draw over yet']])
+        self.assertTrue(self.tab.locator('#v2d .film').is_hidden())
+        self.tab.fill('#v2d .side textarea', 'a shelf for the hall')
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        self.tab.mouse.move(box['x'] + 100, box['y'] + 100)
+        self.tab.mouse.down()
+        self.tab.mouse.move(box['x'] + 200, box['y'] + 150, steps=4)
+        self.tab.mouse.up()
+        self.tab.click('#v2d .exit .primary')
+        note = self.saved(1)[0]
+        self.assertEqual((note['text'], note['research']), ('a shelf for the hall', {'part': None, 'on': 'paper', 'paper': 'blank'}))
+        self.assertEqual(self.tab.locator('#sketches .pic.sketchpic').count(), 1)
+        self.tab.fill('#sketches .compose textarea', 'oak, not pine')
+        self.tab.click('#sketches .compose .primary')
+        note = self.saved(2)[1]
+        self.assertEqual((note['text'], note['research']), ('oak, not pine', {'part': None}))
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.assertEqual(self.tab.locator('#sketches .pic.sketchpic').count(), 1)
+        self.assertIn('oak, not pine', self.tab.inner_text('#sketches'))
+        self.no_errors()
+
+    def test_parts_and_no_photos_a_sketch_on_base_is_on_base(self):
+        spec = '# Spec: Box\n\nobject: box\n\n## Parts\n\n- id: P01\n  name: base\n  color: grey\n\n- id: P02\n  name: lid\n  color: grey\n'
+        test_research.make_folder(self.tmp, test_research.SOURCES, spec, pictures=(), cameras={})
+        self.open()
+        self.tab.click('#P01 [data-sketch]')
+        self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
+        self.assertEqual(self.tab.inner_text('#v2d .where'), 'Sketch · P01 base · on blank paper')
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        self.tab.mouse.move(box['x'] + 100, box['y'] + 100)
+        self.tab.mouse.down()
+        self.tab.mouse.move(box['x'] + 200, box['y'] + 150, steps=4)
+        self.tab.mouse.up()
+        self.tab.click('#v2d .exit .primary')
+        note = self.saved(1)[0]
+        self.assertEqual(note['research'], {'part': 'P01', 'on': 'paper', 'paper': 'blank'})
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.assertEqual(self.tab.locator('#P01 .pic.sketchpic').count(), 1)
+        self.assertEqual(self.tab.locator('#P02 .pic.sketchpic').count(), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

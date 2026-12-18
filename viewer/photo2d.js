@@ -236,8 +236,8 @@ export class Viewer2D {
             g.fillStyle = '#fff';
             g.fillRect(pw + GAP, my, mw, mh);
             g.drawImage(model, pw + GAP, my, mw, mh);
-            caption(g, 'photo', 0, py, H);
-            caption(g, 'the model, same camera', pw + GAP, my, H);
+            caption(g, 'photo', 0, py, W);
+            caption(g, 'the model, same camera', pw + GAP, my, W);
           };
         }
       }
@@ -319,6 +319,9 @@ export class Viewer2D {
       const img = el('img', { src: it.src, title: it.file, alt: '', className: under && i === this.at ? 'on' : '' });
       img.dataset.i = i;
       img.onclick = () => this.pick(i);
+      // The picture shown scrolls into the middle of the strip once its width is known.
+      if (img.className === 'on')
+        img.onload = () => { this.film.scrollLeft = img.offsetLeft - (this.film.clientWidth - img.offsetWidth) / 2; };
       this.film.append(img);
     });
     this.film.hidden = !items.length;
@@ -402,9 +405,10 @@ export class Viewer2D {
   }
 }
 
-// A label in the top left corner of one side of the picture, as big on screen at any picture size.
-function caption(g, text, x, y, H) {
-  const size = Math.max(12, Math.round(H / 50));
+// A label in the top left corner of one side of the picture, about as big on screen at any picture
+// size: the pair is fitted by its width W.
+function caption(g, text, x, y, W) {
+  const size = Math.max(12, Math.round(W / 100));
   g.font = `700 ${size}px Helvetica, Arial, sans-serif`;
   const w = g.measureText(text).width + size;
   g.fillStyle = 'rgba(27,42,74,.82)';
