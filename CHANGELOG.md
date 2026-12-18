@@ -6,6 +6,20 @@ the git history.
 
 ## Unreleased
 
+- **A research viewer with notes (R20, DESIGN-37, DESIGN-38):** the research page opens in the
+  viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
+  beside each photo, its sketches, its renders and what the sources say. A click on a photo, a
+  render or a sketch opens it in a 2D viewer with the 3D viewer's pens, and a word or a drawing goes
+  to your agent as a note on that part; its answer shows under your note. A sketch for a part goes
+  on blank or squared paper, or over a faded render or photo. The Print button lays the page out for
+  paper. Opened as a file, the page still works, with no scripts. Every photo gets the model drawn
+  from that photo's own camera, in the configuration it shows (a canopy open, the gear down), and
+  the agent checks the two side by side, one photo at a time, fixes each difference and checks
+  again; the page shows each pair with its check, so you can see what was checked and confirm the
+  part. Before tracing or modelling, the agent first makes sense of the object, what each part does
+  and how it is made, joined and held, and looks at each finished part with an engineer's common
+  sense.
+
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
   for the viewer's own rebuild after a Save. A round keeps `stl/view` until its new parts all

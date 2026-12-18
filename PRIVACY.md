@@ -63,8 +63,8 @@ place.
 
 While the viewer runs, only your computer can reach it (`127.0.0.1`), and web pages can't. Any
 program on your computer can, including one run by another user of the Mac. Such a program could
-read the project the viewer shows, add notes to it or change the design's parameters. The viewer
-stops an hour after its last page closes.
+read the project the viewer shows, its research photos included, add notes to it or change the
+design's parameters. The viewer stops an hour after its last page closes.
 
 ## Contributing back
 

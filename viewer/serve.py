@@ -55,9 +55,10 @@ With --attach URL the entry only points at a server already running at URL.
 --lib-folder prints this computer's folder for the offline copies (README.md, "Running skill
 offline"). The server only reads it; the page checks each file's hash (pins.js).
 
-Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, and .svg and
-.png files from its decals/ folder. Writes into
-notes/, and the Customizer's previews into out/preview/; the saved parts are never written. The
+Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, .svg and .png
+files from its decals/ folder, and the research page's files from research/ (its text files and the
+pictures in references/ and renders/). Writes into
+notes/, and the Customizer's previews into out/preview/; it draws no renders; the saved parts are never written. The
 design file (and, for OpenSCAD, view.json's "customize.built_with") is written only by the
 Customizer's Save, on the person's yes in its dialog (save_values.py).
 Stops after an hour with no request (--idle). Python's standard library only.
