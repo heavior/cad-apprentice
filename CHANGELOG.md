@@ -22,7 +22,9 @@ the git history.
   close-up of it, so later renders are checked against every detail. Every picture on the page opens
   full size on a click, a picture added by hand too: the agent's own figures and research notes
   beside the spec show under Research notes. A traced outline has a notch only where the background
-  shows through it, never along a shadow inside the body. Under each pair the page shows every
+  shows through it, never along a shadow inside the body. A traced edge is a straight line where the
+  part is straight and otherwise a smooth spline through the points; an arc only on a part made
+  round, such as a hole or a dome. Under each pair the page shows every
   difference still to fix or to ask you about, with its part. A picture whose name has a `#`, `?`
   or `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
   without a word.

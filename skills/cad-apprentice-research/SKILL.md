@@ -161,9 +161,11 @@ builder never reads a body size off a photo by eye.
    Note where the photos disagree with each other (perspective, a bank, a lens) and which one won;
    a disagreement left open blocks modelling that region. Check the sections in a front or rear
    view too. The trace ends at the last measured station and holds nothing past it.
-   Traced points are noisy (rule DESIGN-38): fit each edge and section the simplest shape the part
-   really has (straight lines, arcs, smooth curves; `tables.straighten` in `trace/config.json`
-   straightens a wing or fin outline), keep a wobble, a kink or a step only where a photo clearly shows it, and give
+   Traced points are noisy (rule DESIGN-38): fit each edge and section the shape the part really
+   has: a straight line where it is straight (`tables.straighten` in `trace/config.json` straightens a wing or fin outline), otherwise a
+   smooth spline through the points. A true circular or elliptic arc is rare: use one only where
+   the part is made round (a hole, a dome, a turned or rolled part) and the photo bears it out.
+   Keep a wobble, a kink or a step only where a photo clearly shows it, and give
    the fit's largest miss in `shape.md`. Then ask of each line whether it makes sense on the real
    object. An outline has a notch only where the background shows through it: a shadow line
    inside the body is not an edge, however the mask took it. Look at a notch in the photo itself:

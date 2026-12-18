@@ -274,9 +274,12 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
 - DESIGN-38. **Make sense of the object first, then of every part.** Before tracing or
   modelling, understand the object as a physical thing: what it is for, what its parts are and
   what each one does, how each is made, joined and held, and what moves and how. The trace and the
-  model are read through that. Traced points are noisy: fit each edge and section the simplest
-  shape the part really has (straight lines, arcs, smooth curves), keep a wobble, a kink or a step
-  only where a photo clearly shows it, and give the fit's largest miss in the shape spec. An
+  model are read through that. Traced points are noisy: fit each edge and section the shape the
+  part really has: a straight line where it is straight, otherwise a smooth spline through the points. A true circular or elliptic arc is rare:
+  use one only where the part is made round (a hole, a dome, a turned or rolled part) and the photo
+  bears it out, never to tidy a curve that flattens, turns or changes how fast it bends. Keep a
+  wobble, a kink or a step only where a photo clearly shows it, and give the fit's largest miss in
+  the shape spec. An
   outline has a notch only where the background shows through it: a shadow line inside the body
   is not an edge, whatever the mask made of it. Before a
   part counts as done, look at it with an engineer's common sense and ask whether it makes sense
@@ -286,8 +289,8 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 a real aircraft's wing
   edges, traced point by point, wobbled 20-30 mm on a wing with straight edges, and the same look
   found a strip between flap and aileron that doesn't exist, a step in the flap's edge and a
-  bracket hanging in the air; and its rear outline from one photo had two notches up beside the
-  belly that followed shadows, not the background.
+  bracket hanging in the air; and its rear outline from one photo had two notches up beside the belly that followed shadows, not the background; and arcs fitted to the same
+  aircraft's belly fairings missed where they flattened and turned.
 - DESIGN-39. **The research keeps every detail the model learns.** For a model of a real
   object, whenever the build finds a new detail or gets new feedback (a close-up that settles a
   shape, a size read off another photo, a person's note, a part seen for the first time), the agent

@@ -1024,9 +1024,12 @@ DESIGN_38 = (
     'modelling, understand the object as a physical thing: what it is for, what its parts are and '
     'what each one does, how each is made, joined and held, and what moves and how. The trace and '
     'the model are read through that. Traced points are noisy: fit each edge and section the '
-    'simplest shape the part really has (straight lines, arcs, smooth curves), keep a wobble, a '
-    "kink or a step only where a photo clearly shows it, and give the fit's largest miss in the "
-    'shape spec. An outline has a notch only where the background shows through it: a shadow line '
+    'shape the part really has: a straight line where it is straight, otherwise a smooth spline '
+    'through the points. A true circular or elliptic arc is rare: use one only where the part is '
+    'made round (a hole, a dome, a turned or rolled part) and the photo bears it out, never to '
+    'tidy a curve that flattens, turns or changes how fast it bends. Keep a wobble, a kink or a '
+    "step only where a photo clearly shows it, and give the fit's largest miss in the shape spec. "
+    'An outline has a notch only where the background shows through it: a shadow line '
     'inside the body is not an edge, whatever the mask made of it. '
     "Before a part counts as done, look at it with an engineer's common sense and ask "
     'whether it makes sense as a piece of the real object: what it does, how it was made, what '
@@ -1037,7 +1040,8 @@ DESIGN_38 = (
     'on a wing with straight edges, and the same look found a strip between flap and aileron that '
     "doesn't exist, a step in the flap's edge and a bracket hanging in the air; and its rear "
     'outline from one photo had two notches up beside the belly that followed shadows, not the '
-    'background.')
+    "background; and arcs fitted to the same aircraft's belly fairings missed where they "
+    'flattened and turned.')
 
 
 class Rules(unittest.TestCase):
