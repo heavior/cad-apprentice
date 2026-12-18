@@ -204,10 +204,13 @@ class Test:
         ranges = scad.ranges
         params, no_range, formulas, others, fixed = [], [], [], [], []
         base = dict(self.base)
-        for p in scad_params.read(self.path):
+        read = scad_params.read(self.path)
+        # A joint's driver stays at its file value: it moves parts, the hinge test moves them (rule SCAD-34).
+        drivers = set(scad_parts.joint_ranges(self.path, params=read) or ())
+        for p in read:
             if p['name'] in base:
                 p = dict(p, value=base[p['name']])
-            if p['name'] in skip or (only and p['name'] not in only):
+            if p['name'] in skip or (only and p['name'] not in only) or p['name'] in drivers:
                 continue
             if p['problem']:
                 self.say('not tried, %s: %s' % (p['name'], p['problem']))
@@ -232,7 +235,10 @@ class Test:
             elif v is None:
                 formulas.append(p['name'])
         if only:
-            missing = set(only) - {p['name'] for p in params + no_range + others} - set(fixed)
+            missing = set(only) - {p['name'] for p in params + no_range + others} - set(fixed) - drivers
+            if set(only) & drivers:
+                self.say('%s: the driver of a joint, so not tried; the hinge test moves it'
+                         % ', '.join(sorted(set(only) & drivers)))
             if set(only) & set(fixed):
                 self.say('%s: marked fixed-ok, so not tried; take the fixed-ok note off to test it'
                          % ', '.join(sorted(set(only) & set(fixed))))
@@ -241,6 +247,8 @@ class Test:
                                  % ', '.join(sorted(missing)))
         if formulas:
             self.say('not tried, a formula: %s' % ', '.join(formulas))
+        if drivers and not only:
+            self.say('not tried, the driver of a joint (the hinge test moves it): %s' % ', '.join(sorted(drivers)))
         if fixed:
             self.say('fixed on purpose (fixed-ok), not tried: %s' % ', '.join(fixed))
         if no_range:

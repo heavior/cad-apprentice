@@ -487,6 +487,91 @@ class JointTable(unittest.TestCase):
                          {'lid_angle': {'min': 0, 'max': 110, 'step': 1, 'value': 30}})
 
 
+def moved_point(m, p):
+    return [sum(m[i][j] * x for j, x in enumerate(list(p) + [1])) for i in range(3)]
+
+
+class Poses(unittest.TestCase):
+    # The pose of a part from the joint table (rule SCAD-34): a hinge turns about its axis through its
+    # pivot, right-handed and in degrees as OpenSCAD's rotate(a, v); a slide moves along its axis; a joint
+    # on a joint is moved by both, the outer one last.
+    def table(self, rows, moving, values):
+        return {'joints': rows, 'moving': {p: {'joint': j, 'grip': None} for p, j in moving.items()},
+                'drivers': {d: {'value': v} for d, v in values.items()}, 'not_together': []}
+
+    def row(self, name, by, kind='revolute', axis=(0, 0, 1), pivot=(0, 0, 0), parent='', curve=((0, 0), (90, 90))):
+        return {'name': name, 'kind': kind, 'parent': parent, 'axis': list(axis), 'pivot': list(pivot), 'by': by,
+                'driving': True, 'curve': [list(c) for c in curve]}
+
+    def assertPoint(self, got, want):
+        for g, w in zip(got, want):
+            self.assertAlmostEqual(g, w, places=9)
+
+    def test_a_hinge_turns_about_its_pivot(self):
+        t = self.table([self.row('lid', 'lid_angle', axis=(-1, 0, 0), pivot=(0, 20, 32))], {'lid': 'lid'},
+                       {'lid_angle': 90})
+        m = scad_parts.part_pose(t, 'lid')
+        self.assertPoint(moved_point(m, (0, 20, 32)), (0, 20, 32))    # the pivot stays
+        # Right-handed about -X: the lid's front edge, 40 mm in front of the pivot, goes up.
+        self.assertPoint(moved_point(m, (0, -20, 32)), (0, 20, 72))
+        self.assertIsNone(scad_parts.part_pose(t, 'lid', {'lid_angle': 0}))   # at zero it stays put
+        self.assertIsNone(scad_parts.part_pose(t, 'box'))                     # on no joint
+
+    def test_a_slide_moves_along_its_axis(self):
+        t = self.table([self.row('drawer', 'drawer_slide', kind='prismatic', axis=(0, -2, 0), curve=((0, 0), (35, 35)))],
+                       {'drawer': 'drawer'}, {'drawer_slide': 20})
+        self.assertPoint(moved_point(scad_parts.part_pose(t, 'drawer'), (1, 2, 3)), (1, -18, 3))
+
+    def test_a_joint_on_a_joint(self):
+        # A knob turning about Z on a lid that turns about X: knob first, then the lid.
+        t = self.table([self.row('lid', 'lid_angle', axis=(1, 0, 0), pivot=(0, 0, 10)),
+                        self.row('knob', 'knob_angle', axis=(0, 0, 1), pivot=(0, 5, 10), parent='lid')],
+                       {'lid': 'lid', 'knob': 'knob'}, {'lid_angle': 90, 'knob_angle': 90})
+        m = scad_parts.part_pose(t, 'knob')
+        # (1, 5, 10): the knob turns it to (0, 6, 10); the lid turns that about X through z = 10 to (0, 0, 16).
+        self.assertPoint(moved_point(m, (1, 5, 10)), (0, 0, 16))
+        self.assertPoint(moved_point(scad_parts.part_pose(t, 'lid'), (1, 5, 10)), (1, 0, 15))
+
+    def test_a_follower_reads_its_curve(self):
+        stay = self.row('stay', 'lid_angle', curve=[(x * 2.75, x * 2.5) for x in range(41)])   # lookup [[0,0],[110,100]]
+        stay['driving'] = False
+        t = self.table([stay], {'stay': 'stay'}, {'lid_angle': 55})
+        self.assertAlmostEqual(scad_parts.curve_at(stay['curve'], 55), 50)
+        self.assertAlmostEqual(scad_parts.curve_at(stay['curve'], 56.375), 51.25)   # between two points
+        self.assertPoint(moved_point(scad_parts.part_pose(t, 'stay'), (10, 0, 0)),
+                         (10 * math.cos(math.radians(50)), 10 * math.sin(math.radians(50)), 0))
+
+    def test_the_curve_holds_at_its_ends(self):
+        curve = [[0, 0], [110, 100]]
+        self.assertEqual(scad_parts.curve_at(curve, -5), 0)
+        self.assertEqual(scad_parts.curve_at(curve, 200), 100)
+        t = self.table([self.row('lid', 'lid_angle', curve=curve)], {'lid': 'lid'}, {'lid_angle': 0})
+        self.assertEqual(scad_parts.part_pose(t, 'lid', {'lid_angle': 500}), scad_parts.part_pose(t, 'lid', {'lid_angle': 110}))
+
+    def test_a_moved_import(self):
+        self.assertEqual(scad_parts.moved({'pose': None}, 'import("a.stl");'), 'import("a.stl");')
+        m = [[1.0, 0.0, 0.0, 2.5], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1e-17], [0.0, 0.0, 0.0, 1.0]]
+        self.assertEqual(scad_parts.moved({'pose': m}, 'import("a.stl");'),
+                         'multmatrix([[1.0, 0.0, 0.0, 2.5], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], '
+                         '[0.0, 0.0, 0.0, 1.0]]) import("a.stl");')
+
+    def test_the_table_from_the_view_runs(self):
+        # Every view run echoes every JOINT; each echoes ON_JOINT only for the part it draws. A part
+        # live:a,b didn't draw keeps the last table's joint.
+        rows = [jrow('lid', 'lid_angle'), jrow('door', 'door_angle')]
+        run = lambda *on: {'part': on[0][0], 'result': type('R', (), {'ok': True, 'echoes': rows + [
+            ['ON_JOINT', p, j] for p, j in on]})()}
+        view = [run(('box', '')), run(('lid', 'lid'))]
+        t, probs = scad_parts.view_table(view, RANGES, ['box', 'lid', 'door'], {'door': {'joint': 'door', 'grip': 'x'}})
+        self.assertEqual(probs, [])
+        self.assertEqual(t['moving'], {'lid': {'joint': 'lid', 'grip': 'lid_angle'},
+                                       'door': {'joint': 'door', 'grip': 'door_angle'}})
+
+    def test_designs_with_joints(self):
+        self.assertTrue(scad_parts.has_joints(os.path.join(os.path.dirname(__file__), 'hinged_box.scad')))
+        self.assertFalse(scad_parts.has_joints(TEMPLATE))
+
+
 class Params(unittest.TestCase):
     def setUp(self):
         self.p = {p['name']: p for p in scad_params.read(TEMPLATE)}

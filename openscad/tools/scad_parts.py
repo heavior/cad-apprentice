@@ -141,16 +141,22 @@ def view_files(lay, only=None):
 
 def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None, only=None):
     """Each part where it sits in the "all" view, one STL per color, for the viewer and the pictures:
-    part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh.
-    A one-part design reuses the print STLs from done (the same render). only: just these parts."""
+    part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh (and pose, for
+    a design with joints). A one-part design without joints reuses the print STLs from done (the same
+    render). only: just these parts."""
     lay = lay or layout(path)
-    if lay['parts'] == ['all'] and done:
+    # A design with joints draws its moving parts at the zero pose (rule SCAD-34): each entry gets the
+    # pose of the run's driver values as 'pose', for the pictures and the parts check.
+    ranges = joint_ranges(path, defines)
+    extra = [] if ranges is None else [('$unposed', True), ('$drivers', [[n, d['min'], d['max']]
+                                                                         for n, d in ranges.items()])]
+    if lay['parts'] == ['all'] and done and ranges is None:
         cols = [t for t in done if t['color'] and not t.get('empty')]
         return paint(path, cols or [t for t in done if t['color'] is None])
     os.makedirs(outdir, exist_ok=True)
     todo = []
     for p, c, name in view_files(lay, only):
-        base = list(defines) + ([('$part_only', p)] if p != 'all' else [])
+        base = list(defines) + extra + ([('$part_only', p)] if p != 'all' else [])
         todo.append(dict(part=p, color=c or (lay['colors'][p] or [None])[0], stl=os.path.join(outdir, name),
                          defines=base + ([('$color_only', c)] if c else [])))
 
@@ -162,7 +168,12 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
 
     # A color switched off is left out of the view.
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
-        return paint(path, [t for t in ex.map(one, todo) if not t['empty']])
+        view = paint(path, [t for t in ex.map(one, todo) if not t['empty']])
+    if ranges is not None:
+        table = view_table(view, ranges, lay['parts'])[0]
+        for t in view:
+            t['pose'] = part_pose(table, t['part'])
+    return view
 
 
 def view_color(color, lighten=True):
@@ -222,13 +233,14 @@ def shown_color(t):
 
 def picture_scene(view, scene):
     """Writes a .scad that imports the view STLs in their colors: clean pictures, no preview speckles.
-    Paths are relative to the scene file, so it holds no account name and still loads when the folder moves."""
+    Paths are relative to the scene file, so it holds no account name and still loads when the folder moves.
+    A moving part's STLs, drawn at the zero pose, are moved to the pose of the view's driver values."""
     here = os.path.dirname(os.path.abspath(scene))
     with open(scene, 'w') as f:
         for t in view:
             if not (t['result'].ok and os.path.exists(t['stl'])):
                 continue
-            imp = 'import(%s);' % json.dumps(os.path.relpath(os.path.abspath(t['stl']), here))
+            imp = moved(t, 'import(%s);' % json.dumps(os.path.relpath(os.path.abspath(t['stl']), here)))
             c = shown_color(t)
             f.write(('color(%s) %s\n' % (json.dumps(c), imp)) if c else imp + '\n')
     return scene
@@ -338,7 +350,8 @@ def declared_fits(view, lay=None):
 def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, notes=None, lay=None):
     """Every pair of parts where they sit in the "all" view, intersected: problem lines for each pair
     sharing over OVERLAP_MM3 and more than TOUCH_MM deep, or one the check couldn't run (rule SCAD-7).
-    Parts printed apart that share space in "all" don't fit together.
+    Parts printed apart that share space in "all" don't fit together. A moving part is checked at the pose
+    of the view's driver values (its entries' 'pose', from export_view).
     A declared fit (declared_fits; fits overrides) is the other way round: its two parts must press into
     each other, no deeper than FIT_DEEP times its depth. A fit lost is a problem, so clearing the overlap
     never fixes it. notes, a list, gets a line for each fit that holds."""
@@ -360,7 +373,8 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
         fit = fits.get(x)
         fd, w = tempfile.mkstemp(suffix='.scad', dir=workdir)
         os.close(fd)
-        imp = lambda ts: 'union() { %s }' % ' '.join('import(%s);' % json.dumps(os.path.abspath(t['stl'])) for t in ts)
+        imp = lambda ts: 'union() { %s }' % ' '.join(moved(t, 'import(%s);' % json.dumps(os.path.abspath(t['stl'])))
+                                                       for t in ts)
         with open(w, 'w') as f:
             f.write('intersection() { %s %s }\n' % (imp(by[a]), imp(by[b])))
         out = w[:-5] + '.stl'
@@ -619,6 +633,112 @@ def joints(path, defines=(), timeout=scad.TIMEOUT, lay=None, params=None):
         return ({'joints': [], 'moving': {}, 'drivers': {}, 'not_together': []},
                 ['could not read the joint table: %s (rule SCAD-34)' % r.why()])
     return joint_table(r.echoes, ranges, lay['parts'])
+
+
+def has_joints(path):
+    """True when the design calls hinge() or slide() (rule SCAD-34)."""
+    import scad_lint   # here, not at the top: scad_lint imports this module
+    bare = scad_lint.no_comments(Path(path).read_text(encoding='utf8'))
+    return any(c['name'] in scad_lint.JOINT_ARGS for c in scad_lint.statements(bare))
+
+
+def joint_ranges(path, defines=(), params=None):
+    """driver_ranges() of a design with joints, or None for a design without: a view run of one with joints
+    gets $unposed=true and $drivers from these (rule SCAD-34)."""
+    if not has_joints(path):
+        return None
+    return driver_ranges(params if params is not None else scad_params.read(path), defines)
+
+
+def view_table(view, ranges, parts, moving=None):
+    """The joint table from the runs of export_view (see joint_table()): (table, [problem lines]). Every run
+    echoes every JOINT and NOT_TOGETHER, so they come from one run, and each part's ON_JOINT from the run
+    that drew it. moving: the last table's moving, for the parts these runs didn't draw (live:a,b)."""
+    ok = [t for t in view if t['result'].ok and hasattr(t['result'], 'echoes')]
+    if not ok:
+        return ({'joints': [], 'moving': {}, 'drivers': {}, 'not_together': []},
+                ['could not read the joint table: no view STL rendered (rule SCAD-34)'])
+    echoes = [e for e in ok[0]['result'].echoes if not (e and e[0] == 'ON_JOINT')]
+    echoes += [e for t in ok for e in t['result'].echoes if e and e[0] == 'ON_JOINT']
+    drawn = {t['part'] for t in ok}
+    echoes += [['ON_JOINT', p, m['joint']] for p, m in (moving or {}).items() if p not in drawn]
+    return joint_table(echoes, ranges, parts)
+
+
+TABLE_KEYS = ('joints', 'moving', 'drivers', 'not_together')
+
+
+def curve_at(curve, x):
+    """A joint's angle or travel at driver value x: its curve read straight between points and held at
+    its ends, as OpenSCAD's lookup() does."""
+    if x <= curve[0][0]:
+        return curve[0][1]
+    for (x0, y0), (x1, y1) in zip(curve, curve[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return curve[-1][1]
+
+
+IDENTITY = [[1.0 if i == j else 0.0 for j in range(4)] for i in range(4)]
+
+
+def matmul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def joint_matrix(row, value):
+    """The 4x4 matrix of one joint of the table at its driver's value: T(pivot)·R(axis, curve(value))·T(−pivot)
+    for a hinge (degrees, right-handed about the axis, as OpenSCAD's rotate(a, v)), T(axis·curve(value))
+    for a slide. A joint with no curve stays put."""
+    if not isinstance(row['curve'], list):
+        return [r[:] for r in IDENTITY]
+    q = curve_at(row['curve'], value)
+    n = math.sqrt(sum(x * x for x in row['axis']))
+    k = [x / n for x in row['axis']]
+    if row['kind'] == 'prismatic':
+        m = [r[:] for r in IDENTITY]
+        for i in range(3):
+            m[i][3] = k[i] * q
+        return m
+    c, s = math.cos(math.radians(q)), math.sin(math.radians(q))
+    x, y, z = k
+    r = [[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+         [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+         [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]]
+    p = row['pivot']
+    return [r[i] + [p[i] - sum(r[i][j] * p[j] for j in range(3))] for i in range(3)] + [[0.0, 0.0, 0.0, 1.0]]
+
+
+def part_pose(table, part, values=None):
+    """The 4x4 matrix that moves a part from its zero pose to the pose of the drivers' values: its joint's
+    matrix after those of the joints it hangs on, outermost first. values: {driver: value}, each driver
+    not in it at its value in the table. None for a part on no joint, or one its joints leave in place."""
+    if part not in table['moving']:
+        return None
+    vals = {d: x['value'] for d, x in table['drivers'].items()}
+    vals.update(values or {})
+    by_name = {r['name']: r for r in table['joints']}
+    chain, j = [], table['moving'][part]['joint']
+    while j in by_name and j not in chain:
+        chain.append(j)
+        j = by_name[j]['parent']
+    m = IDENTITY
+    for j in reversed(chain):
+        r = by_name[j]
+        if r['by'] in vals:
+            m = matmul(m, joint_matrix(r, vals[r['by']]))
+    if all(abs(m[i][j] - IDENTITY[i][j]) < 1e-12 for i in range(4) for j in range(4)):
+        return None
+    return m
+
+
+def moved(t, imp):
+    """An import() of a view entry, in multmatrix() of the entry's pose when it has one."""
+    m = t.get('pose')
+    if not m:
+        return imp
+    num = lambda v: repr(0.0 if abs(v) < 1e-15 else v)
+    return 'multmatrix([%s]) %s' % (', '.join('[%s]' % ', '.join(num(v) for v in r) for r in m), imp)
 
 
 def command_3mf(done, out3mf, approved='<their words>', lay=None):

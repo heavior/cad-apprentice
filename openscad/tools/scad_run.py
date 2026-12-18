@@ -79,10 +79,11 @@ def keep(out, path):
     shutil.copy(path, os.path.join(out, '.last-built.scad'))
 
 
-def view_json(project, title, view, lay, params, scad_file, defines):
+def view_json(project, title, view, lay, params, scad_file, defines, table=None):
     # The viewer's tree: one entry per part, a group of its colors when it has more than one.
     # "customize" tells the viewer's Customizer which design to render and the -D values these
     # parts were built with, so its Reset goes back to what the saved parts show.
+    # table: a design's joint table (rule SCAD-34), so the viewer poses the parts drawn at the zero pose.
     def item(name, t):
         it = {'name': name, 'stl': os.path.relpath(t['stl'], project)}
         if t['color']:
@@ -103,6 +104,12 @@ def view_json(project, title, view, lay, params, scad_file, defines):
             'customize': {'openscad': os.path.relpath(scad_file, project), 'built_with': dict(defines)}}
     if fits:
         data['fits'] = fits
+    if table:
+        data.update({k: table[k] for k in scad_parts.TABLE_KEYS})
+    write_view_json(project, data)
+
+
+def write_view_json(project, data):
     with open(os.path.join(project, 'view.json'), 'w', encoding='utf8') as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
         f.write('\n')
@@ -178,6 +185,18 @@ def live(path, project, out, stem, mode, defines, a):
     os.makedirs(view_dir, exist_ok=True)
     view = scad_parts.export_view(path, aside, defines, a.timeout, a.jobs, lay, only=only)
     failed = []
+    # A design with joints: the table from these runs' echoes, the parts not drawn from view.json's.
+    ranges = scad_parts.joint_ranges(path, defines)
+    table, old, probs = None, {}, []
+    if ranges is not None and all(t['result'].ok for t in view):
+        if only is not None:
+            try:
+                with open(os.path.join(project, 'view.json'), encoding='utf8') as f:
+                    old = json.load(f)
+            except (OSError, ValueError):
+                pass
+        moving = old.get('moving') if isinstance(old, dict) and isinstance(old.get('moving'), dict) else {}
+        table, probs = scad_parts.view_table(view, ranges, lay['parts'], moving)
     for t in view:
         if t['result'].ok:
             final = os.path.join(view_dir, os.path.basename(t['stl']))
@@ -188,19 +207,27 @@ def live(path, project, out, stem, mode, defines, a):
         else:
             failed.append('%s: %s' % (t['part'], t['result'].why()))
     shutil.rmtree(aside, ignore_errors=True)
-    if only is None and not failed:
+    if probs:
+        table = None
+    if only is None and not failed and not probs:
         keep_files = {os.path.basename(t['stl']) for t in view}
         for f in os.listdir(view_dir):
             if f.endswith('.stl') and f not in keep_files:
                 os.remove(os.path.join(view_dir, f))
-        view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines), path, defines)
+        view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines), path, defines, table)
         log('view.json: %d part%s' % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
+    elif table and not failed and isinstance(old, dict) and old:
+        old.update({k: table[k] for k in scad_parts.TABLE_KEYS})
+        write_view_json(project, old)
+        log('view.json: the joint table')
     log('time: %.0f s; not a round: run one for the checks and pictures' % (time.time() - t0))
     for f in failed:
         log('CHECK FAILED: ' + f + ' (the viewer keeps its last good STL)')
-    log('CHECK FAILED' if failed else 'DONE')
+    for p in probs:
+        log('CHECK FAILED: %s (view.json keeps its last joint table)' % p)
+    log('CHECK FAILED' if failed or probs else 'DONE')
     log.close()
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if failed or probs else 0)
 
 
 def record(out, path, mode, defines, done, test, trials, failed, seconds, stopped=False):
@@ -427,7 +454,15 @@ def main():
     print_cmd = scad_parts.command_3mf(done, os.path.join(stl, stem + '.3mf'), '<their words>', lay)[0]
 
     # 3. Each part where it sits in "all", for the pictures and the viewer.
-    view = []
+    view, table = [], None
+    if mode != 'stl' and not failed and scad_parts.has_joints(path):
+        # The joint table (rule SCAD-34), for the viewer and the poses.
+        s = time.time()
+        table, probs = scad_parts.joints(path, defines, a.timeout, lay)
+        for p in probs:
+            log('PROBLEM: ' + p)
+            failed.append(p)
+        step('joints', s)
     if mode != 'stl' and not failed:
         s = time.time()
         view = scad_parts.export_view(path, os.path.join(stl, 'view'), defines, a.timeout, a.jobs, lay, done)
@@ -461,7 +496,7 @@ def main():
         step('pictures', s)
     params = favorites(path, defines)
     if not failed and mode != 'stl':
-        view_json(project, stem.replace('_', ' '), view, lay, params, path, defines)
+        view_json(project, stem.replace('_', ' '), view, lay, params, path, defines, table)
         # No path in the log: a full path holds the account name, and the folder gets shared.
         log('view.json: %d part%s for the viewer (from this folder: <kit>/viewer/serve.py .)'
             % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))

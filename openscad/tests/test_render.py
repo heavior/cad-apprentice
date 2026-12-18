@@ -3,7 +3,8 @@ the parameter test and the project document. Skipped when OpenSCAD is not found.
 
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
-import json, os, subprocess, sys, unittest
+import json, math, os, subprocess, sys, unittest
+from pathlib import Path
 
 from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS
 import scad, scad_parts, scad_bundle, scad_trials, project_doc, mesh, stl_check
@@ -272,6 +273,54 @@ class Joints(Folder):
         self.assertEqual(t['drivers']['drawer_slide']['value'], 10)
         self.assertEqual(len(probs), 1, probs)
         self.assertIn("the file's values sit inside NOT_TOGETHER drawer_slide [1, 35] and flap_angle [0, 80]", probs[0])
+
+    def test_round_with_the_lid_shut_and_open(self):
+        # The view STLs are drawn at the zero pose, so the lid's is the same file at any lid_angle, and so
+        # is its print STL; the pictures and the parts check move it by the joint table. Open, the lid's
+        # snap no longer presses into the box, so that copy drops its FIT (rule SCAD-34: a fit holds at the
+        # file's pose); it still passes only because the parts check moves the lid: the lid drawn shut
+        # presses 0.2 mm into the box with no FIT to allow it.
+        import hashlib
+        text = read_text(self.BOX)
+        sha = lambda f: hashlib.sha256(Path(f).read_bytes()).hexdigest()
+        got = {}
+        for angle in (0, 100):
+            d = os.path.join(self.dir, 'lid_%d' % angle)
+            os.makedirs(d)
+            p = os.path.join(d, 'hinged_box.scad')
+            t = text.replace('lid_angle = 0; //', 'lid_angle = %d; //' % angle)
+            if angle:
+                t = t.replace('echo("FIT", "lid", "box", squeeze);\n', '')
+            Path(p).write_text(t, encoding='utf8')
+            r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p, 'round'],
+                               capture_output=True, text=True, timeout=900)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            table, probs = scad_parts.joints(p)
+            self.assertEqual(probs, [])
+            self.assertEqual(table['drivers']['lid_angle']['value'], angle)
+            view = read_json(os.path.join(d, 'view.json'))
+            self.assertEqual({k: view[k] for k in scad_parts.TABLE_KEYS}, table)
+            scene = read_text(os.path.join(d, 'out', 'scene.scad')).splitlines()
+            got[angle] = dict(view=sha(os.path.join(d, 'stl', 'view', 'lid.stl')),
+                              print=sha(os.path.join(d, 'stl', 'lid.stl')), table=table,
+                              lid=next(x for x in scene if x.endswith('"../stl/view/lid.stl");')),
+                              knob=next(x for x in scene if x.endswith('"../stl/view/knob.stl");')))
+        self.assertEqual(got[0]['view'], got[100]['view'])
+        self.assertEqual(got[0]['print'], got[100]['print'])
+        self.assertEqual(got[0]['table']['joints'], got[100]['table']['joints'])
+        self.assertEqual(got[0]['table']['moving'], got[100]['table']['moving'])
+        # The picture's scene: shut, the lid is imported as drawn; open, in the matrix of 100 degrees
+        # right-handed about -X through the hinge at [0, 20, 32], the knob on it with it.
+        self.assertNotIn('multmatrix', got[0]['lid'])
+        m = json.loads(got[100]['lid'][got[100]['lid'].index('multmatrix(') + 11:got[100]['lid'].index(') import')])
+        at = lambda p: [sum(m[i][j] * x for j, x in enumerate(p + [1])) for i in range(3)]
+        a = math.radians(100)
+        for p, want in (([0, 20, 32], [0, 20, 32]), ([0, -20, 32], [0, 20 - 40 * math.cos(a), 32 + 40 * math.sin(a)]),
+                        ([30, 20, 40], [30, 20 + 8 * math.sin(a), 32 + 8 * math.cos(a)])):
+            for g, w in zip(at(p), want):
+                self.assertAlmostEqual(g, w, places=9)
+        self.assertEqual(got[100]['knob'][:got[100]['knob'].index(' import')],
+                         got[100]['lid'][:got[100]['lid'].index(' import')].replace('"#e9e9e4"', '"red"'))
 
 
 @needs_bosl2

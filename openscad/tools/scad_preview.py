@@ -142,7 +142,12 @@ def render(path, outdir, values):
     if gone:
         return {'ok': False, 'short': '%s is empty with these values' % gone[0], 'you': True,
                 'error': '%s came out empty with these values: a round would stop on it' % ', '.join(gone)}
-    return {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
+    res = {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
+    # A design with joints: the table from these runs, as a size value can move a pivot (rule SCAD-34).
+    ranges = scad_parts.joint_ranges(path, defines)
+    if ranges is not None:
+        res.update(scad_parts.view_table(done, ranges, lay['parts'])[0])
+    return res
 
 
 def stop(*_):
