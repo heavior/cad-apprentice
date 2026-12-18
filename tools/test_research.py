@@ -192,6 +192,33 @@ class Page(unittest.TestCase):
         self.assertIn('estimate cannot have trust better than 4', out)
         self.assertTrue(os.path.isfile(os.path.join(folder, 'index.html')))
 
+    def test_an_id_the_page_uses_itself_is_a_problem(self):
+        # A part, feature, source or size id is an element id on the page: one of the page's own would
+        # take its place, so a link to it or a box keyed by it would find the wrong one.
+        spec = SPEC.replace('- id: F01', '- id: overview').replace('- id: Z01', '- id: more-F01')
+        folder = make_folder(self.tmp, spec=spec)
+        code, out = run_page(folder)
+        self.assertEqual(code, 1)
+        self.assertIn('feature id overview is one the research page uses itself: give it another', out)
+        self.assertIn('size id more-F01 is one the research page uses itself: give it another', out)
+
+    def test_each_feature_keeps_its_own_more_box_and_each_fold_its_name(self):
+        # Keyed by the feature, not by its place: a box opened stays with its feature when the page is
+        # fetched again with a feature added above it. Folds by name, not by look: the traced fold looks
+        # like the problems fold while pictures are left, and must not take its state or its button.
+        spec = SPEC.replace('## Sizes', '- id: F02\n  part: P01\n  name: tail\n  kind: shape\n  level: 2\n'
+                            '  refs: [references/S01-01-top.png]\n  says: swept\n\n## Sizes')
+        folder = make_folder(self.tmp, spec=spec)
+        code, out = run_page(folder)
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
+        for f in ('F01', 'F02'):
+            self.assertIn('<input type="checkbox" class="more" id="more-%s"><label class="says" for="more-%s">' % (f, f), page)
+        self.assertNotIn('id="more-1"', page)
+        self.assertIn('<details class="fold problems" data-fold="traced" open><summary>Pictures traced: 0 of 2', page)
+        self.assertNotIn('data-fold="problems"', page)
+
     def test_missing_fields_and_bad_trust(self):
         sources = SOURCES.replace('  link: https://example.com/owner\n', '').replace('trust: 4', 'trust: 9')
         folder = make_folder(self.tmp, sources)

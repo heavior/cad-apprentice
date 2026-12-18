@@ -67,7 +67,7 @@ function inject() {
     });
     $$('.pic.render', sec).forEach((pic, i) => addPen(pic, id, p.photos.length + i, 'render'));
   }
-  const problems = $('details.problems summary');
+  const problems = $('details[data-fold="problems"] summary');
   if (problems) problems.insertAdjacentHTML('beforeend', '<button class="plain" data-tell>Tell my agent</button>');
   if (!$('#toast')) {
     document.body.insertAdjacentHTML('beforeend', `<div id="toast" class="card" hidden></div>
@@ -158,7 +158,7 @@ async function refresh() {
   const box = document.activeElement?.closest?.('.compose') ? document.activeElement : null;
   const caret = box && [box.closest('.compose').dataset.part, box.selectionStart, box.selectionEnd, box.scrollTop];
   const more = new Set($$('input.more:checked').map((i) => i.id));
-  const folds = new Map($$('details.fold').map((d) => [d.className, d.open]));
+  const folds = new Map($$('details.fold').map((d) => [d.dataset.fold, d.open]));
   const y = scrollY;
   const fresh = new DOMParser().parseFromString(text, 'text/html');
   const stay = new Set([$('#v2d'), $('#toast'), $('#unseen'), $('#ask'), ...$$('.abubble')]);
@@ -172,7 +172,7 @@ async function refresh() {
   if (viewer?.isOpen && viewer.part) viewer.update(partOf(viewer.part.id));
   for (const c of $$('.compose')) if (kept.has(c.dataset.part)) $('textarea', c).value = kept.get(c.dataset.part);
   for (const i of $$('input.more')) i.checked = more.has(i.id);
-  for (const d of $$('details.fold')) if (folds.has(d.className)) d.open = folds.get(d.className);
+  for (const d of $$('details.fold')) if (folds.has(d.dataset.fold)) d.open = folds.get(d.dataset.fold);
   if (caret) {
     const t = $(`.compose[data-part="${CSS.escape(caret[0])}"] textarea`);
     if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(caret[1], caret[2]); t.scrollTop = caret[3]; }

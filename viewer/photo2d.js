@@ -29,6 +29,8 @@ const NO_LINES = 'No lines read off this photo yet';
 function usable(it, mode) {
   return mode === 'photo' || (mode === 'lines' ? !!it.lines : !!it.match);
 }
+// What a photo opens in when the asked view isn't there: beside its model when it has one.
+function fallback(it) { return it.match ? 'side' : 'photo'; }
 const NO_UNDER = { render: 'No render to draw over yet', photo: 'No photo to draw over yet' };
 const HINT = {
   blank: 'A sketch of a part from nothing: blank or grid paper, the same pens as everywhere. It goes to your agent like any note, filed under the part.',
@@ -140,7 +142,7 @@ export class Viewer2D {
     this.part = part;
     this.at = i;
     this.on = it.kind;
-    this.mode = it.kind === 'photo' ? (usable(it, mode) ? mode : 'photo') : null;
+    this.mode = it.kind === 'photo' ? (usable(it, mode) ? mode : fallback(it)) : null;
     this.paper = null;
     this.start();
   }
@@ -358,7 +360,7 @@ export class Viewer2D {
     this.at = i;
     this.on = it.kind;
     if (it.kind === 'photo') {
-      this.mode = this.mode && this.mode !== 'photo' && usable(it, this.mode) ? this.mode : (it.match ? 'side' : 'photo');
+      this.mode = this.mode && this.mode !== 'photo' && usable(it, this.mode) ? this.mode : fallback(it);
     } else this.mode = null;
     this.paint();
   }
@@ -450,7 +452,7 @@ export class Viewer2D {
     }
     const it = items[at];
     if (it && old && (it.src !== old.src || it.match !== old.match || it.lines !== old.lines)) again = true;
-    if (this.on === 'photo' && !usable(it, this.mode)) { this.mode = 'photo'; again = true; }
+    if (this.on === 'photo' && !usable(it, this.mode)) { this.mode = fallback(it); again = true; }
     this.part = part;
     this.at = at;
     if (again) this.paint();

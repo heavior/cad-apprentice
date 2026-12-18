@@ -32,25 +32,26 @@ the git history.
 
 - **A research viewer with notes (DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
   viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
-  beside each photo, its sketches, its renders and what the sources say. A click on a photo, a
-  render or a sketch opens it in a 2D viewer with the 3D viewer's pens, and a word or a drawing goes
-  to your agent as a note on that part; its answer shows under your note. A sketch for a part goes
-  on blank or squared paper, or over a faded render or photo. The Print button lays the page out for
-  paper. Opened as a file, the page still works, with no scripts. Every photo gets the model drawn
-  from that photo's own camera, in the configuration it shows (a canopy open, the gear down), and
-  the agent checks the two side by side, one photo at a time, fixes each difference and checks
-  again; the page shows each pair with its check, so you can see what was checked and confirm the
-  part. Before tracing or modelling, the agent first makes sense of the object, what each part does
-  and how it is made, joined and held, and looks at each finished part with an engineer's common
-  sense. Each new detail the build finds or a note brings goes back into the research, with a
-  close-up of it, so later renders are checked against every detail. Every picture on the page opens
-  full size on a click, a picture added by hand too: the agent's own figures and research notes
-  beside the spec show under Research notes. A traced outline has a notch only where the background
-  shows through it, never along a shadow inside the body. A traced edge is a straight line where the
-  part is straight and otherwise a smooth spline through the points; an arc only on a part made
-  round, such as a hole or a dome. Under each pair the page shows every difference still to fix or
-  to ask you about, with its part. A picture whose name has a `#`, `?` or `%` opens too, and an SVG
-  picture or one no source lists is named as a problem, not left off without a word.
+  beside each photo, its sketches, its renders and what the sources say. A click on a photo or a
+  render opens it in a 2D viewer with the 3D viewer's pens (a sketch you drew opens large), and a
+  word or a drawing goes to your agent as a note on that part; its answer shows under your note. A
+  sketch for a part goes on blank or squared paper, or over a faded render or photo. The Print
+  button lays the page out for paper. Opened as a file, the page still works, with no scripts. Every
+  photo gets the model drawn from that photo's own camera, in the configuration it shows (a canopy
+  open, the gear down), and the agent checks the two side by side, one photo at a time, fixes each
+  difference and checks again; the page shows each pair with its check, so you can see what was
+  checked and confirm the part. Before tracing or modelling, the agent first makes sense of the
+  object, what each part does and how it is made, joined and held, and looks at each finished part
+  with an engineer's common sense. Each new detail the build finds or a note brings goes back into
+  the research, with a close-up of it, so later renders are checked against every detail. Every
+  picture on the page opens full size on a click, a picture added by hand too: the agent's own
+  figures and research notes beside the spec show under Research notes. A traced outline has a notch
+  only where the background shows through it, never along a shadow inside the body. A traced edge is
+  a straight line where the part is straight and otherwise a smooth spline through the points; an
+  arc only on a part made round, such as a hole or a dome. Under each pair the page shows every
+  difference still to fix or to ask you about, with its part. A picture whose name has a `#`, `?` or
+  `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
+  without a word.
 
 - **Saved shots for OpenSCAD pictures:** `scad_pictures.py --save-shot` keeps each picture's
   camera and size in `pictures/shots.json`, and `--shots pictures/shots.json` takes them all

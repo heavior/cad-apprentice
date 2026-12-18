@@ -359,11 +359,30 @@ class ServedPage(Served):
         self.open()
         data = self.tab.evaluate('window.research.data')
         self.assertTrue(data['problems'])
-        self.tab.click('details.problems summary [data-tell]')
+        self.tab.click('details[data-fold="problems"] summary [data-tell]')
         note = self.saved(1)[0]
         self.assertEqual(note['text'], 'Problems in the research (%d):\n%s' % (
             len(data['problems']), '\n'.join('- ' + p for p in data['problems'])))
         self.assertEqual(note['research'], {'part': data['problems_part']})
+
+    def test_folds_and_features_boxes_keep_their_state_when_the_page_is_fetched_again(self):
+        # The traced fold looks like the problems fold while pictures are left: each keeps its own
+        # state, and only the problems fold has the button.
+        self.open()
+        state = '''() => [Object.fromEntries([...document.querySelectorAll('details.fold')].map((d) => [d.dataset.fold, d.open])),
+          [...document.querySelectorAll('input.more:checked')].map((i) => i.id)]'''
+        folds, _ = self.tab.evaluate(state)
+        self.assertEqual((folds.get('problems'), folds.get('traced')), (True, True))
+        self.assertEqual(self.tab.locator('details.fold [data-tell]').count(), 1)
+        self.assertEqual(self.tab.locator('details[data-fold="problems"] [data-tell]').count(), 1)
+        box = self.tab.evaluate("document.querySelector('input.more').id")
+        self.tab.evaluate('''(box) => { document.querySelector('details[data-fold="problems"]').open = false;
+          document.getElementById(box).checked = true; }''', box)
+        want = self.tab.evaluate(state)
+        self.assertEqual(want, [dict(folds, problems=False), [box]])
+        self.tab.evaluate('window.research.refresh()')
+        self.assertEqual(self.tab.evaluate(state), want)
+        self.assertEqual(self.tab.locator('details.fold [data-tell]').count(), 1)
 
 
 VIEW_LOCKED = 'Save or discard your marks to move the view'

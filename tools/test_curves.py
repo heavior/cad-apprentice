@@ -269,12 +269,12 @@ class Curves(unittest.TestCase):
         self.assertEqual(self.state()['line'], "not fitted with this kit's fit yet: curves.py fit")
         self.assertIn("lines/other.svg can't be read", self.state('other.png')['line'])
         page = C.rp.build(self.dir)[0]
-        self.assertIn('<details class="fold problems" open><summary>Pictures traced: 0 of 2', page)
+        self.assertIn('<details class="fold problems" data-fold="traced" open><summary>Pictures traced: 0 of 2', page)
         os.remove(os.path.join(self.dir, 'references', 'other.png'))
         self.research()
         self.traced()
         page = C.rp.build(self.dir)[0]
-        self.assertIn('<details class="fold"><summary>Pictures traced: 1 of 1', page)
+        self.assertIn('<details class="fold" data-fold="traced"><summary>Pictures traced: 1 of 1', page)
 
     def test_two_pictures_with_one_name_are_not_done(self):
         self.research(', references/below.jpg')

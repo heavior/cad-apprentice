@@ -633,11 +633,11 @@ drawn from each photo's camera, its sketches, its renders and what the sources s
 research and no model yet opens straight on the research, with the 3D model switch greyed. The
 cad-apprentice-research skill writes the research and says what the page shows.
 
-A click on a photo, a render or a sketch opens it in a 2D viewer with the 3D viewer's pens. A word
-or a drawing left there is a research note, filed by part, in `notes/` like any other. On the
-`--watch` line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for a note on a
-picture, `(research, P04)` for words on a part, `(research, P04, confirm)` for the Confirm button.
-The agent answers each in its part's thread, the answer on stdin:
+A click on a photo or a render opens it in a 2D viewer with the 3D viewer's pens (a sketch you drew
+opens large). A word or a drawing left there is a research note, filed by part, in `notes/` like any
+other. On the `--watch` line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for
+a note on a picture, `(research, P04)` for words on a part, `(research, P04, confirm)` for the
+Confirm button. The agent answers each in its part's thread, the answer on stdin:
 
 ```bash
 python3 viewer/serve.py PROJECT_DIR --answer 2026-12-18_101500

@@ -487,9 +487,10 @@ class PanelTest(Base):
           return [arm.querySelector('.fold').textContent, viewer.parts.hotRow, arm.classList.contains('traced'),
                   T.leaf("Bar").obj.children[0].material.opacity, T.leaf(p).obj.children[0].material.opacity]; }''', PLATE)
         self.assertEqual(folded, ['▸', 'Arm', True, 1, 0.25], 'folded under the mouse: still hovered, still traced')
-        self.assertEqual(self.ev('() => { viewer.parts.mouse = null; viewer.parts.draw(); return viewer.parts.hotSet; }'), None,
+        # Read in the same step: the browser may tell the new row under its still mouse it came in.
+        self.assertEqual(self.ev('''(p) => { viewer.parts.mouse = null; viewer.parts.draw();
+          return [viewer.parts.hotSet, T.leaf(p).obj.children[0].material.opacity]; }''', PLATE), [None, 1],
                          'the mouse is gone: the hover goes')
-        self.assertEqual(self.ev(fade, PLATE), 1)
         self.row(POST).hover()
         self.ev('() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
         self.assertEqual([self.ev('() => viewer.parts.hotSet'), self.ev(fade, PLATE)], [None, 1], 'the mouse left the page')

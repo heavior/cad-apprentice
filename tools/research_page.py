@@ -256,6 +256,8 @@ def problems_in(sources, spec, folder):
             elif e['id'] in seen:
                 bad.append('duplicate id %s' % e['id'])
             seen[e['id']] = kind
+            if e['id'] in PAGE_IDS or e['id'].startswith(PAGE_ID_STARTS):
+                bad.append('%s id %s is one the research page uses itself: give it another' % (kind, e['id']))
     for e in src:
         if not e.get('link'):
             bad.append('source %s has no link' % e['id'])
@@ -295,6 +297,13 @@ def problems_in(sources, spec, folder):
 
 
 _EDGES_HASH = {}
+
+
+# The research page's own element ids (here, in viewer/research.js and viewer/photo2d.js): a part, feature,
+# source or size id is an element id on the page too, so none may be one of these.
+PAGE_IDS = {'docs', 'filebar', 'gaps', 'loose', 'overview', 'research-data', 'served', 'sketches', 'sources', 'toc',
+            'top', 'wrap', 'printbtn', 'toast', 'unseen', 'big', 'v2d', 'ask'}
+PAGE_ID_STARTS = ('more-', 'see-', 'unseen-')
 
 
 def trace_stamp(root, edges):
@@ -1607,7 +1616,6 @@ def page_and_data(folder, served=False, notes_dir=None):
         """What a picture is used for: 'P09; F22 main gear doors', the parts and features listing it."""
         return '; '.join(x['id'] if x in parts else '%s %s' % (x['id'], x.get('name', '')) for x in parts + feats
                          if f in as_list(x.get('refs')) + as_list(x.get('closeup')))
-    more_n = [0]
     # A marking's picture (step 8 of the research skill): a decal from decals/, or a picture the research has.
     marks = {}
     for x in feats:
@@ -1629,7 +1637,6 @@ def page_and_data(folder, served=False, notes_dir=None):
         return '<div class="params">%s%s</div>' % (thumb, words) if thumb or words else ''
 
     def feat_html(x):
-        more_n[0] += 1
         params = ''
         if x.get('kind') == 'moving':
             params = '<div class="params">%s%s</div>' % (
@@ -1639,9 +1646,9 @@ def page_and_data(folder, served=False, notes_dir=None):
             params = marking_html(x)
         return ('<div class="feat" id="%s"><span class="fid">%s</span><b>%s</b><span class="meta">'
                 '<span class="chip kind-%s">%s</span><span class="chip">level %s</span></span>%s'
-                '<input type="checkbox" class="more" id="more-%d"><label class="says" for="more-%d">%s</label></div>' % (
+                '<input type="checkbox" class="more" id="more-%s"><label class="says" for="more-%s">%s</label></div>' % (
                     e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('kind', '')),
-                    e(x.get('level', '')), params, more_n[0], more_n[0], e(x.get('says', ''))))
+                    e(x.get('level', '')), params, e(x['id']), e(x['id']), e(x.get('says', ''))))
 
     blocks, rows, state, cover = [], [], {}, []
     for p in parts:
@@ -1809,7 +1816,7 @@ def page_and_data(folder, served=False, notes_dir=None):
                 e(z.get('what', '')), e(z.get('from', ''))) for z in sizes))
     moving = [x for x in feats if x.get('kind') == 'moving']
     if moving:
-        o.append('<details class="fold moving" open><summary>Moving parts (%d)</summary><div class="scroll"><table>'
+        o.append('<details class="fold moving" data-fold="moving" open><summary>Moving parts (%d)</summary><div class="scroll"><table>'
                  '<tr><th>Part</th><th>What moves</th><th>Slider</th><th>Range</th></tr>%s</table></div></details>' % (
                      len(moving), ''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
                          e(x.get('part', '')), e(x.get('name', '')),
@@ -1823,10 +1830,10 @@ def page_and_data(folder, served=False, notes_dir=None):
         o.append('<div class="po"><div class="k">Parts</div><table><tr><th></th><th>Part</th><th>Status</th><th>Photos</th>'
                  '<th>Notes</th></tr>%s</table></div>' % ''.join(cover))
     if bad:
-        o.append('<details class="fold problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
+        o.append('<details class="fold problems" data-fold="problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
                  % (len(bad), ''.join('<li>%s</li>' % e(x) for x in bad)))
     if tracing:
-        o.append('<details class="fold%s"%s><summary>Pictures traced: %d of %d</summary><p>Every picture gets '
+        o.append('<details class="fold%s" data-fold="traced"%s><summary>Pictures traced: %d of %d</summary><p>Every picture gets '
                  'its lines, every long edge traced or skipped with why; making sense of the object isn\'t done '
                  'until <code>tools/curves.py check</code> passes (rule DESIGN-33).</p><table><tr><th>Picture</th>'
                  '<th>Long edges</th><th>Traced</th><th>Skipped</th><th>State</th></tr>%s</table></details>' % (
