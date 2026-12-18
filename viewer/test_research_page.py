@@ -709,6 +709,17 @@ STALE_CHIPS = """() => [...document.querySelectorAll('.tag.stale')].map(t => {
         && r.left >= p.left && r.right <= p.right && r.top >= p.top && r.bottom <= p.bottom; })"""
 
 
+HEADING_CLEAR = """() => {
+    const bars = ['top', 'toc'].map(id => document.getElementById(id)).filter(b =>
+        getComputedStyle(b).position === 'sticky' && b.getBoundingClientRect().width > innerWidth / 2);
+    const cover = Math.max(0, ...bars.map(b => parseFloat(getComputedStyle(b).top) + b.getBoundingClientRect().height));
+    return [...document.querySelectorAll('.block[id]')].filter(b => b.querySelector('h2')).map(b => {
+        const at = parseFloat(getComputedStyle(b).scrollMarginTop)
+            + b.querySelector('h2').getBoundingClientRect().top - b.getBoundingClientRect().top;
+        return at >= cover ? null : `${b.id}: heading at ${Math.round(at)} px, bars to ${Math.round(cover)} px`;
+    }).filter(Boolean); }"""
+
+
 class Live(Served):
     """Step 4.4: the page looks at /research.json and shows what the agent writes, without a reload."""
 
@@ -804,6 +815,15 @@ class Live(Served):
             self.tab.set_viewport_size({'width': width, 'height': 1000})
             self.assertEqual(self.tab.evaluate(STALE_CHIPS), [True, True], width)
         self.assertTrue(self.tab.evaluate('window.notReloaded'))
+        self.no_errors()
+
+    def test_a_part_opened_from_the_list_shows_its_heading_below_the_bars(self):
+        """A jump to a part puts its block scroll-margin-top below the window's top: its heading must land
+        below the bars that stay at the top at that width (the header, and the parts list as a strip)."""
+        self.opened()
+        for width in (1600, 901, 900, 700, 521, 520, 400):
+            self.tab.set_viewport_size({'width': width, 'height': 1000})
+            self.assertEqual(self.tab.evaluate(HEADING_CLEAR), [], width)
         self.no_errors()
 
     def test_print_shows_the_latest(self):
