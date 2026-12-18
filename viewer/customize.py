@@ -784,6 +784,9 @@ class Customizer:
                 self.asked += 1
                 self.start()
                 self.cv.notify_all()
+            # A Save with values left for the agent starts no rebuild: the agent's round it waited for ended.
+            if self.built_later and not self.rebuilding and 'why' not in d and not self.agent_running(d):
+                self.keep_built_later(d)
             out = {'available': 'why' not in d, 'why': d.get('why'), 'short': d.get('short'), 'none': d.get('none', False),
                    'kind': d.get('kind'), 'project': self.key,
                    'design': d.get('design'), 'params': d.get('params'), 'baseline': base,
@@ -925,7 +928,8 @@ class Customizer:
     def save_rows(self, d=None, values=None):
         """What Save would change: each value the person set that differs from the design file now,
         as {name, label, unit, file, yours, why}; why says what stops the panel writing it (the agent
-        does those). Also busy (the agent's round runs) and unbuilt (the values aren't previewed).
+        does those). Also busy (the agent's round runs), snapshot (the round renders the text it read at its
+        start, D2) and unbuilt (the values aren't previewed).
         values: the page's own values, when it holds some not sent yet (Update live off)."""
         d = d or self.design()
         if 'why' in d:
@@ -955,7 +959,7 @@ class Customizer:
             rebuilding = self.rebuilding
         # The rebuild's own round isn't the agent's (agent_hold): the dialog warns only of the agent's (D10).
         return {'rows': rows, 'design': d['design'], 'into': self.into(d, [r['name'] for r in rows]), 'busy': self.agent_running(d),
-                'rebuilding': rebuilding,
+                'rebuilding': rebuilding, 'snapshot': bool(d.get('source')),
                 'unbuilt': bool(s['stale'] or s['queued'] or s['state'] != 'idle' or
                                 any(not same(mine[k], s['values'].get(k)) for k in mine) or
                                 (s['last'] and not s['last'].get('ok')))}
@@ -998,11 +1002,12 @@ class Customizer:
                 written = {k: v for k, v in values.items() if k not in skipped}
                 # Values left for the agent: its round builds everything, so no second build races it.
                 rebuild = bool(written) and not skipped
-                if written and d['kind'] == 'openscad':
+                # With a snapshot, the panel's built values come from it (D5): view.json needs none.
+                if written and d['kind'] == 'openscad' and not d.get('source'):
                     built = {k: d['baseline'][k] for k in written}
-                    if self.rebuilding or (rebuild and self.agent_running(d)):
-                        # A round runs and writes view.json at its end: keep_built waits for the
-                        # rebuild's round to end, so the two never write it at once (D3).
+                    if self.rebuilding or self.agent_running(d):
+                        # A round runs and writes view.json at its end: keep_built waits for that
+                        # round to end, so the two never write it at once (D3).
                         self.built_later = {**built, **self.built_later}
                     else:
                         self.keep_built(d, built)
@@ -1030,6 +1035,17 @@ class Customizer:
         out['note'] = note.relative_to(self.project).as_posix() if note else None
         out['rebuilding'] = rebuild
         return out
+
+    def keep_built_later(self, d):
+        # Under the lock, once no round runs: the built values a Save during a round left (built_later).
+        later, self.built_later = self.built_later, {}
+        # The parts on screen keep their built values in view.json, unless a snapshot now names what
+        # they were built from (D5), or this round built them.
+        if later and d['kind'] == 'openscad' and shown_of(d['target']) is None:
+            try:
+                self.keep_built(d, later)
+            except OSError as e:
+                print('view.json not written: %s' % e, flush=True)
 
     def keep_built(self, d, built_now):
         # OpenSCAD reads its built values from view.json (scad_run writes "customize.built_with" each
@@ -1136,14 +1152,7 @@ class Customizer:
                     self.rebuilding = False
                     return             # close() already wrote the note
                 if not again:
-                    later, self.built_later = self.built_later, {}
-                    # A Save during a round: the parts on screen keep their built values in view.json,
-                    # unless a snapshot now names what they were built from (D5), or this round built them.
-                    if later and d['kind'] == 'openscad' and shown_of(d['target']) is None:
-                        try:
-                            self.keep_built(d, later)
-                        except OSError as e:
-                            print('view.json not written: %s' % e, flush=True)
+                    self.keep_built_later(d)
                     seconds = round(time.time() - t0)
                     self.rebuild = {'state': 'done' if ok else 'failed', 'seconds': seconds, 'error': error,
                                     'started': t0, 'ended': time.time()}

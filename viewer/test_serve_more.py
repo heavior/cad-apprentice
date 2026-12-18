@@ -250,6 +250,33 @@ class StyleTest(Base):
 
 
 class SceneTest(Base):
+    def test_behind_comes_only_from_the_snapshot_of_the_design_view_json_names(self):
+        # The page tags the title "older" from it (D7).
+        for f in ('a.scad', 'b.scad'):
+            (self.project / f).write_text('cube(1);\n')
+        out = self.project / 'out'
+        out.mkdir()
+        text = 'cube(2);\n'
+        (out / 'shown.scad').write_text(text)
+        behind = {'at': '2026-12-17T14:32:05', 'mode': 'round', 'why': 'lid: the lid breaks'}
+
+        def shown(**info):
+            (out / 'shown.json').write_text(json.dumps({'design': 'a.scad', 'at': '2026-12-17T14:25:00', 'mode': 'round',
+                                                        'sha1': hashlib.sha1(text.encode()).hexdigest(), 'behind': behind,
+                                                        **info}))
+        view = {'parts': [{'name': 'deck', 'stl': 'stl/deck.stl'}], 'customize': {'openscad': 'a.scad'}}
+        self.view(view)
+        shown()
+        self.assertEqual(serve.scene(self.project)['behind'], {**behind, 'shown': '2026-12-17T14:25:00'})
+        for info in ({'design': 'b.scad'}, {'sha1': '0' * 40}, {'behind': {**behind, 'why': 3}}):
+            shown(**info)
+            self.assertNotIn('behind', serve.scene(self.project), info)
+        shown()
+        self.view({**view, 'customize': {'openscad': 'b.scad'}})
+        self.assertNotIn('behind', serve.scene(self.project))
+        (self.project / 'view.json').unlink()
+        self.assertNotIn('behind', serve.scene(self.project))
+
     def test_absolute_path_to_a_file_outside_is_refused(self):
         out = str(self.root / 'outside.stl')
         self.view({'parts': [{'name': 'a', 'stl': out}]})

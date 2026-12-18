@@ -806,7 +806,7 @@ class Engine(unittest.TestCase):
         a = self.c.save_rows()
         self.assertEqual([(r['name'], r['file'], r['yours'], r['why']) for r in a['rows']],
                          [('width', 40, 55, None), ('text', 'hi', 'hey', "it's set inside the code, not in the list at the top")])
-        self.assertEqual((a['design'], a['busy'], a['unbuilt']), ('box.scad', '', False))
+        self.assertEqual((a['design'], a['busy'], a['unbuilt'], a['snapshot']), ('box.scad', '', False, False))
         # The page's values not sent yet (Update live off) count too, and aren't built.
         a = self.c.save_rows(values={'width': 60})
         self.assertEqual(a['rows'][0]['yours'], 60)
@@ -1247,6 +1247,7 @@ class Snapshot(unittest.TestCase):
         self.assertEqual((started['text'], started['values']['width']), (GOOD, 55))
         # The Save dialog still warns of the agent's round.
         self.assertEqual(self.c.save_rows()['busy'], customize.WAIT_AGENT)
+        self.assertTrue(self.c.save_rows()['snapshot'], 'the dialog says the round won\'t use the save')
 
     def test_a_broken_design_keeps_its_parameters_and_previews(self):
         (self.p / 'box.scad').write_text('width = ;\n')       # the agent's half-done edit
@@ -1334,6 +1335,47 @@ class Snapshot(unittest.TestCase):
         # The rebuild failed: the parts on screen are still those built with width 40.
         self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
 
+    def test_a_save_with_a_value_left_for_the_agent_leaves_view_json_to_its_round(self):
+        # height can't be written (as an expression would be): it goes to the agent, and no rebuild
+        # starts. view.json is still the round's to write while it runs (D3).
+        real = customize.save_values.write
+
+        def write(kind, f, values, expect=None):
+            real(kind, f, {k: v for k, v in values.items() if k != 'height'}, {k: v for k, v in expect.items() if k != 'height'})
+            return {'height': 'it is set by an expression'}
+        view = (self.p / 'view.json').read_bytes()
+        with mock.patch.object(customize.save_values, 'write', write):
+            # No round runs: with a snapshot, view.json needs no built values (D5).
+            self.c.save({'width': 70, 'height': 12}, {'width': 40, 'height': 10})
+            self.assertEqual((self.p / 'view.json').read_bytes(), view)
+        for snapshot in (True, False):
+            with self.subTest(snapshot=snapshot), mock.patch.object(customize.save_values, 'write', write):
+                if not snapshot:
+                    for f in ('shown.scad', 'shown.json'):
+                        (self.p / 'out' / f).unlink()
+                (self.p / 'box.scad').write_text(GOOD)
+                sleeper = self.hold()
+                a = self.c.save({'width': 70, 'height': 12}, {'width': 40, 'height': 10})
+                self.assertEqual((a['saved'], a['agent'], a['rebuilding']), (['width'], ['height'], False))
+                self.c.status()
+                self.assertEqual((self.p / 'view.json').read_bytes(), view)
+                sleeper.kill()
+                sleeper.wait()
+                (self.p / 'out' / 'running').unlink()
+                self.c.status()
+                built = json.loads((self.p / 'view.json').read_text())['customize'].get('built_with')
+                # With a snapshot, the panel takes the built values from it (D5); else view.json keeps them.
+                self.assertEqual(built, None if snapshot else {'width': 40})
+                self.assertEqual(self.c.built_later, {})
+
+    def test_built_at_says_when_the_file_changed_since_the_snapshot(self):
+        self.assertIsNone(self.c.status()['built_at'])
+        (self.p / 'box.scad').write_text('width = 45;\nheight = 10;\n')
+        self.assertEqual(self.c.status()['built_at'], '2026-12-17T14:32:05')
+        for f in ('shown.scad', 'shown.json'):
+            (self.p / 'out' / f).unlink()
+        self.assertIsNone(self.c.status()['built_at'])
+
     def test_the_agents_edits_start_no_render(self):
         self.c.set_values({'width': 55})
         self.idle()
@@ -1341,9 +1383,9 @@ class Snapshot(unittest.TestCase):
         for n in range(3):
             (self.p / 'box.scad').write_text('width = %d;\nheight = 10;\n' % (44 + n))
             os.utime(self.p / 'box.scad', (time.time() + n + 1,) * 2)
-            self.c.status()
-            time.sleep(0.2)
-        self.assertEqual(self.c.asked, asked, 'an edit to the design file started a render')
+            # The edit was read (a render would start in that same read, D17), and started none.
+            self.assertEqual(self.c.status()['defaults']['width'], 44 + n)
+            self.assertEqual(self.c.asked, asked, 'an edit to the design file started a render')
 
     def test_reset_goes_to_the_files_new_default(self):
         self.hold()
