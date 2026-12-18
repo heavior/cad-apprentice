@@ -229,13 +229,13 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
 
 ## Parts that move
 
-- DESIGN-36. **Every part that moves on the real object is a joint, and the hinge test passes.** A
+- DESIGN-36. **Every part that moves on the object is a joint, and the hinge test passes.** A
   door, a lid, a drawer, a canopy, a control surface, landing gear and its doors, a wheel that
-  steers: each turns on a hinge or slides on a rail in the model, moved by a parameter with the real
+  steers: each turns on a hinge or slides on a rail in the model, moved by a parameter with the
   object's range. In OpenSCAD that is rule SCAD-34, and each round runs the hinge test; Fusion has
   no hinge test yet. A clash at an end pose is a modelling error: give the parts room, move a pivot,
-  or fix a shape. Never narrow the range to pass, unless the real object's range is narrower; then
-  the range is the real one, and the decisions give its source. A state the real object never takes
+  or fix a shape. Never narrow the range to pass, unless the object's range is narrower; then
+  the range is the object's, and the decisions give its source. A state the object never takes
   (a gear leg down with its door shut) is declared, not tested (rule SCAD-34). Why: parts drawn in
   one pose hide the clashes of every other, like a gear leg and its door that meet when both stand
   at 90°.

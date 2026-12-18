@@ -108,8 +108,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   parts that move with it follow, and the value stays inside its range. A part on a joint that
   stands on another moving part (a knob on a lid) moves the outer one. Esc during a drag puts the
   value back. A drag on a part that doesn't move, or on empty space, turns the view. Option-drag (Alt
-  on a PC) moves a part with no tool on, but not while Measure or Comment is on; Linux desktops often
-  take Alt-drag to move the window, so use M there. Move and Measure turn each other off, and Move
+  on a PC) moves a part without turning Move on, also with Customize open, but not while Measure
+  or Comment is on; Linux desktops often take Alt-drag to move the window, so use M there. Move and Measure turn each other off, and Move
   is off while a comment is open. Nothing is built: the slider in Customize moves with the part
   (below). A part whose shape changes as it moves says so in its tip and moves on its slider only.
 
@@ -348,9 +348,9 @@ with its colors as children when it has more than one (`openscad/README.md`).
 - `joints`, `moving`, `drivers` and `not_together` (optional) let the page move the parts. An
   OpenSCAD round writes them for a design with moving parts (rule SCAD-34): each joint (`kind`
   revolute or prismatic, its `parent` joint, `axis`, `pivot`, the driver it goes `by`, `driving`,
-  and a follower's `curve`), each moving part's `joint` and `grip`, each driver's `min`, `max`,
+  and a follower's `curve`), each moving part's `joint` and `grip` (the driver a drag on it moves), each driver's `min`, `max`,
   `step`, `value` and driving `joint`, with `rebuild` when the part changes shape with it, and the
-  pairs of driver ranges the real object never takes together. The part files are built unposed,
+  pairs of driver ranges the object never takes together. The part files are built unposed,
   each joint at zero, and the page poses them. The server refuses a `view.json` whose table doesn't
   hold together.
 - `params` (optional) are the design's key values. The page doesn't show them; each note carries
@@ -656,7 +656,7 @@ To go back to jsDelivr, delete the copies.
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
 | `move.js` | The Move tool: drag a part that moves to turn or slide it on its joints |
-| `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn` |
+| `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn`, a moving part's pose |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |
 | `annotate.js` | The drawing tools |

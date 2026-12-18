@@ -37,6 +37,9 @@ rule ID that a tool names, not for reading first. Where each number below comes 
 
 [template/design.scad](template/design.scad) is a working example of all four.
 
+A part that moves stands on a `hinge()` or a `slide()`, with one driver for each mechanism: paste
+[template/joints.scad](template/joints.scad) whole after the Hidden tab's values (rule SCAD-34).
+
 ## Traps the kit measured
 
 - **Speed decides how long every check takes.** The parameter test renders each part once per set
@@ -74,10 +77,10 @@ it tell you when it ends. Don't wait in `sleep` loops: write the README meanwhil
 
 | Command | What it does, what it writes |
 |---|---|
-| `scad_run.py <f>.scad` | A round, about 30 s for the 3-part bridge demo: the check, every part to `stl/<part>.stl` and, for a part with more than one color, `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, pictures in `pictures/` (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
+| `scad_run.py <f>.scad` | A round, about 30 s for the 3-part bridge demo: the check, every part to `stl/<part>.stl` and, for a part with more than one color, `stl/<part>_<color>.stl` (binary STL, what slicers use), mesh checks, the hinge test for a design with moving parts, pictures in `pictures/` (iso, front, top, side, with a scale bar), `view.json` for the viewer. The log is `out/run.log`; its last line is `DONE` or `CHECK FAILED` |
 | `scad_run.py <f>.scad -D name=value` | The same at other values, without changing the file. Strings: `-D 'part="lid"'` |
 | `scad_pictures.py <f>.scad <dir> --views iso -D name=value` | One picture, to try a change before a round: quicker than a round, since it draws one view. Final pictures come from the round (rule SCAD-21) |
-| `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps, all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps, except whole-number parameters). Run it before you call a design done |
+| `scad_run.py <f>.scad check` | The parameter test: each range's ends and steps (not a driver of moving parts: the hinge test moves it), all low, all high, each one against the rest, and 12 random sets (seed 1, half between the slider steps, except whole-number parameters). Run it before you call a design done |
 | `scad_run.py <f>.scad night` | `check` plus 200 random sets (15-minute limit), half of them between the slider steps (not for whole numbers) |
 | `scad_run.py <f>.scad live:box,lid` | Only these parts' STLs for the viewer, no checks or pictures: after each improvement, in the background, so the person watches the work live (rule BASIC-4). Plain `live` redraws every part and `view.json` |
 | `scad_run.py <f>.scad hinges` | For a design with moving parts: the round's hinge test at more poses, 9 inside each driver's range and each pair on a 3 × 3 grid. Run it after changing a moving part, before you call the design done (rule SCAD-34) |

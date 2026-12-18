@@ -49,6 +49,8 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   two of them, as in Fusion.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
   values you like into the design, and the viewer builds the parts from them.
+- **Move parts.** A lid, a door, a drawer or landing gear moves on its slider or with the Move tool
+  (M), at once, with no build.
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
@@ -61,6 +63,8 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design still builds, with no warnings ([Testing your design](#testing-your-design)).
+- **Tests for moving parts.** In OpenSCAD each round tries the parts that move at the ends of their
+  sliders, so two parts that only meet when open fail the round.
 - **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
   design the part checks it against every rule in the kit and changes nothing.
 - **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
@@ -324,7 +328,8 @@ As designs are created fully parametric, and each parameter has a range, the age
 that the design renders correctly when parameters change. The test is built to fail fast: quick
 checks first, and it stops at the first one that fails. It checks:
 
-- edge cases for each parameter;
+- edge cases for each parameter, except a slider that moves parts (OpenSCAD): the round tries
+  those at the ends of their ranges;
 - small changes for each parameter;
 - extremes for all parameters at once;
 - random sets of values, when you ask.
@@ -452,7 +457,7 @@ Your project folders and your designs in Fusion are yours. The kit leaves them; 
 | Rules | for any design, for Fusion, for designing for 3D printing and for print prep; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/), [fusion/rules.md](fusion/rules.md), [rules/printing.md](rules/printing.md), [3dprinting/rules.md](3dprinting/rules.md) |
 | Skill files | tell the agent how to use the kit in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, the viewer and its notes, gallery pictures, researching a real object before modelling it, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-viewer](skills/cad-apprentice-viewer/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-research](skills/cad-apprentice-research/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code, and other apps get the same audit from a skill | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md) |
-| Viewer | a page where you turn the model, show or hide parts, measure, customize the parameters, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
+| Viewer | a page where you turn the model, show or hide parts, move the parts that move, measure, customize the parameters, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–34 | [openscad/](openscad/README.md) |
 | Tools | the installer, the setup check, the Fusion runner add-in and its tools, the print project tools and the picture tools | [tools/](tools/), [fusion/tools/](fusion/tools/), [fusion/runner/](fusion/runner/), [3dprinting/](3dprinting/) |
 
