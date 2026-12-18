@@ -162,6 +162,74 @@ class Fit(unittest.TestCase):
         self.assertEqual(C.method(dict(f, score=0.59, on_bound=['az'])), 'by_eye')
 
 
+def room_points():
+    """Points on the walls and floor of a box 1000 mm wide, 2000 long and 1000 tall, 250 mm apart, as a
+    cockpit's corners and edges would be marked."""
+    out = [[x, 0, z] for x in range(-500, 501, 250) for z in range(100, 1000, 250)]            # the front wall
+    out += [[s * 500, y, z] for s in (-1, 1) for y in range(250, 2000, 250) for z in range(100, 1000, 250)]
+    out += [[x, y, 0] for x in range(-250, 251, 250) for y in range(250, 2000, 250)]            # the floor
+    return np.array(out, float)
+
+
+PHOTO = (1280, 720)
+
+
+def marked(mm, eye, look, roll, lens, shift=(0, 0), noise=0, seed=1, size=PHOTO):
+    """The points a known camera puts in a photo of that size, those in the picture only, each with noise px of
+    scatter, as cameras.json's points."""
+    az, el = C.look_angles(eye, look)
+    px = C.point_pixels(np.array(list(eye) + [az, el, roll, lens] + list(shift), float), mm, size, True)
+    px = px + np.random.default_rng(seed).normal(0, noise, px.shape) if noise else px
+    seen = (px[:, 0] > 10) & (px[:, 0] < size[0] - 10) & (px[:, 1] > 10) & (px[:, 1] < size[1] - 10)
+    return [{'name': 'p%d' % i, 'px': [float(v) for v in px[i]], 'mm': [float(v) for v in mm[i]]}
+            for i in np.nonzero(seen)[0]]
+
+
+def turned(az, el):
+    """The direction a camera at az, el looks."""
+    return -C.axes(az, el, 0)[2]
+
+
+@unittest.skipIf(np is None, 'numpy, pillow and scipy are not installed')
+class FitPoints(unittest.TestCase):
+    """The camera inside the object, from marked points (D23)."""
+    EYE, LOOK = np.array([60.0, 1700, 900]), np.array([0.0, 0, 400])
+    BY_EYE = {'eye': [260, 1550, 1000], 'look': [150, 0, 250], 'roll': 0}      # 250 mm and 6 degrees off
+
+    def test_points_from_a_camera_inside_a_box_give_its_eye_and_direction(self):
+        points = marked(room_points(), self.EYE, self.LOOK, 5, 70, noise=5)
+        f = C.fit_points(points, self.BY_EYE, size=PHOTO)
+        self.assertLess(np.linalg.norm(np.array(f['eye']) - self.EYE), 20, f['eye'])
+        az, el = C.look_angles(self.EYE, self.LOOK)
+        off = math.degrees(math.acos(min(1, turned(f['az'], f['el']) @ turned(az, el))))
+        self.assertLess(off, 1, (f['az'], f['el']))
+        self.assertEqual((f['by'], f['on_bound']), ('points', []))
+        self.assertEqual(C.method(f), 'fitted')
+
+    def test_five_points_are_refused(self):
+        points = marked(room_points(), self.EYE, self.LOOK, 5, 70)[:5]
+        with self.assertRaisesRegex(C.FitError, '5 points marked: the fit needs at least 6'):
+            C.fit_points(points, self.BY_EYE, size=PHOTO)
+
+    def test_six_points_on_one_plane_are_refused_with_the_reason(self):
+        mm = np.array([[x, 0, z] for x in (-400, 0, 400) for z in (300, 700)], float)     # all on the front wall
+        points = marked(mm, self.EYE, self.LOOK, 5, 70)
+        self.assertEqual(len(points), 6)
+        with self.assertRaisesRegex(C.FitError, '6 of the 6 points lie on one plane and 0 off it: mark at least 2 '
+                                                'off it, or the depth can\'t be found'):
+            C.fit_points(points, self.BY_EYE, size=PHOTO)
+
+    def test_a_crop_finds_its_principal_point(self):
+        points = marked(room_points(), self.EYE, self.LOOK, 5, 70, shift=(60, -40))
+        points = points[::len(points) // 8][:8]                        # 8 spread over the walls and floor
+        f = C.fit_points(points, self.BY_EYE, size=PHOTO, crop=True)
+        W, H = PHOTO
+        self.assertLess(abs(f['x'] - (W - 1) / 2 - 60), 5, f['x'])
+        self.assertLess(abs(f['y'] - (H - 1) / 2 + 40), 5, f['y'])
+        with self.assertRaisesRegex(C.FitError, '7 points marked: the fit needs at least 8'):
+            C.fit_points(points[:7], self.BY_EYE, size=PHOTO, crop=True)
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -208,9 +276,7 @@ TOY = {'airframe': 'A2', 'by_eye': {'az': 75, 'el': 5, 'roll': -10}, 'pose': {},
        'lens_kind': 'wide', 'crop': [0, 0, 480, 320]}
 OTHERS = {'mockup.jpg': {'airframe': 'A3', 'by_eye': {'az': 75, 'el': 5, 'roll': 0}},
           'sketch.jpg': {'airframe': 'A1', 'method': 'drawing', 'view': 'side'},
-          'rig.jpg': {'airframe': 'A1', 'method': 'none', 'why': 'a test rig'},
-          'cockpit.jpg': {'airframe': 'A1', 'inside': True, 'points': [{'px': [120, 80], 'mm': [0, -100, 0]}],
-                          'by_eye': {'eye': [0, 0, 20], 'look': [0, -100, 0], 'roll': 0}}}
+          'rig.jpg': {'airframe': 'A1', 'method': 'none', 'why': 'a test rig'}}
 
 
 def make_project(root, mask=True):
@@ -234,6 +300,10 @@ def make_project(root, mask=True):
     with open(os.path.join(research, 'trace', 'config.json'), 'w') as f:
         json.dump(config, f)
     cams = dict(OTHERS, **{'toy.jpg': TOY})          # noeye.jpg has no entry: the research lists it
+    # cockpit.jpg: the body's 8 corners, marked where a camera behind and over its back end puts them
+    cams['cockpit.jpg'] = {'airframe': 'A1', 'inside': True, 'by_eye': {'eye': [15, 230, 70], 'look': [0, -90, 0], 'roll': 0},
+                           'points': marked(np.array([(x, y, z) for x in (-20, 20) for y in (-100, 100) for z in (-15, 15)],
+                                                     float), [0, 250, 60], [0, -100, 0], 0, 70, size=(480, 320))}
     with open(os.path.join(research, 'cameras.json'), 'w') as f:
         json.dump(cams, f)
     for name, text in (('spec.md', SPEC), ('sources.md', SOURCES)):
@@ -288,11 +358,18 @@ class FitCommand(unittest.TestCase):
         self.assertEqual(self.lines['noeye.jpg'], 'no camera by eye yet')
         self.assertNotIn('noeye.jpg', self.cams)
 
-    def test_another_airframe_a_drawing_none_and_inside_are_skipped(self):
+    def test_another_airframe_a_drawing_and_none_are_skipped(self):
         self.assertEqual(self.lines['mockup.jpg'], "skipped: another airframe, The toy's mock-up (no wing)")
         self.assertEqual(self.lines['sketch.jpg'], 'skipped: a drawing (its view is side)')
         self.assertEqual(self.lines['rig.jpg'], 'skipped: nothing of the model in it')
-        self.assertEqual(self.lines['cockpit.jpg'], 'left for the fit from marked points: it has inside and points')
+
+    def test_a_camera_inside_is_fitted_from_its_points(self):
+        cockpit = self.cams['cockpit.jpg']
+        self.assertEqual((cockpit['fit']['by'], cockpit['method']), ('points', 'fitted'))
+        self.assertLess(np.linalg.norm(np.array(cockpit['fit']['eye']) - [0, 250, 60]), 1)
+        self.assertTrue(self.lines['cockpit.jpg'].startswith('fitted, error 0.00% of the diagonal, lens 70.0 degrees'),
+                        self.lines['cockpit.jpg'])
+        self.assertTrue(os.path.exists(os.path.join(self.research, 'trace', 'fit_cockpit.png')))
 
     def test_a_config_with_a_mask_and_no_traced_views_is_read(self):
         mask, photos = T.load_photos(self.research)

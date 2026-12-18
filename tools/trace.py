@@ -22,7 +22,11 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 rough or by_eye) and trace/fit_<photo>.png (cyan = the model, red = what it
                                 misses). With no PHOTO, every photo with a camera by eye. The model is the STLs
                                 of DIR/view.json, DIR the research's parent unless named. Needs only "mask" (or
-                                a photo's own) in trace/config.json, not the side and plan.
+                                a photo's own) in trace/config.json, not the side and plan. A photo with
+                                "inside" or "points" is fitted from its marked points instead (green = where
+                                the photo has each point, cyan = where the camera puts it).
+  grid RESEARCH_DIR PHOTO       draws a labelled grid of 100 px squares over the photo, trace/grid_<photo>.png,
+                                to read a marked point's px off.
 
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
@@ -65,7 +69,7 @@ sys.dont_write_bytecode = True
 LIBS = 'uv run --with numpy --with pillow --with scipy python3'
 try:
     import numpy as np
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
     from scipy import ndimage
     import photo_camera, research_page
 except ImportError as e:
@@ -529,7 +533,7 @@ def read_research(research):
 
 
 def why_skipped(entry, frames):
-    """Why the silhouette fit leaves a photo, or None to fit it."""
+    """Why the fit leaves a photo, or None to fit it."""
     if entry.get('method') == 'drawing':
         return 'skipped: a drawing (its view is %s)' % entry.get('view', 'not named')
     if entry.get('method') == 'none':
@@ -541,8 +545,6 @@ def why_skipped(entry, frames):
         name, differs = frames[a]
         if differs not in ('', 'paint'):
             return 'skipped: another airframe, %s (%s)' % (name, differs)
-    if entry.get('inside') or entry.get('points'):
-        return 'left for the fit from marked points: it has %s' % ' and '.join(k for k in ('inside', 'points') if entry.get(k))
     if not entry.get('by_eye'):
         return 'no camera by eye yet'
     return None
@@ -575,6 +577,58 @@ def draw_fit(research, photo, points, f, mask):
     Image.fromarray(np.uint8(out)).save(out_path(research, 'fit_%s.png' % os.path.splitext(photo)[0]))
 
 
+def draw_points(research, photo, points, f):
+    """trace/fit_<photo>.png for a fit from points: green where the photo has each point, cyan where the camera
+    puts it, a line between."""
+    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    d = ImageDraw.Draw(im)
+    cam = photo_camera.camera(f, im.size)
+    params = list(f['eye']) + [f['az'], f['el'], f['roll'], cam['lens'], f['x'] - (im.size[0] - 1) / 2,
+                               f['y'] - (im.size[1] - 1) / 2]
+    mm = np.array([p['mm'] for p in points], float)
+    font = ImageFont.load_default(size=max(12, im.size[1] // 50))
+    for p, (x, y) in zip(points, photo_camera.point_pixels(params, mm, im.size, True)):
+        (gx, gy), r = p['px'], max(3, im.size[1] // 200)
+        d.line([(gx, gy), (x, y)], fill='yellow', width=2)
+        d.ellipse([gx - r, gy - r, gx + r, gy + r], outline='lime', width=2)
+        d.ellipse([x - r, y - r, x + r, y + r], outline='cyan', width=2)
+        d.text((gx + r + 2, gy + r), p.get('name', ''), fill='lime', font=font, stroke_width=2, stroke_fill='black')
+    im.save(out_path(research, 'fit_%s.png' % os.path.splitext(photo)[0]))
+
+
+def fit_from_points(research, photo, entry):
+    """A photo's camera from its marked points (D23). Returns the line to print."""
+    with Image.open(os.path.join(research, 'references', photo)) as im:
+        size = im.size
+    f = photo_camera.fit_points(entry.get('points') or [], entry['by_eye'], size=size, crop=bool(entry.get('crop')))
+    entry['fit'], entry['method'] = f, photo_camera.method(f, entry.get('lens_kind'))
+    draw_points(research, photo, entry['points'], f)
+    bound = ', '.join('%s on its bound' % n for n in f['on_bound'])
+    return '%s, error %.2f%% of the diagonal, lens %.1f degrees, %.1f s%s' % (
+        entry['method'], f['error'], f['lens'], f['seconds'], ', ' + bound if bound else '')
+
+
+def command_grid(research, photo):
+    """trace/grid_<photo>.png: the photo under a grid of 100 px squares, each line labelled with its px."""
+    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    W, H = im.size
+    d = ImageDraw.Draw(im)
+    font = ImageFont.load_default(size=14)
+    for x in range(0, W, 100):
+        d.line([(x, 0), (x, H)], fill='yellow', width=1)
+    for y in range(0, H, 100):
+        d.line([(0, y), (W, y)], fill='yellow', width=1)
+    for x in range(100, W, 100):
+        for y in (2, H - 18):
+            d.text((x + 3, y), str(x), fill='yellow', font=font, stroke_width=2, stroke_fill='black')
+    for y in range(100, H, 100):
+        for x in (3, W - 40):
+            d.text((x, y + 2), str(y), fill='yellow', font=font, stroke_width=2, stroke_fill='black')
+    name = 'grid_%s.png' % os.path.splitext(photo)[0]
+    im.save(out_path(research, name))
+    print('wrote trace/%s: read each point\'s px off it (x across, y down)' % name)
+
+
 def command_fit(research, names, project=None):
     """Fits the cameras of the photos named, or of all with a camera by eye. Returns how many it refused."""
     project = project or os.path.join(research, '..')
@@ -585,6 +639,17 @@ def command_fit(research, names, project=None):
     for photo in names or sorted(set(pictures) | set(cams)):
         entry = cams.get(photo, {})
         why = why_skipped(entry, frames)
+        if why is None and (entry.get('inside') or entry.get('points')):
+            try:
+                line = fit_from_points(research, photo, entry)
+            except photo_camera.FitError as e:
+                print('%s: refused: %s' % (photo, e))
+                refused += 1
+                continue
+            cams[photo] = entry
+            save_cameras(research, cams)
+            print('%s: %s' % (photo, line))
+            continue
         if why is None and photo_entry(research, photo, default, photos) is None:
             why, refused = 'refused: ' + NO_MASK, refused + 1
         if why:
@@ -613,9 +678,9 @@ def command_fit(research, names, project=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit'))
+    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid'))
     ap.add_argument('research')
-    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit: photos')
+    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit: photos; grid: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
     ap.add_argument('--project', help='fit: the folder with view.json, if not the research\'s parent')
     a = ap.parse_args()
@@ -628,6 +693,10 @@ def main():
             command_check(a.research, *a.rest[:1])
         elif a.command == 'fit':
             return 2 if command_fit(a.research, a.rest, a.project) else 0
+        elif a.command == 'grid':
+            if len(a.rest) != 1:
+                ap.error('grid needs one photo, a file in RESEARCH_DIR/references')
+            command_grid(a.research, a.rest[0])
         else:
             if not a.rest:
                 ap.error('model needs the design file')
