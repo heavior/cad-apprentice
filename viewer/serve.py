@@ -135,7 +135,7 @@ MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp':
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
-    'pins.js', 'research.js', 'photo2d.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'pins.js', 'research.js', 'photo2d.js', 'unseen.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
 # The decals' pictures (decals.json), served from the project's decals/ folder only.
 DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}
@@ -610,9 +610,9 @@ def research_html(project):
         raise BadInput("research/ leads out of the project, so the viewer doesn't serve it. "
                        "Move the research folder into the project")
     if folder is None or not os.path.lexists(folder / 'spec.md'):
-        return research_page.sketches_page(served=True)
+        return research_page.sketches_page(served=True, notes_dir=project / 'notes')
     research_files(folder)
-    return research_page.build(str(folder), served=True)[0]
+    return research_page.build(str(folder), served=True, notes_dir=project / 'notes')[0]
 
 
 def research_files(folder):

@@ -2391,7 +2391,7 @@ class HttpNoResearchTest(HttpBase):
         self.assertIn('<h3>Sketches</h3>', page)
         self.assertIn('None yet. Sketch opens blank paper.', page)
         self.assertIn('<script type="module" src="/research.js"></script>', page)
-        self.assertEqual(page, serve.research_page.sketches_page(served=True))
+        self.assertEqual(page, serve.research_page.sketches_page(served=True, notes_dir=self.project / 'notes'))
         self.assertEqual(json.loads(self.get('/research.json')[2]), {'research': False})
         self.assertNotIn('research', json.loads(self.get('/scene.json')[2]))
 

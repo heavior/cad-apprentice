@@ -327,7 +327,12 @@ class Page(unittest.TestCase):
         # The file version adds only its bar and "Print with ⌘P".
         bar = '<div id="filebar">%s</div>' % research_page.e(research_page.FILEBAR)
         self.assertEqual(filed[0].count(bar), 1)
-        self.assertEqual(re.sub(r'(src|href)="/research/', r'\1="', page.replace(want.decode('utf-8'), '').replace(
+        # The served page adds its script's look and data in the head; nothing else differs.
+        self.assertEqual(page.count('<style id="served">'), 1)
+        self.assertEqual(page.count('<script type="application/json" id="research-data">'), 1)
+        bare = re.sub(r'<style id="served">.*?</style>|<script type="application/json" id="research-data">.*?</script>',
+                      '', page, flags=re.S)
+        self.assertEqual(re.sub(r'(src|href)="/research/', r'\1="', bare.replace(want.decode('utf-8'), '').replace(
             '<script type="module" src="/research.js"></script>', '')),
             filed[0].replace(bar, '').replace('<span class="when">Print with ⌘P</span>', ''))
         self.assertNotIn('Print with', page)

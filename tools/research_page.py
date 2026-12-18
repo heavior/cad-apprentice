@@ -332,6 +332,85 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft
 .feat{grid-template-columns:30px minmax(0,1fr)}.feat .meta{grid-column:2;justify-content:flex-start}}'''
 
 
+# What only the served page has (D2, D9, D10, D11): the controls research.js puts in, the notes badge,
+# and the 2D viewer of photo2d.js, with Annotate's bar and stage as viewer/index.html styles them.
+SERVED_CSS = '''button{font:inherit;color:inherit;cursor:pointer}[hidden]{display:none!important}
+.primary{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:6px 12px;font-weight:600}.primary:disabled{opacity:.5}
+.plain{background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.plain:hover{border-color:var(--accent);color:var(--accent)}.plain:disabled{opacity:.5;cursor:not-allowed}
+.plain svg,.primary svg{width:15px;height:15px;vertical-align:-3px;margin-right:4px}
+.chip.on{background:#d0ebff;color:#1864ab}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;background:#f1f3f5;flex:none}
+.seg a{border-radius:5px;padding:3px 12px;font-weight:600;color:var(--soft);text-decoration:none}.seg a:hover{color:var(--ink)}
+.seg a.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+#wrap.alone{grid-template-columns:minmax(0,1fr);max-width:1100px}
+#toc .filters{display:flex;gap:4px;flex-wrap:wrap;margin:4px 2px 6px}#toc .filters button{border:0}
+.pic .pen{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:6px;border:0;background:rgba(255,255,255,.92);display:none;place-items:center;padding:0;color:var(--ink)}
+.pic:hover .pen,.pic .pen:focus-visible{display:grid}.pic .pen svg{width:16px;height:16px}.pic:hover .marked{display:none}
+.compose{display:flex;gap:8px;margin-top:10px}
+.compose textarea{flex:1;min-height:34px;height:34px;resize:vertical;font:inherit;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400}
+#unseen,#toast{position:fixed;left:50%;transform:translateX(-50%);z-index:25}
+#unseen{bottom:12px;background:#fff9db;border-color:#f59f00;max-width:min(560px,calc(100% - 24px))}
+#unseen-btn{font:inherit;color:var(--ink);background:none;border:0;padding:7px 14px;cursor:pointer}
+#unseen-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+#unseen.done{background:#ebfbee;border-color:#2f9e44}#unseen-pop{padding:0 14px 10px}#unseen-pop p{margin:0 0 6px}
+#unseen-cmd{display:block;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:4px;font-size:13px;overflow-wrap:anywhere;user-select:all}
+#unseen-copy{margin-top:6px;font:inherit;padding:3px 12px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
+#toast{bottom:64px;padding:8px 14px;background:#ebfbee;border-color:#2f9e44}#toast.bad{background:#fff5f5;border-color:#e03131}
+#ask{border:1px solid var(--line);border-radius:10px;padding:14px 18px 12px;box-shadow:0 10px 34px rgba(0,0,0,.22);color:var(--ink)}
+#ask::backdrop{background:rgba(33,37,41,.35)}#ask p{margin:0 0 12px;font-weight:600}
+.ask-foot{display:flex;justify-content:flex-end;gap:8px}.ask-foot button{min-height:34px}
+#v2d{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:#e9ecef;--panel:rgba(255,255,255,.92)}
+.v2bar{position:relative;z-index:2;outline:none}
+.exit{display:flex;gap:8px;border-radius:10px;padding:3px;margin:-3px;transition:box-shadow .25s,background .25s}
+.exit.glow{background:rgba(255,212,59,.35);box-shadow:0 0 0 2px #ffd43b,0 0 22px 6px rgba(255,212,59,.75);animation:glow .9s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 2px #ffd43b,0 0 10px 2px rgba(255,212,59,.5)}}
+.amsg{position:absolute;top:calc(100% + 8px);right:12px;max-width:min(380px,calc(100% - 24px));padding:8px 12px;border-radius:8px;background:#1b2a4a;color:#fff;font-size:13px;line-height:1.35;box-shadow:0 6px 18px rgba(0,0,0,.3);pointer-events:none}
+.amsg:empty{display:none}.amsg.lock{box-shadow:0 0 0 2px #ffd43b,0 6px 18px rgba(0,0,0,.3)}
+.amsg.bad{color:#ffa8a8;box-shadow:0 0 0 2px #e03131,0 6px 18px rgba(0,0,0,.3)}
+.abubble{position:fixed;z-index:30;max-width:260px;padding:8px 12px;border-radius:8px;background:#1b2a4a;color:#fff;font-size:13px;line-height:1.35;box-shadow:0 0 0 2px #ffd43b,0 6px 18px rgba(0,0,0,.3);pointer-events:none}
+.abar{--ink:#fff;--soft:#b4c2da;--line:#34466b;color:var(--ink);background:#1b2a4a;border-bottom:1px solid #34466b;box-shadow:0 2px 10px rgba(0,0,0,.35);position:relative;z-index:1;padding:6px 12px;display:flex;flex-direction:column;gap:6px}
+.arow{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.group{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.tool{display:flex;align-items:center;gap:4px;border:1px solid transparent;background:none;border-radius:6px;padding:4px 8px}
+.tool svg{width:18px;height:18px}.tool.on{border-color:#fff;background:#fff;color:#1b2a4a}.tool:hover:not(.on){background:rgba(255,255,255,.12)}
+.abar .plain{background:none;color:#fff;border-color:#8a9bbb}.abar .plain:hover{background:rgba(255,255,255,.12)}.abar .primary{background:#339af0}
+.color{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}.color.on{box-shadow:0 0 0 2px var(--ink)}
+.color.custom{background:radial-gradient(circle,var(--picked,transparent) 52%,transparent 54%),conic-gradient(#e03131,#f08c00,#fab005,#2f9e44,#1098ad,#1971c2,#7048e8,#c2255c,#e03131)}
+.abar input[type=color]{position:absolute;width:0;height:0;opacity:0;border:0;padding:0}
+.width{width:30px;height:26px;border:1px solid transparent;background:none;border-radius:6px;display:grid;place-items:center}
+.width span{display:block;width:18px;background:var(--ink);border-radius:4px}.width.on{border-color:#fff;background:#fff}.width.on span{background:#1b2a4a}
+.abar .where{font-weight:600}.abar .where span{color:#b4c2da;font-weight:400}
+.papers{display:flex;gap:2px;background:rgba(255,255,255,.08);border-radius:7px;padding:2px}
+.papers button{border:0;background:none;color:#b4c2da;border-radius:5px;padding:3px 9px;font-weight:600}
+.papers button.on{background:#fff;color:#1b2a4a}.papers button:disabled{opacity:.4;cursor:not-allowed}
+.vlock{color:#ffd43b;font-size:12px}
+.vbody{flex:1;display:flex;min-height:0}.vstage{flex:1;position:relative;overflow:hidden;min-width:0}
+#v2d .astage{position:absolute;inset:0;overflow:hidden;touch-action:none;background:#e9ecef;outline:none}
+#v2d .vstage.filmed .astage{bottom:70px}
+.paper{position:absolute;box-shadow:0 2px 14px rgba(0,0,0,.18)}#v2d .afit{display:none!important}
+.paper canvas,.paper svg{position:absolute;inset:0;width:100%;height:100%;display:block}.paper svg{touch-action:none}
+.atext{position:absolute;border:1px dashed var(--accent);background:rgba(255,255,255,.85);font-weight:600;font-family:Helvetica,Arial,sans-serif;padding:0;margin:-1px;line-height:1.15;outline:none;resize:none;overflow:hidden;white-space:pre;display:block}
+.navbtn{position:absolute;z-index:1;top:50%;transform:translateY(-50%);width:38px;height:54px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:22px;color:var(--ink)}
+.navbtn.prev{left:12px}.navbtn.next{right:12px}.navbtn:disabled{opacity:.35;cursor:not-allowed}
+.zoom{position:absolute;z-index:1;right:12px;top:12px;display:flex;gap:6px;align-items:center}.zoom .chip{background:var(--panel);border:1px solid var(--line)}
+.film{position:absolute;z-index:1;left:0;right:0;bottom:0;height:70px;display:flex;gap:6px;padding:8px 12px;overflow-x:auto;background:rgba(255,255,255,.9);border-top:1px solid var(--line)}
+.film img{height:52px;border-radius:4px;border:2px solid transparent;cursor:pointer;flex:none;background:#fff}.film img.on{border-color:var(--accent)}
+.film.locked img{cursor:not-allowed;opacity:.5}.film.locked img.on{opacity:1}
+.film .lbl{align-self:center;font-size:11px;font-weight:700;color:var(--soft);text-transform:uppercase;letter-spacing:.05em;padding:0 4px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.side{width:300px;flex:none;background:#fff;border-left:1px solid var(--line);padding:12px 14px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.side h4{margin:0;font-size:14px;overflow-wrap:anywhere}.side dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 10px;margin:0}
+.side dt{color:var(--soft)}.side dd{margin:0;overflow-wrap:anywhere}
+.side textarea{width:100%;min-height:90px;font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;resize:vertical}
+.side .hint{color:var(--soft);font-size:12px}
+@media (max-width:900px){#toc .filters{display:none}.vbody{flex-direction:column}
+.side{width:auto;max-height:38%;border-left:0;border-top:1px solid var(--line)}}
+@media (max-width:860px){.tool span{display:none}}
+@media (max-width:520px){.print-label,.navbtn{display:none}}
+@media print{.seg,#printbtn,.compose,.pen,#v2d,#unseen,#toast,.acts button,details.problems summary .plain{display:none!important}}'''
+
+
 def e(x):
     return html.escape(str(x), quote=True)
 
@@ -351,9 +430,12 @@ def importmap():
     return m.group(0)
 
 
-def scripts(served):
-    """What the served page adds to its head: the import map and its one script. Nothing opened as a file."""
-    return importmap() + '<script type="module" src="/research.js"></script>' if served else ''
+def served_head(data):
+    """What the served page adds to its head: the import map, its one script, the controls' look
+    (SERVED_CSS) and data, what the script needs to know, as JSON. Nothing opened as a file."""
+    text = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c')     # no "</script>" inside
+    return ('%s<script type="module" src="/research.js"></script><style id="served">%s</style>'
+            '<script type="application/json" id="research-data">%s</script>' % (importmap(), SERVED_CSS, text))
 
 
 # The bar of the file version (D13), word for word.
@@ -456,14 +538,19 @@ def stamp(mtime):
     return datetime.datetime.fromtimestamp(mtime).strftime('%Y-%m-%d %H:%M')
 
 
-def render_strip(pid, renders, boxes, root):
+def render_view(pid, f):
+    """A render's view from its name: 'side' for renders/P01-side.png."""
+    return os.path.splitext(os.path.basename(f))[0][len(pid):].lstrip('-_.') or os.path.basename(f)
+
+
+def render_strip(pid, renders, boxes, root, badge=lambda f: ''):
     """A part's latest renders from renders/, newest first, each with its view and the time it was
-    rendered (Question 18)."""
+    rendered (Question 18); badge(f) marks one that has a note."""
     out = []
     for f, mtime in renders:
-        view = os.path.splitext(os.path.basename(f))[0][len(pid):].lstrip('-_.') or os.path.basename(f)
         out.append('<figure>%s<figcaption>%s</figcaption></figure>' % (
-            pic(root + f, 'the model, rendered %s' % e(stamp(mtime)), boxes, 'pic render', e(view)), e(stamp(mtime))))
+            pic(root + f, 'the model, rendered %s' % e(stamp(mtime)), boxes, 'pic render', e(render_view(pid, f)),
+                badge(f)), e(stamp(mtime))))
     return '<div class="strip">%s</div>' % ''.join(out)
 
 
@@ -524,12 +611,12 @@ def note_time(name):
     return '%s %s:%s' % (name[:10], name[11:13], name[13:15])
 
 
-def notes_of(folder):
-    """The research notes in <research>/../notes/ (D3), oldest first, each a dict: name, part, on,
-    file, text, picture (its .png's name or ''), confirm, checks, here (made on this computer), had
-    (the agent has had it), waiting, answers [(time, text)] (D4). Only plain files are read, and a
-    notes folder that is a link is skipped, as the server skips it."""
-    d = os.path.join(folder, '..', 'notes')
+def notes_of(folder, notes_dir=None):
+    """The research notes in <research>/../notes/ (D3), or in notes_dir, oldest first, each a dict:
+    name, part, on, file, text, picture (its .png's name or ''), confirm, checks, here (made on this
+    computer), had (the agent has had it), waiting, answers [(time, text)] (D4). Only plain files are
+    read, and a notes folder that is a link is skipped, as the server skips it."""
+    d = str(notes_dir) if notes_dir is not None else os.path.join(folder, '..', 'notes')
     if os.path.islink(d) or not os.path.isdir(d):
         return []
     try:
@@ -683,37 +770,37 @@ def plural(n, word):
 
 
 def check_line(cam, match, frames, fusion, no_openscad):
-    """D25's check line under a pair: (text, class, counted, passed). counted: the photo counts
-    toward the part's checks (not `none`, not another airframe)."""
+    """D25's check line under a pair: (text, class, counted, passed, open). counted: the photo counts
+    toward the part's checks (not `none`, not another airframe); open: its differences still open."""
     if cam is None:
-        return 'Not checked on this model yet.', '', True, False
+        return 'Not checked on this model yet.', '', True, False, 0
     if cam.get('method') == 'none':
-        return 'No counterpart in the model: %s' % (cam.get('why') or ''), '', False, False
+        return 'No counterpart in the model: %s' % (cam.get('why') or ''), '', False, False, 0
     frame = (frames or {}).get(cam.get('airframe'))
     if frame and frame[1] not in ('', 'paint'):
-        return 'Not checked: %s (%s).' % frame, '', False, False
+        return 'Not checked: %s (%s).' % frame, '', False, False, 0
     if fusion and cam.get('pose'):
-        return 'Not checked: no Fusion pose yet.', 'warn', True, False
+        return 'Not checked: no Fusion pose yet.', 'warn', True, False, 0
     if match is None:
         if no_openscad:
-            return "Not checked: OpenSCAD isn't installed.", 'warn', True, False
-        return 'Not checked on this model yet.', '', True, False
+            return "Not checked: OpenSCAD isn't installed.", 'warn', True, False, 0
+        return 'Not checked on this model yet.', '', True, False, 0
     check = cam.get('check')
     if not isinstance(check, dict) or check.get('result') not in ('passed', 'differences', 'open'):
-        return 'Not checked on this model yet.', '', True, False
+        return 'Not checked on this model yet.', '', True, False, 0
     if match['stale'] or not match['checked'] or check.get('render') != match['data'].get('time'):
-        return 'The model changed since this check.', 'warn', True, False
+        return 'The model changed since this check.', 'warn', True, False, 0
     diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     still = [d for d in diffs if d.get('open')]
     if still:
         return '%s open: %s' % (plural(len(still), 'difference'), ' '.join(
-            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, False
+            '%s; %s, asked.' % (d.get('what', ''), d['open']) for d in still)), 'warn', True, False, len(still)
     if check['result'] != 'passed':
         new = [d for d in diffs if not d.get('fixed') and not d.get('settled')]
         if new:
             return '%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
-                str(d.get('what', '')) for d in new)), 'warn', True, False
-        return 'Not checked on this model yet.', '', True, False
+                str(d.get('what', '')) for d in new)), 'warn', True, False, 0
+        return 'Not checked on this model yet.', '', True, False, 0
     done = since_pass(cam)
     fixes = [d for d in done if d.get('fixed')]
     settled = [d for d in done if d.get('settled')]
@@ -727,7 +814,7 @@ def check_line(cam, match, frames, fusion, no_openscad):
         line = 'Passed %s.' % when(check.get('time'))
     if settled:
         line += ' Settled: %s.' % '; '.join(str(d.get('what', '')) for d in settled)
-    return line, 'ok', True, True
+    return line, 'ok', True, True, 0
 
 
 def model_pic(f, cam, match, frames, boxes, root, extra):
@@ -821,10 +908,11 @@ def run(left, right):
     return '<div class="po run"><span>%s</span><span>%s</span></div>' % (e(left), e(right))
 
 
-def build(folder, served=False):
+def build(folder, served=False, notes_dir=None):
     """-> (html, problems, counts). served: the page the viewer's server sends at /research, with the
-    import map and its script, the pictures under /research/ and the notes' under /notes/; else the
-    file, index.html, with the bar of D13 and no script."""
+    import map, its script and what the script needs to know (served_head), the pictures under
+    /research/ and the notes' under /notes/; else the file, index.html, with the bar of D13 and no
+    script. notes_dir: the notes folder, when it isn't <folder>/../notes."""
     with open(os.path.join(folder, 'sources.md'), encoding='utf-8') as f:
         sources = parse(f.read())
     with open(os.path.join(folder, 'spec.md'), encoding='utf-8') as f:
@@ -860,8 +948,9 @@ def build(folder, served=False):
     fusion = isinstance(((view or {}).get('customize') or {}).get('fusion'), str)
     frames = airframes(spec)
     no_openscad = plain(os.path.join(folder, 'renders', 'match', 'no-openscad.json'))
-    notes = notes_of(folder)
+    notes = notes_of(folder, notes_dir)
     project = os.path.join(folder, '..')
+    data = []           # each part as the served page's script needs it (research.js, photo2d.js)
 
     def days(files):
         out = []
@@ -873,6 +962,11 @@ def build(folder, served=False):
         return out
 
     whole = days(view_stls(view)) if view else None
+
+    def users(f):
+        """What a picture is used for: 'P09; F22 main gear doors', the parts and features listing it."""
+        return '; '.join(x['id'] if x in parts else '%s %s' % (x['id'], x.get('name', '')) for x in parts + feats
+                         if f in as_list(x.get('refs')) + as_list(x.get('closeup')))
     more_n = [0]
 
     def feat_html(x):
@@ -904,6 +998,7 @@ def build(folder, served=False):
         state[pid] = (when_, changed, open_)
         marked = {x['file'] for x in mine if x['on'] in ('photo', 'render') and x['file'] and x['picture']}
         badge = lambda rel: '<span class="marked">marked</span>' if rel in marked else ''
+        shots = []
         files, closeups = [], set()
         for k, items in (('refs', [p]), ('closeup', [p]), ('refs', own)):
             for x in items:
@@ -912,13 +1007,22 @@ def build(folder, served=False):
                         files.append(f)
                         if k == 'closeup':
                             closeups.add(f)
-        pairs, counted, passed = [], 0, 0
+        pairs, counted, passed, still = [], 0, 0, 0
         for f in files:
             cam = cams.get(os.path.basename(f))
             match = match_of(folder, f, cam) if cam is not None and cam.get('method') != 'none' else None
-            line, cls, counts_, ok = check_line(cam, match, frames, fusion, no_openscad)
+            line, cls, counts_, ok, open_now = check_line(cam, match, frames, fusion, no_openscad)
             counted += counts_
             passed += ok
+            still += open_now
+            s = owner_of(f, by_id, owner)
+            fit = (cam or {}).get('fit') if isinstance((cam or {}).get('fit'), dict) else {}
+            shots.append({'file': f.replace(os.sep, '/'), 'src': root + f.replace(os.sep, '/'),
+                          'match': root + match['png'] if match else None, 'closeup': f in closeups,
+                          'source': {k: s.get(k) for k in ('id', 'title', 'link', 'trust', 'read')} if s else None,
+                          'used': users(f), 'camera': cam, 'method': (cam or {}).get('method'),
+                          'score': fit.get('score'),
+                          'pose': pose_line(cam) if counts_ and cam is not None else '', 'check': line})
             lines = ''
             if counts_ and cam is not None:
                 lines += '<div class="pose">%s</div>' % e(pose_line(cam))
@@ -940,8 +1044,8 @@ def build(folder, served=False):
         strip = ''.join('<figure>%s<figcaption>%s</figcaption></figure>' % (
             pic(notes_root + x['picture'], 'your sketch, %s' % e(note_time(x['name'])), boxes, 'pic sketchpic',
                 'your sketch'), e(note_time(x['name']))) for x in sketches)
-        latest = ('<h3>Latest renders <span class="when">%d</span></h3>%s' % (len(rs), render_strip(pid, rs, boxes, root))
-                  if rs else '')
+        latest = ('<h3>Latest renders <span class="when">%d</span></h3>%s' % (
+            len(rs), render_strip(pid, rs, boxes, root, badge)) if rs else '')
         if pairs:
             b.append('<div class="photos"><h3>Photos, each beside the model from the same camera '
                      '<span class="when">%d</span></h3><div class="pairs">%s</div>%s</div>' % (
@@ -969,6 +1073,10 @@ def build(folder, served=False):
             b.append('<div class="notes">%s</div>' % ''.join(note_html(x, boxes, notes_root) for x in mine))
         b.append(REAL)
         b.append('</section>')
+        data.append({'id': pid, 'name': p.get('name', ''), 'notes': len(mine), 'confirmed': bool(when_ and not changed),
+                     'moving': any(x.get('kind') == 'moving' for x in own),
+                     'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': shots,
+                     'renders': [{'file': f, 'src': root + f, 'view': render_view(pid, f), 'time': stamp(m)} for f, m in rs]})
         cover.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td></tr>' % (
             e(pid), e(p.get('name', '')), status_chip(when_, changed, open_), len(files), len(mine) or ''))
         blocks.append(''.join(b))
@@ -1052,10 +1160,15 @@ def build(folder, served=False):
     body = '%s%s\n<div id="wrap">%s<main>\n%s\n</main></div>\n%s' % (
         '' if served else '<div id="filebar">%s</div>' % e(FILEBAR), top, toc,
         '\n'.join([''.join(o)] + blocks + tail), '\n'.join(boxes.html))
+    # Tell my agent files the problems under a part when every one names that part and no other (D20).
+    named = [{i for i in re.findall(r'[\w-]+', b) if i in part_ids} for b in bad]
+    one = named[0] if named and len(named[0]) == 1 and all(n == named[0] for n in named) else None
     page = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Research: %s</title>'
             '<style>%s</style>%s</head><body>\n%s\n</body></html>\n') % (
-        e(head.get('object', '')), CSS, scripts(served), body)
+        e(head.get('object', '')), CSS, served_head({
+            'research': True, 'object': head.get('object', ''), 'parts': data, 'problems': bad,
+            'problems_part': next(iter(one)) if one else None}) if served else '', body)
     counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))}),
@@ -1063,12 +1176,25 @@ def build(folder, served=False):
     return page, bad, counts
 
 
-def sketches_page(served=False):
-    """The page of a project with no research yet (D19): one block, Sketches."""
-    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><title>Research</title>'
-            '<style>%s</style>%s</head><body>\n<div id="wrap"><main><section class="block card" id="sketches">'
-            '<h3>Sketches</h3><p class="when">None yet. Sketch opens blank paper.</p>'
-            '</section></main></div>\n</body></html>\n') % (CSS, scripts(served))
+def sketches_page(served=False, notes_dir=None):
+    """The page of a project with no research yet (D19): one block, Sketches, with the sketches and
+    notes in notes_dir that name no part, newest sketch first."""
+    notes = [x for x in notes_of('', notes_dir) if x['part'] is None] if notes_dir is not None else []
+    boxes = Boxes()
+    sketches = [x for x in reversed(notes) if x['on'] == 'paper' and x['picture']]
+    strip = ''.join('<figure>%s<figcaption>%s</figcaption></figure>' % (
+        pic('/notes/' + x['picture'], 'your sketch, %s' % e(note_time(x['name'])), boxes, 'pic sketchpic', 'your sketch'),
+        e(note_time(x['name']))) for x in sketches)
+    block = ('<h3>Sketches <span class="when">%d</span></h3><div class="strip">%s</div>' % (len(sketches), strip) if strip
+             else '<h3>Sketches</h3><p class="when">None yet. Sketch opens blank paper.</p>')
+    if notes:
+        block += '<div class="notes">%s</div>' % ''.join(note_html(x, boxes, '/notes/') for x in notes)
+    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Research</title>'
+            '<style>%s</style>%s</head><body>\n<header id="top"><div class="ttl"><h1>Research</h1></div>'
+            '<div class="grow"></div></header>\n<div id="wrap" class="alone"><main><section class="block card" id="sketches">'
+            '<div class="bhead"><div class="acts"></div></div>%s</section></main></div>\n%s\n</body></html>\n') % (
+        CSS, served_head({'research': False}) if served else '', block, '\n'.join(boxes.html))
 
 
 def _int(v):
