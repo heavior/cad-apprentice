@@ -17,7 +17,7 @@ sources. A part's `confirmed: 2026-12-17` shows that it was confirmed, and says 
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
 """
-import datetime, html, json, os, pathlib, re, stat, sys
+import datetime, hashlib, html, json, os, pathlib, re, stat, sys
 
 sys.dont_write_bytecode = True
 IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
@@ -712,10 +712,61 @@ def stl_stamp(path):
     return '%d-%d' % (st.st_mtime_ns, st.st_size)
 
 
+# What a design reads beside it: include <x> and use <x>, import("x") and surface("x"), comments left out.
+DEPENDS = re.compile(r'\b(?:include|use)\s*<([^>]+)>|\b(?:import|surface)\s*\(\s*(?:file\s*=\s*)?"([^"]+)"')
+COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
+
+
+def design_files(design):
+    """The files the design reads that sit beside it or under it (its own includes, uses and imports,
+    nested ones too, each once); a library on OpenSCAD's own path isn't found here and isn't one."""
+    seen, out, todo = {os.path.abspath(design)}, [], [os.path.abspath(design)]
+    while todo:
+        f = todo.pop()
+        try:
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                text = COMMENTS.sub('', fh.read())
+        except OSError:
+            continue
+        for m in DEPENDS.finditer(text):
+            g = os.path.abspath(os.path.join(os.path.dirname(f), m.group(1) or m.group(2)))
+            if g not in seen and os.path.isfile(g):
+                seen.add(g)
+                out.append(g)
+                if g.lower().endswith('.scad'):
+                    todo.append(g)
+    return sorted(out)
+
+
+def pose_hash(design, values):
+    """D22: the name of a pose's build in out/poses/, from the design's text, the stamps of the files it
+    reads and the values; None when the design can't be read. A fix to the design changes it, so a
+    match drawn from the old build is stale (D8)."""
+    h = hashlib.sha256()
+    try:
+        with open(design, 'rb') as f:
+            h.update(f.read())
+    except OSError:
+        return None
+    here = os.path.dirname(os.path.abspath(design))
+    for g in design_files(design):
+        h.update(('\n%s %s' % (os.path.relpath(g, here), stl_stamp(g))).encode('utf-8'))
+    h.update(('\n' + json.dumps(values or {}, sort_keys=True)).encode('utf-8'))
+    return h.hexdigest()[:16]
+
+
+def design_of(project):
+    """The project's design file, as view.json's Customizer names it; None when it names none."""
+    view = read_json(os.path.join(project, 'view.json')) or {}
+    name = (view.get('customize') or {}).get('openscad')
+    return os.path.join(project, name) if isinstance(name, str) and name else None
+
+
 def match_of(folder, f, cam):
     """A photo's match from renders/match/ (D8, D24): {'png', 'data', 'stale', 'checked'}, or None
-    when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"};
-    stale when an STL it drew changed or is gone, or the photo's camera or pose changed since."""
+    when there is none. Its .json is {"camera", "pose", "stls": {STL: stamp}, "time", "seconds"},
+    and "pose_hash" when a build drew the pose (D22); stale when an STL it drew changed or is gone,
+    the photo's camera or pose changed since, or today's design gives the pose another hash."""
     stem = os.path.splitext(os.path.basename(f))[0]
     base = os.path.join(folder, 'renders', 'match', stem)
     if os.path.islink(os.path.join(folder, 'renders')) or not plain(base + '.png'):
@@ -728,6 +779,9 @@ def match_of(folder, f, cam):
                     or stl_stamp(os.path.join(project, k)) != v for k, v in stls.items()))
     stale = (stale or data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}
              or (data.get('pose') or {}) != (cam.get('pose') or {}))
+    if not stale and data.get('pose_hash'):
+        design = design_of(project)
+        stale = design is None or pose_hash(design, cam.get('pose') or {}) != data['pose_hash']
     return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': stale, 'checked': plain(base + '.checked.png')}
 
 

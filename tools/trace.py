@@ -27,6 +27,15 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 the photo has each point, cyan = where the camera puts it).
   grid RESEARCH_DIR PHOTO       draws a labelled grid of 100 px squares over the photo, trace/grid_<photo>.png,
                                 to read a marked point's px off.
+  match RESEARCH_DIR [PHOTO ...] [--project DIR] [--part P] [--all] [--crop PHOTO X0 Y0 X1 Y1]
+                                draws the model from each photo's camera and in its pose (cameras.json): the
+                                match, RESEARCH_DIR/renders/match/<photo>.png and .json, and for the check
+                                trace/pair_<photo>.png (the photo and the match side by side) and
+                                trace/over_<photo>.png (the match at 50% over the photo). With no PHOTO, the
+                                photos whose match is missing or stale; --all, every one; --part, that part's
+                                photos first. A pose the view STLs can't show is built into DIR/out/poses/.
+                                --crop writes trace/pair_<photo>_crop.png, the same box of the photo and its
+                                match, for a detail too small in the pair. Needs OpenSCAD.
 
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
@@ -61,7 +70,7 @@ tail, and the real length between them are the scale):
 For fit, "mask" at the top is the object's colour in every photo, and "photos" gives a photo its own:
   {"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
    "photos": {"S04-01-front34-red.jpg": {"clear": [[440, 305, 640, 427]]}}}
-Exit 0 done, 2 a Python library is missing, the config is wrong or fit refused a photo.
+Exit 0 done, 2 a Python library is missing, the config is wrong, or fit or match refused a photo.
 """
 import argparse, json, os, re, subprocess, sys, tempfile
 
@@ -676,13 +685,117 @@ def command_fit(research, names, project=None):
     return refused
 
 
+def part_photos(research, pid):
+    """The photos of a part in spec.md, as the page lists them: its refs, its close-ups, its features' refs."""
+    try:
+        with open(os.path.join(research, 'spec.md'), encoding='utf-8') as f:
+            spec = research_page.parse(f.read())
+    except OSError as e:
+        raise ConfigError(str(e))
+    parts = spec[1].get('Parts', {}).get('entries', [])
+    feats = spec[1].get('Features', {}).get('entries', [])
+    p = next((x for x in parts if x.get('id') == pid), None)
+    if p is None:
+        raise ConfigError('spec.md has no part %s' % pid)
+    out = []
+    for k, items in (('refs', [p]), ('closeup', [p]), ('refs', [x for x in feats if x.get('part') == pid])):
+        for x in items:
+            for f in research_page.as_list(x.get(k)):
+                f = os.path.basename(f)
+                if f.lower().endswith(research_page.IMAGES) and f not in out:
+                    out.append(f)
+    return out
+
+
+def command_match(research, names, project=None, part=None, every=False, crop=None):
+    """Draws the matches of the photos named, or of the stale ones (D24). Returns how many it refused."""
+    import photo_match
+    project = project or os.path.join(research, '..')
+    if crop:
+        try:
+            box = [int(v) for v in crop[1:]]
+            print(photo_match.crop(research, crop[0], box))
+        except ValueError:
+            raise ConfigError('--crop takes a photo and four whole numbers of its px, X0 Y0 X1 Y1')
+        except photo_match.MatchError as e:
+            print('%s: refused: %s' % (crop[0], e))
+            return 1
+        return 0
+    try:
+        if photo_match.openscad() is None:
+            photo_match.no_openscad(research)
+            print(photo_match.NO_OPENSCAD, file=sys.stderr)
+            return 1
+        photo_match.openscad_found(research)
+    except photo_match.MatchError as e:
+        print('refused: %s' % e)
+        return 1
+    cams = load_cameras(research)
+    pictures, frames = read_research(research)
+    order = list(names) or sorted(set(pictures) | set(cams))
+    if part:
+        first = part_photos(research, part)
+        order = [f for f in first if f in order] + [f for f in order if f not in first]
+    refused = current = 0
+    for photo in order:
+        entry = cams.get(photo)
+        if entry is None:
+            print('%s: skipped: no camera in cameras.json' % photo)
+            continue
+        if entry.get('method') != 'drawing':
+            why = why_skipped(entry, frames)
+            if why and why.startswith('skipped'):
+                print('%s: %s' % (photo, why))
+                continue
+        if not names and not every:
+            m = research_page.match_of(research, photo, entry)
+            if m and not m['stale']:
+                current += 1
+                continue
+        try:
+            d = photo_match.match(research, photo, entry, project)
+        except (photo_match.MatchError, OSError) as e:
+            print('%s: refused: %s' % (photo, e))
+            refused += 1
+            continue
+        print('%s: %s, %.1f s%s, drawn' % (photo, photo_match.words(d['pose']), d['seconds'],
+                                           ', the pose built in %.0f s' % d['built'] if d['built'] else ''))
+    if current:
+        print('%d more photo%s with a match that is up to date' % (current, '' if current == 1 else 's'))
+    clean_poses(project, cams)
+    return refused
+
+
+def clean_poses(project, cams):
+    """Removes the builds in out/poses/ that no photo's pose uses now (D22)."""
+    import photo_match
+    try:
+        _, view = photo_match.view_entries(project)
+    except photo_match.MatchError:
+        return
+    design = research_page.design_of(project)
+    if design is None:
+        return
+    used = {research_page.pose_hash(design, e['pose']) for e in cams.values()
+            if isinstance(e, dict) and isinstance(e.get('pose'), dict) and e.get('method') != 'none'
+            and photo_match.needs_build(view, e['pose'])}
+    gone = photo_match.clean_poses(project, used)
+    if gone:
+        print('removed %d pose build%s no photo uses now, from %s' % (gone, '' if gone == 1 else 's',
+                                                                      os.path.join(project, photo_match.POSES)))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid'))
+    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid', 'match'))
     ap.add_argument('research')
-    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit: photos; grid: a photo')
+    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit, match: photos; grid: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
-    ap.add_argument('--project', help='fit: the folder with view.json, if not the research\'s parent')
+    ap.add_argument('--project', help='fit, match: the folder with view.json, if not the research\'s parent')
+    ap.add_argument('--part', help='match: this part\'s photos first')
+    ap.add_argument('--all', action='store_true', help='match: every photo, not only the stale ones')
+    ap.add_argument('--crop', nargs=5, metavar=('PHOTO', 'X0', 'Y0', 'X1', 'Y1'),
+                    help='match: the same box of the photo and its match, side by side')
     a = ap.parse_args()
     try:
         if a.command == 'trace':
@@ -693,6 +806,8 @@ def main():
             command_check(a.research, *a.rest[:1])
         elif a.command == 'fit':
             return 2 if command_fit(a.research, a.rest, a.project) else 0
+        elif a.command == 'match':
+            return 2 if command_match(a.research, a.rest, a.project, a.part, a.all, a.crop) else 0
         elif a.command == 'grid':
             if len(a.rest) != 1:
                 ap.error('grid needs one photo, a file in RESEARCH_DIR/references')

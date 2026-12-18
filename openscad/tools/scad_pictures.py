@@ -19,6 +19,12 @@ except ImportError:                          # the rest of the tools work withou
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad
+# photo_match's camera words, from the kit's tools/ folder; the folder leaves the path again, so its
+# trace.py and check.py can't stand in for other modules of those names.
+_KIT_TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools')
+sys.path.insert(1, _KIT_TOOLS)
+from photo_match import camera_args
+sys.path.remove(_KIT_TOOLS)
 
 # OpenSCAD's rotation for each view (degrees about x, y, z), its own "gimbal" camera.
 VIEWS = {'iso': (55, 0, 25), 'front': (90, 0, 0), 'top': (0, 0, 0), 'side': (90, 0, 90),
@@ -48,7 +54,7 @@ def shoot(path, png, view='iso', defines=(), size=(1600, 1200), camera=None, tim
     need_pillow()
     timeout = timeout or scad.TIMEOUT
     if camera:
-        extra = ['--camera=' + camera, '--projection=perspective']
+        extra = camera_args(camera)
     else:
         rx, ry, rz = VIEWS[view]
         extra = ['--camera=0,0,0,%g,%g,%g,0' % (rx, ry, rz), '--viewall', '--autocenter', '--projection=ortho']
