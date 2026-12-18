@@ -220,7 +220,10 @@ with why; the research page shows each picture's counts. Run
    the part, its kind (outline, crease, blend, inflection, panel, paint, highlight, shadow), its
    side and twin, the chains it comes from, and its confidence, 0 to 1, with why. Name the line
    from what the part is, not from the chain: a chain that crosses two parts is split, and two
-   chains of one edge are joined. One edge keeps its part, name and side in every picture that
+   chains of one edge are joined. An edge no one way along can fit (one that turns back, a ring) is
+   still one line, in pieces: `data-chains="16@X0,Y0,X1,Y1 | 16@X0,Y0,X1,Y1"`, a `data-along` for
+   each piece; fit joins them end to end. Lines fit names as pieces of one edge ("flap edge —
+   inner", "piece 2") are joined into one: `join research/ PHOTO L04 L05`. One edge keeps its part, name and side in every picture that
    shows it: fit colours a line by them, so the same edge reads as one from every angle. Each side of a mirrored part gets its own lines from its own
    edges; a side the photo hides gets a mirrored line, with a guess's confidence. Each line is
    read, not copied off the chains: its own name (not "piece 2" of another), what it most likely

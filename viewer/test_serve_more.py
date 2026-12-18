@@ -2359,6 +2359,18 @@ class HttpResearchTest(HttpBase):
         self.assertEqual(code, 500)
         self.assertIn('cameras.json', json.loads(body)['error'])
 
+    def test_research_json_changes_when_a_trace_moves_on(self):
+        # The "Pictures traced" table is on the page: a trace that moves on changes the data, so an open
+        # page fetches itself again and the table is never older than the files.
+        data = json.loads(self.get('/research.json')[2])
+        side = [t for t in data['traced'] if t['file'] == 'S01-01-side.jpg'][0]
+        self.assertEqual((side['done'], side['line'], side['lines_ns']), (False, 'no edges yet: curves.py edges', None))
+        (self.research / 'trace').mkdir(exist_ok=True)
+        (self.research / 'trace' / 'edges_S01-01-side.json').write_text('{"edges": []}')
+        data = json.loads(self.get('/research.json')[2])
+        side = [t for t in data['traced'] if t['file'] == 'S01-01-side.jpg'][0]
+        self.assertEqual(side['line'], 'no lines yet: lines/S01-01-side.svg')
+
     def test_scene_says_when_there_is_research(self):
         self.assertIs(json.loads(self.get('/scene.json')[2])['research'], True)
         (self.research / 'spec.md').unlink()
@@ -2405,6 +2417,33 @@ class HttpResearchTest(HttpBase):
         (self.research / 'figures' / 'curves.png').write_bytes(b'picture curves')
         code, h, body = self.get('/research/figures/curves.png')
         self.assertEqual((code, h['content-type'], body), (200, 'image/png', b'picture curves'))
+
+    def test_a_photos_lines_as_data_are_sent_as_json_and_nothing_else_is(self):
+        lines = self.research / 'renders' / 'lines'
+        lines.mkdir(parents=True)
+        (lines / 'S01-01-side.json').write_text('{"lines": []}')
+        code, h, body = self.get('/research/renders/lines/S01-01-side.json')
+        self.assertEqual((code, h['content-type'], h['content-security-policy'], h['x-content-type-options'], body),
+                         (200, 'application/json', serve.POLICY, 'nosniff', b'{"lines": []}'))
+        (self.root / 'away.json').write_text('{"secret": 1}')
+        (lines / 'linked.json').symlink_to(self.root / 'away.json')
+        (lines / 'sub').mkdir()
+        for rel in ('references/data.json', 'renders/data.json', 'figures/data.json', 'renders/lines/sub/data.json',
+                    'data.json', 'trace/edges_S01-01-side.json'):
+            (self.research / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.research / rel).write_text('{"secret": 1}')
+        for rel in ('references/data.json', 'renders/data.json', 'figures/data.json', 'renders/lines/sub/data.json',
+                    'data.json', 'cameras.json', 'trace/edges_S01-01-side.json', 'renders/lines/linked.json',
+                    'renders/lines/../../cameras.json', 'renders/lines/%2e%2e/%2e%2e/cameras.json',
+                    'renders/lines/none.json', 'renders/lines/S01-01-side.json%00.png'):
+            code, h, body = self.get('/research/' + rel)
+            self.assertEqual((code, h['content-security-policy']), (404, serve.POLICY), rel)
+            self.assertNotIn(b'secret', body, rel)
+        shutil.rmtree(lines)
+        (self.root / 'lines').mkdir()
+        (self.root / 'lines' / 'S01-01-side.json').write_text('{"secret": 1}')
+        lines.symlink_to(self.root / 'lines')                       # renders/lines/ leads out of research/
+        self.assertEqual(self.get('/research/renders/lines/S01-01-side.json')[0], 404)
 
     def test_reading_writes_nothing(self):
         before = sorted(p.relative_to(self.project) for p in self.project.rglob('*'))
@@ -2618,6 +2657,7 @@ RESEARCH_REFUSED = {
     'references_folder': '/research/references',
     'research_folder_slash': '/research/',
     'renders_link_out': '/research/renders/outside.jpg',
+    'lines_data_renders_link_out': '/research/renders/lines/outside.json',
     'picture_links_out': '/research/references/out.jpg',
     'folder_named_jpg': '/research/references/dir.jpg',
     'null_byte': '/research/references/S01-01-side.jpg%00.png',
@@ -2648,6 +2688,8 @@ class HttpResearchRefusedTest(HttpBase):
         (folder / 'references' / 'out.jpg').symlink_to(self.root / 'outside.jpg')
         (self.root / 'renders').mkdir()
         (self.root / 'renders' / 'outside.jpg').write_bytes(b'solid outside')
+        (self.root / 'renders' / 'lines').mkdir()
+        (self.root / 'renders' / 'lines' / 'outside.json').write_bytes(b'solid outside')
         shutil.rmtree(folder / 'renders')
         (folder / 'renders').symlink_to(self.root / 'renders')
         self.notes().mkdir()

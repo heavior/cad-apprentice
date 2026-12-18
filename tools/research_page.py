@@ -1376,16 +1376,38 @@ def photo_state(f, cam, match, check):
 
 def lines_of(folder, f):
     """The photo's lines as the page lays them over it (rules DESIGN-33 and DESIGN-40): renders/lines/<photo>.png,
-    which tools/curves.py draws from lines/<photo>.svg. {'png', 'ns', 'stale'}, or None when there is none;
-    stale when the .svg changed since fit last ran, as trace_state says."""
+    which tools/curves.py draws from lines/<photo>.svg, and renders/lines/<photo>.json, the same lines as data
+    for the 2D viewer to draw. {'png', 'ns', 'stale', 'data', 'data_ns'}, or None when there is no picture;
+    stale when the .svg changed since fit last ran, as trace_state says; data None when there is no data
+    the viewer sends (lines_data_sent)."""
     stem = os.path.splitext(os.path.basename(f))[0]
     png = os.path.join(folder, 'renders', 'lines', stem + '.png')
     if not viewer_sends(folder, 'renders/lines/%s.png' % stem) or not plain(png):
         return None
     ns = os.stat(png).st_mtime_ns
     svg = os.path.join(folder, 'lines', stem + '.svg')
+    rel = 'renders/lines/%s.json' % stem
+    data = rel if lines_data_sent(folder, rel) and plain(os.path.join(folder, rel)) else None
     return {'png': 'renders/lines/%s.png' % stem, 'ns': ns,
-            'stale': plain(svg) and not lines_fitted(folder, f)}
+            'stale': plain(svg) and not lines_fitted(folder, f),
+            'data': data, 'data_ns': os.stat(os.path.join(folder, rel)).st_mtime_ns if data else None}
+
+
+def lines_data_sent(folder, rel):
+    """True when the viewer's server sends rel, a photo's lines as data: serve.py's research_lines_data,
+    mirrored here. The file the name leads to must be a .json right in renders/lines/, and renders/ and
+    renders/lines/ must lead inside research/."""
+    if not isinstance(rel, str) or not rel:
+        return False
+    try:
+        top = pathlib.Path(folder).resolve()
+        f = (top / rel).resolve()
+        renders = (top / 'renders').resolve()
+        lines = (renders / 'lines').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return False
+    return (f.suffix.lower() == '.json' and f.parent == lines and renders.is_relative_to(top) and renders != top
+            and lines.is_relative_to(renders) and lines != renders)
 
 
 def traced_pic(f, lines, boxes, root):
@@ -1536,9 +1558,10 @@ def build(folder, served=False, notes_dir=None):
 
 
 def page_and_data(folder, served=False, notes_dir=None):
-    """-> (html, problems, counts, parts). parts: each part's status, checks, and each photo's pose,
-    match and check, and which are stale (photo_state), its renders and notes, for the server's
-    /research.json. served: the page the viewer's server sends at /research, with the
+    """-> (html, problems, counts, parts, traced). parts: each part's status, checks, and each photo's
+    pose, match and check, and which are stale (photo_state), its renders and notes, for the server's
+    /research.json. traced: each picture's tracing as the "Pictures traced" table shows it (its line,
+    and when its lines picture was drawn), so the page also fetches itself again when a trace moves on. served: the page the viewer's server sends at /research, with the
     import map, its script and what the script needs to know (served_head), the pictures under
     /research/ and the notes' under /notes/; else the file, index.html, with the bar of D13 and no
     script. notes_dir: the notes folder, when it isn't <folder>/../notes."""
@@ -1691,6 +1714,7 @@ def page_and_data(folder, served=False, notes_dir=None):
             shots.append({'file': f.replace(os.sep, '/'), 'src': url(root + f.replace(os.sep, '/')),
                           'match': url(redrawn(root, match['png'], match['drawn_ns'])) if match else None, 'closeup': f in closeups,
                           'lines': url(redrawn(root, traced['png'], traced['ns'])) if traced else None,
+                          'traces': url(redrawn(root, traced['data'], traced['data_ns'])) if traced and traced['data'] else None,
                           'source': {k: s.get(k) for k in ('id', 'title', 'link', 'trust', 'read')} if s else None,
                           'used': users(f), 'camera': cam, 'method': (cam or {}).get('method'),
                           'score': fit.get('score'),
@@ -1889,7 +1913,9 @@ def page_and_data(folder, served=False, notes_dir=None):
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))}),
               'renders': sum(len(v) for v in renders.values()), 'no_lines': todo}
-    return page, bad, counts, state_json
+    traced = [{'file': f.replace(os.sep, '/'), 'done': t['done'], 'line': t['line'],
+               'lines_ns': (lines_of(folder, f) or {}).get('ns')} for f, t in tracing]
+    return page, bad, counts, state_json, traced
 
 
 def sketches_page(served=False, notes_dir=None):

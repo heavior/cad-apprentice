@@ -57,6 +57,44 @@ function load(src) {
   }
   return loaded.get(file).img;
 }
+// A photo's lines as data (renders/lines/<photo>.json, which tools/curves.py writes): fetched once per
+// address, as the pictures are, and read as numbers and words only. -> Promise of {size, lines} or null.
+export const tracesLoaded = new Map();     // src without its ?v= → { src, data: Promise }
+function traces(src) {
+  const file = src.replace(/\?.*$/, '');
+  if (tracesLoaded.get(file)?.src !== src) {
+    const data = fetch(src).then((r) => (r.ok ? r.json() : null)).then(clean, () => null);
+    tracesLoaded.set(file, { src, data });
+  }
+  return tracesLoaded.get(file).data;
+}
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+// Only what can be drawn: a line with a name or id, a colour as #rrggbb, runs of [x, y] numbers.
+function clean(d) {
+  if (!d || !Array.isArray(d.lines) || !Array.isArray(d.size) || !d.size.every((v) => num(v) && v > 0)) return null;
+  const lines = [];
+  for (const l of d.lines) {
+    if (!l || !Array.isArray(l.runs)) continue;
+    const runs = l.runs.filter((r) => Array.isArray(r) && r.length > 1 && r.every((p) => Array.isArray(p) && num(p[0]) && num(p[1])));
+    if (!runs.length) continue;
+    lines.push({ name: String(l.name || l.id || ''), kind: String(l.kind || ''), dashed: !!l.dashed,
+      confidence: num(l.confidence) ? l.confidence : null, status: String(l.status || 'open'),
+      colour: /^#[0-9a-f]{6}$/i.test(l.colour) ? l.colour : '#969696', runs,
+      length: runs.reduce((s, r) => s + r.length, 0) });
+  }
+  return { size: d.size, lines };
+}
+// How far p is from the polyline run, both in the same pixels.
+function away(p, run) {
+  let best = Infinity;
+  for (let i = 1; i < run.length; i++) {
+    const [ax, ay] = run[i - 1], [bx, by] = run[i], dx = bx - ax, dy = by - ay, n = dx * dx + dy * dy;
+    const t = n ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / n)) : 0;
+    best = Math.min(best, Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy));
+  }
+  return best;
+}
+
 // A picture's size scaled down to at most MAX_SIDE on its long side, never up.
 function fit(w, h, most = MAX_SIDE) {
   const k = Math.min(1, most / Math.max(w, h));
@@ -82,9 +120,13 @@ export class Viewer2D {
     this.zoomChip = el('span', { className: 'chip' });
     const fitButton = el('button', { className: 'plain', textContent: 'Fit', title: 'Show the whole picture' });
     fitButton.onclick = () => { this.ann.fitPaper(); this.ann.draw(); };
+    // The lines' names, on or off; any line under the pointer shows its name either way.
+    this.names = true;
+    this.namesButton = el('button', { className: 'plain names', hidden: true });
+    this.namesButton.onclick = () => { this.names = !this.names; this.relabel(); };
     this.film = el('div', { className: 'film' });
     this.stage = el('div', { className: 'vstage' }, this.layer, this.prev, this.next,
-      el('div', { className: 'zoom' }, this.zoomChip, fitButton), this.film);
+      el('div', { className: 'zoom' }, this.namesButton, this.zoomChip, fitButton), this.film);
     this.side = el('aside', { className: 'side' });
     this.text = el('textarea');
     this.box.append(this.bar, el('div', { className: 'vbody' }, this.stage, this.side));
@@ -118,6 +160,12 @@ export class Viewer2D {
     row2.append(this.modes, this.lockNote);
     // Discard asks first once there are marks, as Esc does.
     ann.exit.firstElementChild.onclick = () => ann.cancel(true);
+    // The line under the pointer, drawn on a layer of its own over the picture: the saved picture never has it.
+    this.hover = el('canvas', { className: 'hover' });
+    this.hover.style.pointerEvents = 'none';
+    ann.paper.insertBefore(this.hover, ann.svg);
+    this.layer.addEventListener('pointermove', (e) => { if (!e.buttons) this.point(e); });
+    this.layer.addEventListener('pointerleave', () => this.highlight(null));
     const place = ann.place.bind(ann);
     ann.place = () => { place(); this.zoomChip.textContent = `${Math.round(ann.fitScale * ann.zoom * 100)}%`; };
     this.token = 0;
@@ -200,7 +248,7 @@ export class Viewer2D {
     this.paintFilm();
     this.paintSide();
     const it = this.items(this.part)[this.at];
-    let W, H, draw, regions = [];
+    let W, H, draw, regions = [], traced = null;
     try {
       if (this.on === 'paper' && (this.paper === 'blank' || this.paper === 'grid' || !it)) {
         [W, H] = PAPER;
@@ -229,11 +277,18 @@ export class Viewer2D {
         regions = [{ x: 0, y: 0, w: W, h: H, file: it.file, nw: img.naturalWidth, nh: img.naturalHeight }];
         draw = (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H); };
       } else if (this.mode === 'lines') {
-        // The lines are a clear picture the photo's size (renders/lines/), drawn over it whole.
-        const [img, lines] = await Promise.all([load(it.src), load(it.lines)]);
+        // The lines as data (renders/lines/<photo>.json), drawn here so their names can hide and the line under
+        // the pointer can stand out; without the data, the clear picture of them (renders/lines/<photo>.png).
+        const [img, data] = await Promise.all([load(it.src), it.traces ? traces(it.traces) : null]);
         [W, H] = fit(img.naturalWidth, img.naturalHeight);
         regions = [{ x: 0, y: 0, w: W, h: H, file: it.file, nw: img.naturalWidth, nh: img.naturalHeight }];
-        draw = (g) => { g.drawImage(img, 0, 0, W, H); g.drawImage(lines, 0, 0, W, H); };
+        if (data) {
+          traced = { data, k: W / data.size[0], W, H, labels: [] };
+          draw = (g) => { g.drawImage(img, 0, 0, W, H); this.drawLines(g, traced); };
+        } else {
+          const lines = await load(it.lines);
+          draw = (g) => { g.drawImage(img, 0, 0, W, H); g.drawImage(lines, 0, 0, W, H); };
+        }
       } else {
         const [img, model] = await Promise.all([load(it.src), load(it.match)]);
         const modelFile = it.match.replace(/^\/research\//, '').replace(/\?.*$/, '');   // without the served ?v=
@@ -274,15 +329,124 @@ export class Viewer2D {
     }
     if (token !== this.token || this.box.hidden) return;     // another picture was asked for meanwhile
     this.regions = regions;
+    this.traced = traced;
+    this.hot = null;
+    this.namesButton.hidden = !traced;
+    this.namesButton.textContent = this.names ? 'Hide names' : 'Show names';
+    this.hover.width = W; this.hover.height = H;
     const c = this.ann.img;
     c.width = W; c.height = H;
     const g = c.getContext('2d');
-    g.save();
-    draw(g);
-    g.restore();
+    this.redraw = () => { g.save(); draw(g); g.restore(); };
+    this.redraw();
     this.ann.setSize(W, H);
     this.ann.fitPaper();
     this.ann.draw();
+  }
+
+  // The photo's lines in their colours, and each one's name beside it where it covers no other name: the
+  // longest lines name themselves first. Names off, none. traced.labels: where each name went.
+  drawLines(g, traced) {
+    const { data, k, W, H } = traced, width = Math.max(1.5, Math.max(W, H) / 700);
+    g.lineCap = g.lineJoin = 'round';
+    for (const l of data.lines) {
+      g.strokeStyle = l.colour;
+      g.lineWidth = width;
+      g.setLineDash(l.dashed ? [6 * width, 5 * width] : []);
+      for (const r of l.runs) {
+        g.beginPath();
+        r.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+        g.stroke();
+      }
+    }
+    g.setLineDash([]);
+    traced.labels = [];
+    if (!this.names) return;
+    const size = Math.max(11, Math.round(Math.max(W, H) / 95));
+    g.font = `600 ${size}px Helvetica, Arial, sans-serif`;
+    const order = data.lines.map((l, i) => i).sort((a, b) => data.lines[b].length - data.lines[a].length);
+    for (const i of order) {
+      const l = data.lines[i];
+      if (!l.name) continue;
+      const run = l.runs.reduce((a, b) => (b.length > a.length ? b : a));
+      const w = g.measureText(l.name).width + 6;
+      for (const at of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const [x, y] = run[Math.floor((run.length - 1) * at)];
+        const box = { x: x * k + 4, y: y * k - size - 6, w, h: size + 4, i };
+        if (box.x + w > W) box.x = W - w;
+        if (box.y < 0) box.y = y * k + 4;
+        if (traced.labels.some((o) => box.x < o.x + o.w && o.x < box.x + w && box.y < o.y + o.h && o.y < box.y + box.h)) continue;
+        traced.labels.push(box);
+        label(g, l.name, box, l.colour, size);
+        break;
+      }
+    }
+  }
+
+  // Names on or off: the picture drawn again where it is, the zoom kept.
+  relabel() {
+    this.namesButton.textContent = this.names ? 'Hide names' : 'Show names';
+    if (!this.traced || !this.redraw) return;
+    this.redraw();
+    this.highlight(this.hot, true);
+  }
+
+  // The line under the pointer: its name, or the nearest line within 8 px on screen.
+  point(e) {
+    const t = this.traced;
+    if (!t || this.box.hidden) return;
+    const r = this.ann.img.getBoundingClientRect();
+    if (!r.width) return;
+    const s = t.W / r.width, p = [(e.clientX - r.left) * s, (e.clientY - r.top) * s];
+    const named = t.labels.find((b) => p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h);
+    let hot = named ? named.i : null;
+    if (hot == null) {
+      let best = 8 * s;
+      const q = [p[0] / t.k, p[1] / t.k];
+      t.data.lines.forEach((l, i) => {
+        for (const run of l.runs) {
+          const d = away(q, run) * t.k;
+          if (d < best) { best = d; hot = i; }
+        }
+      });
+    }
+    this.highlight(hot);
+  }
+
+  // Line i stands out: the rest of the picture fades a little, the line is drawn over it thicker, its
+  // name, kind and confidence beside it.
+  highlight(i, again = false) {
+    if (i === this.hot && !again) return;
+    this.hot = i;
+    const t = this.traced, g = this.hover.getContext('2d');
+    g.clearRect(0, 0, this.hover.width, this.hover.height);
+    this.hover.title = '';
+    if (i == null || !t || !t.data.lines[i]) return;
+    const l = t.data.lines[i], { k, W, H } = t, width = Math.max(3, Math.max(W, H) / 300);
+    g.fillStyle = 'rgba(255,255,255,.45)';
+    g.fillRect(0, 0, W, H);
+    g.lineCap = g.lineJoin = 'round';
+    for (const [colour, w] of [['#fff', width * 2.2], [l.colour, width]]) {
+      g.strokeStyle = colour;
+      g.lineWidth = w;
+      for (const r of l.runs) {
+        g.beginPath();
+        r.forEach(([x, y], j) => (j ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k)));
+        g.stroke();
+      }
+    }
+    const size = Math.max(12, Math.round(Math.max(W, H) / 80));
+    g.font = `700 ${size}px Helvetica, Arial, sans-serif`;
+    const words = [l.name, l.kind, l.confidence != null ? `confidence ${l.confidence}` : '', l.status === 'false' ? 'false line' : '']
+      .filter(Boolean).join(' · ');
+    const run = l.runs.reduce((a, b) => (b.length > a.length ? b : a));
+    const [x, y] = run[Math.floor((run.length - 1) / 2)];
+    const w = g.measureText(words).width + 10;
+    const box = { x: Math.max(0, Math.min(x * k + 6, W - w)), y: y * k - size - 10, w, h: size + 6 };
+    if (box.y < 0) box.y = y * k + 8;
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.fillRect(box.x, box.y, box.w, box.h);
+    label(g, words, box, l.colour, size);
   }
 
   paintBar() {
@@ -451,7 +615,7 @@ export class Viewer2D {
       again = true;
     }
     const it = items[at];
-    if (it && old && (it.src !== old.src || it.match !== old.match || it.lines !== old.lines)) again = true;
+    if (it && old && (it.src !== old.src || it.match !== old.match || it.lines !== old.lines || it.traces !== old.traces)) again = true;
     if (this.on === 'photo' && !usable(it, this.mode)) { this.mode = fallback(it); again = true; }
     this.part = part;
     this.at = at;
@@ -474,6 +638,17 @@ export class Viewer2D {
     if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));
     this.saved(r.copied ? 'Note saved for your agent. The picture is on the clipboard too.' : 'Note saved for your agent.');
   }
+}
+
+// A line's name in its colour, haloed in white so it reads over any photo, in the box given.
+function label(g, text, box, colour, size) {
+  g.textBaseline = 'middle';
+  g.lineWidth = Math.max(3, size / 4);
+  g.strokeStyle = '#fff';
+  g.lineJoin = 'round';
+  g.strokeText(text, box.x + 3, box.y + box.h / 2);
+  g.fillStyle = colour;
+  g.fillText(text, box.x + 3, box.y + box.h / 2);
 }
 
 // A label in the top left corner of one side of the picture, about as big on screen at any picture

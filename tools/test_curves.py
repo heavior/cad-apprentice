@@ -659,6 +659,105 @@ class Curves(unittest.TestCase):
             self.fit()
         self.assertIn('another edges run', str(e.exception))
 
+    def ring(self, lid, name, boxes, along, more=''):
+        """A line round the left dome, 18 px round at (300, 160), read off its chain in pieces: one box each."""
+        k = chain_at(self.rec, 300, 142)
+        return ('<path id="%s" data-part="P01" data-name="%s" data-kind="outline" data-side="left" data-chains="%s" '
+                'data-along="%s" data-confidence="0.8" data-why="clean"%s/>'
+                % (lid, name, ' | '.join('%s@%s' % (k, b) for b in boxes), along, more))
+
+    QUARTERS = ('286,138,314,152', '296,140,320,180', '286,168,314,182', '280,140,304,180')
+    HALVES = ('280,138,320,161', '280,159,320,182')
+
+    def test_one_edge_in_pieces_is_one_line_and_the_viewer_gets_it_as_data(self):
+        lines(self.dir, self.ring('L01', 'dome rim', self.QUARTERS, 'x | y | x | y'))
+        self.fit()
+        _, by = read_lines(self.dir)
+        runs = C.runs_of(by['L01'].get('d'))
+        self.assertEqual(len(runs), 1)                          # the four pieces end to end, one line
+        r = np.hypot(runs[0][:, 0] - 300, runs[0][:, 1] - 160)
+        self.assertLess(np.abs(r - 18).max(), 2.0)
+        self.assertLess(float(by['L01'].get('data-miss')), 1.5)
+        with open(os.path.join(self.dir, 'renders', 'lines', 'below.json')) as f:
+            data = json.load(f)
+        self.assertEqual((data['photo'], data['size']), (PHOTO, [600, 400]))
+        [l] = data['lines']
+        self.assertEqual({k: l[k] for k in ('id', 'name', 'part', 'side', 'kind', 'confidence', 'status', 'dashed')},
+                         {'id': 'L01', 'name': 'dome rim', 'part': 'P01', 'side': 'left', 'kind': 'outline',
+                          'confidence': 0.8, 'status': 'open', 'dashed': False})
+        self.assertRegex(l['colour'], '^#[0-9a-f]{6}$')
+        self.assertEqual(len(l['runs']), 1)
+        self.assertLess(len(l['runs'][0]), len(runs[0]))         # simplified, and still on the line
+        pts = np.array(l['runs'][0])
+        self.assertLess(np.abs(np.hypot(pts[:, 0] - 300, pts[:, 1] - 160) - 18).max(), 2.0)
+
+    def test_pieces_need_a_way_each_or_one_for_all(self):
+        for chains, along, said in ((self.QUARTERS, 'x | y', 'data-along gives 2 ways for 4 pieces'),
+                                    (self.HALVES + ('',), 'x', 'data-chains has an empty piece'),
+                                    (self.HALVES, 'x | z', 'data-along is x or y, for each piece')):
+            with self.subTest(along=along):
+                body = self.ring('L01', 'dome rim', chains, along)
+                lines(self.dir, body.replace('|  @', '| ').replace(' | %s@"' % chain_at(self.rec, 300, 142), ' | "'))
+                with self.assertRaises(C.Problem) as e:
+                    self.fit()
+                self.assertIn(said, str(e.exception))
+
+    def test_pieces_of_one_edge_are_pointed_out_and_joined(self):
+        other = chain_at(self.rec, 300, 258)
+        lines(self.dir, self.ring('L01', 'dome rim (top)', self.HALVES[:1], 'x')
+              + self.ring('L02', 'dome rim — bottom', self.HALVES[1:], 'x', ' data-twin="L03"')
+              + '<path id="L03" data-part="P01" data-name="dome rim" data-kind="outline" data-side="right" '
+                'data-twin="L02" data-chains="%s@280,238,320,280" data-along="x" data-confidence="0.9" data-why="clean"/>'
+              % other)
+        said = self.fit()
+        self.assertIn('pieces of one edge? L01 L02, "dome rim"', said)
+        self.assertIn('curves.py join', said)
+        said = quiet(C.command_join, self.dir, PHOTO, ['L01', 'L02'], None)
+        self.assertIn('L02 joined into L01 "dome rim"', said)
+        self.assertNotIn('pieces of one edge?', said)
+        _, by = read_lines(self.dir)
+        self.assertEqual(sorted(by), ['L01', 'L03'])
+        p = by['L01']
+        self.assertEqual((p.get('data-name'), p.get('data-along'), p.get('data-twin'), p.get('data-confidence')),
+                         ('dome rim', 'x | x', 'L03', '0.8'))
+        self.assertEqual(by['L03'].get('data-twin'), 'L01')
+        self.assertEqual(len(C.runs_of(p.get('d'))), 1)
+
+    def test_join_refuses_what_is_not_pieces_of_one_edge_and_writes_nothing(self):
+        lines(self.dir, self.ring('L01', 'dome rim — top', self.HALVES[:1], 'x')
+              + self.ring('L02', 'dome rim — bottom', self.HALVES[1:], 'x')
+              + self.ring('L03', 'vent', self.HALVES[1:], 'x', ' data-twin="L04"').replace('"left"', '"right"')
+              + self.ring('L04', 'vent', self.HALVES[:1], 'x', ' data-twin="L03"')
+              + self.outline('L05'))
+        self.fit()
+        with open(os.path.join(self.dir, 'lines', 'below.svg')) as f:
+            before = f.read()
+        for ids, name, said in ((['L01'], None, 'join takes two lines or more, each named once'),
+                                (['L01', 'L01'], None, 'join takes two lines or more, each named once'),
+                                (['L01', 'L09'], None, 'no line L09'),
+                                (['L01', 'L03'], None, 'more than one part or side'),
+                                (['L01', 'L04'], None, 'give the joined line its name with --name'),
+                                (['L01', 'L02'], ' ', '--name needs a name')):
+            with self.subTest(ids=ids):
+                with self.assertRaises(C.Problem) as e:
+                    quiet(C.command_join, self.dir, PHOTO, ids, name)
+                self.assertIn(said, str(e.exception))
+                with open(os.path.join(self.dir, 'lines', 'below.svg')) as f:
+                    self.assertEqual(f.read(), before)
+        for args, said in ((['fit', self.dir, PHOTO, '--name', 'x'], '--name is for join'),
+                           (['mark', self.dir, PHOTO, 'L01', 'L02', '--false', 'no'], 'mark needs one line id')):
+            r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py')] + args, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn(said, r.stderr)
+
+    def test_what_counts_as_pieces_of_one_edge(self):
+        for name, base in (('flap edge - inner', 'flap edge'), ('flap edge — outer', 'flap edge'),
+                           ('flap edge (middle)', 'flap edge'), ('flap edge 2nd piece', 'flap edge'),
+                           ('flap edge piece 2', 'flap edge'), ('wing root inner half', 'wing root'),
+                           ('cowl lip inner', 'cowl lip inner'), ('frame 2', 'frame 2'), ('gear door', 'gear door')):
+            with self.subTest(name=name):
+                self.assertEqual(C.base_name(name), base)
+
     def test_the_command_line_exits_2_on_a_problem(self):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'fit', self.dir, 'none.png'],
                            capture_output=True, text=True)

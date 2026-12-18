@@ -15,8 +15,16 @@ skill's "Read the surface".
   fit RESEARCH_DIR PHOTO
         reads research/lines/<photo>.svg (below), fits each line, writes its path and its evidence back into
         the file and draws trace/lines_<photo>.png, the lines over the photo with their ids and confidence, and
-        research/renders/lines/<photo>.png, the lines alone the photo's size, which the research page lays over
-        the photo beside its match.
+        research/renders/lines/<photo>.png, the lines alone the photo's size and each named, which the research
+        page lays over the photo beside its match, with research/renders/lines/<photo>.json, the same lines as
+        data (each one's name, colour and points), which the page's 2D viewer draws: names it can hide, a line
+        that stands out under the pointer. It says which lines look like pieces of one edge.
+  join RESEARCH_DIR PHOTO LINE LINE [...] [--name NAME]
+        joins lines that are pieces of one edge (an edge split where no one way along could fit it, named
+        "... inner", "... piece 2") into the first of them: its data-chains become the pieces', written with
+        "|" between them, its confidence the lowest of theirs, its name NAME or the name they share; the others
+        go, a twin or a mirror that named one of them names the first. Only lines read off chains, on one part
+        and one side, join, and only when the joined line fits; then fit runs.
   mark RESEARCH_DIR PHOTO LINE (--held PHOTO2 | --false WHY | --confidence N WHY)
         records what a later check found, one of: the line held when the model was matched to another photo,
         it was a false line (it stays in the file, drawn grey), or the line's confidence changed and why (on a
@@ -60,7 +68,11 @@ research/lines/<photo>.svg is the record. Each line is a <path> you write with:
   data-chains        the chain numbers from edges, "12 14 20"; "20@860,100,1000,118" takes only the chain's
                      points inside that box (photo pixels). With data-along (x or y: the line is fitted as a
                      function of it; by default the longer way), data-smooth (default 1: higher is smoother)
-                     and data-gap (photo pixels bridged between pieces, default 15)
+                     and data-gap (photo pixels bridged between pieces, default 15). An edge that turns back
+                     on itself, which no one way along can fit, is still one line: its pieces go in one
+                     data-chains with "|" between them, "12@0,0,400,300 | 12@400,0,900,300 | 14", data-along
+                     one way for all or one for each ("x | y | x"); each piece is fitted on its own and fit
+                     joins them end to end where they meet (within data-gap)
   data-round         "cx,cy" for a part made round (a hole, a dome): the rim found along rays from that centre
                      between data-radius "r0,r1" (photo pixels), fitted as a round part seen at an angle
   data-mirror-of     another line's id: this one is its mirror image across the axis, for a side the photo
@@ -136,6 +148,11 @@ def save(path, write):
     """write(a temporary file beside path), then renamed over path: nothing half-written stays, and a link
     left at path is replaced, not followed."""
     pm.write_atomic(path, write)
+
+
+def write_bytes(path, data):
+    with open(path, 'wb') as f:
+        f.write(data)
 
 
 def save_svg(research, path, tree):
@@ -490,8 +507,9 @@ def fit_chains(p, along, smooth, gap, fold_at=6.0, step=2.0, origin=0.0, scale=1
     if fold.mean() > 0.08:    # the points turn back on themselves: two edges, or one that isn't a function of u
         at = uu[fold] / scale + origin
         raise Problem('its points fold back along %s over %d%% of it (between %s %.0f and %.0f, photo pixels): '
-                      'it holds more than one edge there. Take only this edge\'s part with a box '
-                      '(data-chains "16@X0,Y0,X1,Y1"), split it into lines, or fit it along the other way'
+                      'it holds more than one edge there, or one edge that turns back on itself. Take only this '
+                      'edge\'s part with a box (data-chains "16@X0,Y0,X1,Y1"), fit it along the other way, or, for '
+                      'one edge that turns, keep it one line in pieces: "16@box | 16@box", each fitted on its own'
                       % (along, 100 * fold.mean(), along, at.min(), at.max()))
     if len(uu) < 5:
         raise Problem('too short along %s: fit it along the other way (data-along)' % along)
@@ -509,6 +527,57 @@ def fit_chains(p, along, smooth, gap, fold_at=6.0, step=2.0, origin=0.0, scale=1
         V = f(U)
         runs.append(np.c_[U, V] if along == 'x' else np.c_[V, U])
     return runs, miss
+
+
+def fit_pieces(rec, p, lid):
+    """A data-chains line's runs and its largest miss, photo pixels. Its pieces, "12 14 | 20@..." for an edge
+    that turns back on itself, are each fitted on its own and joined end to end where they meet."""
+    specs = [s.strip() for s in p.get('data-chains').split('|')]
+    if not all(specs):
+        raise Problem('%s: data-chains has an empty piece: write the chains of each piece between the "|"' % lid)
+    ways = [a.strip() for a in (p.get('data-along') or '').split('|')]
+    if len(ways) not in (1, len(specs)):
+        raise Problem('%s: data-along gives %d ways for %d pieces: one for all of them, or one for each'
+                      % (lid, len(ways), len(specs)))
+    gap = setting(p, 'data-gap', 15, lid)
+    smooth = setting(p, 'data-smooth', 1, lid)
+    runs, miss = [], 0.0
+    for i, spec in enumerate(specs):
+        pts = chain_points(rec, spec, lid)
+        along = ways[i if len(ways) > 1 else 0] or ('x' if np.ptp(pts[:, 0]) >= np.ptp(pts[:, 1]) else 'y')
+        if along not in ('x', 'y'):
+            raise Problem('%s: data-along is x or y%s' % (lid, ', for each piece' if len(specs) > 1 else ''))
+        work = (pts - rec['crop'][:2]) * rec['scale']
+        try:
+            wr, m = fit_chains(work, along, smooth, gap * rec['scale'], fold_at=3 * rec['scale'], step=rec['scale'],
+                               origin=rec['crop'][0 if along == 'x' else 1], scale=rec['scale'])
+        except Problem as e:
+            raise Problem('%s: %s%s' % (lid, 'piece %d (%s): ' % (i + 1, spec) if len(specs) > 1 else '', e))
+        runs += [r / rec['scale'] + rec['crop'][:2] for r in wr]
+        miss = max(miss, m / rec['scale'])
+    return (joined(runs, gap) if len(specs) > 1 else runs), miss
+
+
+def joined(runs, reach):
+    """The runs chained end to end, the two nearest ends first, while they lie within reach (photo pixels) of
+    each other; a run turned round when its other end is the near one. Runs that meet nothing stay apart."""
+    runs = [np.asarray(r, float) for r in runs]
+    while len(runs) > 1:
+        best = None
+        for i, a in enumerate(runs):
+            for j, b in enumerate(runs):
+                if i < j:
+                    for ea, eb in ((-1, 0), (-1, -1), (0, 0), (0, -1)):
+                        d = math.hypot(*(a[ea] - b[eb]))
+                        if best is None or d < best[0]:
+                            best = (d, i, j, ea, eb)
+        d, i, j, ea, eb = best
+        if d > reach:
+            break
+        a = runs[i] if ea == -1 else runs[i][::-1]       # a ends where b starts
+        b = runs[j] if eb == 0 else runs[j][::-1]
+        runs = [r for k, r in enumerate(runs) if k not in (i, j)] + [np.vstack([a, b])]
+    return runs
 
 
 def fit_round(rec, lid, centre, radius):
@@ -780,20 +849,8 @@ def command_fit(research, photo):
                 runs = [run]
                 got['data-miss'] = '%.1f' % miss
             elif p.get('data-chains'):
-                pts = chain_points(rec, p.get('data-chains'), lid)
-                along = p.get('data-along') or ('x' if np.ptp(pts[:, 0]) >= np.ptp(pts[:, 1]) else 'y')
-                if along not in ('x', 'y'):
-                    raise Problem('%s: data-along is x or y' % lid)
-                gap = setting(p, 'data-gap', 15, lid) * rec['scale']
-                work = (pts - rec['crop'][:2]) * rec['scale']
-                try:
-                    wr, miss = fit_chains(work, along, setting(p, 'data-smooth', 1, lid), gap,
-                                          fold_at=3 * rec['scale'], step=rec['scale'],
-                                          origin=rec['crop'][0 if along == 'x' else 1], scale=rec['scale'])
-                except Problem as e:
-                    raise Problem('%s: %s' % (lid, e))
-                runs = [r / rec['scale'] + rec['crop'][:2] for r in wr]
-                got['data-miss'] = '%.1f' % (miss / rec['scale'])
+                runs, miss = fit_pieces(rec, p, lid)
+                got['data-miss'] = '%.1f' % miss
             elif p.get('data-mirror-of'):
                 src = p.get('data-mirror-of')
                 if not rec.get('axis'):
@@ -844,6 +901,9 @@ def command_fit(research, photo):
     print('%d long edges: %d traced, %d skipped%s' % (
         n, len(traced), len(skipped), '; neither traced nor skipped: %s (the close-ups in trace/edges_%s_*.png)'
         % (' '.join(left), stem(photo)) if left else '; every one is accounted for'))
+    for ids, name in pieces_of(paths):
+        print('pieces of one edge? %s, "%s": one edge is one line; join them: curves.py join %s %s %s' % (
+            ' '.join(ids), name, research, photo, ' '.join(ids)))
     notes = rp.look_again(root)
     if notes:
         print('look again (were these lines read from the object, or copied off its edges?): %s.%s' % (
@@ -915,7 +975,7 @@ def overlay(research, photo, root, size):
     f = font(max(12, max(w, h) // 70))
     paths = paths_of(root)
     count = id_count(paths)
-    left_out = []
+    left_out, drawn, data = [], [], []
     for p in paths:
         if not p.get('d'):
             continue
@@ -938,12 +998,152 @@ def overlay(research, photo, root, size):
                     g.line(q[k:k + step + 1], fill=col + (255,), width=width)
             else:
                 g.line(q, fill=col + (255,), width=width)
+        drawn.append((p, runs, col))
+        data.append({'id': p.get('id'), 'name': (p.get('data-name') or '').strip(), 'part': p.get('data-part') or '',
+                     'side': p.get('data-side'), 'kind': p.get('data-kind'), 'confidence': confidence_of(p),
+                     'status': p.get('data-status', 'open'), 'colour': '#%02x%02x%02x' % col, 'dashed': dashed,
+                     'runs': [[[round(float(x), 1), round(float(y), 1)] for x, y in simplified(r)] for r in runs]})
+    # Each line's name by it, the longest lines first; a name that would cover another is left out (the
+    # 2D viewer shows every name under the pointer).
+    taken = []
+    for p, runs, col in sorted(drawn, key=lambda d: -sum(len(r) for r in d[1])):
+        text = (p.get('data-name') or '').strip() or p.get('id')
         run = max(runs, key=len)
-        a, b = run[len(run) // 2]
-        g.text((a + 4, b - getattr(f, 'size', 11) - 4), '%s %s' % (p.get('id'), p.get('data-confidence', '')),
-               fill=col + (255,), font=f, stroke_width=3, stroke_fill=(255, 255, 255, 255))
-    save(os.path.join(folder_in(research, 'renders', LINES), stem(photo) + '.png'), pic.save)
+        for at in (0.5, 0.3, 0.7, 0.15, 0.85):
+            a, b = run[int((len(run) - 1) * at)]
+            xy = (a + 4, b - getattr(f, 'size', 11) - 4)
+            box = g.textbbox(xy, text, font=f, stroke_width=3)
+            if not any(box[0] < o[2] and o[0] < box[2] and box[1] < o[3] and o[1] < box[3] for o in taken):
+                taken.append(box)
+                g.text(xy, text, fill=col + (255,), font=f, stroke_width=3, stroke_fill=(255, 255, 255, 255))
+                break
+    folder = folder_in(research, 'renders', LINES)
+    save(os.path.join(folder, stem(photo) + '.png'), pic.save)
+    body = json.dumps({'photo': photo, 'size': [w, h], 'lines': data}, separators=(',', ':')).encode()
+    save(os.path.join(folder, stem(photo) + '.json'), lambda t: write_bytes(t, body))
     return left_out
+
+
+def simplified(run, eps=0.5):
+    """The run with each point that lies within eps photo pixels of the line through its neighbours left out
+    (Ramer, Douglas and Peucker): the same line in far fewer points."""
+    run = np.asarray(run, float)
+    keep = np.zeros(len(run), bool)
+    keep[[0, -1]] = True
+    todo = [(0, len(run) - 1)]
+    while todo:
+        i, j = todo.pop()
+        if j <= i + 1:
+            continue
+        ab, rest = run[j] - run[i], run[i + 1:j] - run[i]
+        n = math.hypot(*ab)
+        d = np.abs(ab[0] * rest[:, 1] - ab[1] * rest[:, 0]) / n if n else np.hypot(rest[:, 0], rest[:, 1])
+        k = int(np.argmax(d))
+        if d[k] > eps:
+            keep[i + 1 + k] = True
+            todo += [(i, i + 1 + k), (i + 1 + k, j)]
+    return run[keep]
+
+
+# A name's word for a piece of an edge: "... - inner", "... (outer)", "... 2nd piece", "... piece 2", "... inner half".
+# Not a bare "inner" or "2": "lip inner" and "frame 2" are edges of their own.
+PART_OF = re.compile(
+    r'(?:\s+[-–—]\s+|\s*\(\s*)(?:inner|middle|outer|upper|lower|top|bottom|front|rear|first|second|third|'
+    r'fourth|fifth|last|start|end|\d+(?:st|nd|rd|th)?)(?:\s+(?:piece|part|segment|bit|half))?\s*\)?\s*$'
+    r'|[\s,(-]+(?:piece|part|segment|bit)\s*\d+\)?\s*$'
+    r'|[\s,]+(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|last|inner|middle|outer|upper|lower|front|rear)'
+    r'\s+(?:piece|part|segment|bit|half)\s*$', re.I)
+
+
+def base_name(name):
+    """A line's name without what makes it a piece of an edge: "flap edge" for "flap edge - inner"."""
+    name = ' '.join((name or '').split())
+    while True:
+        short = PART_OF.sub('', name).strip()
+        if short == name or not short:
+            return name
+        name = short
+
+
+def pieces_of(paths):
+    """[(ids, name)]: lines that look like pieces of one edge: read off chains, on one part and side, their
+    names alike but for a piece's word, and at least one of them with such a word."""
+    groups = {}
+    for p in paths:
+        if p.get('data-chains') and p.get('data-status') != 'false' and (p.get('data-name') or '').strip():
+            key = (p.get('data-part') or '', p.get('data-side') or '', base_name(p.get('data-name')).lower())
+            groups.setdefault(key, []).append(p)
+    return [([p.get('id') for p in g], base_name(g[0].get('data-name'))) for g in groups.values()
+            if len(g) > 1 and any(base_name(p.get('data-name')) != ' '.join(p.get('data-name').split()) for p in g)]
+
+
+def command_join(research, photo, ids, name):
+    photo = photo_name(research, photo)
+    if len(ids) < 2 or len(set(ids)) < len(ids):
+        raise Problem('join takes two lines or more, each named once')
+    rec = load_edges(research, photo)
+    path, tree = load_svg(research, photo)
+    root = tree.getroot()
+    paths = paths_of(root)
+    count = id_count(paths)
+    lines = []
+    for lid in ids:
+        if count.get(lid, 0) != 1:
+            raise Problem('%s has %s line %s' % (path, 'no' if not count.get(lid) else '%d lines with the id' % count[lid], lid))
+        p = next(q for q in paths if q.get('id') == lid)
+        if not p.get('data-chains') or p.get('data-round') or p.get('data-mirror-of'):
+            raise Problem('%s isn\'t read off chains (data-chains): only such lines join' % lid)
+        if p.get('data-status') == 'false':
+            raise Problem('%s is a false line: it joins nothing' % lid)
+        lines.append(p)
+    where = sorted({'%s %s' % (p.get('data-part') or 'no part', p.get('data-side')) for p in lines})
+    if len(where) > 1:
+        raise Problem('%s are on more than one part or side (%s): only pieces of one edge join' % (' '.join(ids), ', '.join(where)))
+    if name is None:
+        names = {base_name(p.get('data-name')) for p in lines}
+        if len({n.lower() for n in names}) != 1 or not next(iter(names)):
+            raise Problem('their names are not one edge\'s (%s): give the joined line its name with --name'
+                          % '; '.join('%s "%s"' % (p.get('id'), p.get('data-name') or '') for p in lines))
+        name = base_name(lines[0].get('data-name'))
+    if not name.strip():
+        raise Problem('--name needs a name: what the edge is on its part')
+    specs, ways = [], []
+    for p in lines:
+        mine = [s.strip() for s in p.get('data-chains').split('|')]
+        along = [a.strip() for a in (p.get('data-along') or '').split('|')]
+        for i, s in enumerate(mine):
+            a = along[i] if len(along) == len(mine) else along[0]
+            if not a:
+                pts = chain_points(rec, s, p.get('id'))
+                a = 'x' if np.ptp(pts[:, 0]) >= np.ptp(pts[:, 1]) else 'y'
+            specs.append(s)
+            ways.append(a)
+    first, rest = lines[0], lines[1:]
+    first.set('data-chains', ' | '.join(specs))
+    first.set('data-along', ' | '.join(ways))
+    first.set('data-name', ' '.join(name.split()))
+    confs = [c for c in (confidence_of(p) for p in lines) if c is not None]
+    if confs:
+        first.set('data-confidence', '%g' % min(confs))
+    gone = {p.get('id') for p in rest}
+    if first.get('data-twin') is None:
+        twin = next((p.get('data-twin') for p in rest if p.get('data-twin') and p.get('data-twin') not in gone), None)
+        if twin and twin != first.get('id'):
+            first.set('data-twin', twin)
+    fit_pieces(rec, first, first.get('id'))    # the joined line fits, or nothing is written
+    parent = {c: q for q in root.iter() for c in q}
+    for p in rest:
+        parent[p].remove(p)
+    for q in paths_of(root):
+        for key in ('data-twin', 'data-mirror-of'):
+            if q.get(key) in gone:
+                q.set(key, first.get('id'))
+        if q.get('data-twin') == q.get('id'):
+            del q.attrib['data-twin']
+    save_svg(research, path, tree)
+    print('%s joined into %s "%s", its pieces: %s' % (' '.join(sorted(gone)), first.get('id'), first.get('data-name'),
+                                                     first.get('data-chains')))
+    command_fit(research, photo)
 
 
 def held_names(p):
@@ -1011,10 +1211,11 @@ def command_mark(research, photo, line, held, false, confidence):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=('edges', 'fit', 'mark', 'check'))
+    ap.add_argument('command', choices=('edges', 'fit', 'mark', 'join', 'check'))
     ap.add_argument('research')
     ap.add_argument('photo', nargs='?')
-    ap.add_argument('line', nargs='?')
+    ap.add_argument('line', nargs='*')
+    ap.add_argument('--name')
     ap.add_argument('--crop', nargs=4, type=int)
     ap.add_argument('--mirror', action='store_true')
     one = ap.add_mutually_exclusive_group()
@@ -1024,19 +1225,25 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if a.command == 'check':
-            if a.photo or a.line or a.crop or a.mirror or (a.held, a.false, a.confidence) != (None, None, None):
+            if a.photo or a.line or a.crop or a.mirror or a.name is not None or (a.held, a.false, a.confidence) != (None, None, None):
                 raise Problem('check takes the research folder only: it checks every picture')
             sys.exit(command_check(a.research))
         if not a.photo:
             raise Problem('%s needs PHOTO' % a.command)
+        if a.name is not None and a.command != 'join':
+            raise Problem('--name is for join')
         if a.command == 'edges':
             command_edges(a.research, a.photo, a.crop, a.mirror)
         elif a.command == 'fit':
             command_fit(a.research, a.photo)
+        elif a.command == 'join':
+            if (a.held, a.false, a.confidence) != (None, None, None):
+                raise Problem('join takes line ids and --name only')
+            command_join(a.research, a.photo, a.line, a.name)
         else:
-            if not a.line or (a.held, a.false, a.confidence) == (None, None, None):
-                raise Problem('mark needs a line id and --held PHOTO, --false WHY or --confidence N WHY')
-            command_mark(a.research, a.photo, a.line, a.held, a.false, a.confidence)
+            if len(a.line) != 1 or (a.held, a.false, a.confidence) == (None, None, None):
+                raise Problem('mark needs one line id and --held PHOTO, --false WHY or --confidence N WHY')
+            command_mark(a.research, a.photo, a.line[0], a.held, a.false, a.confidence)
     except (Problem, ValueError) as e:
         print(e, file=sys.stderr)
         sys.exit(2)

@@ -497,6 +497,68 @@ class Viewer(TwoD):
             ['Photo with its lines', True, 'No lines read off this photo yet', False],
             ['Photo only', False, '', True]])
 
+    def test_lines_by_name_hidden_on_ask_and_the_one_under_the_pointer_stands_out(self):
+        png(os.path.join(self.folder, 'references', 'S01-01-passed.png'), 400, 300, (230, 230, 230))
+        os.makedirs(os.path.join(self.folder, 'renders', 'lines'), exist_ok=True)
+        png(os.path.join(self.folder, 'renders', 'lines', 'S01-01-passed.png'), 400, 300, (0, 0, 0))
+        data = os.path.join(self.folder, 'renders', 'lines', 'S01-01-passed.json')
+        with open(data, 'w') as f:
+            json.dump({'photo': 'S01-01-passed.png', 'size': [400, 300], 'lines': [
+                {'id': 'L01', 'name': 'canopy frame', 'kind': 'outline', 'confidence': 0.8, 'status': 'open',
+                 'colour': '#ff0000', 'dashed': False, 'runs': [[[40, 100], [360, 100]]]},
+                {'id': 'L02', 'name': 'wing root', 'kind': 'panel', 'confidence': 0.6, 'status': 'open',
+                 'colour': '#0000ff', 'dashed': True, 'runs': [[[40, 220], [360, 220]]]},
+                {'id': 'L03', 'name': '<b>no runs</b>', 'runs': [[[1, 'x']]]}]}, f)
+        self.open()
+        self.click_pic('P01', 0)
+        self.tab.click('#v2d .papers button:text-is("Photo with its lines")')
+        self.tab.wait_for_function('() => window.research.viewer.traced')
+        v = 'window.research.viewer'
+        self.assertEqual(self.tab.evaluate(v + '.traced.data.lines.map(l => l.name)'), ['canopy frame', 'wing root'])
+        self.assertEqual(self.tab.evaluate(v + '.traced.labels.length'), 2)
+        button = self.tab.locator('#v2d .zoom .names')
+        self.assertEqual(button.inner_text(), 'Hide names')
+        k = self.tab.evaluate(v + '.traced.k')
+        red = ('p => { const d = document.querySelector("#v2d .paper canvas").getContext("2d")'
+               '.getImageData(p[0], p[1], 1, 1).data; return d[0] - d[2] > 60; }')
+        self.assertTrue(self.tab.evaluate(red, [round(200 * k), round(100 * k)]))
+        button.click()
+        self.assertEqual((button.inner_text(), self.tab.evaluate(v + '.traced.labels.length')), ('Show names', 0))
+        self.assertTrue(self.tab.evaluate(red, [round(200 * k), round(100 * k)]))       # the lines stay
+
+        def at(x, y):                                                 # photo pixels to the screen
+            return self.tab.evaluate('p => { const r = document.querySelector("#v2d .paper canvas").getBoundingClientRect(); '
+                                     'return [r.left + p[0] * r.width / 400, r.top + p[1] * r.height / 300]; }', [x, y])
+        size = self.tab.evaluate('[document.querySelector("#v2d .paper canvas.hover").width, '
+                                 'document.querySelector("#v2d .paper canvas.hover").height]')
+        self.assertEqual(size, self.canvas())
+        lit = ('s => [...document.querySelector("#v2d .paper canvas.hover").getContext("2d")'
+               '.getImageData(0, 0, s[0], s[1]).data].some(v => v)')
+        self.tab.mouse.move(*at(200, 222))
+        self.tab.wait_for_function('() => window.research.viewer.hot === 1')
+        self.assertTrue(self.tab.evaluate(lit, size))
+        self.tab.mouse.move(*at(200, 160))                            # between the lines, near neither
+        self.tab.wait_for_function('() => window.research.viewer.hot === null')
+        self.assertFalse(self.tab.evaluate(lit, size))
+        button.click()                                                # names back: a name lights its line
+        box = self.tab.evaluate(v + '.traced.labels.find(b => b.i === 0)')
+        self.tab.mouse.move(*at((box['x'] + box['w'] / 2) / k, (box['y'] + box['h'] / 2) / k))
+        self.tab.wait_for_function('() => window.research.viewer.hot === 0')
+        self.tab.mouse.move(5, 5)
+        # Data that can't be read: the picture of the lines instead, and no names button.
+        with open(data, 'w') as f:
+            f.write('not json')
+        os.utime(data, (1765100000, 1765100000))
+        self.tab.keyboard.press('Escape')
+        self.open()
+        self.click_pic('P01', 0)
+        self.tab.click('#v2d .papers button:text-is("Photo with its lines")')
+        self.painted()
+        self.tab.wait_for_timeout(200)
+        self.assertIsNone(self.tab.evaluate(v + '.traced'))
+        self.assertTrue(button.is_hidden())
+        self.no_errors()
+
     def test_next_previous_and_the_filmstrip(self):
         self.open()
         self.click_pic('P01', 0)

@@ -604,6 +604,24 @@ def research_file(project, rel):
         f.is_relative_to(s) and f != s and s.is_relative_to(folder) and s != folder for s in subs) else None
 
 
+def research_lines_data(project, rel):
+    """research/renders/lines/<photo>.json, a photo's lines as data (tools/curves.py writes it for the 2D
+    viewer to draw: each line's name, colour and points), or None for any other file. As research_file,
+    the check is on the file the name leads to, and renders/ and renders/lines/ must lead inside research/.
+    It is sent as JSON, which the page reads as data and never runs."""
+    folder = research_folder(project)
+    if folder is None or not isinstance(rel, str):
+        return None
+    try:
+        f = (folder / rel).resolve()
+        renders = (folder / 'renders').resolve()
+        lines = (renders / 'lines').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return f if (f.suffix.lower() == '.json' and f.parent == lines and renders.is_relative_to(folder)
+                 and renders != folder and lines.is_relative_to(renders) and lines != renders) else None
+
+
 def note_picture(project, name):
     """notes/<name>.png, a note's picture, when name is a note's name and the file is a plain file in
     notes/; else None."""
@@ -650,7 +668,7 @@ def research_json(project):
     """GET /research.json (D8, D14 and D25 of the research viewer's plan): cameras.json, and each part
     in spec.md with its status (confirmed when, the model changed since, differences open then), its
     checks, each photo's pose, match and check with which of them are stale, its renders and its
-    notes. The research page asks for it every few seconds and fetches itself again when it changes.
+    notes; and each picture's tracing (traced). The research page asks for it every few seconds and fetches itself again when it changes.
     {"research": false} with no research."""
     folder = research_folder(project)
     if folder is None or not os.path.lexists(folder / 'spec.md'):
@@ -663,10 +681,10 @@ def research_json(project):
     except (ValueError, RecursionError) as e:
         raise BadInput('research/cameras.json: %s' % e)
     try:
-        parts = research_page.page_and_data(str(folder), served=True, notes_dir=project / 'notes')[3]
+        parts, traced = research_page.page_and_data(str(folder), served=True, notes_dir=project / 'notes')[3:]
     except (OSError, UnicodeDecodeError):
         raise BadInput("research/spec.md or sources.md can't be read")
-    return {'research': True, 'cameras': cameras, 'parts': parts}
+    return {'research': True, 'cameras': cameras, 'parts': parts, 'traced': traced}
 
 
 def research_parts(project):
@@ -1715,7 +1733,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(500, {'error': "the research page can't be built (the viewer's log says why)"})
         if path.startswith('/research/') or path.startswith('/notes/'):
             if path.startswith('/research/'):
-                f = research_file(self.project, path[len('/research/'):])
+                rel = path[len('/research/'):]
+                f = research_lines_data(self.project, rel) if rel.lower().endswith('.json') else research_file(self.project, rel)
             else:
                 name = path[len('/notes/'):]
                 f = note_picture(self.project, name[:-4]) if name.endswith('.png') else None
@@ -1724,7 +1743,7 @@ class Handler(SimpleHTTPRequestHandler):
             data = f.read_bytes()
             self.send_response(200)
             self.serving = f.suffix.lower()          # end_headers picks the policy from it
-            self.send_header('Content-Type', RESEARCH_TYPES[f.suffix.lower()])
+            self.send_header('Content-Type', RESEARCH_TYPES.get(f.suffix.lower(), 'application/json'))
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)

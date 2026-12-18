@@ -697,6 +697,28 @@ class Blocks(unittest.TestCase):
                           'renders/match/S01-01-passed.png'])
         self.assertEqual(pics[1][1], 'background:url(&quot;references/S01-01-passed.png&quot;) center/cover no-repeat')
         self.assertIn('<span class="tag">lines</span>', pair)
+        # Served, the 2D viewer gets the lines as data too (renders/lines/<photo>.json) when curves.py wrote it.
+        def shot():
+            served, _, _ = research_page.build(folder, served=True)
+            data = json.loads(re.search(r'id="research-data">(.*?)</script>', served, re.S).group(1))
+            return next(x for p in data['parts'] for x in p['photos'] if x['file'].endswith('S01-01-passed.png'))
+        self.assertRegex(shot()['lines'], r'^/research/renders/lines/S01-01-passed\.png\?v=\d+$')
+        self.assertIsNone(shot()['traces'])
+        lines_json = os.path.join(folder, 'renders', 'lines', 'S01-01-passed.json')
+        with open(lines_json, 'w') as f:
+            f.write('{"lines": []}')
+        self.assertRegex(shot()['traces'], r'^/research/renders/lines/S01-01-passed\.json\?v=\d+$')
+        os.remove(lines_json)
+        with open(os.path.join(self.tmp, 'away.json'), 'w') as f:
+            f.write('{"lines": []}')
+        os.symlink(os.path.join(self.tmp, 'away.json'), lines_json)  # a link is no file of the research's
+        self.assertIsNone(shot()['traces'])
+        os.remove(lines_json)
+        for rel, sent in (('renders/lines/S01-01-passed.json', True), ('renders/lines/S01-01-passed.JSON', True),
+                          ('renders/lines/S01-01-passed.png', False), ('renders/S01-01-passed.json', False),
+                          ('renders/lines/sub/x.json', False), ('renders/lines/../../cameras.json', False),
+                          ('', False), (None, False)):
+            self.assertIs(research_page.lines_data_sent(folder, rel), sent, rel)
         with open(svg, 'w') as f:                                   # the lines changed since fit drew them
             f.write('<svg xmlns="http://www.w3.org/2000/svg" data-stamp="%s"><path id="L01"/></svg>' % stamp)
         pair = self.pair(self.block(self.page(folder), 'P01'), 'S01-01-passed.png')
