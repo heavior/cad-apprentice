@@ -245,3 +245,43 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   (a gear leg down with its door shut) is declared, not tested (rule SCAD-34). Why: parts drawn in
   one pose hide the clashes of every other, like a gear leg and its door that meet when both stand
   at 90°.
+
+## Checking a copy of a real object
+
+- DESIGN-37. **Every reference photo has its match, and the agent checks the pair and fixes what
+  differs.** For a model of a real object, each photo in the research gets a render of the model
+  from the same camera, of the same thing, in the same configuration. The same camera: perspective
+  with the photo's lens, from where the photo was taken, inside the object when it was taken inside;
+  a drawing's view gets the orthographic render of that view at its scale. The same thing: the
+  airframe or version the model builds, in any paint; a photo of another one gets no render, is
+  filed with why and isn't checked. The same configuration: every moving part set to what the photo
+  shows (a cockpit photo with the canopy open gets a render with the canopy open; a flight photo,
+  the gear up), not the defaults when the photo shows otherwise. Then the agent puts each photo
+  beside its render and checks them one at a time: the outline, the proportions, each modelled
+  part's place and size, the moving parts' positions, the colours by name and the markings. Shades
+  and light in a flat render, people, stands and the rest the research skill lists aren't
+  inconsistencies; the agent settles them and says so. Every inconsistency is fixed, in the model,
+  or in the camera or the pose when they are what is wrong, and the photo is matched and checked
+  again. One the agent can't fix (the sources disagree, the photo is unclear, a trusted size would
+  change, it came back after two fixes) is written down and asked about, and the part waits. A part
+  is done only when every photo of it that shows the airframe the model builds has passed on the
+  current model; a change that shows in a photo makes its check old. Each check's result, with each
+  inconsistency and what fixed or settled it, is kept beside the photo's camera in
+  `research/cameras.json`, and the research page shows it under the pair. A photo with nothing of
+  the model in it (a test rig, a hangar, the real object's inside structure) has no render either,
+  and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the research skill, § The
+  model beside the photos).
+- DESIGN-38. **Make sense of the object first, then of every part.** Before tracing or
+  modelling, understand the object as a physical thing: what it is for, what its parts are and
+  what each one does, how each is made, joined and held, and what moves and how. The trace and the
+  model are read through that. Traced points are noisy: fit each edge and section the simplest
+  shape the part really has (straight lines, arcs, smooth curves), keep a wobble, a kink or a step
+  only where a photo clearly shows it, and give the fit's largest miss in the shape spec. Before a
+  part counts as done, look at it with an engineer's common sense and ask whether it makes sense
+  as a piece of the real object: what it does, how it was made, what holds it, how it meets what's
+  around it. "Does a broken line make sense here? Is the piece solid? Should it be connected?" are
+  examples of that look, not a list to tick off; the question is open. Whatever wouldn't make
+  sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 SR-10's wing
+  edges, traced point by point, wobbled 20-30 mm on a wing with straight edges, and the same look
+  found a strip between flap and aileron that doesn't exist, a step in the flap's edge and a
+  bracket hanging in the air.
