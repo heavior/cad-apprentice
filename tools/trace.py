@@ -57,6 +57,7 @@ try:
     import numpy as np
     from PIL import Image, ImageDraw
     from scipy import ndimage
+    import photo_camera
 except ImportError as e:
     sys.exit('trace.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]))
 
@@ -431,8 +432,7 @@ def place(photo_mask, photo, a, m, x0, x1, ybase=None, ymid=None):
     missed = photo_mask & ~mk
     out[missed] = 0.5 * base[missed] + 0.5 * np.array([255, 0, 0])
     out[mk & ~ndimage.binary_erosion(mk, iterations=1)] = [255, 255, 0]
-    union = (mk | photo_mask).sum()
-    return Image.fromarray(np.uint8(out)), (mk & photo_mask).sum() / union if union else 0.0
+    return Image.fromarray(np.uint8(out)), photo_camera.iou(mk, photo_mask)
 
 
 def command_model(research, scad, defines):
