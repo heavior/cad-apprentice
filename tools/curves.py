@@ -18,7 +18,8 @@ skill's "Read the surface".
         research/renders/lines/<photo>.png, the lines alone the photo's size and each named, which the research
         page lays over the photo beside its match, with research/renders/lines/<photo>.json, the same lines as
         data (each one's name, colour and points), which the page's 2D viewer draws: names it can hide, a line
-        that stands out under the pointer. It says which lines look like pieces of one edge.
+        that stands out under the pointer. It says which lines look like pieces of one edge: named as pieces,
+        ends that meet and run on, or one line lying on another.
   join RESEARCH_DIR PHOTO LINE LINE [...] [--name NAME]
         joins lines that are pieces of one edge (an edge split where no one way along could fit it, named
         "... inner", "... piece 2") into the first of them: its data-chains become the pieces', written with
@@ -904,6 +905,14 @@ def command_fit(research, photo):
     for ids, name in pieces_of(paths):
         print('pieces of one edge? %s, "%s": one edge is one line; join them: curves.py join %s %s %s' % (
             ' '.join(ids), name, research, photo, ' '.join(ids)))
+    names = {p.get('id'): p.get('data-name') or '' for p in paths}
+    for ids in run_on(paths):
+        print('one edge? %s run on where they meet: if they are one edge, name it once and join them: curves.py '
+              'join %s %s %s --name "..."; where two edges meet at a corner, leave them' % (
+                  ', '.join('%s "%s"' % (i, names[i]) for i in ids), research, photo, ' '.join(ids)))
+    for i, j in drawn_twice(paths):
+        print('drawn twice? %s "%s" lies on %s "%s": one edge is one line; drop the one that is not the edge, '
+              'or mark it --false' % (i, names[i], j, names[j]))
     notes = rp.look_again(root)
     if notes:
         print('look again (were these lines read from the object, or copied off its edges?): %s.%s' % (
@@ -1047,12 +1056,15 @@ def simplified(run, eps=0.5):
 
 # A name's word for a piece of an edge: "... - inner", "... (outer)", "... 2nd piece", "... piece 2", "... inner half".
 # Not a bare "inner" or "2": "lip inner" and "frame 2" are edges of their own.
+FROM = r'(?:\s+(?:from|nearest|near|towards?|by|at)\s+(?:the\s+)?[\w-]+)?'    # "... piece from the tip"
+WHERE = r'inner|middle|outer|inboard|outboard|upper|lower|top|bottom|front|rear|fore|aft|left|right|centre|center|start|end|rest|L\d+'
+ORDINAL = (r'(?:\w+-)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|\w+teenth|'
+           r'\w+tieth)|\d+(?:st|nd|rd|th)|last')             # first, twenty-first, 12th, last ...
+PIECE = r'(?:piece|part|segment|bit|half)'
 PART_OF = re.compile(
-    r'(?:\s+[-–—]\s+|\s*\(\s*)(?:inner|middle|outer|upper|lower|top|bottom|front|rear|first|second|third|'
-    r'fourth|fifth|last|start|end|\d+(?:st|nd|rd|th)?)(?:\s+(?:piece|part|segment|bit|half))?\s*\)?\s*$'
-    r'|[\s,(-]+(?:piece|part|segment|bit)\s*\d+\)?\s*$'
-    r'|[\s,]+(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|last|inner|middle|outer|upper|lower|front|rear)'
-    r'\s+(?:piece|part|segment|bit|half)\s*$', re.I)
+    r'(?:\s+[-–—]\s+|\s*\(\s*)(?:' + WHERE + r'|' + ORDINAL + r'|\d+)(?:\s+' + PIECE + FROM + r')?\s*\)?\s*$'
+    r'|[\s,(-]+(?:piece|part|segment|bit)\s*\d+' + FROM + r'\)?\s*$'
+    r'|[\s,]+(?:' + ORDINAL + r'|' + WHERE + r')\s+' + PIECE + FROM + r'\s*$', re.I)
 
 
 def base_name(name):
@@ -1076,6 +1088,101 @@ def pieces_of(paths):
     return [([p.get('id') for p in g], base_name(g[0].get('data-name'))) for g in groups.values()
             if len(g) > 1 and any(base_name(p.get('data-name')) != ' '.join(p.get('data-name').split()) for p in g)]
 
+
+def joinable(p):
+    """A line join could take: read off chains, not round, not a mirror, not false, fitted."""
+    return (p.get('data-chains') and not p.get('data-round') and not p.get('data-mirror-of')
+            and p.get('data-status') != 'false' and p.get('d'))
+
+
+def fitted_runs(p):
+    try:
+        return runs_of(p.get('d'))
+    except Problem:
+        return []
+
+
+def end_ways(run, back=8.0):
+    """The run's two ends, each with the way the run leaves through it (a unit vector), read over its last
+    back photo pixels."""
+    out = []
+    for r in (run, run[::-1]):
+        far = r[-1]
+        walked = 0.0
+        for k in range(len(r) - 2, -1, -1):
+            walked += math.hypot(*(r[k + 1] - r[k]))
+            far = r[k]
+            if walked >= back:
+                break
+        v = r[-1] - far
+        n = math.hypot(*v)
+        if n > 0:
+            out.append((r[-1], v / n))
+    return out
+
+
+def run_on(paths, reach=15.0, turn=35.0):
+    """[[ids]]: lines on one part and side, of one kind, whose ends meet within reach photo pixels and that
+    run on through the meeting turning less than turn degrees: maybe one edge drawn as several lines. Lines
+    pieces_of already names are left out; each group comes once, its lines in the order they meet."""
+    named = {i for ids, _ in pieces_of(paths) for i in ids}
+    ends = {}
+    for p in paths:
+        if joinable(p) and p.get('id') not in named:
+            key = (p.get('data-part') or '', p.get('data-side') or '', p.get('data-kind') or '')
+            ends.setdefault(key, []).extend((p.get('id'), e, w) for run in fitted_runs(p) for e, w in end_ways(run))
+    cos = math.cos(math.radians(turn))
+    links = {}
+    for group in ends.values():
+        for i, (a, ea, wa) in enumerate(group):
+            for b, eb, wb in group[i + 1:]:
+                if a != b and math.hypot(*(ea - eb)) <= reach and float(np.dot(wa, wb)) <= -cos:
+                    links.setdefault(a, set()).add(b)
+                    links.setdefault(b, set()).add(a)
+    seen, out = set(), []
+    for start in sorted(links, key=lambda i: (len(links[i]) != 1, i)):    # from a chain's end when it has one
+        if start in seen:
+            continue
+        chain, todo = [], [start]
+        while todo:
+            i = todo.pop()
+            if i not in seen:
+                seen.add(i)
+                chain.append(i)
+                todo.extend(sorted(links[i] - seen, reverse=True))
+        out.append(chain)
+    return out
+
+
+def drawn_twice(paths, near=3.0, share=0.8):
+    """[(id, other)]: a line that lies, for share of its length or more, within near photo pixels of another
+    line: the same edge drawn twice, the shorter one named first."""
+    from scipy.spatial import cKDTree
+    dense = {}
+    for p in paths:
+        if p.get('data-status') != 'false' and p.get('d'):
+            pts = []
+            for run in fitted_runs(p):
+                for a, b in zip(run[:-1], run[1:]):
+                    n = max(1, int(math.hypot(*(b - a)) / 2))
+                    pts.extend(a + (b - a) * t for t in np.arange(n) / n)
+                if len(run):
+                    pts.append(run[-1])
+            if len(pts) > 1:
+                dense[p.get('id')] = np.array(pts)
+    trees = {i: cKDTree(pts) for i, pts in dense.items()}
+    out = []
+    for i in sorted(dense, key=lambda i: (len(dense[i]), i)):
+        for j in sorted(dense, key=lambda j: (len(dense[j]), j)):
+            if i != j and len(dense[j]) >= len(dense[i]) and (j, i) not in out:
+                lo, hi = dense[i].min(0) - near, dense[i].max(0) + near
+                if np.any(dense[j].max(0) < lo) or np.any(dense[j].min(0) > hi):
+                    continue
+                d, _ = trees[j].query(dense[i], distance_upper_bound=near)
+                if np.mean(d <= near) >= share:
+                    out.append((i, j))
+                    break
+    return out
 
 def command_join(research, photo, ids, name):
     photo = photo_name(research, photo)

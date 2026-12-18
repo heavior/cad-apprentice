@@ -750,11 +750,65 @@ class Curves(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stderr)
             self.assertIn(said, r.stderr)
 
+    def test_ends_that_meet_and_run_on_are_pointed_out(self):
+        lines(self.dir, self.ring('L01', 'dome top arc', self.QUARTERS[:2], 'x | y')
+              + self.ring('L02', 'dome bottom arc', self.QUARTERS[2:], 'x | y') + self.outline('L03'))
+        said = self.fit()
+        self.assertIn('one edge? L01 "dome top arc", L02 "dome bottom arc" run on where they meet', said)
+        self.assertIn('curves.py join %s %s L01 L02 --name' % (self.dir, PHOTO), said)
+        self.assertNotIn('L03 "body outline"', said.split('one edge?')[1])
+        self.assertNotIn('drawn twice?', said)
+
+    @staticmethod
+    def paths(*specs):
+        """Lines as fit leaves them: (id, d) or (id, d, {more attributes})."""
+        out = []
+        for spec in specs:
+            p = ET.Element('path', {'id': spec[0], 'd': spec[1], 'data-chains': 'c1@0,0,1,1', 'data-part': 'P01',
+                                    'data-side': 'left', 'data-kind': 'crease', 'data-name': 'line ' + spec[0]})
+            for k, v in (spec[2] if len(spec) > 2 else {}).items():
+                p.set(k, v)
+            out.append(p)
+        return out
+
+    def test_what_runs_on_and_what_is_a_corner(self):
+        straight = self.paths(('L01', 'M 0 0 L 50 0 L 100 0'), ('L02', 'M 210 2 L 160 1 L 108 0'),
+                              ('L03', 'M 210 2 L 260 3'))
+        self.assertEqual(C.run_on(straight), [['L01', 'L02', 'L03']])       # in the order they meet
+        corner = self.paths(('L01', 'M 0 0 L 100 0'), ('L02', 'M 100 0 L 100 100'))
+        self.assertEqual(C.run_on(corner), [])
+        apart = self.paths(('L01', 'M 0 0 L 100 0'), ('L02', 'M 130 0 L 200 0'))
+        self.assertEqual(C.run_on(apart), [])
+        for more in ({'data-part': 'P02'}, {'data-side': 'right'}, {'data-kind': 'outline'}, {'data-status': 'false'},
+                     {'data-mirror-of': 'L09'}, {'data-round': '1,1'}, {'data-name': 'line L01 — outer'}):
+            with self.subTest(more=more):
+                two = self.paths(('L01', 'M 0 0 L 100 0', {'data-name': 'line L01 — inner'}
+                                  if 'data-name' in more else {}), ('L02', 'M 100 0 L 200 0', more))
+                self.assertEqual(C.run_on(two), [])
+
+    def test_a_line_drawn_on_another_is_pointed_out(self):
+        two = self.paths(('L01', 'M 0 0 L 200 0'), ('L02', 'M 40 1 L 120 2'), ('L03', 'M 0 40 L 200 40'),
+                         ('L04', 'M 0 80 L 100 80'), ('L05', 'M 60 82 L 200 82'))
+        self.assertEqual(C.drawn_twice(two), [('L02', 'L01')])             # L05 lies on L04 for under 80 %
+        self.assertEqual(C.drawn_twice(self.paths(('L01', 'M 0 0 L 100 0'), ('L02', 'M 100 0 L 0 1'))),
+                         [('L01', 'L02')])
+
     def test_what_counts_as_pieces_of_one_edge(self):
         for name, base in (('flap edge - inner', 'flap edge'), ('flap edge — outer', 'flap edge'),
                            ('flap edge (middle)', 'flap edge'), ('flap edge 2nd piece', 'flap edge'),
                            ('flap edge piece 2', 'flap edge'), ('wing root inner half', 'wing root'),
-                           ('cowl lip inner', 'cowl lip inner'), ('frame 2', 'frame 2'), ('gear door', 'gear door')):
+                           ('cowl lip inner', 'cowl lip inner'), ('frame 2', 'frame 2'), ('gear door', 'gear door'),
+                           ('wing leading edge — third piece from the tip', 'wing leading edge'),
+                           ('wing leading edge, 2nd piece nearest the root', 'wing leading edge'),
+                           ('wing leading edge (piece 3 from the root)', 'wing leading edge'),
+                           ('door from the tip', 'door from the tip'),
+                           ('actuator edge — fourteenth piece from the left', 'actuator edge'),
+                           ('push rod, upper edge, right part', 'push rod, upper edge'),
+                           ('hole rim — right', 'hole rim'), ('north edge', 'north edge'),
+                           ('rim — tenth', 'rim'), ('deck edge — twenty-first piece from the left', 'deck edge'),
+                           ('panel — north', 'panel — north'), ('frame 21st', 'frame 21st'),
+                           ('duct edge — fore part', 'duct edge'), ('outline — rest', 'outline'),
+                           ('harness — L13', 'harness'), ('mast — base', 'mast — base')):
             with self.subTest(name=name):
                 self.assertEqual(C.base_name(name), base)
 

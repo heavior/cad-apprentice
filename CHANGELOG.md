@@ -30,7 +30,8 @@ the git history.
   to judge the new one against: better, worse or only different. A line is labelled with its name
   on its part, not its id. An edge no one way along can fit, one that turns back or a ring, is one
   line in pieces (`data-chains="16@box | 16@box"`), which fit joins end to end; fit names the lines
-  that look like pieces of one edge, and `curves.py join research/ PHOTO L04 L05` makes them one.
+  that look like pieces of one edge (named as pieces, ends that meet and run on, or one line drawn
+  on another), and `curves.py join research/ PHOTO L04 L05` makes them one.
   In the 2D view, the line under the pointer, or under its name, stands out with its name, kind
   and confidence, and Hide names clears the names off the photo. The rules on copying a real
   object were put in the order the work runs.

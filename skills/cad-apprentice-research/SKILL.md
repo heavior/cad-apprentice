@@ -223,7 +223,9 @@ with why; the research page shows each picture's counts. Run
    chains of one edge are joined. An edge no one way along can fit (one that turns back, a ring) is
    still one line, in pieces: `data-chains="16@X0,Y0,X1,Y1 | 16@X0,Y0,X1,Y1"`, a `data-along` for
    each piece; fit joins them end to end. Lines fit names as pieces of one edge ("flap edge —
-   inner", "piece 2") are joined into one: `join research/ PHOTO L04 L05`. One edge keeps its part, name and side in every picture that
+   inner", "piece 2") are joined into one: `join research/ PHOTO L04 L05`. Fit also asks about lines
+   whose ends meet and run on, and lines drawn on another: one edge is joined under one name
+   (`--name`), a copy is dropped, and two edges that meet at a corner stay two. One edge keeps its part, name and side in every picture that
    shows it: fit colours a line by them, so the same edge reads as one from every angle. Each side of a mirrored part gets its own lines from its own
    edges; a side the photo hides gets a mirrored line, with a guess's confidence. Each line is
    read, not copied off the chains: its own name (not "piece 2" of another), what it most likely
