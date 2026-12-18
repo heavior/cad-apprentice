@@ -11,6 +11,28 @@ sys.path.pop(0)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'viewer'))
 import testkey  # noqa: E402  (the notes key in a temporary home, to mark notes as made here)
 from testkey import tearDownModule  # noqa: E402,F401  (no test touches the person's own key)
+
+
+def every_picture_opens(page):
+    """His rule of 2026-12-18, "EVERY SINGLE IMAGE MUST BE ENLARGABLE", on every page a test builds:
+    each picture outside the large views sits in a label that opens it, so it opens in the file
+    version too, which has no script."""
+    boxed = page.count('<div class="box"')
+    shown = len(re.findall(r'<label class="[^"]*" for="see-pic\d+"[^>]*><img ', page))
+    if page.count('<img ') - boxed != shown:
+        raise AssertionError('%d pictures, %d of them open large' % (page.count('<img ') - boxed, shown))
+
+
+def _checked(f):
+    def built(*a, **k):
+        out = f(*a, **k)
+        every_picture_opens(out[0] if isinstance(out, tuple) else out)
+        return out
+    return built
+
+
+_BUILD, _SKETCHES = research_page.build, research_page.sketches_page
+research_page.build, research_page.sketches_page = _checked(_BUILD), _checked(_SKETCHES)
 sys.path.pop(0)
 
 
@@ -316,6 +338,57 @@ class Page(unittest.TestCase):
         code, out = run_page(folder)
         self.assertNotIn('no airframe', out)
 
+    def test_an_airframe_that_is_a_list_is_a_problem_not_a_crash(self):
+        spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
+        cams = {k: dict(v, airframe='A1') for k, v in CAMERAS.items()}
+        cams['S02-01-nose.png']['airframe'] = ['A1']
+        code, out = run_page(make_folder(self.tmp, spec=spec, cameras=cams))
+        self.assertEqual(code, 1)
+        self.assertIn('S02-01-nose.png: airframe must be one id, such as "A1"', out)
+
+    def test_nan_or_infinity_in_cameras_json_is_a_problem(self):
+        for word in ('NaN', 'Infinity', '-Infinity', '1e400'):
+            folder = make_folder(os.path.join(self.tmp, word), cameras={})
+            with open(os.path.join(folder, 'cameras.json'), 'w') as f:
+                f.write('{"S01-01-top.png": {"method": "drawing", "view": "top"}, '
+                        '"S02-01-nose.png": {"by_eye": {"az": %s, "el": 0, "roll": 0}}}' % word)
+            code, out = run_page(folder)
+            self.assertEqual(code, 1, word)
+            self.assertIn('cameras.json: ', out)
+            served = research_page.build(folder, served=True)[0]
+            data = re.search(r'<script type="application/json" id="research-data">(.*?)</script>', served, re.S)
+            json.loads(data.group(1), parse_constant=lambda s: self.fail('%s in the page: %s' % (s, word)))
+
+    def test_a_picture_name_with_hash_question_or_percent_opens(self):
+        names = ('S01-01-top#1.png', 'S02-01-nose? 50%.png')
+        sources = SOURCES.replace('S01-01-top.png', names[0]).replace('S02-01-nose.png', names[1])
+        spec = SPEC.replace('S01-01-top.png', names[0]).replace('S02-01-nose.png', names[1])
+        cams = {names[0]: CAMERAS['S01-01-top.png'], names[1]: CAMERAS['S02-01-nose.png']}
+        folder = make_folder(self.tmp, sources, spec, names, cams)
+        for served in (False, True):
+            page = research_page.build(folder, served=served)[0]
+            self.assertIn('src="%sreferences/S01-01-top%%231.png' % ('/research/' if served else ''), page)
+            self.assertIn('references/S02-01-nose%3F%2050%25.png', page)
+            self.assertNotRegex(page, r'(src|href)="[^"]*(#1|\? 50%)\.png')
+
+    def test_a_picture_no_source_lists_is_reported(self):
+        folder = make_folder(self.tmp, pictures=('S01-01-top.png', 'S02-01-nose.png', 'dropped.png'))
+        tiny_png(os.path.join(folder, 'top.png'))
+        code, out = run_page(folder)
+        self.assertIn("references/dropped.png: no source lists it, so the page doesn't show it", out)
+        self.assertIn("problem: top.png: no source lists it", out)
+        self.assertNotIn('S01-01-top.png: no source', out)
+
+    def test_an_svg_picture_is_reported_not_shown_broken(self):
+        folder = make_folder(self.tmp)
+        os.makedirs(os.path.join(folder, 'renders'))
+        with open(os.path.join(folder, 'renders', 'P01-side.svg'), 'w') as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        code, out = run_page(folder)
+        self.assertIn("renders/P01-side.svg: an SVG picture isn't shown; save it as a PNG", out)
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            self.assertNotIn('P01-side.svg"', f.read())
+
     def test_an_airframe_not_in_the_list(self):
         spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
         cams = {k: dict(v, airframe='A1') for k, v in CAMERAS.items()}
@@ -412,7 +485,7 @@ One plane built; the mock-up came first.
 ## Airframes
 
 - **A1 The plane.**
-- **A2 The 2009 mock-up.** differs: mock wing
+- **A2 The first mock-up.** differs: mock wing
 
 ## Parts
 
@@ -567,7 +640,7 @@ class Blocks(unittest.TestCase):
         lines = {
             'S01-01-passed.png': 'Passed 2026-12-19 14:02.',
             'S01-02-stale.png': 'The model changed since this check.',
-            'S01-03-mockup.png': 'Not checked: The 2009 mock-up (mock wing).',
+            'S01-03-mockup.png': 'Not checked: The first mock-up (mock wing).',
             'S01-04-carried.png': "Passed 2026-12-19 14:02, carried over 15:30: the change doesn&#x27;t show in this photo.",
             'S01-05-settled.png': 'Passed 2026-12-19 14:02. Settled: a person in the seat.',
             'S01-06-nomatch.png': 'Not checked on this model yet.',
@@ -585,7 +658,7 @@ class Blocks(unittest.TestCase):
         self.assertIn('src="renders/match/S01-01-passed.png"', self.pair(p01, 'S01-01-passed.png'))
         self.assertIn('model changed since this render', self.pair(p01, 'S01-02-stale.png'))
         self.assertNotIn('model changed since this render', self.pair(p01, 'S01-01-passed.png'))
-        self.assertIn('Another airframe: The 2009 mock-up', self.pair(p01, 'S01-03-mockup.png'))
+        self.assertIn('Another airframe: The first mock-up', self.pair(p01, 'S01-03-mockup.png'))
         self.assertIn('>Not drawn yet</div>', self.pair(p01, 'S01-06-nomatch.png'))
         self.assertIn('>the inside of the hangar</div>', self.pair(p01, 'S01-09-none.png'))
         # Served, the 2D viewer gets the match with its time (?v=), as the page's own picture does, so
@@ -906,8 +979,8 @@ class Skills(unittest.TestCase):
         parsed = research_page.parse(spec)
         self.assertEqual(parsed[0].get('builds'), 'A1')
         self.assertEqual(research_page.airframes(parsed), {
-            'A1': ('EX-88004, red 2016-17', ''), 'A2': ('EX-88004, primer 2015', 'paint'),
-            'A3': ('The 2009 mock-up', 'mock wing, gear and cockpit; black paint')})
+            'A1': ('N123AB, red 2016-17', ''), 'A2': ('N123AB, primer 2015', 'paint'),
+            'A3': ('The first mock-up', 'mock wing, gear and cockpit; black paint')})
 
     def test_the_openscad_skill_matches_each_photo(self):
         text = skill('cad-apprentice-openscad')
@@ -960,10 +1033,10 @@ DESIGN_38 = (
     'holds it, how it meets what\'s around it. "Does a broken line make sense here? Is the piece '
     'solid? Should it be connected?" are examples of that look, not a list to tick off; the '
     "question is open. Whatever wouldn't make sense on the real object is fixed, or asked about, "
-    "never left. Why: on 2026-12-18 SR-10's wing edges, traced point by point, wobbled 20-30 mm "
+    "never left. Why: on 2026-12-18 a real aircraft's wing edges, traced point by point, wobbled 20-30 mm "
     'on a wing with straight edges, and the same look found a strip between flap and aileron that '
     "doesn't exist, a step in the flap's edge and a bracket hanging in the air; and its rear "
-    'outline from S03-10 had two notches up beside the belly that followed shadows, not the '
+    'outline from one photo had two notches up beside the belly that followed shadows, not the '
     'background.')
 
 
@@ -990,7 +1063,7 @@ class Rules(unittest.TestCase):
         self.assertLess(audit.index('| DESIGN-37 |'), audit.index('| DESIGN-38 |'))
         self.assertLess(audit.index('| DESIGN-38 |'), audit.index('| DESIGN-39 |'))
         self.assertIn('not by a fixed list', audit)
-        self.assertIn("DESIGN-38: from the kit author's words of 2026-12-18 in the SR-10 audit; not verified against "
+        self.assertIn("DESIGN-38: from the kit author's words of 2026-12-18 in a real aircraft's audit; not verified against "
                       'an outside source', self.read('sources', 'design.md'))
 
 

@@ -30,7 +30,7 @@ builds: A1
 ## Airframes
 - **A1 The toy, white.**
 - **A2 The toy, blue.** differs: paint
-- **A3 The 2009 mock-up.** differs: mock wing, gear and cockpit
+- **A3 The first mock-up.** differs: mock wing, gear and cockpit
 
 ## Parts
 
@@ -280,7 +280,7 @@ class Records(Toy, unittest.TestCase):
 
     def test_another_airframe_is_refused_with_its_reason(self):
         out = self.verdict('--passed', photo='mock.png', ok=False)
-        self.assertEqual(out, 'mock.png: refused: mock shows A3, the 2009 mock-up: not checked against this model')
+        self.assertEqual(out, 'mock.png: refused: mock shows A3, the first mock-up: not checked against this model')
         out = self.verdict('--passed', photo='rig.png', ok=False)
         self.assertEqual(out, 'rig.png: refused: nothing of the model in it (a test rig), so nothing to check')
 

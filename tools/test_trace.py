@@ -140,15 +140,15 @@ class PhotoNames(unittest.TestCase):
     def setUp(self):
         self.r = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.r, 'references'))
-        for f in ('S03-07.jpg', 'S03-13.jpg', 'S04.jpg', 'S04.png'):
+        for f in ('S03-07.jpg', 'S03-09.jpg', 'S04.jpg', 'S04.png'):
             open(os.path.join(self.r, 'references', f), 'w').close()
 
     def tearDown(self):
         shutil.rmtree(self.r)
 
     def test_a_name_without_its_extension_or_with_a_folder(self):
-        self.assertEqual(T.photo_names(self.r, ['S03-07', 'references/S03-13', 'S03-13.jpg']),
-                         ['S03-07.jpg', 'S03-13.jpg', 'S03-13.jpg'])
+        self.assertEqual(T.photo_names(self.r, ['S03-07', 'references/S03-09', 'S03-09.jpg']),
+                         ['S03-07.jpg', 'S03-09.jpg', 'S03-09.jpg'])
 
     def test_a_name_that_could_be_two_photos(self):
         with self.assertRaisesRegex(T.ConfigError, 'S04 could be S04.jpg or S04.png'):

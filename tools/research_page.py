@@ -18,10 +18,11 @@ part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
 """
-import datetime, hashlib, html, json, os, pathlib, re, stat, sys
+import datetime, hashlib, html, json, math, os, pathlib, re, stat, sys
+from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
-IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
+IMAGES = ('.jpg', '.jpeg', '.png', '.gif', '.webp')     # what the server sends; an .svg is reported (svgs_in)
 
 
 def _value(text):
@@ -86,8 +87,16 @@ def load_cameras(folder):
     path = os.path.join(folder, CAMERAS)
     if not os.path.exists(path):
         return {}
+    def number(s):
+        x = float(s)
+        if not math.isfinite(x):
+            raise ValueError('%s: %s is too large for a number' % (path, s))
+        return x
+
+    def constant(s):
+        raise ValueError('%s: %s is not a number JSON allows' % (path, s))
     with open(path, encoding='utf-8') as f:
-        cams = json.load(f)
+        cams = json.load(f, parse_float=number, parse_constant=constant)
     if not isinstance(cams, dict) or not all(isinstance(v, dict) for v in cams.values()):
         raise ValueError('%s must be an object of photo file names, each an object such as '
                          '{"airframe": "A1", "by_eye": {"az": 90, "el": 3, "roll": 0}}' % path)
@@ -170,7 +179,9 @@ def camera_problems(sources, spec, folder):
                 if k not in params:
                     bad.append('%s: pose %s is not one of view.json\'s params' % (photo, k))
         if frames is not None:
-            if not c.get('airframe'):
+            if c.get('airframe') is not None and not isinstance(c['airframe'], str):
+                bad.append('%s: airframe must be one id, such as "A1"' % photo)
+            elif not c.get('airframe'):
                 if m != 'none':                                 # an artist's render is no airframe
                     bad.append('%s has no airframe (one of spec.md\'s ## Airframes: %s)' % (photo, ', '.join(frames)))
             elif c['airframe'] not in frames:
@@ -186,6 +197,32 @@ def camera_problems(sources, spec, folder):
                 if s not in params:
                     bad.append('feature %s: slider %s is not one of view.json\'s params' % (e['id'], s))
     return bad
+
+
+def loose_pictures(folder, used):
+    """Pictures put in references/ or at research/'s top that no source or part names: the page
+    can't say whose they are, so each is a problem to fix, not a picture left off quietly."""
+    out = []
+    for sub in ('references', ''):
+        d = os.path.join(folder, sub)
+        if os.path.isdir(d) and not os.path.islink(d):
+            out += [(sub + '/' if sub else '') + f for f in sorted(os.listdir(d))
+                    if f.lower().endswith(IMAGES) and f not in used and plain(os.path.join(d, f))]
+    return out
+
+
+def svgs_in(folder):
+    """The .svg pictures in research/'s picture folders: the page can't show them (the server sends
+    no SVG, which could carry a script), so each is a problem to fix, not a picture left off."""
+    out = []
+    for sub in ('references', 'renders', 'figures'):
+        top = os.path.join(folder, sub)
+        if os.path.isdir(top) and not os.path.islink(top):
+            for d, dirs, files in os.walk(top):
+                dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x))]
+                out += sorted(os.path.relpath(os.path.join(d, f), folder).replace(os.sep, '/')
+                              for f in files if f.lower().endswith('.svg'))
+    return out
 
 
 def problems_in(sources, spec, folder):
@@ -478,7 +515,7 @@ class Boxes:
         if href not in self.ids:
             n = 'pic%d' % (len(self.html) + 1)
             self.ids[href] = n
-            name = e(href.rsplit('/', 1)[-1])
+            name = e(unquote(href.split('?v=')[0].rsplit('/', 1)[-1]))
             self.html.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
                              '<label class="shut" for="see-%s" title="close"></label>'
                              '<p><img src="%s" alt="%s" loading="lazy"></p><p>%s<br>%s · <a href="%s" target="_blank">'
@@ -487,11 +524,18 @@ class Boxes:
         return self.ids[href]
 
 
+def url(href):
+    """href as an address: the file's name escaped (a '#', '?', '%' or space in it), the ?v= kept."""
+    m = re.match(r'(.*?)(\?v=\d+)?$', href, re.S)
+    return quote(m.group(1), safe='/') + (m.group(2) or '')
+
+
 def pic(href, caption, boxes, cls='pic', tag='', extra='', title=''):
     """A picture that opens large on a click: href is its path as the page links it."""
+    href = url(href)
     n = boxes.add(href, caption)
     return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy">%s%s</label>'
-            % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(href.split('?')[0].rsplit('/', 1)[-1]),
+            % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(unquote(href.split('?')[0].rsplit('/', 1)[-1])),
                '<span class="tag">%s</span>' % tag if tag else '', extra))
 
 
@@ -522,7 +566,7 @@ def mini(files, by_id, owner, boxes, root):
 # A document's pictures come from these folders, as files the viewer's server sends.
 FIGURE_DIRS = ('figures', 'references', 'renders')
 FIGURE_TYPES = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
-DOC_PIC = re.compile(r'\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)')
+DOC_PIC = re.compile(r'\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\s*\)')
 
 
 def documents_of(folder):
@@ -540,9 +584,9 @@ def documents_of(folder):
             text = f.read()
         title = next((l[2:].strip() for l in text.splitlines() if l.startswith('# ')), '') or name
         pics = []
-        for words, ref in DOC_PIC.findall(text):
-            ref = ref.split('#')[0].split('?')[0]
-            if not ref.lower().endswith(IMAGES):
+        for words, spaced, ref in DOC_PIC.findall(text):
+            ref = spaced or unquote(ref.split('#')[0].split('?')[0])     # <a b.png>, or a%20b.png
+            if not ref.lower().endswith(IMAGES + ('.svg',)):
                 continue
             if re.match(r'[a-z][a-z0-9+.-]*:', ref, re.I):
                 bad.append('%s shows a picture from the web (%s): save it in figures/ so the page can show it large'
@@ -940,7 +984,7 @@ def check_of(cam, match, frames, fusion, no_openscad):
         return out('Not checked on this model yet.', '', True, 'unchecked')
     if cam.get('method') == 'none':
         return out('No counterpart in the model: %s' % (cam.get('why') or ''), '', False, 'none')
-    frame = (frames or {}).get(cam.get('airframe'))
+    frame = (frames or {}).get(cam.get('airframe')) if isinstance(cam.get('airframe'), str) else None
     if frame and frame[1] not in ('', 'paint'):
         return out('Not checked: %s (%s).' % frame, '', False, 'other_airframe')
     if fusion and cam.get('pose'):
@@ -1019,7 +1063,7 @@ def model_pic(f, cam, match, frames, boxes, root, extra):
     """What stands beside a photo: its match, or why there is none (D8)."""
     if cam is not None and cam.get('method') == 'none':
         return '<div class="pic none">%s</div>' % e(cam.get('why') or '')
-    frame = (frames or {}).get((cam or {}).get('airframe'))
+    frame = (frames or {}).get((cam or {}).get('airframe')) if isinstance((cam or {}).get('airframe'), str) else None
     if frame and frame[1] not in ('', 'paint'):
         return '<div class="pic none">Another airframe: %s</div>' % e(frame[0])
     if match is None:
@@ -1145,6 +1189,10 @@ def page_and_data(folder, served=False, notes_dir=None):
     renders, loose_renders = renders_of(folder, part_ids)
     docs, figures, doc_bad = documents_of(folder)
     bad += doc_bad
+    bad += ['%s: an SVG picture isn\'t shown; save it as a PNG' % f for f in svgs_in(folder)]
+    used = set(photos_of(sources, spec))
+    bad += ['%s: no source lists it, so the page doesn\'t show it (add it to its source\'s files: in sources.md)' % f
+            for f in loose_pictures(folder, used)]
     for f in loose_renders:
         bad.append('%s: its name starts with no part id (name it like renders/P01-side.png)' % f)
     try:
@@ -1227,8 +1275,8 @@ def page_and_data(folder, served=False, notes_dir=None):
             still += open_now
             s = owner_of(f, by_id, owner)
             fit = (cam or {}).get('fit') if isinstance((cam or {}).get('fit'), dict) else {}
-            shots.append({'file': f.replace(os.sep, '/'), 'src': root + f.replace(os.sep, '/'),
-                          'match': redrawn(root, match['png'], match['drawn_ns']) if match else None, 'closeup': f in closeups,
+            shots.append({'file': f.replace(os.sep, '/'), 'src': url(root + f.replace(os.sep, '/')),
+                          'match': url(redrawn(root, match['png'], match['drawn_ns'])) if match else None, 'closeup': f in closeups,
                           'source': {k: s.get(k) for k in ('id', 'title', 'link', 'trust', 'read')} if s else None,
                           'used': users(f), 'camera': cam, 'method': (cam or {}).get('method'),
                           'score': fit.get('score'),
@@ -1295,7 +1343,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         data.append({'id': pid, 'name': p.get('name', ''), 'notes': len(mine), 'confirmed': bool(when_ and not changed),
                      'moving': any(x.get('kind') == 'moving' for x in own),
                      'checks': {'passed': passed, 'of': counted, 'open': still}, 'photos': shots,
-                     'renders': [{'file': f, 'src': redrawn(root, f, int(m * 1e9)), 'view': render_view(pid, f),
+                     'renders': [{'file': f, 'src': url(redrawn(root, f, int(m * 1e9))), 'view': render_view(pid, f),
                                   'time': stamp(m)} for f, m in rs]})
         state_json.append({'id': pid, 'name': p.get('name', ''),
                            'status': {'confirmed': when_ or None, 'changed': changed, 'open': open_},

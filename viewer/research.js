@@ -171,7 +171,7 @@ async function refresh() {
 // box would close; the change shows when it is closed.
 async function look() {
   try {
-    if (!$('input.pick:checked')) {
+    if (!$('input.pick:checked') && !$('#big')) {
       const res = await fetch('/research.json', { cache: 'no-store' });
       if (res.ok) {
         const text = await res.text();

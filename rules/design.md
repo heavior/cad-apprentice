@@ -283,10 +283,10 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   as a piece of the real object: what it does, how it was made, what holds it, how it meets what's
   around it. "Does a broken line make sense here? Is the piece solid? Should it be connected?" are
   examples of that look, not a list to tick off; the question is open. Whatever wouldn't make
-  sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 SR-10's wing
+  sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 a real aircraft's wing
   edges, traced point by point, wobbled 20-30 mm on a wing with straight edges, and the same look
   found a strip between flap and aileron that doesn't exist, a step in the flap's edge and a
-  bracket hanging in the air; and its rear outline from S03-10 had two notches up beside the
+  bracket hanging in the air; and its rear outline from one photo had two notches up beside the
   belly that followed shadows, not the background.
 - DESIGN-39. **The research keeps every detail the model learns.** For a model of a real
   object, whenever the build finds a new detail or gets new feedback (a close-up that settles a

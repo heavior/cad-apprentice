@@ -30,7 +30,7 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   fix, a detail, a region), the changed parts go to the viewer at once, in the background while the
   agent keeps working, and the round with its checks and pictures follows when a stretch of work is
   done. OpenSCAD: `scad_run.py <f>.scad live:PART,...`, only the parts that changed (a full round of
-  a large model took 10 minutes and more on the SR-10 job). The person asked: "when improving the
+  a large model took 10 minutes and more on a model of a real aircraft). The person asked: "when improving the
   model, it should generate new stls for viewer after each improvement. this way user can see work
   in progress in viewer live, instead of waiting for agent to stop thinking" (2026-12-17).
 - BASIC-5. **Then stop and wait for the person's verdict on the design.** No STL for printing, no

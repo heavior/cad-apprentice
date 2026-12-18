@@ -23,7 +23,9 @@ the git history.
   full size on a click, a picture added by hand too: the agent's own figures and research notes
   beside the spec show under Research notes. A traced outline has a notch only where the background
   shows through it, never along a shadow inside the body. Under each pair the page shows every
-  difference still to fix or to ask you about, with its part.
+  difference still to fix or to ask you about, with its part. A picture whose name has a `#`, `?`
+  or `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
+  without a word.
 
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
@@ -69,11 +71,12 @@ the git history.
   `live` mode for it: `live:box,lid` redraws only those parts' viewer STLs, with no checks or
   pictures, and plain `live` redraws every part and `view.json`.
 
-- **Real-object rules (DESIGN-30, DESIGN-33) and skills:** from the SR-10 job. The scale is checked
-  before tracing (camera distance, centreline anchors, two features agreeing across views), photos are
-  tagged by airframe, the trace ends at its last station, and a noted disagreement blocks modelling.
-  Each region is checked in rear and 3/4 views too, cuts and paint against their face, details from
-  two views, using fast per-region close-ups before the full export.
+- **Real-object rules (DESIGN-30, DESIGN-33) and skills:** from building a model of a real aircraft.
+  The scale is checked before tracing (camera distance, centreline anchors, two features agreeing
+  across views), photos are tagged by airframe, the trace ends at its last station, and a noted
+  disagreement blocks modelling. Each region is checked in rear and 3/4 views too, cuts and paint
+  against their face, details from two views, using fast per-region close-ups before the full
+  export.
 
 - **`tools/trace.py`:** the tracing for a real object (rules DESIGN-30, DESIGN-33) is a kit tool. A
   small `trace/config.json` per project holds the photo scales; `trace` masks and traces the outlines

@@ -94,7 +94,8 @@ class Projection(unittest.TestCase):
         f = H / 2 / math.tan(math.radians(cam['lens'] / 2))
         cx, cy = (W - 1) / 2 + cam['centre'][0] * H, (H - 1) / 2 + cam['centre'][1] * H
         tris, pts = [], []
-        for (fx, fy), d in zip(((0.5, 0.5), (0.2, 0.25), (0.8, 0.25), (0.2, 0.75), (0.8, 0.75)),
+        # not symmetric about either axis or the centre: a match drawn mirrored, flipped or turned misses
+        for (fx, fy), d in zip(((0.5, 0.5), (0.2, 0.25), (0.7, 0.2), (0.25, 0.75), (0.8, 0.7)),
                                (300, 450, 600, 350, 500)):
             x, y = fx * W, fy * H
             p = np.array(cam['position']) + d * ((x - cx) / f * r - (y - cy) / f * u - b)
@@ -122,6 +123,22 @@ class Projection(unittest.TestCase):
                         for w in want:
                             miss = min(math.dist(w, g) for g in got)
                             self.assertLess(miss, 2, what)
+
+
+class DrawingSides(unittest.TestCase):
+    """A drawing's view is drawn from its own side (model: forward -y, left +x, up +z): a match from the
+    other side would show each part mirrored."""
+
+    def test_each_view_looks_from_its_side_nose_left(self):
+        want = {  # right, up, back (back points from the model to the eye)
+            'side': ((0, 1, 0), (0, 0, 1), (1, 0, 0)),      # from the left, the nose (-y) to the left
+            'top': ((0, 1, 0), (-1, 0, 0), (0, 0, 1)),      # from above, the nose to the left
+            'front': ((1, 0, 0), (0, 0, 1), (0, -1, 0)),    # from ahead: the left wing on the picture's right
+            'rear': ((-1, 0, 0), (0, 0, 1), (0, 1, 0)),     # from behind: the left wing on the left
+        }
+        for name, axes in want.items():
+            for got, w in zip(M.view_axes(name), axes):
+                np.testing.assert_allclose(got, w, atol=1e-9, err_msg=name)
 
 
 @need()
@@ -274,7 +291,7 @@ class Poses(unittest.TestCase):
 
 
 def long_model(root, move=0):
-    """A body 7 m long and a fin on it, moved move mm back: SR-10's scale in a 1600 px match."""
+    """A body 7 m long and a fin on it, moved move mm back: a 7 m aircraft's scale in a 1600 px match."""
     write_stl(os.path.join(root, 'body.stl'), box((-400, -3500, 0), (400, 3500, 900)))
     write_stl(os.path.join(root, 'fin.stl'), box((-40, 2500, 900), (40, 3300, 2200)))
     return [entry(os.path.join(root, 'body.stl'), color='white'),
@@ -287,7 +304,7 @@ CLOSE = {'method': 'by_eye', 'by_eye': {'eye': [-8700, 0, 1100], 'look': [0, 0, 
 
 @need()
 class Carried(unittest.TestCase):
-    """D8's compare, at SR-10's scale (about 0.23 px/mm): what can't be seen and what can."""
+    """D8's compare, at a 7 m aircraft's scale (about 0.23 px/mm): what can't be seen and what can."""
 
     @classmethod
     def setUpClass(cls):

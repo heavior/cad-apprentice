@@ -37,7 +37,7 @@ DESIGN-35: from the kit author's chat of 2026-12-17 (Thu); not verified against 
 DESIGN-36: from the kit author's chat of 2026-12-17 (Thu), on a plane's nose gear and its door that
 clash when both stand at 90°; not verified against an outside source.
 
-DESIGN-38: from the kit author's words of 2026-12-18 in the SR-10 audit; not verified against an outside
+DESIGN-38: from the kit author's words of 2026-12-18 in a real aircraft's audit; not verified against an outside
 source.
 
 DESIGN-39: from the kit author's words of 2026-12-18; not verified against an outside source.

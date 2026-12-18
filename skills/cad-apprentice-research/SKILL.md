@@ -167,7 +167,7 @@ builder never reads a body size off a photo by eye.
    the fit's largest miss in `shape.md`. Then ask of each line whether it makes sense on the real
    object. An outline has a notch only where the background shows through it: a shadow line
    inside the body is not an edge, however the mask took it. Look at a notch in the photo itself:
-   can you see sky, ground or hangar through it? SR-10's rear outline from S03-10 had two notches
+   can you see sky, ground or hangar through it? One aircraft's rear outline had two notches
    up beside the belly that followed shadows; they were wrong.
 7. **Write `shape.md`:** the tables (or a pointer to `trace/shape.scad` and the config that made
    it), the scale of each picture, what was bridged or guessed, and the overlays' file names.
@@ -405,9 +405,9 @@ builds: A1
 
 ## Airframes
 
-- **A1 EX-88004, red 2016-17.**
-- **A2 EX-88004, primer 2015.** differs: paint
-- **A3 The 2009 mock-up.** differs: mock wing, gear and cockpit; black paint
+- **A1 N123AB, red 2016-17.**
+- **A2 N123AB, primer 2015.** differs: paint
+- **A3 The first mock-up.** differs: mock wing, gear and cockpit; black paint
 
 ## Left out
 
@@ -422,7 +422,7 @@ no `## Airframes` has one, the build, and its photos need no `airframe`.
 
 ```json
 {
-  "S03-13-side.jpg": {"airframe": "A1", "by_eye": {"az": 90, "el": 3, "roll": 0},
+  "S02-04-side.jpg": {"airframe": "A1", "by_eye": {"az": 90, "el": 3, "roll": 0},
                       "pose": {"canopy_angle": 0}, "pose_from": "canopy shut"},
   "S15-01-cockpit.jpg": {"airframe": "A1", "inside": true,
                          "by_eye": {"eye": [0, 2400, 1350], "look": [0, 1500, 1100], "roll": 0},
@@ -448,6 +448,6 @@ drawn by hand where colour fails:
 
 ```json
 {"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
- "photos": {"S03-13-side.jpg": {"mask": {"hue": [230, 20], "min_sat": 50, "min_val": 18},
+ "photos": {"S02-04-side.jpg": {"mask": {"hue": [230, 20], "min_sat": 50, "min_val": 18},
                                 "clear": [[440, 305, 640, 427]]}}}
 ```

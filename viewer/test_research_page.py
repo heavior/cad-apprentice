@@ -7,7 +7,7 @@ Run from this folder (needs uv):
     uv run -q --with playwright==1.61.0 --with pypdf python -m unittest test_research_page
 
 It prints the test plane of tools/test_research.py, whose first part has eleven photos. With
-RESEARCH_PROJECT set to a project folder that has research/ inside (a copy of SR-10's, never the
+RESEARCH_PROJECT set to a project folder that has research/ inside (a copy of a real project's, never the
 person's own), it prints that one too.
 """
 import glob
@@ -141,7 +141,7 @@ class Print(unittest.TestCase):
         self.assertIn('Passed 2026-12-19 14:02. Settled: a person in the seat.', p01)
         self.assertIn('Not checked on this model yet.', p01)
         self.assertNotIn('the panel colour', p01)          # the seventh photo's, not printed
-        self.assertIn('Not checked: The 2009 mock-up (mock wing).', p01)
+        self.assertIn('Not checked: The first mock-up (mock wing).', p01)
         self.assertGreaterEqual(p01.count('Pose: the defaults.'), 3)
         # The note, what the sources say in full, the tick line; the cover's tables.
         self.assertIn('the wing tip is round', p01)

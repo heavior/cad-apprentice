@@ -61,10 +61,10 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
   {"length_mm": 9590,
-   "side": {"photo": "S03-13.jpg", "nose_px": 316, "end_px": 1125, "ground_y": 605,
+   "side": {"photo": "S02-04.jpg", "nose_px": 316, "end_px": 1125, "ground_y": 605,
             "mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18, "min_blob": 3000},
             "clear": [[290, 0, 445, 481]]},
-   "plan": {"photo": "S03-11.jpg", "nose_px": 372, "end_px": 806, "centre_y": 404, "mask": {...}},
+   "plan": {"photo": "S02-03.jpg", "nose_px": 372, "end_px": 806, "centre_y": 404, "mask": {...}},
    "bridge": {"side_top": [[795, 840]], "side_bottom": [[330, 445]], "plan": [[512, 566]]},
    "hand": {"side_top": [[316, 535], [325, 529]]},
    "stations": {"step_mm": 80},
@@ -93,7 +93,7 @@ tail, and the real length between them are the scale):
         straight line (an edge that is straight in the photos but wobbles a pixel or two in the trace).
 For fit, "mask" at the top is the object's colour in every photo, and "photos" gives a photo its own:
   {"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
-   "photos": {"S04-01-front34-red.jpg": {"clear": [[440, 305, 640, 427]]}}}
+   "photos": {"S03-01-front34.jpg": {"clear": [[440, 305, 640, 427]]}}}
 Exit 0 done, 2 a Python library is missing, the config is wrong, or fit, match or verdict refused a photo.
 """
 import argparse, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile

@@ -28,7 +28,7 @@ START = 2.366               # a camera by eye's az and el: its distance in the m
                             # starts (photo_camera.fit, the old fill angle of 30 degrees)
 NEAR, FAR = 0.1, 100        # OpenSCAD clips at these times D, D the distance from its eye to its centre (§ 2)
 # D8's compare: pixels that differ by more than LEVELS in any colour are a change; it can't be seen when its
-# thickest region is under TOLERANCE px thick in the 1600 px render. Set in step 1.5 on SR-10's scale: see
+# thickest region is under TOLERANCE px thick in the 1600 px render. Set in step 1.5 on a 7 m aircraft's scale: see
 # tools/test_match.py's carried checks.
 LEVELS = 8
 TOLERANCE = 2.0
