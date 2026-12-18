@@ -389,7 +389,8 @@ class Joints(Folder):
         p = os.path.join(d, 'hinged_box.scad')
         view = scad_parts.export_view(p, os.path.join(d, 'stl', 'view'))
         table = scad_parts.joints(p)[0]
-        test = lambda: scad_hinges.Test(p, view, table, os.path.join(d, 'out'), pictures=False).run().runs
+        test = lambda: scad_hinges.Test(p, view, table, os.path.join(d, 'out'), pictures=False,
+                                        text=read_text(p)).run().runs   # the round's text, as scad_run passes it
         self.assertEqual(test(), {'pose': 0, 'still': 0, 'clash': 0, 'pictures': 0})
         with mock.patch.object(scad_hinges.Test, 'version', lambda self: 'OpenSCAD 0.0'):
             got = test()
