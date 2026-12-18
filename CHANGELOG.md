@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Decals (DESIGN-35):** paint, stickers, numbers and logos are SVG pictures laid on a part's skin
+  from `decals.json`, not thin coloured bodies. The viewer draws them on curved parts, follows the
+  part's position, lists them in a Decals group with an eye each, and redraws one when its picture
+  changes. `tools/decals.py place` finds where a decal goes on a part's STL.
+
 - **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The

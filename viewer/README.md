@@ -69,6 +69,13 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   mouse rests on its row a moment (a STEP file is read then), unless its file is over 50 MB.
   Hovering a part in the view names it and puts a dotted underline under its row and the rows of
   the groups it's in (a folded group is as far as it goes).
+- **Decals:** the pictures laid on the parts (`decals.json`, below) sit in a group of their own at
+  the end of the list, **Decals**, one row each with a small picture, a "decal" tag and the part it
+  is on: `Roundel left · on Body / Red`. Its eye hides one decal, the group's eye hides them all. A
+  decal shows only while its part does: hiding the part hides it and greys its row. It is
+  see-through with its part and fades with it while another row is hovered. Double-click its row to
+  fill the view with it. A click on the view picks the part under it. A row with `!` says what is
+  wrong with that decal; the others still draw.
 - **Scale:** the line at the bottom left, with the grid's step next to its length. The grid is
   always on, right under the lowest part, and its step follows the zoom. Lengths read in mm, then m
   from 1 m, then km from 1 km: the view zooms out to about 20 km.
@@ -369,6 +376,53 @@ subfolder is a group that starts hidden, since subfolders often hold other sizes
 A file at the top over 50 MB starts hidden too, with its size in the list: a big file takes a moment
 to load.
 
+### Decals: `decals.json`
+
+**Paint, stickers, numbers, stripes and logos are decals, not thin coloured bodies** (rule
+DESIGN-35): an SVG file in `PROJECT_DIR/decals/`, its text turned into paths, laid on a part's skin
+by an entry in `PROJECT_DIR/decals.json`. Like `view-style.json`, it is the agent's own file: no
+runner writes it, and the OpenSCAD runner leaves it alone. Keep both in git with the design.
+
+![The decals demo in the viewer: a roundel on each side of the body and a number on a fin, each a row of its own under Decals](../demos/decals-openscad/pictures/viewer.png)
+
+*The demo in [demos/decals-openscad/](../demos/decals-openscad/README.md): a roundel on each side of the body and a number on a fin, each a row of its own under Decals.*
+
+```json
+[
+  {"name": "Roundel left", "image": "decals/roundel.svg", "part": "Body / Red",
+   "at": [120, -14.2, 30], "normal": [0, -1, 0], "up": [0, 0, 1], "size": [24, 24], "mirror": "y"},
+  {"name": "Number", "image": "decals/number.svg", "part": "Tail", "at": [0, 0, 55],
+   "normal": [0, 0, 1], "up": [1, 0, 0], "size": [30, 12], "depth": 8}
+]
+```
+
+- `name`: shown in the list, one per decal. `image`: an `.svg` (or a `.png`, a photo of a real
+  sticker) in `decals/`. `part`: the full path of one part as the list shows it (`"Group / Part"`),
+  not a group.
+- `at`, `normal` and `up` are in **the part's STL file coordinates, in mm**, before its `at` and
+  `turn` in `view.json`: the decal moves and turns with its part. `at` is a point on the skin,
+  `normal` points out of the skin there, `up` is the way the picture's top points. Seen from outside,
+  the picture reads left to right.
+- `size` is the width and height in mm. The picture is stretched to it; when its own shape differs,
+  the row's tooltip says so.
+- `depth` (mm, 6 if left out) is how far the decal reaches out of and into the skin from `at`, half
+  each way. On a curved skin it must cover the curve: a 16 mm decal on a 20 mm tube needs about 12,
+  or its top and bottom are cut off. Faces turned more than 80° from `normal` get none of it, so a
+  decal on a thin plate stays off its back.
+- `"mirror": "y"` adds a copy, `"<name> (mirror)"`, reflected across the part's `y = 0` plane, its
+  picture not reflected, so text reads right on both sides. `"x"` and `"z"` work the same way.
+- **To find `at`, `normal` and `up`,** cast a ray at the part's STL with the kit's tool and paste
+  what it prints:
+  `python3 <kit>/tools/decals.py place stl/body.stl --from 120,-80,30 --dir 0,1,0`.
+  The suggested `up` is the part's +z laid on the skin (+x on a skin that faces up or down); give
+  `--up` for another.
+- A broken `decals.json` (not JSON, a key missing or of the wrong kind) stops the view with a message
+  naming the decal, as a bad `view.json` does. A missing picture, a missing part or a group as `part`
+  only marks that decal's row with `!`.
+- A decal is a projection along `normal`, not a wrap: where the skin turns more than about 60° away
+  from it, the picture stretches. A stripe right round a body is one decal per side.
+- Change the SVG or the entry and the view follows within one poll, as it does for a part.
+
 ### STEP files
 
 A `step` part (`.step` or `.stp`) shows as a group of the parts inside the file, folded at the
@@ -628,7 +682,7 @@ To go back to jsDelivr, delete the copies.
 | `index.html` | The page and its styles |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
-| `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn` |
+| `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn`, the decals |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |
 | `annotate.js` | The drawing tools |
@@ -637,6 +691,7 @@ To go back to jsDelivr, delete the copies.
 | `pins.js` | The two files the page gets from jsDelivr, each with its version and hash, and how it gets them: the offline copy first, then jsDelivr |
 | `occt/` | occt-import-js 0.0.23's loader, LGPL-2.1, shipped unchanged; the library itself comes from jsDelivr. Its README says where its source is and how to swap in your own build |
 | `make_sample.py` | Builds `sample/`; also writes a small STEP board for the tests |
+| `test_data/` | Small projects the browser tests open: `measure/` for Measure, `decals/` for decals; each README says how its files were made |
 
 **The page asks its own questions.** Never the browser's `confirm()`, `alert()` or `prompt()`: a browser
 built into an agent app answers them by itself, with Cancel, and the person never sees them. Ask in a

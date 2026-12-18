@@ -88,7 +88,10 @@ object is a reference to look at, never a file you load into the build.
    the hinge axis and where it sits, the direction, the range (from a source, else "unknown"), a
    proposed parameter name (`canopy_angle`), and pictures of it in two or more positions where
    they exist. Look for those in videos: they show the motion.
-   A lit part says the light's color and whether it blinks.
+   A lit part says the light's color and whether it blinks. A `marking` (paint, a sticker, a
+   number, a stripe, a logo) becomes a decal in the build (rule DESIGN-35), so its feature also
+   gives `image` (the SVG file in `decals/`, or what to draw it from), `colours`, `size_mm` (width
+   and height), `station` (where along the object), `side` and `photos`.
 9. **Check the angles, then the gaps.** For each part, list the views you have (front, side,
    top, back, three-quarter, close-up, inside). A part short of two sides or a close-up sends you
    back to step 3 or 6 once more. Then list what no source shows: a hidden side, an inside, a size with no source and

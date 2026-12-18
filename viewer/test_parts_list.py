@@ -1132,5 +1132,231 @@ class FolderLiveTest(ListBase):
         self.assertEqual(self.names(), ['plate', 'post'])
 
 
+# =============================================================================================
+# Decals (decals.json): test_data/decals has a tube 60 mm long and 20 mm across, laid along x
+# (turn [0, 90, 0], at [0, 0, 10]), a 2 mm plate beside it, a "10" on the tube's front with a mirror
+# copy on its back, and a "10" on the plate's top.
+DECALS_DIR = tv.HERE / 'test_data' / 'decals'
+TEN, TEN_BACK, PLATE_TEN = 'Decals / Ten', 'Decals / Ten (mirror)', 'Decals / Plate ten'
+DIM = 0.25                               # parts.js: every other part while a row is hovered
+BUILT = '() => [...viewer.parts.decals.values()].every((d) => d.obj || d.error || !viewer.parts.leaves.get(d.part)?.obj)'   # laid, or can't be yet
+# A decal as drawn: its triangles, whether it shows, its opacity, its row's error.
+DECAL = '''(p) => { const d = viewer.parts.decals.get(p);
+  const shows = !!d.obj && d.obj.visible && d.obj.parent.visible && !!d.obj.parent.parent;
+  return { tris: d.obj ? d.obj.geometry.attributes.position.count / 3 : 0, shows, opacity: d.obj?.material.opacity ?? null,
+    error: d.error, state: d.state }; }'''
+# The smallest dot of a decal's faces with its normal, both in the view (after its part's turn);
+# and the lowest and highest z of its faces.
+FACING = '''([p, n]) => { const o = viewer.parts.decals.get(p).obj; o.updateWorldMatrix(true, false);
+  const want = new T.V(...n).applyMatrix4(new T.M().extractRotation(o.matrixWorld)).normalize();
+  const pos = o.geometry.attributes.position, a = new T.V(), b = new T.V(), c = new T.V();
+  let low = 1, zmin = Infinity, zmax = -Infinity;
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(pos, i + 1).applyMatrix4(o.matrixWorld);
+    c.fromBufferAttribute(pos, i + 2).applyMatrix4(o.matrixWorld);
+    low = Math.min(low, b.clone().sub(a).cross(c.clone().sub(a)).normalize().dot(want));
+    zmin = Math.min(zmin, a.z, b.z, c.z); zmax = Math.max(zmax, a.z, b.z, c.z);
+  }
+  return { low, zmin, zmax }; }'''
+
+
+def on_tube(x, z, side=-1):
+    """The point on the tube's skin at x and height z, on its front (side -1) or back (+1)."""
+    return [x, side * (100 - (z - 10) ** 2) ** 0.5, z]
+
+
+def white(c):
+    return min(c) > 170
+
+
+def blue(c):
+    return c[2] > c[0] + 50
+
+
+class DecalsBase(ListBase):
+    source = DECALS_DIR
+
+    def open(self, **kw):
+        page = super().open(**kw)
+        self.until(BUILT)
+        return page
+
+    def decal(self, path):
+        return self.ev(DECAL, path)
+
+    def look_from(self, *d):
+        self.ev('(d) => viewer.view.setLook(new T.V(...d), false)', list(d))
+        self.wait_look()
+
+    def colors(self, points):
+        return [self.ev('(p) => T.pixel(p)', pt) for pt in points]
+
+
+class DecalsTest(DecalsBase):
+    """Decals on the page: their rows, eyes and look."""
+
+    def test_rows(self):
+        self.open()
+        rows = self.rows()
+        self.assertEqual([r['name'] for r in rows], ['Tube', 'Plate', 'Decals (3)', 'Ten · on Tube',
+                                                     'Ten (mirror) · on Tube', 'Plate ten · on Plate'])
+        self.assertEqual(self.paths()[2:], ['Decals', TEN, TEN_BACK, PLATE_TEN])
+        self.assertEqual(rows[3]['kids'], ['eye', 'thumb', 'name', 'note'])
+        self.assertEqual(rows[3]['pad'], '16px')
+        self.assertEqual(self.at(TEN).locator('.note').text_content(), 'decal')
+        self.until('() => [...document.querySelectorAll("#parts .thumb")].every((i) => i.complete && i.naturalWidth > 0)')
+
+    def test_decals_take_only_faces_that_face_out(self):
+        self.open()
+        for path, normal in ((TEN, (0, -1, 0)), (TEN_BACK, (0, 1, 0)), (PLATE_TEN, (0, 0, 1))):
+            self.assertGreater(self.decal(path)['tris'], 0, path)
+            self.assertGreater(self.ev(FACING, [path, list(normal)])['low'], 0.15, path)
+        z = self.ev(FACING, [PLATE_TEN, [0, 0, 1]])
+        self.assertNear([z['zmin'], z['zmax']], [2, 2], 1e-3, "on the plate's top, none on its back")
+
+    def test_ten_reads_on_the_turned_tube_from_both_sides(self):
+        # The "1" has its flag top left: white at the flag, blue below it; the "0"'s hole is blue.
+        # Along the tube (x) on the front: flag 26.2, stem 28, ring 30.8, hole 32.8; the back reads the other way.
+        self.open()
+        self.look_from(0, -1, 0)
+        flag, under, stem, ring, hole = self.colors([on_tube(26.2, 12.2), on_tube(26.2, 7.8), on_tube(28, 10),
+                                                     on_tube(30.8, 10), on_tube(32.8, 10)])
+        self.assertTrue(white(flag) and white(stem) and white(ring), (flag, stem, ring))
+        self.assertTrue(blue(under) and blue(hole), (under, hole))
+        self.look_from(0, 1, 0)
+        flag, under, stem, ring, hole = self.colors([on_tube(33.8, 12.2, 1), on_tube(33.8, 7.8, 1), on_tube(32, 10, 1),
+                                                     on_tube(29.2, 10, 1), on_tube(27.2, 10, 1)])
+        self.assertTrue(white(flag) and white(stem) and white(ring), ('mirror', flag, stem, ring))
+        self.assertTrue(blue(under) and blue(hole), ('mirror', under, hole))
+
+    def test_its_eye_hides_it(self):
+        self.open()
+        eye = self.at(TEN).locator('.eye')
+        eye.click()
+        self.off()
+        self.assertEqual([self.decal(TEN)['state'], self.decal(TEN)['opacity']], ['ghost', 0.2])
+        eye.click()
+        self.off()
+        self.assertFalse(self.decal(TEN)['shows'])
+        self.assertTrue(self.decal(TEN_BACK)['shows'])
+        self.assertEqual(self.look('Tube')[:3], [True, False, 1], 'the part stays')
+
+    def test_hiding_the_part_hides_its_decals_and_greys_their_rows(self):
+        self.open()
+        self.at('Tube').locator('.eye').click()
+        self.at('Tube').locator('.eye').click()
+        self.off()
+        for path in (TEN, TEN_BACK):
+            self.assertFalse(self.decal(path)['shows'], path)
+            self.assertEqual(self.decal(path)['state'], 'shown', path)
+        rows = {r['name']: r for r in self.rows()}
+        self.assertEqual([rows['Ten · on Tube']['nameClass'], rows['Ten · on Tube']['eye']], ['name shown hidden', 'shown'])
+        self.assertIn('Tube is hidden', self.at(TEN).locator('.name').get_attribute('title'))
+        self.assertEqual(rows['Plate ten · on Plate']['nameClass'], 'name shown')
+        self.assertTrue(self.decal(PLATE_TEN)['shows'])
+
+    def test_the_groups_eye_hides_them_all(self):
+        self.open()
+        eye = self.at('Decals').locator('.eye')
+        eye.click()
+        eye.click()
+        self.off()
+        self.assertEqual([self.decal(p)['shows'] for p in (TEN, TEN_BACK, PLATE_TEN)], [False] * 3)
+        self.assertTrue(self.look('Tube')[0])
+        self.at('Decals').locator('.eye').click()
+        self.off()
+        self.assertEqual([self.decal(p)['shows'] for p in (TEN, TEN_BACK, PLATE_TEN)], [True] * 3)
+
+    def test_see_through_follows_the_part(self):
+        self.open()
+        self.at('Tube').locator('.eye').click()
+        self.off()
+        self.assertEqual([self.decal(TEN)['shows'], self.decal(TEN)['opacity']], [True, 0.2])
+        self.assertEqual(self.decal(PLATE_TEN)['opacity'], 1)
+
+    def test_hovering_a_row_fades_the_other_decals(self):
+        self.open()
+        self.at('Plate').hover()
+        self.assertEqual([self.decal(TEN)['opacity'], self.decal(PLATE_TEN)['opacity']], [DIM, 1])
+        self.at(TEN).hover()
+        self.assertEqual([self.decal(TEN)['opacity'], self.decal(PLATE_TEN)['opacity']], [1, DIM])
+
+    def test_double_click_fits_the_view_to_the_decal(self):
+        self.open()
+        self.at(TEN).locator('.name').dblclick()
+        self.wait_look()
+        c = self.ev('(p) => new T.Box().setFromObject(viewer.parts.decals.get(p).obj).getCenter(new T.V()).toArray()', TEN)
+        self.assertNear(self.state()['target'], c, 1e-3)
+
+    def test_picking_still_finds_the_part(self):
+        self.open()
+        self.look_from(0, -1, 0)
+        self.assertEqual(self.ev('(p) => T.hitAt(...T.screen(p))?.path', on_tube(30, 10)), 'Tube')
+
+
+class DecalsChangesTest(DecalsBase):
+    """Decals follow decals.json, their pictures and their parts on disk."""
+    fresh_project = True
+
+    def edit(self, rel, change):
+        data = json.loads((self.project.dir / rel).read_text())
+        change(data)
+        self.project.touch(rel, json.dumps(data))
+
+    def test_an_edited_picture_shows_within_one_poll(self):
+        self.open()
+        self.look_from(0, -1, 0)
+        self.assertTrue(blue(self.colors([on_tube(32.8, 10)])[0]))
+        v0 = self.ev('(p) => viewer.parts.decals.get(p).v', TEN)
+        self.project.touch('decals/ten.svg', (DECALS_DIR / 'decals' / 'ten.svg').read_text().replace('#1a3a8c', '#e03131'))
+        self.until('([p, v]) => { const d = viewer.parts.decals.get(p); return d.v !== v && d.obj && !d.job && d.key.includes(d.v); }',
+                   [TEN, v0], timeout=2000 + 3000)        # app.js polls every 2 s
+        red = self.colors([on_tube(32.8, 10)])[0]
+        self.assertTrue(red[0] > red[2] + 50, red)
+
+    def test_a_reloaded_part_gets_its_decals_again(self):
+        self.open()
+        old = self.ev('(p) => viewer.parts.decals.get(p).obj.uuid', TEN)
+        self.project.touch('stl/tube.stl', (self.project.dir / 'stl' / 'tube.stl').read_bytes())
+        self.until('''([p, u]) => { const d = viewer.parts.decals.get(p), o = viewer.parts.leaves.get("Tube").obj;
+          return d.obj && d.obj.uuid !== u && d.obj.parent === o && d.on === o.children[0]; }''', [TEN, old])
+        self.assertGreater(self.decal(TEN)['tris'], 0)
+
+    def test_a_missing_part_or_a_group_marks_only_its_row(self):
+        self.edit('view.json', lambda v: v['parts'].__setitem__(1, {'name': 'Base', 'children': [v['parts'][1]]}))
+
+        def change(data):
+            data[0]['part'] = 'Nope'
+            data[1]['part'] = 'Base'
+            data.append({'name': 'Wide', 'image': 'decals/ten.svg', 'part': 'Base / Plate', 'at': [0, 0, 2],
+                         'normal': [0, 0, 1], 'up': [0, 1, 0], 'size': [20, 10]})
+        self.edit('decals.json', change)
+        self.open()
+        marks = {r['name']: r['bad'] for r in self.rows() if r['bad']}
+        self.assertEqual(marks, {'Ten · on Nope': 'No part "Nope" in the parts list',
+                                 'Ten (mirror) · on Nope': 'No part "Nope" in the parts list',
+                                 'Plate ten · on Base': '"Base" is a group: a decal goes on one part, its full path as the parts list shows it'})
+        self.assertTrue(self.decal('Decals / Wide')['shows'])
+        self.assertIn('stretched', self.at('Decals / Wide').locator('.name').get_attribute('title'))
+        self.assertEqual(self.decal(TEN)['tris'], 0)
+
+    def test_a_missing_picture_marks_its_rows_until_it_comes_back(self):
+        (self.project.dir / 'decals' / 'ten.svg').unlink()
+        self.open()
+        self.assertEqual({r['bad'] for r in self.rows()[3:]}, {'decals/ten.svg is missing'})
+        self.project.touch('decals/ten.svg', (DECALS_DIR / 'decals' / 'ten.svg').read_text())
+        self.until('() => [...viewer.parts.decals.values()].every((d) => d.obj && !d.error)')
+        self.assertEqual([r['bad'] for r in self.rows()], [None] * 6)
+
+    def test_a_decal_on_a_hidden_part_is_laid_when_the_part_shows(self):
+        self.edit('view.json', lambda v: v['parts'][0].__setitem__('hidden', True))
+        self.open()
+        self.assertEqual([self.decal(TEN)['tris'], self.decal(TEN)['error']], [0, None])
+        self.at('Tube').locator('.eye').click()
+        self.until('(p) => viewer.parts.decals.get(p).obj', TEN)
+        self.off()
+        self.assertTrue(self.decal(TEN)['shows'])
+
+
 if __name__ == '__main__':
     unittest.main()

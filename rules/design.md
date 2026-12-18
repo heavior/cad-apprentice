@@ -213,7 +213,7 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   round (`tools/trace.py model` draws them and scores the match). Side and top are not enough: each
   region is also checked in a rear or front view and one 3/4 view (an intake, a nozzle and a tail
   length can look right in side and top and be wrong there), and each detail is built only when two
-  views agree. After any cut or paint layer, a close-up of the face it sits on shows it stays inside
+  views agree. After any cut or decal, a close-up of the face it sits on shows it stays inside
   that face. The loop is fast close-up renders of one region (the model cut to a box, 3 to 5 fixed
   cameras, seconds); the full export comes only at the end. A long run the person doesn't watch builds the shape and shows its overlays before it
   spends time on anything inside or small (a cockpit, gear, instruments, stickers), and skips slow
@@ -226,4 +226,10 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   overlay itself, as soon as it exists, against the photos and the shape spec. A model that is
   low-poly, off the traced outline, or missing the spec's details is sent back at once, with what
   is wrong, before the builder goes on. Waiting for the end to look is how a night is lost.
+- DESIGN-35. **Markings are decals, not bodies.** Paint, stickers, numbers, stripes, logos and drawn
+  panel lines (colour you can't feel on the real object) are SVG files in `decals/`, text as paths,
+  placed in `decals.json` (the viewer's README says how), not thin coloured bodies. Raised or
+  engraved marks are geometry. When the person asks for the object in coloured pieces, those pieces
+  are parts. Why: thin bodies of colour cost modelling time, flicker in the view where they meet the
+  skin, and print as slivers.
 
