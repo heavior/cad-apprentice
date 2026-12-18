@@ -32,7 +32,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameVals = (a, b) => !!a && !!b && Object.keys(b).length === Object.keys(a).length
   && Object.keys(b).every((k) => same(a[k], b[k]));
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-// The values without the drivers the page poses (D8 of the joints plan): the ones the model is built from.
+// The values without the drivers the page poses (a driver moves the parts and builds nothing): the ones
+// the model is built from.
 const unposed = (v, poses) => v && Object.fromEntries(Object.entries(v).filter(([k]) => !poses?.includes(k)));
 // The first NOT_TOGETHER box of the joint table (rule SCAD-34) the values sit in: its two drivers, or null.
 function together(table, vals) {
@@ -458,8 +459,8 @@ export class Customize {
     this.posed();
   }
 
-  // Poses the moving parts at the panel's values at once, before any answer from the server (D8 of the
-  // joints plan), and says so when they sit as the real object never does (a NOT_TOGETHER box).
+  // Poses the moving parts at the panel's values at once, before any answer from the server (a driver
+  // builds nothing), and says so when they sit as the real object never does (a NOT_TOGETHER box).
   posed() {
     this.pose?.({ ...(this.vals ?? {}), ...this.exact });
     const box = together(this.table, this.vals);
@@ -470,16 +471,18 @@ export class Customize {
     }
   }
 
-  // A part dragged in the view moves its driver as the driver's slider does (D14 of the joints plan):
-  // the parts pose at the exact value, and the slider, its box and the server get it rounded to the
-  // slider's step. end: the drag is over, and the parts pose at the rounded value too. The value as
-  // shown, or null when the panel has no such slider.
-  slide(name, v, end = false) {
+  // A part dragged in the view moves its driver as the driver's slider does (README § Customize, Moving
+  // parts): the parts pose at the exact value, and the slider, its box and the server get it rounded to
+  // the slider's step. end: the drag is over, and the parts pose at the rounded value too. exact: the
+  // value as it is, not rounded (Esc puts back the value the drag began at, whatever it was). The value
+  // as shown, or null when the panel has no such slider.
+  slide(name, v, end = false, exact = false) {
     const r = this.rows.get(name);
     if (!r?.set || !this.vals) return null;
     const { low, step } = r.p;
-    const shown = step > 0 ? +((isNum(low) ? low : 0) + Math.round((v - (isNum(low) ? low : 0)) / step) * step).toPrecision(12) : v;
+    const shown = step > 0 && !exact ? +((isNum(low) ? low : 0) + Math.round((v - (isNum(low) ? low : 0)) / step) * step).toPrecision(12) : v;
     this.exact = end ? null : { [name]: v };
+    r.stopped = null;
     r.mark(shown);
     this.change({ [name]: shown }, SLIDE_WAIT);
     r.set(shown);
@@ -502,7 +505,7 @@ export class Customize {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.bad.size) { this.show(); return; }       // a box says what's wrong; nothing renders (D4)
-    // Waits for Update (D8); a value outside its limits waits for Enter or Update, which ask first.
+    // Waits for Update while Update live is off; a value outside its limits waits for Enter or Update, which ask first.
     if (!this.live || this.asks().length) { this.unsent = true; this.show(); return; }
     this.timer = setTimeout(() => this.send(), wait);
     this.show();
@@ -813,18 +816,20 @@ export class Customize {
       const out = ours || why ? '' : outside(p, v);
       if (why) this.bad.set(p.name, why); else this.bad.delete(p.name);
       if (out) this.out.set(p.name, out); else this.out.delete(p.name);
-      err.textContent = why ? `Must be ${why}.` : out ? `Outside its limits: the design wants ${out}.` : '';
-      err.hidden = !why && !out;
-      err.classList.toggle('soft', !why && !!out);
+      const stop = !why && !out && r.stopped && same(v, r.stopped.at) ? r.stopped.out : '';
+      err.textContent = why ? `Must be ${why}.` : out ? `Outside its limits: the design wants ${out}.`
+        : stop ? `Outside its limits: the design wants ${stop}, so the parts stop at ${say(v)}.` : '';
+      err.hidden = !why && !out && !stop;
+      err.classList.toggle('soft', !why && !!(out || stop));
       row.classList.toggle('wrong', !!why);
-      row.classList.toggle('outside', !why && !!out);
+      row.classList.toggle('outside', !why && !!(out || stop));
       for (const i of ctl.querySelectorAll('input:not([type=range])')) i.setAttribute('aria-invalid', String(!!why));
     };
     const base = () => (this.status.defaults ?? this.status.baseline)[p.name];
     r.changed = () => { row.classList.toggle('changed', !!this.vals && !same(this.vals[p.name], base())); this.counts(); };
     reset.title = `Reset to ${this.text(base())}`;
     dot.title = `Changed from original value (${this.text(base())})`;
-    reset.onclick = () => { r.mark(); r.set(base()); this.change({ [p.name]: base() }, 0); };
+    reset.onclick = () => { r.stopped = null; r.mark(); r.set(base()); this.change({ [p.name]: base() }, 0); };
     // Each kind: its inputs, set(v) to show a value, and the events that send one.
     const word = (w) => p.options?.find((o) => String(o.value).toLowerCase() === w);
     const kind = fixed ? 'fixed' : p.kind === 'choice' && p.switch && word('yes') && word('no') ? 'switch' : p.kind;
@@ -835,10 +840,21 @@ export class Customize {
       const ranged = isNum(p.low) && isNum(p.high) && p.high > p.low;
       const slider = ranged ? el('input', { type: 'range', min: p.low, max: p.high, step: p.step || 'any', tabIndex: -1 }) : null;
       if (slider) { slider.setAttribute('aria-hidden', 'true'); ctl.append(slider); }
+      // A driver typed past its range stops at its end, and the row says so: its joints have no pose
+      // beyond (rule SCAD-34), so a build outside the limits would still show the parts at the end.
+      // The range is the joint table's min and max. r.stopped: {at, out}, the end and the limit broken.
+      r.stopped = null;
+      const stop = (v) => {
+        const d = this.table?.drivers?.[p.name];
+        const at = d && isNum(v) && isNum(d.min) && isNum(d.max) ? Math.min(d.max, Math.max(d.min, v)) : v;
+        r.stopped = isNum(v) && at !== v ? { at, out: v > at ? `at most ${say(at)}` : `at least ${say(at)}` } : null;
+        return at;
+      };
       // No range: − and + step it, as OpenSCAD's own Customizer does (D3).
       const nudge = (sign, big) => {
         const now = readNum(box.value);
         if (!isNum(now)) return;
+        r.stopped = null;
         let v = +(now + sign * (p.step || 1) * (big ? 10 : 1)).toPrecision(12);
         if (isNum(p.low)) v = Math.max(p.low, v);
         if (isNum(p.high)) v = Math.min(p.high, v);
@@ -858,11 +874,17 @@ export class Customize {
       ctl.append(box);
       if (p.step) box.title = `Steps of ${say(p.step)}${ranged ? `, ${say(p.low)} to ${say(p.high)}` : ''}`;
       r.set = (v) => { if (document.activeElement !== box) box.value = say(v); if (slider) slider.value = v; r.changed(); };
-      if (slider) slider.oninput = () => { const v = Number(slider.value); box.value = say(v); edit(v, SLIDE_WAIT); };
-      box.oninput = () => { const v = readNum(box.value); if (slider && isNum(v)) slider.value = v; edit(v, TYPE_WAIT); };
+      if (slider) slider.oninput = () => { const v = Number(slider.value); r.stopped = null; box.value = say(v); edit(v, SLIDE_WAIT); };
+      box.oninput = () => { const v = stop(readNum(box.value)); if (slider && isNum(v)) slider.value = v; edit(v, TYPE_WAIT); };
       box.onkeydown = (e) => {
         // preventDefault: the same key's press would land on the question's focused Build anyway.
-        if (e.key === 'Enter') { e.preventDefault(); r.mark(readNum(box.value)); if (!this.bad.size) this.send(); }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const v = stop(readNum(box.value));
+          if (r.stopped) box.value = say(v);
+          r.mark(v);
+          if (!this.bad.size) this.send();
+        }
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && isNum(readNum(box.value))) {
           e.preventDefault();
           nudge(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
@@ -870,7 +892,7 @@ export class Customize {
       };
       box.onblur = () => {
         const v = readNum(box.value);
-        if (!wrong(p, v, false)) { box.value = say(v); if (this.timer) this.send(); }
+        if (!wrong(p, v, false)) { box.value = say(r.stopped ? r.stopped.at : v); if (this.timer) this.send(); }
       };
     } else if (kind === 'switch' || kind === 'bool') {
       const yes = kind === 'bool' ? true : word('yes').value;
@@ -992,7 +1014,7 @@ export class Customize {
     this.update.title = commenting ? VALUES_LOCKED : !s.available ? 'Can\'t update: the Customizer can\'t start'
       : this.bad.size ? 'Fix incorrect parameters (red) to update the view' : tip('Update the view', KEYS.update);
     const rendering = ['rendering', 'stopping'].includes(s.state);
-    // A driver the page poses changes the model at once, with no build (D8 of the joints plan).
+    // A driver the page poses changes the model at once, with no build.
     const built = (a, b) => sameVals(unposed(a, s.poses), unposed(b, s.poses));
     const waiting = (!!this.timer || this.sending > 0 || this.unsent) && !(s.values && built(this.vals, s.values));
     const stale = waiting || this.bad.size > 0 || (s.values && s.shown && !built(this.vals, s.shown));
