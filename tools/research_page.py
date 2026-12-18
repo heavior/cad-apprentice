@@ -313,6 +313,20 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft
 #toc{position:sticky;top:50px;z-index:4;display:flex;gap:4px;overflow-x:auto;padding:4px;max-height:none}
 #toc .row.sep{display:none}#toc .row{border:1px solid var(--line);background:#fff}#toc .row .name{max-width:120px}
 .cols,.pairs{grid-template-columns:minmax(0,1fr)}#top .sub{display:none}}
+.po{display:none}
+@page{size:A4;margin:12mm 12mm 14mm}
+@media print{html,body{background:#fff;color:#111;font-size:10pt}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#filebar,#top,#toc,.box,.pick,.more{display:none!important}
+#wrap{display:block;max-width:none;margin:0;padding:0}main{display:block}a{color:inherit;text-decoration:none}
+.card{border:0;box-shadow:none;border-radius:0}.block{padding:0;break-before:page}#overview{break-before:auto}#sources{break-before:auto;margin-top:14pt}
+.po{display:block}.run{display:flex;justify-content:space-between;color:#868e96;font-size:8pt;border-bottom:.5pt solid #ced4da;padding-bottom:3pt;margin-bottom:10pt}
+#overview .tiles,#overview .progress,#overview details{display:none}#overview h2{font-size:22pt}
+.po table{margin-top:4pt}.k{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#868e96;margin:12pt 0 3pt}
+.pairs{grid-template-columns:1fr 1fr;gap:6pt}.pairs .pp:nth-child(n+7){display:none}.more-photos{font-size:8pt;color:#868e96;margin-top:4pt}
+.pp,.feat,.note,.strip figure,tr,.real{break-inside:avoid}.pic{cursor:auto}
+.feat .says{display:block;-webkit-line-clamp:unset;overflow:visible}.strip{grid-template-columns:repeat(4,1fr)}
+.chip{border:.7pt solid currentColor}.real{margin-top:12pt}
+.tick{display:inline-block;width:9pt;height:9pt;border:.8pt solid #495057;border-radius:2pt;vertical-align:-1pt;margin:0 4pt 0 10pt}.tick:first-of-type{margin-left:0}}
 @media (max-width:520px){#top{flex-wrap:wrap;gap:6px 10px;position:static}#toc{top:0}#top h1{flex:1 1 100%}
 .bhead .acts{margin-left:0}.note{grid-template-columns:84px minmax(0,1fr)}.note .pic{width:84px}
 .feat{grid-template-columns:30px minmax(0,1fr)}.feat .meta{grid-column:2;justify-content:flex-start}}'''
@@ -795,6 +809,18 @@ def intro_of(text):
     return ' '.join(out)
 
 
+# In print (D12): six pairs a part, the rest by name; and the line to tick against the real thing.
+PRINTED = 6
+REAL = ('<div class="po real"><div class="k">Check against the real thing</div><div><span class="tick"></span>shape'
+        '<span class="tick"></span>sizes<span class="tick"></span>colours<span class="tick"></span>moving parts'
+        ' &nbsp; Notes: ______________________________</div></div>')
+
+
+def run(left, right):
+    """A page's running header in print (D12): Chrome repeats none, so it heads the block's first page."""
+    return '<div class="po run"><span>%s</span><span>%s</span></div>' % (e(left), e(right))
+
+
 def build(folder, served=False):
     """-> (html, problems, counts). served: the page the viewer's server sends at /research, with the
     import map and its script, the pictures under /research/ and the notes' under /notes/; else the
@@ -862,7 +888,7 @@ def build(folder, served=False):
                     e(x['id']), e(x['id']), e(x.get('name', '')), e(x.get('kind', '')), e(x.get('kind', '')),
                     e(x.get('level', '')), params, more_n[0], more_n[0], e(x.get('says', ''))))
 
-    blocks, rows, state = [], [], {}
+    blocks, rows, state, cover = [], [], {}, []
     for p in parts:
         pid = p['id']
         mine = [x for x in notes if x['part'] == pid]
@@ -904,9 +930,10 @@ def build(folder, served=False):
         if counted:
             acts += (' <span class="chip ok">Done: every photo passed on this model.</span>' if passed == counted
                      else ' <span class="chip">Photos passed %d of %d</span>' % (passed, counted))
-        b = ['<section class="block card" id="%s"><div class="bhead"><span class="pid">%s</span><div><h2>%s</h2>'
+        b = ['<section class="block card" id="%s">%s<div class="bhead"><span class="pid">%s</span><div><h2>%s</h2>'
              '<div class="desc">%s</div></div><div class="acts">%s</div></div>' % (
-                 e(pid), e(pid), e(p.get('name', '')), e(p.get('color', '')), acts)]
+                 e(pid), run('%s · Research' % head.get('object', ''), pid), e(pid), e(p.get('name', '')),
+                 e(p.get('color', '')), acts)]
         if not p.get('model'):
             b.append('<p class="when">spec.md names no model parts for %s, so any change to the model counts.</p>' % e(pid))
         sketches = [x for x in reversed(mine) if x['on'] == 'paper' and x['picture']]
@@ -917,7 +944,10 @@ def build(folder, served=False):
                   if rs else '')
         if pairs:
             b.append('<div class="photos"><h3>Photos, each beside the model from the same camera '
-                     '<span class="when">%d</span></h3><div class="pairs">%s</div></div>' % (len(files), ''.join(pairs)))
+                     '<span class="when">%d</span></h3><div class="pairs">%s</div>%s</div>' % (
+                         len(files), ''.join(pairs), '<div class="po more-photos">and %d more: %s</div>' % (
+                             len(files) - PRINTED, e(', '.join(os.path.basename(f) for f in files[PRINTED:])))
+                         if len(files) > PRINTED else ''))
             if strip:
                 b.append('<div class="sketches"><h3>Sketches <span class="when">%d</span></h3><div class="strip">%s</div></div>'
                          % (len(sketches), strip))
@@ -937,7 +967,10 @@ def build(folder, served=False):
             b.append('<div class="feats"><h3>What the sources say</h3>%s</div>' % ''.join(feat_html(x) for x in own))
         if mine:
             b.append('<div class="notes">%s</div>' % ''.join(note_html(x, boxes, notes_root) for x in mine))
+        b.append(REAL)
         b.append('</section>')
+        cover.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td></tr>' % (
+            e(pid), e(p.get('name', '')), status_chip(when_, changed, open_), len(files), len(mine) or ''))
         blocks.append(''.join(b))
         waiting = sum(x['waiting'] for x in mine)
         dot = '' if not when_ else 'warn' if changed or open_ else 'ok'
@@ -952,9 +985,9 @@ def build(folder, served=False):
     # The overview (D18).
     ok = sum(1 for w, c, _ in state.values() if w and not c)
     with_open = sum(1 for w, c, o in state.values() if w and not c and o)
-    o = ['<section class="block card" id="overview"><div class="bhead"><div><h2>%s</h2><div class="desc">%s</div></div>'
+    o = ['<section class="block card" id="overview">%s<div class="bhead"><div><h2>%s</h2><div class="desc">%s</div></div>'
          '<div class="acts"><span class="chip%s">%d of %d parts confirmed%s</span></div></div>' % (
-             e(head.get('object', 'Research')), e(head.get('also_called', '')), ' ok' if ok else '', ok, len(parts),
+             run('Research', 'page made %s' % datetime.date.today().isoformat()), e(head.get('object', 'Research')), e(head.get('also_called', '')), ' ok' if ok else '', ok, len(parts),
              ', %d with a difference open' % with_open if with_open else '')]
     if head.get('purpose'):
         o.append('<p class="lead">%s</p>' % e(head['purpose']))
@@ -977,13 +1010,21 @@ def build(folder, served=False):
                          e(x.get('part', '')), e(x.get('name', '')),
                          ' '.join('<code>%s</code>' % e(s) for s in as_list(x.get('slider'))),
                          e(x['range']) if x.get('range') else '<span class="chip warn">range unknown</span>') for x in moving)))
+    if sizes:
+        o.append('<div class="po"><div class="k">Sizes</div><table><tr><th>What</th><th>Value</th><th>From</th>'
+                 '<th>Trust</th></tr>%s</table></div>' % ''.join('<tr><td>%s</td><td><b>%s</b></td><td>%s</td><td>%s</td></tr>' % (
+                     e(z.get('what', '')), e(z.get('value', '')), e(z.get('from', '')), e(z.get('trust', ''))) for z in sizes))
+    if cover:
+        o.append('<div class="po"><div class="k">Parts</div><table><tr><th></th><th>Part</th><th>Status</th><th>Photos</th>'
+                 '<th>Notes</th></tr>%s</table></div>' % ''.join(cover))
     if bad:
         o.append('<details class="fold problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
                  % (len(bad), ''.join('<li>%s</li>' % e(x) for x in bad)))
     o.append('</section>')
 
-    tail = ['<section class="block card" id="gaps"><div class="bhead"><h2>What no source shows</h2></div>'
-            '<ul class="gaps">%s</ul></section>' % ''.join('<li>%s</li>' % e(g) for g in gaps)]
+    tail = ['<section class="block card" id="gaps">%s<div class="bhead"><h2>What no source shows</h2></div>'
+            '<ul class="gaps">%s</ul></section>' % (run('%s · Research' % head.get('object', ''), 'Gaps and sources'),
+                                                     ''.join('<li>%s</li>' % e(g) for g in gaps))]
     srows = []
     for s in sorted(src, key=lambda s: (_int(s.get('pass')), _int(s.get('trust')))):
         t = trust_of(s.get('trust'))
