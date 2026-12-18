@@ -293,6 +293,10 @@ def check_table(data, where='view.json'):
     for n, d in drivers.items():
         if not isinstance(d, dict) or not all(number(d.get(k)) for k in ('min', 'max', 'step', 'value')):
             raise BadInput('%s: driver "%s" needs "min", "max", "step" and "value" as numbers' % (where, n))
+        if d['min'] > d['max']:
+            raise BadInput('%s: driver "%s": its "min" is over its "max"' % (where, n))
+        if d['step'] <= 0:
+            raise BadInput('%s: driver "%s": its "step" must be over 0' % (where, n))
     if not isinstance(joints, list):
         raise BadInput('%s: "joints" must be a list' % where)
     names = set()
@@ -312,8 +316,8 @@ def check_table(data, where='view.json'):
             raise BadInput('%s: "by" must be one of the drivers' % at)
         c = j.get('curve')
         if isinstance(c, list):
-            if not all(isinstance(p, list) and len(p) == 2 and all(number(x) for x in p) for p in c):
-                raise BadInput('%s: "curve" must be pairs of numbers, such as [[0, 0], [90, 90]]' % at)
+            if len(c) < 2 or not all(isinstance(p, list) and len(p) == 2 and all(number(x) for x in p) for p in c):
+                raise BadInput('%s: "curve" must be two or more pairs of numbers, such as [[0, 0], [90, 90]]' % at)
             if any(b[0] <= a[0] for a, b in zip(c, c[1:])):
                 raise BadInput("%s: the driver values in its curve don't rise" % at)
         names.add(j['name'])
@@ -1170,12 +1174,24 @@ class Handler(SimpleHTTPRequestHandler):
                 print("can't read the project: %s" % e, file=sys.stderr, flush=True)
                 return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"})
             if self.customizer:
+                saved = json.loads(json.dumps({k: data[k] for k in customize.TABLE_KEYS if k in data}))
                 self.customizer.swap(data)
                 if data.get('preview'):
                     try:
                         check_table(data, 'the preview')
                     except BadInput as e:
-                        return self.send_json(500, {'error': str(e)})
+                        # Only the preview's table is wrong: the parts pose by view.json's, or stay
+                        # where they are drawn when that doesn't fit the preview's parts either.
+                        print('the preview\'s joint table: %s' % e, file=sys.stderr, flush=True)
+                        for k in customize.TABLE_KEYS:
+                            data.pop(k, None)
+                        data.update(saved)
+                        try:
+                            check_table(data, 'the preview')
+                        except BadInput:
+                            for k in customize.TABLE_KEYS:
+                                data.pop(k, None)
+                        data['preview_table_problem'] = str(e)
             return self.send_json(200, data)
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.
@@ -1407,7 +1423,8 @@ def make_server(project, port):
         return read_json(f) if os.path.lexists(f) else None
 
     handler = type('ProjectHandler', (Handler,), {'project': project,
-                                                  'customizer': customize.Customizer(project, view)})
+                                                  'customizer': customize.Customizer(project, view,
+                                                                                     table_check=check_table)})
     for p in range(port, port + 21) if port else [0]:
         try:
             srv = ThreadingHTTPServer(('127.0.0.1', p), handler)

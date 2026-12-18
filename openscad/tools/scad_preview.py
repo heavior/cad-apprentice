@@ -146,7 +146,12 @@ def render(path, outdir, values):
     # A design with joints: the table from these runs, as a size value can move a pivot (rule SCAD-34).
     ranges = scad_parts.joint_ranges(path, defines)
     if ranges is not None:
-        res.update(scad_parts.view_table(done, ranges, lay['parts'])[0])
+        # The values are the person's, not the file's: a driver inside a NOT_TOGETHER is only a pose.
+        table, probs = scad_parts.view_table(done, ranges, lay['parts'], file_values=False)
+        if probs:
+            # The design's joints are wrong with these values: the viewer can't pose its parts by them.
+            return {'ok': False, 'short': 'Joint table problem', 'error': '; '.join(probs)}
+        res.update(table)
     return res
 
 

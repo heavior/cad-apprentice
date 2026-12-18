@@ -883,6 +883,104 @@ class Engine(unittest.TestCase):
         self.assertEqual(json.loads((self.p / 'view.json').read_text())['customize']['built_with'], {'width': 40})
 
 
+# A worker for a design with joints: each preview adds its joint table; width 77 gives a table no
+# viewer can pose by (a curve of one point).
+FAKE_TABLE = FAKE.replace("open(os.path.join(out, 'result.json')", textwrap.dedent('''
+    if r.get('ok'):
+        r.update({'joints': [{'name': 'lid', 'kind': 'revolute', 'parent': '', 'axis': [1, 0, 0], 'pivot': [0, 0, 0],
+                              'by': 'lid_angle', 'driving': True,
+                              'curve': [[0, 0]] if values.get('width') == 77 else [[0, 0], [60, 60]]}],
+                  'moving': {'lid': {'joint': 'lid', 'grip': 'lid_angle'}},
+                  'drivers': {'lid_angle': {'min': 0, 'max': 60, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': False},
+                              'drawer_slide': {'min': 0, 'max': 30, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': False}},
+                  'not_together': []})
+    open(os.path.join(out, 'result.json')''').lstrip('\n'), 1)
+
+DRIVER_PARAMS = PARAMS + [
+    {'name': 'lid_angle', 'label': 'Lid angle', 'kind': 'number', 'value': 0, 'low': 0, 'high': 60, 'step': 1},
+    {'name': 'drawer_slide', 'label': 'Drawer slide', 'kind': 'number', 'value': 0, 'low': 0, 'high': 30, 'step': 1},
+]
+
+
+class Drivers(unittest.TestCase):
+    """A design with joints: the drivers the page poses never build, a driver that changes a shape
+    (rebuild) does, and a preview's joint table is checked before it reaches the scene."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = Path(self.tmp.name)
+        (self.p / 'box.scad').write_text('width = 40;')
+        worker = self.p.parent / ('fake_worker_%s.py' % self.p.name)
+        worker.write_text(FAKE_TABLE % repr(DRIVER_PARAMS))
+        self.addCleanup(worker.unlink)
+        # view.json's table: the lid's angle is posed by the page; the drawer's slide changes a shape.
+        self.view = {'drivers': {'lid_angle': {'min': 0, 'max': 60, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': False},
+                                 'drawer_slide': {'min': 0, 'max': 30, 'step': 1, 'value': 0, 'joint': 'lid', 'rebuild': True}}}
+        import serve
+        self.c = customize.Customizer(self.p, lambda: self.view, workers={'openscad': worker, 'fusion': worker},
+                                      table_check=serve.check_table)
+        closes(self, self.c)
+
+    def idle(self, limit=15):
+        wait_for(lambda: self.c.state == 'idle' and self.c.handled == self.c.asked, 'the render', limit)
+        return self.c.status()
+
+    def started(self):
+        newest = max((self.p / 'out' / 'preview').iterdir(), key=lambda f: int(f.name))
+        return json.loads((newest / 'started').read_text())
+
+    def test_the_build_leaves_out_the_drivers_the_page_poses(self):
+        self.assertEqual(self.c.status()['poses'], ['lid_angle'])
+        self.c.set_values({'width': 50, 'lid_angle': 30, 'drawer_slide': 10})
+        s = self.idle()
+        self.assertTrue(s['last']['ok'], s['last'])
+        sent = self.started()
+        self.assertNotIn('lid_angle', sent)                    # the lid's STL is drawn at the zero pose
+        self.assertEqual((sent['width'], sent['drawer_slide']), (50, 10))
+
+    def test_a_driver_only_change_moves_the_model_on_screen(self):
+        self.c.set_values({'width': 50})
+        s = self.idle()
+        asked = self.c.asked
+        self.c.set_values({'lid_angle': 45})
+        s = self.c.status()
+        self.assertEqual(self.c.asked, asked)                  # nothing to build
+        self.assertEqual(s['shown']['lid_angle'], 45)          # the scene's values: a picture note sends them
+        self.assertFalse(s['stale'])
+        self.assertEqual(self.c.swap({'parts': []})['customizer_values']['lid_angle'], 45)
+
+    def test_the_preview_keeps_view_jsons_rebuild_flags(self):
+        self.c.set_values({'width': 50})
+        self.assertTrue(self.idle()['last']['ok'])
+        scene = self.c.swap({'parts': [{'name': 'body', 'stl': 'stl/body.stl'}, {'name': 'lid', 'stl': 'stl/lid.stl'}],
+                             'drivers': self.view['drivers']})
+        self.assertTrue(scene['drivers']['drawer_slide']['rebuild'])
+        self.assertFalse(scene['drivers']['lid_angle']['rebuild'])
+
+    def test_a_driver_never_builds_outside_its_range(self):
+        # The panel's yes to "build outside the limits" doesn't cover a driver: its range is the design's
+        # to widen (rule SCAD-34).
+        for name, label in (('lid_angle', 'Lid angle'), ('drawer_slide', 'Drawer slide')):
+            with self.assertRaisesRegex(customize.BadValues, '%s must be at most' % label):
+                self.c.set_values({name: 100}, [name])
+        self.assertEqual(self.c.status()['allow'], [])
+        self.c.set_values({'width': 150}, ['width'])          # another value still can
+        self.assertEqual(self.c.status()['allow'], ['width'])
+
+    def test_a_bad_preview_table_fails_only_that_preview(self):
+        self.c.set_values({'width': 50})
+        self.assertTrue(self.idle()['last']['ok'])
+        good = dict(self.c.table)
+        self.c.set_values({'width': 77})
+        s = self.idle()
+        self.assertFalse(s['last']['ok'])
+        self.assertEqual(s['last']['short'], 'Joint table problem')
+        self.assertIn('the preview: joint "lid": "curve" must be two or more pairs of numbers', s['last']['error'])
+        self.assertEqual(s['shown']['width'], 50)              # the last good model stays, with its table
+        self.assertEqual(self.c.table, good)
+
+
 class Rebuild(unittest.TestCase):
     """Save builds the saved parts again (#8): the agent's own round, run by the viewer, then a note."""
 

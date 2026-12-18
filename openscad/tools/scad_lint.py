@@ -269,7 +269,7 @@ def helpers_differ(text):
 
 def joint_lint(text, bare, params, add):
     """The checks of a design that calls hinge() or slide() (rule SCAD-34): the helpers' text, each
-    joint's driver, where each joint stands (D12), hand-made hinges and the NOT_TOGETHER echoes."""
+    joint's driver, where each joint stands, hand-made hinges and the NOT_TOGETHER echoes."""
     calls = statements(bare)
     line = lambda c: bare.count('\n', 0, c['at']) + 1
     joints = [c for c in calls if c['name'] in JOINT_ARGS]
@@ -323,8 +323,9 @@ def joint_lint(text, bare, params, add):
                 'no angle or distance function, and the others follow it (rule SCAD-34)'
                 % (d, 'no driving joint' if not cs else '%d driving joints' % len(cs)))
 
-    # Where a joint stands (D12): at the top level or in a joint's children, so its pivot and axis are in
-    # the design's frame. Anything else on its statement before it, or round it, moves that frame.
+    # Where a joint stands: at the top level or in a joint's children, so its pivot and axis are in the
+    # design's frame (the viewer poses parts in that frame). Anything else on its statement before it, or
+    # around it, moves that frame.
     def what(c):
         return 'module %s' % c['args'] if c['name'] == 'module' else '%s()' % c['name']
     for c in joints:
@@ -342,7 +343,7 @@ def joint_lint(text, bare, params, add):
                 'call inside its children (rule SCAD-34)' % (title, what(moved[-1])))
 
     # A hand-made hinge: a part on a joint turned or moved on its own in_part() statement. Only what stands
-    # after the statement's last joint counts: a transform before a joint is D12's, above.
+    # after the statement's last joint counts: a transform before a joint is the check above's.
     shown = [(c, re.match(r'\s*"([^"]*)"', c['args'])) for c in calls if c['name'] == 'in_part']
     shown = [(c, m.group(1)) for c, m in shown if m]
     on = {p for c, p in shown if any(x['name'] in JOINT_ARGS for x in
@@ -352,10 +353,11 @@ def joint_lint(text, bare, params, add):
         hand = [x['name'] for x in c['stmt'][k + 1:] if x['name'] in ('rotate', 'translate')]
         if p in on and hand:
             add('ERROR', line(c), 'in_part("%s") has a %s() on its statement, but the part is on a joint: it moves '
-                'only by its hinge() or slide(), or the viewer and the hinge test don\'t see it move. A shape on a '
-                'joint goes inside the part\'s own module (rule SCAD-34)' % (p, hand[0]))
+                'only by its hinge() or slide(), and a transform there could turn it by hand, which the viewer and '
+                'the hinge test can\'t see. A shape on a joint goes inside the part\'s own module (rule SCAD-34)'
+                % (p, hand[0]))
 
-    # NOT_TOGETHER (D15): two drivers, each with a [from, to] range.
+    # NOT_TOGETHER: two drivers, each with a [from, to] range.
     for m in re.finditer(r'\becho\s*(\()\s*"NOT_TOGETHER"', bare):
         args = split_args(bare[m.end(1):close_of(blank_strings(bare), m.start(1)) - 1])
         no = bare.count('\n', 0, m.start()) + 1

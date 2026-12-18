@@ -439,6 +439,37 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
     return r
 
 
+def read_depfile(path, cwd=None):
+    """The files a run read, from the depfile OpenSCAD wrote with -d (Make's form: "out: \\ file \\ file"),
+    as absolute paths; None when the depfile is missing or has no files. A space in a path comes as "\\ "; a
+    path it reads wrong only misses the cache (its file can't be read, so nothing is kept)."""
+    try:
+        text = Path(path).read_text(encoding='utf8', errors='surrogateescape')
+    except OSError:
+        return None
+    text = text.replace('\\\r\n', ' ').replace('\\\n', ' ')
+    m = re.search(r':(\s|$)', text)
+    if not m:
+        return None
+    files, word, i, rest = [], '', 0, text[m.end():]
+    while i < len(rest):
+        c = rest[i]
+        if c == '\\' and rest[i + 1:i + 2] == ' ':
+            word += ' '
+            i += 2
+            continue
+        if c.isspace():
+            if word:
+                files.append(word)
+            word = ''
+        else:
+            word += c
+        i += 1
+    if word:
+        files.append(word)
+    return [os.path.abspath(os.path.join(cwd or os.getcwd(), f)) for f in files] or None
+
+
 def echoes(result, tag):
     # The echo lines that start with tag, without the tag: echo("WALL", "rim", 1.2) -> ["rim", 1.2].
     return [e[1:] for e in result.echoes if e and e[0] == tag]

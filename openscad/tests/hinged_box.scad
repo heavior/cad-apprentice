@@ -36,7 +36,7 @@ $part_only = "";   // "" = every part; set by the kit to show one part where it 
 wall = 2;          // range 2:0.5:3  side and floor thickness, mm
 lid_t = 2;         // range 2:0.5:3  the lid's plate, mm
 lip = 4;           // range 3:1:6  how far the lid's lip reaches into the box, mm
-gap = 0.5;         // range 0.3:0.1:1  room round each moving part, mm
+gap = 0.5;         // range 0.3:0.1:1  room around each moving part, mm
 drawer_w = 32;     // range 24:2:36  the drawer, left to right, mm
 drawer_d = 30;     // range 20:2:30  the drawer, front to back, mm
 drawer_h = 11;     // range 8:1:12  the drawer's height, mm
