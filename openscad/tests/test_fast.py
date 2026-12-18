@@ -3,7 +3,7 @@ helpers, mesh checks and the project document's helpers.
 
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
-import os, unittest
+import math, os, unittest
 from unittest import mock
 
 from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow
@@ -218,6 +218,273 @@ class Lint(Folder):
     def test_import_when_publishing(self):
         body = BODY + '\nin_part("box") paint("white") import("x.stl");'
         self.assertIn('ERROR', levels(self.lint(design(TOP, body), publish=True), 'import()'))
+
+
+# A small design with joints: a box, and a lid on a hinge with the joint helpers pasted in (rule SCAD-34).
+JOINT_TOP = '''/* [Moving parts] */
+// How far the lid is open, degrees
+lid_angle = 0; // [0:90]
+
+/* [Size] */
+// Width of the box
+width = 20; // [10:5:40]
+
+/* [Hidden] */
+part = "all";
+parts = ["box", "lid"];
+colors = [["box", ["white"]], ["lid", ["white"]]];
+$color_only = "";
+$part_only = "";
+$fa = 6; $fs = 0.4;
+module paint(c) if ($color_only == "" || $color_only == c) color(c) children();
+module box() paint("white") cube([width, 10, 10], center = true);
+module lid() paint("white") translate([0, 0, 6]) cube([width, 10, 1], center = true);
+'''
+JOINT_BODY = 'in_part("box") box();\nhinge("lid", [1, 0, 0], [0, 5, 5], "lid_angle", lid_angle) in_part("lid") lid();\n'
+
+
+def joint_design(body=JOINT_BODY, top=JOINT_TOP, helpers=None):
+    return top + (helpers if helpers is not None else read_text(scad_lint.JOINTS)) + '\n' + body
+
+
+class JointLint(Folder):
+    def lint(self, text):
+        return scad_lint.lint(self.write('d.scad', text))
+
+    def errors(self, text):
+        return [msg for lvl, no, msg in self.lint(text) if lvl == 'ERROR']
+
+    def test_small_design_with_a_joint_passes(self):
+        self.assertEqual(self.errors(joint_design()), [])
+
+    def test_the_test_boxes(self):
+        # Every hinged box passes but the one with a rotate() round the stay arm's hinge (D12).
+        here = os.path.dirname(os.path.abspath(__file__))
+        for v in ('', '_clash', '_squash', '_rebuild', '_together'):
+            found = scad_lint.lint(os.path.join(here, 'hinged_box%s.scad' % v))
+            self.assertEqual([f for f in found if f[0] == 'ERROR'], [], v)
+        found = [f for f in scad_lint.lint(os.path.join(here, 'hinged_box_transform.scad')) if f[0] == 'ERROR']
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('hinge("stay") stands inside rotate()', found[0][2])
+
+    def test_helpers_changed(self):
+        helpers = read_text(scad_lint.JOINTS).replace('rotate(a = a, v = axis)', 'rotate(a = -a, v = axis)')
+        found = self.errors(joint_design(helpers=helpers))
+        self.assertTrue(any('rotate(a = a, v = axis)' in m and 'word for word' in m for m in found), found)
+
+    def test_helpers_missing(self):
+        found = self.errors(joint_design(helpers='module in_part(p) children();\n'))
+        self.assertTrue(any('has no module hinge()' in m for m in found), found)
+
+    def test_by_must_be_a_driver(self):
+        cases = {'"width"': 'is not in the /* [Moving parts] */ tab',
+                 '"lid_tilt"': 'is no parameter of the design'}
+        for by, why in cases.items():
+            body = JOINT_BODY.replace('"lid_angle", lid_angle', '%s, %s' % (by, by[1:-1]))
+            found = self.errors(joint_design(body))
+            self.assertTrue(any(why in m for m in found), (by, found))
+        found = self.errors(joint_design(JOINT_BODY.replace('"lid_angle"', 'lid_angle')))
+        self.assertTrue(any('by is the driver\'s name in quotes' in m for m in found), found)
+
+    def test_driver_without_range_or_with_a_wrong_name(self):
+        found = self.errors(joint_design(top=JOINT_TOP.replace('lid_angle = 0; // [0:90]', 'lid_angle = 0;')))
+        self.assertTrue(any('has no range' in m for m in found), found)
+        top = JOINT_TOP.replace('lid_angle', 'lid_open')
+        found = self.errors(joint_design(JOINT_BODY.replace('lid_angle', 'lid_open'), top))
+        self.assertTrue(any('ends in _angle (degrees) or _slide (mm)' in m for m in found), found)
+        body = JOINT_BODY.replace('hinge("lid", [1, 0, 0], [0, 5, 5],', 'slide("lid", [1, 0, 0],')
+        found = self.errors(joint_design(body))
+        self.assertTrue(any('so its name ends in _slide' in m for m in found), found)
+
+    def test_t_must_be_the_driver(self):
+        found = self.errors(joint_design(JOINT_BODY.replace('"lid_angle", lid_angle)', '"lid_angle", 45)')))
+        self.assertTrue(any('t is 45, but it must be the driver lid_angle' in m for m in found), found)
+
+    def test_one_driving_joint_per_driver(self):
+        two = JOINT_BODY + 'hinge("lid2", [1, 0, 0], [0, 5, 5], "lid_angle", lid_angle) in_part("box") box();\n'
+        found = self.errors(joint_design(two))
+        self.assertTrue(any('lid_angle has 2 driving joints' in m for m in found), found)
+        none = JOINT_BODY.replace('lid_angle)', 'lid_angle, function(a) a / 2)')
+        found = self.errors(joint_design(none))
+        self.assertTrue(any('lid_angle has no driving joint' in m for m in found), found)
+        named = JOINT_BODY.replace('lid_angle)', 'lid_angle, angle = function(a) a / 2)')
+        self.assertTrue(any('no driving joint' in m for m in self.errors(joint_design(named))))
+
+    def test_moving_parts_tab_comes_first(self):
+        top = JOINT_TOP.replace('/* [Moving parts] */', '/* [Size] */\nheight = 5; // [5:10]\n\n/* [Moving parts] */')
+        found = self.errors(joint_design(JOINT_BODY.replace('[0, 5, 5]', '[0, 5, height]'), top))
+        self.assertTrue(any('its first tab is /* [Moving parts] */' in m for m in found), found)
+
+    def test_not_together_form(self):
+        twice = 'echo("NOT_TOGETHER", "lid_angle", [1, 90], "lid_angle", [0, width]);\n'
+        self.assertEqual(levels(self.lint(joint_design(JOINT_BODY + twice)), 'this NOT_TOGETHER'), ['ERROR'])
+        for bad in ('echo("NOT_TOGETHER", "lid_angle", [1, 90]);\n',
+                    'echo("NOT_TOGETHER", "lid_angle", 1, "width", [0, 80]);\n'):
+            found = self.errors(joint_design(JOINT_BODY + bad))
+            self.assertTrue(any('not well formed' in m for m in found), (bad, found))
+        found = self.errors(joint_design(JOINT_BODY + 'echo("NOT_TOGETHER", "lid_angle", [1, width], "width", [0, 80]);\n'))
+        self.assertTrue(any('NOT_TOGETHER names width, which moves no hinge() or slide()' in m for m in found), found)
+
+    def test_where_a_joint_stands(self):
+        cases = {'translate([0, 0, 1]) ' + JOINT_BODY.split('\n')[1]: 'stands inside translate()',
+                 'translate([0, 0, 1]) {\n' + JOINT_BODY.split('\n')[1] + '\n}': 'stands inside translate()',
+                 'in_part("lid") ' + JOINT_BODY.split('\n')[1].replace(' in_part("lid")', ''): 'stands inside in_part()',
+                 'module lid_on() ' + JOINT_BODY.split('\n')[1] + '\nlid_on();': 'stands inside module lid_on'}
+        for body, why in cases.items():
+            found = self.errors(joint_design('in_part("box") box();\n' + body + '\n'))
+            self.assertTrue(any(why in m for m in found), (body, found))
+
+    def test_joints_in_joints_and_ifs_are_fine(self):
+        body = ('in_part("box") box();\nif (width > 0) hinge("lid", [1, 0, 0], [0, 5, 5], "lid_angle", lid_angle) {\n'
+                '    in_part("lid") lid();\n'
+                '    for (k = [0:0]) hinge("tab", [0, 0, 1], [0, 0, 7], "lid_angle", lid_angle, function(a) a / 2)\n'
+                '        in_part("lid") lid();\n}\n')
+        self.assertEqual(self.errors(joint_design(body)), [])
+
+    def test_hand_made_hinge(self):
+        body = JOINT_BODY.replace('in_part("lid") lid();', 'in_part("lid") rotate([lid_angle, 0, 0]) lid();')
+        found = self.errors(joint_design(body))
+        self.assertTrue(any('in_part("lid") has a rotate() on its statement' in m for m in found), found)
+        # The same part drawn again elsewhere with a translate() is found too.
+        body = JOINT_BODY + 'in_part("lid") translate([0, 0, 1]) lid();\n'
+        self.assertTrue(any('in_part("lid") has a translate()' in m for m in self.errors(joint_design(body))))
+
+    def test_no_joint_checks_without_joints(self):
+        # A design that never calls hinge() or slide() needs no helpers and no Moving parts tab.
+        self.assertEqual(levels(self.lint(design(TOP, BODY)), 'rule SCAD-34'), [])
+
+
+def split3(x):
+    # The JOINT echo's three-part split of a number (openscad/template/joints.scad).
+    i = math.floor(x)
+    f = (x - i) * 1e6
+    j = math.floor(f)
+    return [i, j, (f - j) * 1e6]
+
+
+def jrow(name, by, parent='', driving=True, kind='revolute', axis=(0, 0, 1), pivot=(0, 0, 0), curve=None, value=0):
+    # One JOINT echo as read_echo gives it.
+    if curve is None:
+        curve = [[0, 0], [90, 90]] if driving else [[x * 2.25, x * 1.125] for x in range(41)]
+    c = curve if isinstance(curve, str) else [[split3(a), split3(b)] for a, b in curve]
+    return ['JOINT', kind, name, parent, [split3(x) for x in axis], [split3(x) for x in pivot], by, driving, value,
+            split3(value), c]
+
+
+RANGES = {'lid_angle': {'min': 0, 'max': 90, 'step': 1, 'value': 0},
+          'knob_angle': {'min': 0, 'max': 90, 'step': 1, 'value': 0},
+          'door_angle': {'min': 0, 'max': 90, 'step': 1, 'value': 0}}
+PARTS = ['box', 'lid', 'knob', 'door', 'stay']
+
+
+class JointTable(unittest.TestCase):
+    def table(self, echoes, ranges=RANGES, parts=PARTS):
+        return scad_parts.joint_table(echoes, ranges, parts)
+
+    def good(self):
+        # A box; a lid with a knob on it; a door with a stay that follows it.
+        return [['ON_JOINT', 'box', ''],
+                jrow('lid', 'lid_angle', axis=(-1, 0, 0), pivot=(0, 7123.456789123, -60.123456789)),
+                ['ON_JOINT', 'lid', 'lid'],
+                jrow('knob', 'knob_angle', parent='lid'), ['ON_JOINT', 'knob', 'knob'],
+                jrow('door', 'door_angle'), ['ON_JOINT', 'door', 'door'],
+                jrow('stay', 'door_angle', driving=False), ['ON_JOINT', 'stay', 'stay']]
+
+    def problems(self, echoes, **kw):
+        return self.table(echoes, **kw)[1]
+
+    def assertProblem(self, echoes, words, **kw):
+        found = self.problems(echoes, **kw)
+        self.assertTrue(any(words in p for p in found), found)
+
+    def test_split_numbers_join_back(self):
+        for x in (7123.456789123, -60.123456789, 31.5, -0.75, 0):
+            self.assertAlmostEqual(scad_parts.joined(split3(x)), x, delta=1e-9)
+        self.assertIsNone(scad_parts.joined([1, 2]))
+
+    def test_good_table(self):
+        t, probs = self.table(self.good() + [['NOT_TOGETHER', 'lid_angle', [1, 90], 'door_angle', [0, 80]]])
+        self.assertEqual(probs, [])
+        lid = t['joints'][0]
+        self.assertEqual(lid['axis'], [-1, 0, 0])
+        self.assertAlmostEqual(lid['pivot'][1], 7123.456789123, delta=1e-9)
+        self.assertAlmostEqual(lid['pivot'][2], -60.123456789, delta=1e-9)
+        self.assertEqual(t['moving'], {'lid': {'joint': 'lid', 'grip': 'lid_angle'},
+                                       'knob': {'joint': 'knob', 'grip': 'lid_angle'},
+                                       'door': {'joint': 'door', 'grip': 'door_angle'},
+                                       'stay': {'joint': 'stay', 'grip': 'door_angle'}})
+        self.assertEqual(t['drivers']['door_angle'], {'min': 0, 'max': 90, 'step': 1, 'value': 0,
+                                                      'joint': 'door', 'rebuild': False})
+        self.assertEqual(t['joints'][3]['curve'][40], [90, 45])
+        self.assertEqual(t['not_together'], [[['lid_angle', 1, 90], ['door_angle', 0, 80]]])
+
+    def test_two_joints_share_a_name(self):
+        self.assertProblem(self.good() + [jrow('lid', 'lid_angle', driving=False), ['ON_JOINT', 'box', 'lid']],
+                           'two joints are named "lid"')
+
+    def test_by_without_range(self):
+        self.assertProblem(self.good() + [jrow('flap', 'flap_angle', curve='no range'), ['ON_JOINT', 'door', 'flap']],
+                           'joint "flap" is moved by flap_angle, which has no range')
+
+    def test_parent_is_no_joint(self):
+        self.assertProblem(self.good() + [jrow('tab', 'lid_angle', driving=False, parent='hatch'),
+                                          ['ON_JOINT', 'box', 'tab']], 'joint "tab" hangs on "hatch", which is no joint')
+
+    def test_part_on_two_joints(self):
+        self.assertProblem(self.good() + [['ON_JOINT', 'lid', '']], 'part lid is on joint "lid" and no joint')
+
+    def test_joint_with_no_part(self):
+        self.assertProblem(self.good() + [jrow('hatch', 'door_angle', driving=False)],
+                           'joint "hatch" has no part on it or under it')
+        # A joint with only a joint under it, and a part on that, carries the part.
+        echoes = self.good() + [jrow('frame', 'lid_angle', driving=False), jrow('pane', 'lid_angle', driving=False,
+                                                                              parent='frame'), ['ON_JOINT', 'box', 'pane']]
+        self.assertFalse(any('"frame" has no part' in p for p in self.problems(echoes)))
+
+    def test_moving_part_not_in_parts(self):
+        self.assertProblem(self.good() + [['ON_JOINT', 'hatch', 'lid']], 'part hatch hangs on joint "lid" but is not in parts')
+
+    def test_curve_missing_not_finite_or_not_rising(self):
+        self.assertProblem(self.good() + [jrow('a', 'lid_angle', curve='flat'), ['ON_JOINT', 'box', 'a']],
+                           'joint "a" has no curve')
+        nan = '"JOINT", "revolute", "b", "", [[0, 0, 0], [0, 0, 0], [1, 0, 0]], [[nan, 0, 0]]'
+        self.assertProblem(self.good() + [[nan]], 'joint "b": a number in its row is not finite')
+        self.assertProblem(self.good() + [jrow('c', 'lid_angle', driving=False, curve=[[0, 0], [50, 1], [50, 2]]),
+                                          ['ON_JOINT', 'box', 'c']], 'joint "c": its curve\'s driver values don\'t rise')
+
+    def test_joints_with_only_the_part_all(self):
+        echoes = [jrow('lid', 'lid_angle'), ['ON_JOINT', 'all', 'lid']]
+        self.assertProblem(echoes, 'has joints but only the part "all"', parts=['all'])
+
+    def test_driving_joints(self):
+        self.assertProblem(self.good() + [jrow('lid2', 'lid_angle'), ['ON_JOINT', 'box', 'lid2']],
+                           'lid_angle has 2 driving joints (lid, lid2)')
+        echoes = [e for e in self.good() if e[:3] != ['JOINT', 'revolute', 'lid']] + [
+            jrow('lid', 'lid_angle', driving=False)]
+        self.assertProblem(echoes, 'lid_angle has no driving joint')
+
+    def test_not_together(self):
+        nt = lambda *a: self.good() + [['NOT_TOGETHER'] + list(a)]
+        self.assertProblem(nt('lid_angle', [1, 90], 'flap_angle', [0, 80]), 'NOT_TOGETHER names flap_angle, which moves no joint')
+        self.assertProblem(nt('lid_angle', [1, 95], 'door_angle', [0, 80]), 'NOT_TOGETHER gives lid_angle [1, 95], outside its range [0, 90]')
+        self.assertProblem(nt('lid_angle', [1, 90]), 'is not a NOT_TOGETHER')
+        self.assertProblem(nt('lid_angle', [90, 1], 'door_angle', [0, 80]), 'is not a NOT_TOGETHER')
+        self.assertProblem(nt('lid_angle', [0, 90], 'door_angle', [0, 80]), 'the file\'s values sit inside NOT_TOGETHER')
+        self.assertFalse(any('sit inside' in p for p in self.problems(nt('lid_angle', [1, 90], 'door_angle', [0, 80]))))
+
+    def test_a_pivot_a_kilometre_away(self):
+        self.assertProblem(self.good() + [jrow('far', 'lid_angle', driving=False, pivot=(0, 2e6, 0)),
+                                          ['ON_JOINT', 'box', 'far']], 'joint "far": its pivot or axis has a number of a million')
+
+    def test_not_a_joint_row(self):
+        self.assertProblem(self.good() + [['JOINT', 'revolute', 'x']], 'a JOINT echo is not what openscad/template/joints.scad writes')
+
+    def test_driver_ranges_come_from_the_moving_parts_tab(self):
+        params = [dict(name='lid_angle', tab='Moving parts', low=0.0, high=110.0, step=None, value=0.0),
+                  dict(name='width', tab='Size', low=50.0, high=90.0, step=5.0, value=60.0),
+                  dict(name='knob_angle', tab='Moving parts', low=None, high=None, step=None, value=0.0)]
+        self.assertEqual(scad_parts.driver_ranges(params, [('lid_angle', 30)]),
+                         {'lid_angle': {'min': 0, 'max': 110, 'step': 1, 'value': 30}})
 
 
 class Params(unittest.TestCase):

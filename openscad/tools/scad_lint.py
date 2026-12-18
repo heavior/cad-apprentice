@@ -144,6 +144,234 @@ def debug_marks(lines):
     return out
 
 
+JOINTS = Path(__file__).resolve().parents[1] / 'template' / 'joints.scad'
+JOINT_ARGS = {'hinge': ('name', 'axis', 'pivot', 'by', 't', 'angle'), 'slide': ('name', 'axis', 'by', 't', 'distance')}
+QUIET = ('if', 'else', 'for', 'let')   # statement words that move nothing: a joint may stand after them
+WORD = re.compile(r'[A-Za-z_$][\w$]*')
+MODULE = re.compile(r'([A-Za-z_$][\w$]*)\s*(\()')   # a module definition's name and its (
+
+
+def blank_strings(text):
+    # The text with each string's insides blanked (quotes and length kept), so a brace in one doesn't count.
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', lambda m: '"' + ' ' * (len(m.group(0)) - 2) + '"', text)
+
+
+def close_of(s, i):
+    # The index just past the bracket that closes the one at s[i], counting ( [ {.
+    depth = 0
+    for k in range(i, len(s)):
+        depth += {'(': 1, '[': 1, '{': 1, ')': -1, ']': -1, '}': -1}.get(s[k], 0)
+        if depth == 0:
+            return k + 1
+    return len(s)
+
+
+def statements(bare):
+    """Every module call of the file (comments out, strings kept), as dicts: name, at (its offset), args
+    (the text in its brackets), stmt (the calls of its statement, in order, itself among them) and
+    opened (the statement of each brace it stands in, outermost first). A module definition is a call
+    named "module" with its name in args; if, for, let and else are calls too."""
+    s = blank_strings(bare)
+    calls, stack, stmt, i, n = [], [], [], 0, len(s)
+    while i < n:
+        c = s[i]
+        m = WORD.match(s, i)
+        if m:
+            word, j = m.group(0), m.end()
+            while j < n and s[j] in ' \t\n':
+                j += 1
+            if word in ('include', 'use') and j < n and s[j] == '<':
+                i = s.find('>', j) + 1 or n
+                continue
+            if word == 'function' or (not stmt and j < n and s[j] == '=' and s[j + 1:j + 2] != '='):
+                # A function definition or an assignment: skip to its ; outside brackets.
+                k = j
+                while k < n and s[k] != ';':
+                    k = close_of(s, k) if s[k] in '([{' else k + 1
+                i = k + 1
+                continue
+            call = {'name': word, 'at': i, 'args': '', 'stmt': stmt, 'opened': list(stack)}
+            if word == 'module':
+                d = MODULE.match(s, j)
+                if d:
+                    call['args'] = d.group(1)
+                    j = close_of(s, d.start(2))
+            elif j < n and s[j] == '(':
+                e = close_of(s, j)
+                call['args'] = bare[j + 1:e - 1]
+                j = e
+            stmt.append(call)
+            calls.append(call)
+            i = j
+        elif c == '{':
+            stack.append(stmt)
+            stmt = []
+            i += 1
+        elif c == '}':
+            stack = stack[:-1]
+            stmt = []
+            i += 1
+        elif c == ';':
+            stmt = []
+            i += 1
+        elif c == '"':
+            i = s.find('"', i + 1) + 1 or n
+        elif c in '([':
+            i = close_of(s, i)
+        else:
+            i += 1
+    return calls
+
+
+def split_args(args):
+    # The arguments of a call, split at the commas outside brackets and strings.
+    s, out, at, k = blank_strings(args), [], 0, 0
+    while k < len(s):
+        if s[k] in '([{':
+            k = close_of(s, k)
+            continue
+        if s[k] == ',':
+            out.append(args[at:k].strip())
+            at = k + 1
+        k += 1
+    if args[at:].strip():
+        out.append(args[at:].strip())
+    return out
+
+
+def named_args(call):
+    # {parameter: text} of a hinge() or slide() call, by place or by name.
+    out = {}
+    for k, a in enumerate(split_args(call['args'])):
+        m = re.match(r'^([A-Za-z_$][\w$]*)\s*=(?!=)\s*(.*)$', a, re.S)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+        elif k < len(JOINT_ARGS[call['name']]):
+            out[JOINT_ARGS[call['name']][k]] = a
+    return out
+
+
+def helpers_differ(text):
+    """(line, what) where the design's copy of the joint helpers first differs from
+    openscad/template/joints.scad, or None when it is the same word for word (rule SCAD-34)."""
+    want = [x.rstrip() for x in JOINTS.read_text(encoding='utf8').strip('\n').splitlines()]
+    have = [x.rstrip() for x in text.splitlines()]
+    anchor = next(k for k, w in enumerate(want) if w.startswith('module hinge('))
+    at = next((k for k, h in enumerate(have) if h.startswith('module hinge(')), None)
+    if at is None:
+        return 0, 'it calls hinge() or slide() but has no module hinge()'
+    start = at - anchor
+    for k, w in enumerate(want):
+        if not 0 <= start + k < len(have) or have[start + k] != w:
+            return max(1, min(start + k + 1, len(have))), 'the joint helpers should read "%s" here' % w.strip()
+    return None
+
+
+def joint_lint(text, bare, params, add):
+    """The checks of a design that calls hinge() or slide() (rule SCAD-34): the helpers' text, each
+    joint's driver, where each joint stands (D12), hand-made hinges and the NOT_TOGETHER echoes."""
+    calls = statements(bare)
+    line = lambda c: bare.count('\n', 0, c['at']) + 1
+    joints = [c for c in calls if c['name'] in JOINT_ARGS]
+    if not joints:
+        return
+    differ = helpers_differ(text)
+    if differ:
+        add('ERROR', differ[0], '%s: paste openscad/template/joints.scad whole, word for word, in place of '
+            'in_part() (rule SCAD-34)' % differ[1])
+    by_name = {p['name']: p for p in params}
+    tabs = [m.group(1).strip() for m in (scad_params.TAB.match(x) for x in text.splitlines()) if m]
+    if tabs and tabs[0].lower() != scad_parts.MOVING_TAB:
+        add('ERROR', 0, 'the design has joints, so its first tab is /* [Moving parts] */ with the drivers, '
+            'which then top the Customizer (rule SCAD-34)')
+    driving = {}
+    for c in joints:
+        a = named_args(c)
+        title = '%s(%s)' % (c['name'], a.get('name', ''))
+        by = re.fullmatch(r'"([^"]*)"', a.get('by', ''))
+        if not by:
+            add('ERROR', line(c), '%s: by is the driver\'s name in quotes, such as "lid_angle" (rule SCAD-34)' % title)
+            continue
+        d = by.group(1)
+        p = by_name.get(d)
+        why = None
+        if p is None:
+            why = 'is no parameter of the design'
+        elif not p['favorite'] or (p['tab'] or '').lower() != scad_parts.MOVING_TAB:
+            why = 'is not in the /* [Moving parts] */ tab'
+        elif p['low'] is None:
+            why = 'has no range: its ends are the hinge test\'s poses. Write %s = 0; // [min:max]' % d
+        elif not d.endswith(('_angle', '_slide')):
+            why = 'needs a name that ends in _angle (degrees) or _slide (mm)'
+        if why:
+            add('ERROR', line(c), '%s is moved by %s, which %s (rule SCAD-34)' % (title, d, why))
+        if a.get('t', '').strip() != d:
+            add('ERROR', line(c), '%s: t is %s, but it must be the driver %s itself, the value by names '
+                '(rule SCAD-34)' % (title, a.get('t') or 'missing', d))
+        f = JOINT_ARGS[c['name']][-1]
+        if a.get(f, 'undef').strip() == 'undef':
+            driving.setdefault(d, []).append(c)
+            want = '_angle' if c['name'] == 'hinge' else '_slide'
+            if p is not None and not why and not d.endswith(want):
+                add('ERROR', line(c), '%s drives %s, so its name ends in %s: a hinge turns by degrees, a slide '
+                    'moves by mm (rule SCAD-34)' % (d, title, want))
+        else:
+            driving.setdefault(d, [])
+    for d, cs in driving.items():
+        if len(cs) != 1:
+            add('ERROR', line(cs[1]) if cs else 0, '%s has %s: exactly one of its joints takes it straight, with '
+                'no angle or distance function, and the others follow it (rule SCAD-34)'
+                % (d, 'no driving joint' if not cs else '%d driving joints' % len(cs)))
+
+    # Where a joint stands (D12): at the top level or in a joint's children, so its pivot and axis are in
+    # the design's frame. Anything else on its statement before it, or round it, moves that frame.
+    def what(c):
+        return 'module %s' % c['args'] if c['name'] == 'module' else '%s()' % c['name']
+    for c in joints:
+        title = '%s(%s)' % (c['name'], named_args(c).get('name', ''))
+        before = c['stmt'][:c['stmt'].index(c)]
+        around = [x for st in c['opened'] for x in st] + before
+        inside = [x for x in around if x['name'] == 'in_part']
+        moved = [x for x in around if x['name'] not in JOINT_ARGS and x['name'] not in QUIET and x['name'] != 'in_part']
+        if inside:
+            add('ERROR', line(c), '%s stands inside in_part(): in_part() goes inside the joint, never around it '
+                '(rule SCAD-34)' % title)
+        if moved:
+            add('ERROR', line(c), '%s stands inside %s: a joint stands at the file\'s top level or in another '
+                'joint\'s children, so its pivot and axis are in the design\'s frame. Put the transform or module '
+                'call inside its children (rule SCAD-34)' % (title, what(moved[-1])))
+
+    # A hand-made hinge: a part on a joint turned or moved on its own in_part() statement. Only what stands
+    # after the statement's last joint counts: a transform before a joint is D12's, above.
+    shown = [(c, re.match(r'\s*"([^"]*)"', c['args'])) for c in calls if c['name'] == 'in_part']
+    shown = [(c, m.group(1)) for c, m in shown if m]
+    on = {p for c, p in shown if any(x['name'] in JOINT_ARGS for x in
+                                     [x for st in c['opened'] for x in st] + c['stmt'][:c['stmt'].index(c)])}
+    for c, p in shown:
+        k = max([i for i, x in enumerate(c['stmt']) if x['name'] in JOINT_ARGS], default=-1)
+        hand = [x['name'] for x in c['stmt'][k + 1:] if x['name'] in ('rotate', 'translate')]
+        if p in on and hand:
+            add('ERROR', line(c), 'in_part("%s") has a %s() on its statement, but the part is on a joint: it moves '
+                'only by its hinge() or slide(), or the viewer and the hinge test don\'t see it move. A shape on a '
+                'joint goes inside the part\'s own module (rule SCAD-34)' % (p, hand[0]))
+
+    # NOT_TOGETHER (D15): two drivers, each with a [from, to] range.
+    for m in re.finditer(r'\becho\s*(\()\s*"NOT_TOGETHER"', bare):
+        args = split_args(bare[m.end(1):close_of(blank_strings(bare), m.start(1)) - 1])
+        no = bare.count('\n', 0, m.start()) + 1
+        names = [re.fullmatch(r'"([^"]*)"', x) for x in args[1::2]]
+        ranges = args[2::2]
+        if len(args) != 5 or not all(names) or names[0].group(1) == names[1].group(1) or \
+                not all(re.fullmatch(r'\[.*\]', x, re.S) and len(split_args(x[1:-1])) == 2 for x in ranges):
+            add('ERROR', no, 'this NOT_TOGETHER is not well formed: write echo("NOT_TOGETHER", "driver", '
+                '[from, to], "other_driver", [from, to]) with two different drivers (rule SCAD-34)')
+            continue
+        for x in names:
+            if x.group(1) not in driving:
+                add('ERROR', no, 'NOT_TOGETHER names %s, which moves no hinge() or slide(): it names two drivers '
+                    '(rule SCAD-34)' % x.group(1))
+
+
 def lint(path, publish=False):
     """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file."""
     text = Path(path).read_text(encoding='utf8')
@@ -246,6 +474,7 @@ def lint(path, publish=False):
         # Keep going: the checks below (debug marks, includes ...) often name why OpenSCAD failed.
         add('ERROR', 0, str(e))
         params = []
+    joint_lint(text, bare, params, add)
     first_module = next((no for no, code, raw, d in lines if d == 0 and re.match(r'\s*(module|function)\b', code)), None)
     for p in params:
         if p['problem']:

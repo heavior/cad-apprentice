@@ -11,7 +11,7 @@ Usage: scad_parts.py design.scad OUTDIR [-D name=value ...]
   writes OUTDIR/<part>.stl and OUTDIR/<part>_<color>.stl, checks each, prints a JSON report and the
   build_3mf.py command for the 3MF.
 """
-import argparse, colorsys, itertools, json, os, re, shlex, sys, tempfile
+import argparse, colorsys, itertools, json, math, os, re, shlex, sys, tempfile
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
@@ -410,6 +410,215 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
     if notes is not None:
         notes += [n for _, n in res if n]
     return probs + [x for x, _ in res if x]
+
+
+MOVING_TAB = 'moving parts'   # the Customizer tab the drivers sit in, first in the file (rule SCAD-34)
+FAR = 1e6                     # a number of the joint table this big or more (a pivot a kilometre away) is a slip
+
+
+def driver_ranges(params, defines=()):
+    """{name: {min, max, step, value}} for each ranged parameter in the /* [Moving parts] */ tab: the
+    drivers the kit hands the design as $drivers (rule SCAD-34). A -D value wins over the file's."""
+    given = dict(defines)
+    out = {}
+    for p in params:
+        if (p['tab'] or '').lower() == MOVING_TAB and p['low'] is not None and p['high'] is not None:
+            out[p['name']] = {'min': tidy(p['low']), 'max': tidy(p['high']), 'step': tidy(p['step'] or 1),
+                              'value': tidy(given.get(p['name'], p['value']))}
+    return out
+
+
+def tidy(x):
+    # A whole float as an int, so the table reads [0, 1, 0], not [0.0, 1.0, 0.0].
+    return int(x) if isinstance(x, float) and x.is_integer() else x
+
+
+def joined(t):
+    """A number the JOINT echo split in three, [i, j, k], back to i + j/1e6 + k/1e12; None when t isn't one."""
+    if not (isinstance(t, list) and len(t) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                      for x in t)):
+        return None
+    # Rounded to the last place the split keeps, so 27.5 doesn't come back as 27.500000000000004.
+    return tidy(round(t[0] + t[1] * 1e-6 + t[2] * 1e-12, 12))
+
+
+def joint_table(echoes, ranges, parts):
+    """The joint table from one run's echoes (JOINT, ON_JOINT and NOT_TOGETHER lines, rule SCAD-34):
+    ({'joints': [...], 'moving': {...}, 'drivers': {...}, 'not_together': [...]}, [problem lines]).
+    ranges is driver_ranges(); parts is the design's parts list."""
+    probs = []
+    say = lambda line: probs.append(line) if line not in probs else None
+    rows, on = [], {}
+    for e in echoes:
+        if len(e) == 1 and isinstance(e[0], str) and re.match(r'\s*"(JOINT|NOT_TOGETHER)"', e[0]):
+            # read_echo keeps a line with nan or inf as one piece of text.
+            m = re.match(r'\s*"JOINT",\s*"[^"]*",\s*"((?:\\.|[^"\\])*)"', e[0])
+            say(('joint "%s": a number in its row is not finite (nan or inf): its pivot, axis or curve divides by '
+                 'zero somewhere (rule SCAD-34)' % m.group(1)) if m else
+                'a NOT_TOGETHER echo holds a number that is not finite (nan or inf) (rule SCAD-34)')
+            continue
+        if not e or e[0] not in ('JOINT', 'ON_JOINT'):
+            continue
+        if e[0] == 'ON_JOINT':
+            if len(e) == 3 and all(isinstance(x, str) for x in e[1:]):
+                on.setdefault(e[1], [])
+                if e[2] not in on[e[1]]:
+                    on[e[1]].append(e[2])
+            continue
+        row = joint_row(e)
+        if isinstance(row, str):
+            say(row)
+        else:
+            rows.append(row)
+
+    names = [r['name'] for r in rows]
+    for n in sorted({n for n in names if names.count(n) > 1}):
+        say('two joints are named "%s": each hinge() and slide() needs a name of its own (rule SCAD-34)' % n)
+    by_name = {r['name']: r for r in rows}
+    for r in rows:
+        if r['curve'] == 'no range':
+            say('joint "%s" is moved by %s, which has no range in the /* [Moving parts] */ tab: write %s = 0; '
+                '// [min:max] there (rule SCAD-34)' % (r['name'], r['by'], r['by']))
+        elif not isinstance(r['curve'], list):
+            say('joint "%s" has no curve: paste the joint helpers again from openscad/template/joints.scad '
+                '(rule SCAD-34)' % r['name'])
+        elif any(not math.isfinite(v) for p in r['curve'] for v in p):
+            say('joint "%s": its curve is not finite (nan or inf) somewhere in its driver\'s range (rule SCAD-34)'
+                % r['name'])
+        elif any(b[0] <= a[0] for a, b in zip(r['curve'], r['curve'][1:])) or len(r['curve']) < 2:
+            say('joint "%s": its curve\'s driver values don\'t rise, so %s\'s range is empty or runs '
+                'backwards (rule SCAD-34)' % (r['name'], r['by']))
+        if r['parent'] and r['parent'] not in by_name:
+            say('joint "%s" hangs on "%s", which is no joint: $joint is set only by hinge() and slide() '
+                '(rule SCAD-34)' % (r['name'], r['parent']))
+        if any(abs(v) >= FAR for v in r['axis'] + r['pivot']):
+            say('joint "%s": its pivot or axis has a number of a million or more (a pivot a kilometre away): '
+                'a slip in the units? (rule SCAD-34)' % r['name'])
+
+    def chain(j):
+        # The joint and every joint it hangs on, innermost first.
+        out = []
+        while j in by_name and j not in out:
+            out.append(j)
+            j = by_name[j]['parent']
+        return out
+
+    moving = {}
+    for p, js in on.items():
+        if len(js) > 1:
+            say('part %s is on %s: a part is one rigid body, on one joint or none. Put all of it in one '
+                'in_part("%s") inside one joint (rule SCAD-34)'
+                % (p, ' and '.join('joint "%s"' % j if j else 'no joint' for j in js), p))
+            continue
+        if js[0]:
+            c = chain(js[0])
+            moving[p] = {'joint': js[0], 'grip': by_name[c[-1]]['by'] if c else None}
+            if p not in parts:
+                say('part %s hangs on joint "%s" but is not in parts (rule SCAD-34)' % (p, js[0]))
+    carried = {j for js in on.values() for x in js for j in chain(x)}
+    for r in rows:
+        if r['name'] not in carried:
+            say('joint "%s" has no part on it or under it: put the part in in_part("name") in its children '
+                '(rule SCAD-34)' % r['name'])
+    if rows and list(parts) == ['all']:
+        say('the design has joints but only the part "all": a moving piece is a part of its own, listed in parts '
+            '(rule SCAD-34)')
+
+    drivers = {}
+    for d in [d for d in ranges if any(r['by'] == d for r in rows)]:
+        driving = [r['name'] for r in rows if r['by'] == d and r['driving']]
+        if len(driving) != 1:
+            say('%s has %s: exactly one of its joints takes it straight, with no %s function, and the others '
+                'follow it (rule SCAD-34)' % (d, 'no driving joint' if not driving else '%d driving joints (%s)'
+                                              % (len(driving), ', '.join(driving)), 'angle or distance'))
+        value = by_name[driving[0]]['value'] if len(driving) == 1 else None
+        drivers[d] = dict(ranges[d], value=ranges[d]['value'] if value is None else value,
+                          joint=driving[0] if len(driving) == 1 else None, rebuild=False)
+
+    not_together = []
+    for e in echoes:
+        if not e or e[0] != 'NOT_TOGETHER':
+            continue
+        box = not_together_box(e)
+        if box is None:
+            say('echo(%s) is not a NOT_TOGETHER: write echo("NOT_TOGETHER", "driver", [from, to], '
+                '"other_driver", [from, to]) with two different drivers (rule SCAD-34)'
+                % ', '.join(json.dumps(x) for x in e))
+            continue
+        ok = True
+        for n, lo, hi in box:
+            if n not in drivers:
+                say('NOT_TOGETHER names %s, which moves no joint: a NOT_TOGETHER names two drivers '
+                    '(rule SCAD-34)' % n)
+                ok = False
+            elif lo < drivers[n]['min'] or hi > drivers[n]['max']:
+                say('NOT_TOGETHER gives %s [%g, %g], outside its range [%g, %g] (rule SCAD-34)'
+                    % (n, lo, hi, drivers[n]['min'], drivers[n]['max']))
+                ok = False
+        not_together.append(box)
+        if ok and all(lo <= drivers[n]['value'] <= hi for n, lo, hi in box):
+            say('the file\'s values sit inside NOT_TOGETHER %s %s and %s %s, a state the real object never takes: '
+                'set the file\'s values outside it (rule SCAD-34)'
+                % (box[0][0], [box[0][1], box[0][2]], box[1][0], [box[1][1], box[1][2]]))
+    table = {'joints': [{k: r[k] for k in ('name', 'kind', 'parent', 'axis', 'pivot', 'by', 'driving', 'curve')}
+                        for r in rows],
+             'moving': moving, 'drivers': drivers, 'not_together': not_together}
+    return table, probs
+
+
+def joint_row(e):
+    """One JOINT echo as a dict, its split numbers joined; or a problem line when it isn't what joints.scad
+    writes: ["JOINT", kind, name, parent, axis, pivot, by, driving, t, value, curve]."""
+    bad = 'a JOINT echo is not what openscad/template/joints.scad writes: %s. Paste the helpers again (rule SCAD-34)'
+    if len(e) != 11 or not all(isinstance(e[i], str) for i in (1, 2, 3, 6)) or not isinstance(e[7], bool) \
+            or e[1] not in ('revolute', 'prismatic'):
+        return bad % json.dumps(e)[:200]
+    axis = [joined(t) for t in e[4]] if isinstance(e[4], list) else None
+    pivot = [joined(t) for t in e[5]] if isinstance(e[5], list) else None
+    value = joined(e[9])
+    if not axis or len(axis) != 3 or None in axis or not pivot or len(pivot) != 3 or None in pivot or value is None:
+        return bad % json.dumps(e)[:200]
+    curve = e[10]
+    if isinstance(curve, list):
+        pts = [[joined(t) for t in p] if isinstance(p, list) and len(p) == 2 else [None] for p in curve]
+        curve = pts if all(None not in p and len(p) == 2 for p in pts) else None
+    return {'name': e[2], 'kind': e[1], 'parent': e[3], 'axis': axis, 'pivot': pivot, 'by': e[6],
+            'driving': e[7], 'value': value, 'curve': curve}
+
+
+def not_together_box(e):
+    """["NOT_TOGETHER", "a", [lo, hi], "b", [lo, hi]] as [["a", lo, hi], ["b", lo, hi]], or None when it
+    isn't one (two different drivers, each with a range that doesn't run backwards)."""
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    if len(e) != 5 or not isinstance(e[1], str) or not isinstance(e[3], str) or e[1] == e[3]:
+        return None
+    box = []
+    for n, r in ((e[1], e[2]), (e[3], e[4])):
+        if not (isinstance(r, list) and len(r) == 2 and all(num(x) for x in r) and r[0] <= r[1]):
+            return None
+        box.append([n, tidy(r[0]), tidy(r[1])])
+    return box
+
+
+def joints(path, defines=(), timeout=scad.TIMEOUT, lay=None, params=None):
+    """The design's joint table (rule SCAD-34) from one echo-only run, with $drivers from the ranges of
+    its /* [Moving parts] */ tab: (table, [problem lines]); see joint_table(). defines: -D values for the
+    run (a driver's value among them sets its value in the table)."""
+    lay = lay or layout(path)
+    ranges = driver_ranges(params if params is not None else scad_params.read(path), defines)
+    fd, out = tempfile.mkstemp(suffix='.echo', prefix='scad-joints-')
+    os.close(fd)
+    try:
+        r = scad.run(path, out, defines=list(defines) + [('$drivers', [[n, d['min'], d['max']]
+                                                                        for n, d in ranges.items()])],
+                     timeout=timeout)
+    finally:
+        if os.path.exists(out):
+            os.remove(out)
+    if not r.ok:
+        return ({'joints': [], 'moving': {}, 'drivers': {}, 'not_together': []},
+                ['could not read the joint table: %s (rule SCAD-34)' % r.why()])
+    return joint_table(r.echoes, ranges, lay['parts'])
 
 
 def command_3mf(done, out3mf, approved='<their words>', lay=None):

@@ -232,6 +232,48 @@ class Checks(Folder):
         self.assertFalse(any(t['result'].ok for t in done))
 
 
+@needs_openscad
+class Joints(Folder):
+    BOX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hinged_box.scad')
+
+    def test_hinged_box_table(self):
+        # One echo-only run gives the whole joint table (rule SCAD-34).
+        t, probs = scad_parts.joints(self.BOX)
+        self.assertEqual(probs, [])
+        rows = {j['name']: j for j in t['joints']}
+        self.assertEqual(list(rows), ['lid', 'knob', 'stay', 'drawer', 'door_l', 'door_r'])
+        self.assertEqual(rows['lid'], {'name': 'lid', 'kind': 'revolute', 'parent': '', 'axis': [-1, 0, 0],
+                                       'pivot': [0, 20, 32], 'by': 'lid_angle', 'driving': True,
+                                       'curve': [[0, 0], [110, 110]]})
+        self.assertEqual((rows['knob']['parent'], rows['knob']['axis'], rows['knob']['pivot']),
+                         ('lid', [0, 0, 1], [0, -10, 32]))
+        self.assertEqual((rows['stay']['by'], rows['stay']['driving'], len(rows['stay']['curve'])),
+                         ('lid_angle', False, 41))
+        self.assertEqual((rows['stay']['curve'][0], rows['stay']['curve'][20], rows['stay']['curve'][40]),
+                         ([0, 0], [55, 50], [110, 100]))
+        self.assertEqual((rows['drawer']['kind'], rows['drawer']['axis'], rows['drawer']['pivot']),
+                         ('prismatic', [0, -1, 0], [0, 0, 0]))
+        self.assertEqual((rows['door_l']['axis'], rows['door_l']['pivot']), ([0, 0, -1], [-20.5, -25.75, 0]))
+        self.assertEqual((rows['door_r']['axis'], rows['door_r']['driving'], rows['door_r']['curve'][40]),
+                         ([0, 0, 1], False, [90, 90]))
+        self.assertEqual(t['moving'], {
+            'lid': {'joint': 'lid', 'grip': 'lid_angle'}, 'knob': {'joint': 'knob', 'grip': 'lid_angle'},
+            'stay': {'joint': 'stay', 'grip': 'lid_angle'}, 'drawer': {'joint': 'drawer', 'grip': 'drawer_slide'},
+            'handle': {'joint': 'drawer', 'grip': 'drawer_slide'}, 'door_l': {'joint': 'door_l', 'grip': 'flap_angle'},
+            'door_r': {'joint': 'door_r', 'grip': 'flap_angle'}})
+        d = lambda hi, j: {'min': 0, 'max': hi, 'step': 1, 'value': 0, 'joint': j, 'rebuild': False}
+        self.assertEqual(t['drivers'], {'lid_angle': d(110, 'lid'), 'knob_angle': d(90, 'knob'),
+                                        'drawer_slide': d(35, 'drawer'), 'flap_angle': d(90, 'door_l')})
+        self.assertEqual(t['not_together'], [[['drawer_slide', 1, 35], ['flap_angle', 0, 80]]])
+
+    def test_values_inside_a_not_together(self):
+        # The drawer pulled out with the doors shut is a state the real box never takes.
+        t, probs = scad_parts.joints(self.BOX, defines=[('drawer_slide', 10)])
+        self.assertEqual(t['drivers']['drawer_slide']['value'], 10)
+        self.assertEqual(len(probs), 1, probs)
+        self.assertIn("the file's values sit inside NOT_TOGETHER drawer_slide [1, 35] and flap_angle [0, 80]", probs[0])
+
+
 @needs_bosl2
 class Bundle(Folder):
     def test_template_with_a_local_include(self):
