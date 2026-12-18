@@ -1263,7 +1263,7 @@ export class Annotate {
 
     return {
       png: out.toDataURL('image/png'), svg,
-      crop: this.crop ? { x: c.x, y: c.y, width: c.w, height: c.h } : null,
+      crop: this.crop ? { x: c.x, y: c.y, width: c.w, height: c.h, full_width: this.W, full_height: this.H } : null,
       width: c.w, height: c.h, marks: list,
     };
   }

@@ -88,5 +88,10 @@ hold as they are; the camera is `scad_pictures.py`:
   `python3 <kit>/openscad/tools/scad_pictures.py out/scene.scad pictures/gallery --views iso,front`.
 - A close-up: add `--camera ex,ey,ez,tx,ty,tz` (the eye and the point it looks at, in mm) and
   `--name` for the file.
+- `--save-shot` keeps each picture's camera and size in `pictures/shots.json`.
+- `--shot-from-note notes/<note>.json --name gallery/<name>` makes the view in a viewer note (its
+  camera, crop and hidden parts) a saved shot.
+- `--shots pictures/shots.json [NAME ...]` takes the saved shots again: all of them, or the ones named.
+  After a change, retake the gallery with `--shots`.
 - At other values: run a round with `-D name=value` first, then shoot the scene. The design file is
   never changed.

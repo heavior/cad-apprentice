@@ -1423,5 +1423,173 @@ in_part("box") paint("white") cube([10, 10, 10]);'''
         self.assertIsNone(by_name['depth']['value'])
 
 
+@needs_openscad
+@needs_pillow
+class Shots(Folder):
+    """Saved shots drawn by OpenSCAD: a note's camera lands each point where the viewer had it, the
+    picture's height is the note's, hidden and see-through parts, and a whole list after a round."""
+    MARKERS = ('color("black") cube(4, center = true);\n'
+               'color("red") translate([40, 0, 0]) cube(4, center = true);\n'
+               'color("lime") translate([0, 30, 0]) cube(4, center = true);\n'
+               'color("blue") translate([0, 0, 20]) cube(4, center = true);\n')
+    AT = {'black': (0, 0, 0), 'red': (40, 0, 0), 'lime': (0, 30, 0), 'blue': (0, 0, 20)}
+
+    @staticmethod
+    def found(im, height):
+        # Where each marker color sits: the middle of its pixels. A face in shade is darker, so a color
+        # counts by its own channel being clearly the biggest; black by all three being dark. Only the
+        # picture, not the scale bar's strip under it.
+        px, spots = im.load(), {}
+        for y in range(height):
+            for x in range(im.width):
+                r, g, b = px[x, y]
+                name = ('black' if max(r, g, b) < 40 else 'red' if r > 100 and g + b < 60 else
+                        'lime' if g > 100 and r + b < 60 else 'blue' if b > 100 and r + g < 60 else None)
+                if name:
+                    spots.setdefault(name, []).append((x, y))
+        return {k: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v))
+                for k, v in spots.items() if len(v) > 20}
+
+    def test_a_note_camera_puts_each_point_where_the_viewer_had_it(self):
+        # Each view is written as the viewer saves it: where the camera is, what it looks at and which
+        # way is up. The picture's right (r) and up (u) are worked out by hand for each, and a point p
+        # should land at x = 400 + (p - target)·r / 0.2, y = 300 - (p - target)·u / 0.2 in an 800 x 600
+        # picture 120 mm high (0.2 mm a pixel). Markers hidden behind another one are left out.
+        import scad_pictures
+        from PIL import Image
+        p = self.write('markers.scad', self.MARKERS)
+        s2, s3, s5, s6 = math.sqrt(2), math.sqrt(3), math.sqrt(5), math.sqrt(6)
+        views = {
+            # name: (from, up, right, picture's up, markers seen)
+            'top': ((0, 0, 1), (0, 1, 0), (1, 0, 0), (0, 1, 0), 'red lime blue'),
+            'front': ((0, -1, 0), (0, 0, 1), (1, 0, 0), (0, 0, 1), 'black red blue'),
+            'roll30': ((0, -1, 0), (0.5, 0, s3 / 2), (s3 / 2, 0, -0.5), (0.5, 0, s3 / 2), 'black red blue'),
+            'iso': ((1, -1, 1), (0, 0, 1), (1 / s2, 1 / s2, 0), (-1 / s6, 1 / s6, 2 / s6), 'black red lime blue'),
+            'tilt': ((0, -1, 2), (0, 0, 1), (1, 0, 0), (0, 2 / s5, 1 / s5), 'black red lime blue'),
+            'ry90': ((0, -1, 0), (1, 0, 0), (0, 0, -1), (1, 0, 0), 'black red blue'),
+            'ry-90': ((0, -1, 0), (-1, 0, 0), (0, 0, 1), (-1, 0, 0), 'black red blue'),
+        }
+        target = (5, 5, 5)
+        for name, (frm, up, right, pup, seen) in views.items():
+            with self.subTest(name):
+                cam = {'position': [t + 1000 * f for t, f in zip(target, frm)], 'target': list(target),
+                       'up': list(up), 'view_height_mm': 120}
+                png = os.path.join(self.dir, name + '.png')
+                r, mmpx = scad_pictures.shoot(p, png, note=cam, size=(800, 600))
+                self.assertTrue(r.ok, r.why())
+                im = Image.open(png).convert('RGB')
+                self.assertEqual(im.width, 800)
+                spots = self.found(im, 600)
+                self.assertEqual(sorted(spots), sorted(seen.split()), name)
+                for color in seen.split():
+                    d = [a - t for a, t in zip(self.AT[color], target)]
+                    want = (400 + sum(a * b for a, b in zip(d, right)) / 0.2,
+                            300 - sum(a * b for a, b in zip(d, pup)) / 0.2)
+                    got = spots[color]
+                    self.assertLess(math.hypot(got[0] - want[0], got[1] - want[1]), 3,
+                                    '%s %s at %s, not %s' % (name, color, got, want))
+
+    def test_the_height_is_the_notes(self):
+        # A 40 mm cube from the front, the picture 100 mm high in 600 px: 240 px wide, and the bar says
+        # 1/6 mm a pixel.
+        import scad_pictures
+        from PIL import Image
+        p = self.write('cube.scad', 'color("red") cube(40, center = true);\n')
+        png = os.path.join(self.dir, 'cube.png')
+        cam = {'position': [0, -500, 0], 'target': [0, 0, 0], 'up': [0, 0, 1], 'view_height_mm': 100}
+        r, mmpx = scad_pictures.shoot(p, png, note=cam, size=(800, 600))
+        self.assertTrue(r.ok, r.why())
+        self.assertAlmostEqual(mmpx, 100 / 600)
+        im = Image.open(png).convert('RGB')
+        self.assertEqual(im.size, (800, 660), 'the whole frame, and the bar under it')
+        row = [x for x in range(im.width) if im.getpixel((x, 300))[0] > 100 and im.getpixel((x, 300))[1] < 100]
+        self.assertAlmostEqual(len(row), 240, delta=240 * 0.02)
+        self.assertAlmostEqual((min(row) + max(row) + 1) / 2, 400, delta=2)
+
+    def test_a_camera_close_to_its_target_cuts_nothing_off(self):
+        # A 4 mm picture puts OpenSCAD's camera 10 mm from the target. A plate 50 mm in front of the target,
+        # behind that camera, still shows: an ortho picture cuts nothing off near the camera.
+        import scad_pictures
+        from PIL import Image
+        p = self.write('plate.scad', 'color("red") translate([0, -50, 0]) cube([100, 1, 100], center = true);\n'
+                                     'color("blue") cube(2, center = true);\n')
+        png = os.path.join(self.dir, 'plate.png')
+        cam = {'position': [0, -500, 0], 'target': [0, 0, 0], 'up': [0, 0, 1], 'view_height_mm': 4}
+        self.assertLess(float(scad_pictures.note_args(cam)[0].split(',')[-1]), 11)
+        r, _ = scad_pictures.shoot(p, png, note=cam, size=(400, 300))
+        self.assertTrue(r.ok, r.why())
+        c = Image.open(png).convert('RGB').getpixel((200, 150))
+        self.assertTrue(c[0] > 100 and c[2] < 60, c)
+
+    def mini(self):
+        # A project as a round leaves it: a red cube with a blue one in front of it (from the front).
+        from helpers import write_stl, cube_triangles
+        os.makedirs(os.path.join(self.dir, 'stl', 'view'))
+        write_stl(os.path.join(self.dir, 'stl', 'view', 'back.stl'), cube_triangles(-10, -10, -10, 20))
+        write_stl(os.path.join(self.dir, 'stl', 'view', 'front.stl'), cube_triangles(-10, -40, -10, 20))
+        self.write('view.json', json.dumps({'parts': [
+            {'name': 'back', 'stl': 'stl/view/back.stl', 'color': 'red'},
+            {'name': 'front', 'stl': 'stl/view/front.stl', 'color': 'blue'}]}))
+        return self.write('out/scene.scad', 'color("red") import("../stl/view/back.stl");\n'
+                                            'color("blue") import("../stl/view/front.stl");\n')
+
+    def test_hidden_and_see_through_parts(self):
+        import scad_pictures
+        from PIL import Image
+        scene = self.mini()
+        where = scad_pictures.Project(scene)
+        out = os.path.join(self.dir, 'pictures')
+        cam = {'position': [0, -500, 0], 'target': [0, 0, 0], 'up': [0, 0, 1], 'view_height_mm': 60}
+        middle = {}
+        for name, extra in (('plain', {}), ('see', {'see_through': ['front']}), ('hide', {'hide': ['front']})):
+            png, r, _ = scad_pictures.take(dict(extra, name=name, camera=cam, size=[400, 300]), where, out)
+            self.assertTrue(r.ok, r.why())
+            im = Image.open(png).convert('RGB')
+            middle[name] = im.getpixel((200, 150))
+            if name == 'hide':
+                self.assertFalse([1 for x in range(0, 400, 2) for y in range(0, 300, 2)
+                                  if im.getpixel((x, y))[2] > 100 and sum(im.getpixel((x, y))[:2]) < 60],
+                                 'no blue left')
+        plain, see, hide = middle['plain'], middle['see'], middle['hide']
+        self.assertTrue(plain[2] > 100 and plain[0] < 60, plain)
+        self.assertTrue(hide[0] > 100 and hide[2] < 60, hide)
+        # Through the faded blue: mostly the red behind it, some blue.
+        self.assertTrue(see[0] > see[2] > hide[2] + 20, (see, hide))
+        self.assertEqual(read_text(scene), 'color("red") import("../stl/view/back.stl");\n'
+                                           'color("blue") import("../stl/view/front.stl");\n')
+
+    def test_a_list_after_a_round(self):
+        # The hinged box's round, then three shots from its list: a named view with its scale bar, a
+        # close-up from a point and a note's camera, each its own size.
+        import shutil
+        from PIL import Image
+        box = os.path.join(self.dir, 'hinged_box.scad')
+        shutil.copy(Joints.BOX, box)
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), box, 'round'],
+                           capture_output=True, text=True, timeout=900)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        os.makedirs(os.path.join(self.dir, 'pictures'), exist_ok=True)
+        with open(os.path.join(self.dir, 'pictures', 'shots.json'), 'w') as f:
+            json.dump({'shots': [
+                {'name': 'list/front', 'view': 'front', 'size': [800, 600]},
+                {'name': 'list/close', 'camera': {'eye': [120, -80, 60], 'target': [0, 0, 10]}, 'size': [400, 300]},
+                {'name': 'list/note', 'size': [400, 320], 'hide': ['lid'],
+                 'camera': {'position': [300, -300, 300], 'target': [0, 0, 15], 'up': [-0.408, 0.408, 0.816],
+                            'view_height_mm': 90}}]}, f)
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_pictures.py'),
+                            os.path.join(self.dir, 'out', 'scene.scad'), '--shots',
+                            os.path.join(self.dir, 'pictures', 'shots.json')],
+                           capture_output=True, text=True, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 3, r.stdout)
+        pics = os.path.join(self.dir, 'pictures', 'list')
+        front = Image.open(os.path.join(pics, 'front.png')).convert('RGB')
+        self.assertLessEqual(front.size, (800, 660))
+        strip = [front.getpixel((x, y)) for x in range(front.width) for y in range(front.height - 30, front.height)]
+        self.assertIn((0, 0, 0), strip, 'the scale bar')
+        self.assertEqual(Image.open(os.path.join(pics, 'close.png')).size, (400, 300))
+        self.assertEqual(Image.open(os.path.join(pics, 'note.png')).size, (400, 320))
+
+
 if __name__ == '__main__':
     unittest.main()

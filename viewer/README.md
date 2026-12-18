@@ -528,7 +528,7 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     stroke that crosses it names it instead. A text names nothing; the marks round it or pointing at it name it. A mark
     that meets no other mark has no `marks`. A mark the crop leaves out isn't named, but two kept
     marks that meet only outside the crop still name each other;
-  - the crop, when there is one.
+  - the crop, when there is one, with the whole picture's `full_width` and `full_height`.
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
 - `.png`: the picture with the marks. Open it only when you need to see the model.
 

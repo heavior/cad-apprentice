@@ -27,6 +27,14 @@ the git history.
   or `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
   without a word.
 
+- **Saved shots for OpenSCAD pictures (R21):** `scad_pictures.py --save-shot` keeps each picture's
+  camera and size in `pictures/shots.json`, and `--shots pictures/shots.json` takes them all
+  again after a change, or the ones named. `--shot-from-note` turns the view in a viewer note (its
+  camera, crop, hidden and see-through parts and values) into a saved shot, drawn by OpenSCAD with
+  the note's framing and roll. A note's crop now records the whole picture's size. A `--camera`
+  close-up keeps the camera's whole frame, and `-D` or `--part` on a scene file is refused instead
+  of doing nothing. A note keeps the values you changed apart from the rest, so a shot taken
+  from it follows later changes to the design's other values.
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
   for the viewer's own rebuild after a Save. A round keeps `stl/view` until its new parts all

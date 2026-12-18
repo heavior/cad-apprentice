@@ -781,6 +781,7 @@ def save_note(project, body, shown=None):
             raise BadInput(BROKEN)
         note['research'] = research_block(project, note['research'], True)
         note.pop('customizer_values', None)
+        note.pop('customizer_changed', None)
         shown = None                 # drawn on a photo, a render or paper: no Customizer preview in it
     folder = project / 'notes'
     name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
@@ -799,6 +800,10 @@ def save_note(project, body, shown=None):
         shown = note.pop('customizer_values')
         if shown is not None and not isinstance(shown, dict):
             raise BadInput('the note was broken. Tell your agent.')
+    if not isinstance(note.get('customizer_changed', {}), (dict, type(None))):
+        raise BadInput('the note was broken. Tell your agent.')
+    if not note.get('customizer_changed'):
+        note.pop('customizer_changed', None)
     if shown is not None:
         note['customizer_values'] = shown
         note['customizer_text'] = ('The model in this picture is a Customizer preview, built with '

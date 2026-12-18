@@ -590,7 +590,7 @@ class CropTest(Note):
         f, note, root = self.save()
         self.assertEqual(png_size(f.with_suffix('.png')), (160, 140))
         self.assertEqual((root.get('viewBox'), root.get('width'), root.get('height')), ('400 150 160 140', '160', '140'))
-        self.assertEqual(note['crop'], {'x': 400, 'y': 150, 'width': 160, 'height': 140})
+        self.assertEqual(note['crop'], {'x': 400, 'y': 150, 'width': 160, 'height': 140, 'full_width': self.W, 'full_height': self.H})
         self.assertEqual((note['image']['width'], note['image']['height']), (160, 140))
         m, = note['marks']
         self.assertEqual((m['box'], m['px']), ([20, 20, 40, 30], [40, 35]), 'places count from the crop corner')

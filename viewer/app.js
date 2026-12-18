@@ -214,6 +214,14 @@ function sceneValues() {
   return { ...base, ...posed };
 }
 
+// The values in the picture that aren't the ones the design was built with: what the person changed.
+function changedValues() {
+  const values = sceneValues();
+  const base = custom.status?.baseline;
+  if (!values || !base) return null;
+  return Object.fromEntries(Object.entries(values).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k])));
+}
+
 // Fits the view to the parts once, when the first ones have loaded.
 function fitOnce() {
   // Not while a row is hovered: the parts in the view may be a hidden one shown by the hover.
@@ -454,6 +462,7 @@ async function saveNote(r, s) {
     parts: s.parts,
     params,
     customizer_values: sceneValues(),
+    customizer_changed: changedValues(),
     geometry: s.geometry,
     marks: r.marks,
     measure: s.measure,
