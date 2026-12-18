@@ -51,6 +51,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   shapes, and keep it: no runner overwrites that file. Windows, glass and clear parts get
   `"see_through": true`. Don't ask the person about colors and don't mention them; change one only
   when asked (`viewer/README.md`, "View colors").
+- **Markings go in `PROJECT_DIR/decals.json`** with their SVG files in `decals/` (rule DESIGN-35;
+  `viewer/README.md`, "Decals"). No runner touches that file. The list shows them in a
+  **Decals** group at its end, one row each, `Name · on Part`, with its own eye; a row with `!`
+  says what is wrong with that decal.
 - **Check placement before saying it's right:** take a screenshot of a top view after Fit, with
   the groups in the parts list folded; then zoom on the part in question. Copies of one component
   that sit on top of each other were exported from the component: export each through its

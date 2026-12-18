@@ -1,0 +1,4 @@
+[
+ {"name": "Ten", "image": "decals/ten.svg", "part": "Tube", "at": [0, -10, 30], "normal": [0, -1, 0], "up": [-1, 0, 0], "size": [16, 16], "depth": 12, "mirror": "y"},
+ {"name": "Plate ten", "image": "decals/ten.svg", "part": "Plate", "at": [0, 0, 2], "normal": [0, 0, 1], "up": [0, 1, 0], "size": [20, 20]}
+]

@@ -32,5 +32,7 @@ DFA practices that several of these courses and guides share:
 Rules DESIGN-1–4 and DESIGN-6–19 come from building designs with a person, so they have no outside
 source. Where a rule gives a number from "once" or a named design, that was seen on that design.
 
+DESIGN-35: from the kit author's chat of 2026-12-17 (Thu); not verified against an outside source.
+
 DESIGN-36: from the kit author's chat of 2026-12-17 (Thu), on a plane's nose gear and its door that
 clash when both stand at 90°; not verified against an outside source.

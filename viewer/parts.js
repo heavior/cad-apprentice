@@ -6,8 +6,11 @@
 // (degrees, about the origin), then moved by at (mm).
 // A design with joints adds its joint table (joints, moving, drivers, not_together; rule SCAD-34): its view
 // STLs are drawn at the zero pose, and each moving part is posed here at its drivers' values.
+// Decals (decals.json, given in scene.json) are pictures laid on a part's skin: each is a row of its
+// own in a "Decals" group at the end of the tree, and a mesh that is a child of its part's mesh.
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { httpWhy } from './words.js';
 
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
@@ -28,6 +31,10 @@ const BIG = 50 * 2 ** 20;              // bytes; serve.py's BIG_STL: a hidden pa
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 const loader = new STLLoader();
 const byName = new Intl.Collator(undefined, { numeric: true }).compare;    // R2 before R10
+const DECALS = 'Decals';               // the group of decals at the end of the tree
+const PX_PER_MM = 8, PX_MIN = 256, PX_MAX = 2048;     // a decal's picture, along its longer side
+const FACING = Math.cos(THREE.MathUtils.degToRad(80));  // a face takes a decal when it faces out this much
+const fileUrl = (rel, v) => `project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`;
 
 // A part's own move and turn, after its group's.
 function place(p, outer) {
@@ -158,6 +165,48 @@ function shapeGeometry(s) {
   return g;
 }
 
+// A decal's mesh, in the part's STL coordinates: the part's faces that face out near the decal's box
+// (so a thin plate's back face stays bare, and a big part stays fast), cut to the box by three.js's
+// DecalGeometry. The box's z is the decal's normal, its y the picture's top. null when no face takes it.
+function decalGeometry(geom, e) {
+  const V = THREE.Vector3;
+  const z = new V(...e.normal).normalize();
+  const x = new V(...e.up).cross(z).normalize();
+  const y = z.clone().cross(x);
+  const at = new V(...e.at);
+  const [w, h] = e.size, depth = e.depth ?? 6;
+  const r = Math.hypot(w, h, depth) / 2;
+  const pos = geom.attributes.position, idx = geom.index;
+  const count = idx ? idx.count : pos.count;
+  const keep = [], normals = [];
+  const a = new V(), b = new V(), c = new V(), f = new V(), ca = new V(), near = new V(), tri = new THREE.Triangle(a, b, c);
+  for (let i = 0; i + 2 < count; i += 3) {
+    a.fromBufferAttribute(pos, idx ? idx.getX(i) : i);
+    b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1);
+    c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2);
+    if (Math.min(a.x, b.x, c.x) > at.x + r || Math.max(a.x, b.x, c.x) < at.x - r
+      || Math.min(a.y, b.y, c.y) > at.y + r || Math.max(a.y, b.y, c.y) < at.y - r
+      || Math.min(a.z, b.z, c.z) > at.z + r || Math.max(a.z, b.z, c.z) < at.z - r) continue;
+    f.subVectors(b, a).cross(ca.subVectors(c, a));
+    const len = f.length();
+    if (!len || f.dot(z) / len <= FACING) continue;
+    if (tri.closestPointToPoint(at, near).distanceToSquared(at) > r * r) continue;
+    f.divideScalar(len);
+    keep.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    normals.push(f.x, f.y, f.z, f.x, f.y, f.z, f.x, f.y, f.z);
+  }
+  if (!keep.length) return null;
+  const near3 = new THREE.BufferGeometry();
+  near3.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  near3.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  const turn = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  const out = new DecalGeometry(new THREE.Mesh(near3), at, turn, new V(w, h, depth));    // a mesh at the origin: its matrixWorld is the identity
+  near3.dispose();
+  if (out.attributes.position.count) return out;
+  out.dispose();
+  return null;
+}
+
 export class Parts {
   constructor(view, list, { changed }) {
     this.view = view;
@@ -172,6 +221,9 @@ export class Parts {
     this.changed = changed;            // called after a mesh loads or a part's state changes
     this.tree = [];
     this.leaves = new Map();           // path → leaf
+    this.decals = new Map();           // a decal's path → its leaf; kept apart, as a decal is not a part
+    this.decalsOn = new Map();         // a part's path → the decals that name it
+    this.pictures = new Map();         // a picture's key → its texture, shared by the decals that use it
     this.folded = new Set();           // paths of folded groups
     this.seen = new Set();             // groups seen before, so one folded at the start stays as the person left it
     this.seenRead = new Set();         // STEP parts seen read, which start folded: a board has hundreds of parts
@@ -240,11 +292,173 @@ export class Parts {
     this.table = data.moving && Object.keys(data.moving).length ? data : null;
     this.tree = walk(data.parts, '', false, null, null, null, false, null);
     for (const [path, leaf] of old) if (!this.leaves.has(path)) this.drop(leaf);
+    this.applyDecals(data.decals ?? []);
     for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
+    for (const d of this.decals.values()) this.build(d);
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
     for (const [path, rel, v, node] of reread) if (leavesOf(node).some((l) => l.state !== 'hidden')) this.read(path, rel, v);
     this.draw();
     this.view.partsChanged();
+  }
+
+  // The decals as leaves of a group at the end of the tree. A decal keeps its state and mesh while
+  // its name stays. The group is "Decals", or "Decals (2)" if a part has that name.
+  applyDecals(list) {
+    const old = this.decals;
+    this.decals = new Map();
+    this.groups = new Set();
+    const groups = (nodes) => { for (const n of nodes) if (n.children) { this.groups.add(n.path); groups(n.children); } };
+    groups(this.tree);
+    if (list.length) {
+      const top = new Set(this.tree.map((n) => n.name));
+      let name = DECALS;
+      for (let k = 2; top.has(name); k++) name = `${DECALS} (${k})`;
+      const kids = list.map(({ v, error, ...entry }) => {
+        const path = `${name} / ${entry.name}`;
+        const d = old.get(path) ?? { path, name: entry.name, decal: true, state: 'shown', obj: null };
+        Object.assign(d, { entry, part: entry.part, image: entry.image, v, given: error ?? null });
+        this.decals.set(path, d);
+        return d;
+      });
+      this.tree.push({ path: name, name, children: kids });
+    }
+    for (const [path, d] of old) if (!this.decals.has(path)) this.dropDecal(d);
+    this.decalsOn = new Map();
+    for (const d of this.decals.values()) {
+      if (!this.decalsOn.has(d.part)) this.decalsOn.set(d.part, []);
+      this.decalsOn.get(d.part).push(d);
+    }
+  }
+
+  // Lays a decal on its part, once the part's mesh is here; again when its entry, its picture or the
+  // part's mesh changes. A missing part, a group, or a missing picture is an error on its row only.
+  async build(d) {
+    const part = this.leaves.get(d.part);
+    const why = d.given ?? (part ? null : this.groups.has(d.part)
+      ? `"${d.part}" is a group: a decal goes on one part, its full path as the parts list shows it`
+      : `No part "${d.part}" in the parts list`);
+    if (why) {
+      if (why !== d.error) { d.error = why; d.blocked = true; d.job = null; this.clearDecal(d); this.drawSoon(); }
+      return;
+    }
+    if (d.blocked) { d.blocked = false; d.error = null; this.drawSoon(); }
+    const moved = d.obj && d.obj.parent !== part.obj;
+    // Its part changed (decals.json): it leaves the old one at once, even if the new one has no mesh yet.
+    if (moved) this.clearDecal(d);
+    const mesh = part.obj?.children[0];
+    if (!mesh) {                       // the old part's error doesn't belong to the new one
+      d.job = null;
+      if (d.error) { d.error = null; this.drawSoon(); }
+      return;
+    }     // laid when the part's mesh comes (decorate)
+    const key = JSON.stringify([d.entry, d.v]);
+    if ((d.key === key && d.on === mesh) || (d.job && d.job.key === key && d.job.on === mesh)) return;
+    const job = d.job = { key, on: mesh };
+    let tex;
+    try {
+      tex = await this.picture(d);
+      if (d.job !== job || this.decals.get(d.path) !== d) { this.release(tex); return; }
+      if (part.obj?.children[0] !== mesh) { this.release(tex); d.job = null; return; }     // the part's mesh changed meanwhile: decorate() builds again
+      const geom = decalGeometry(mesh.geometry, d.entry);
+      // In a Customizer preview the part has the preview's shape, and the decal is placed for the saved one.
+      if (!geom) throw new Error(this.data?.preview
+        ? `No face of ${d.part} faces out inside the decal's box in the Customizer preview, which may have changed the part's shape. If the saved part shows the decal, leave its "at" and "normal"`
+        : `No face of ${d.part} faces out inside the decal's box: check its "at" and "normal"`);
+      this.clearDecal(d);
+      d.obj = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ map: tex.texture, transparent: true, depthWrite: false,
+        roughness: 0.75, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -4 }));
+      d.obj.userData.decal = d;
+      part.obj.add(d.obj);
+      if (d.tex) this.release(d.tex);
+      d.tex = tex;
+      d.key = key;
+      d.on = mesh;
+      d.error = null;
+    } catch (e) {
+      if (tex) this.release(tex);
+      if (d.job !== job) return;
+      d.error = `${e.message}${d.obj ? '. Showing the last version.' : ''}`;
+      d.key = key;                     // don't try this version again; a new one will be
+      d.on = mesh;
+    }
+    d.job = null;
+    this.paint(d);
+    this.drawSoon();                   // many decals finishing at once: the list is drawn once
+    this.view.dirty = true;
+  }
+
+  // A decal's picture as a texture, stretched to its size; 8 px per mm of the longer side. Decals with
+  // the same picture, version and size share one texture: each call holds it until release().
+  async picture(d) {
+    const [w, h] = d.entry.size;
+    const key = JSON.stringify([d.image, d.v, w, h]);
+    let pic = this.pictures.get(key);
+    if (!pic) {
+      pic = { key, users: 0, texture: null, stretch: null };
+      pic.ready = this.paintPicture(d.image, d.v, w, h).then((made) => {
+        Object.assign(pic, made);
+      }, (e) => { if (this.pictures.get(key) === pic) this.pictures.delete(key); throw e; });
+      this.pictures.set(key, pic);
+    }
+    pic.users++;
+    try { await pic.ready; } catch (e) { this.release(pic); throw e; }
+    return pic;
+  }
+
+  release(pic) {                       // a decal lets go of its picture; the last one frees it
+    if (--pic.users > 0) return;
+    if (this.pictures.get(pic.key) === pic) this.pictures.delete(pic.key);
+    pic.texture?.dispose();
+  }
+
+  async paintPicture(image, v, w, h) {
+    const img = new Image();
+    img.src = fileUrl(image, v);
+    try { await img.decode(); } catch { throw new Error(`Can't open ${image}: not a picture the browser can read`); }
+    const side = Math.min(PX_MAX, Math.max(PX_MIN, PX_PER_MM * Math.max(w, h)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(side * w / Math.max(w, h)));
+    canvas.height = Math.max(1, Math.round(side * h / Math.max(w, h)));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const [iw, ih] = [img.naturalWidth, img.naturalHeight];
+    const stretch = iw && ih && Math.abs((iw / ih) / (w / h) - 1) > 0.02
+      ? `The picture is ${iw} × ${ih} but the decal is ${w} × ${h} mm: it is stretched to fit` : null;
+    return { texture, stretch };
+  }
+
+  clearDecal(d) {                      // takes the decal's mesh off its part; keeps its picture
+    if (!d.obj) return;
+    d.obj.parent?.remove(d.obj);
+    d.obj.geometry.dispose();
+    d.obj.material.dispose();
+    d.obj = null;
+    d.key = d.on = null;
+    this.view.dirty = true;
+  }
+
+  dropDecal(d) {
+    d.job = null;
+    this.clearDecal(d);
+    if (d.tex) this.release(d.tex);
+    d.tex = null;
+  }
+
+  // Drawn when its row and its part are shown (the part's mesh holds it); see-through with its part,
+  // or by its own eye; faded with the rest while another row is hovered.
+  paintDecal(d) {
+    if (!d.obj) return;
+    const part = this.leaves.get(d.part);
+    const hot = this.isHot(d) || (!!part && this.isHot(part));
+    const faint = !!this.hotSet && !hot;
+    const ghost = d.state === 'ghost' || part?.state === 'ghost';
+    const peek = this.peeks(d) || (!!part && this.peeks(part));
+    d.obj.visible = d.state !== 'hidden' || this.peeks(d);
+    d.obj.material.opacity = ghost ? (hot ? 0.45 : 0.2) : faint ? DIM : peek ? 0.4 : 1;
+    d.obj.renderOrder = 2;             // after its part, see-through or not
+    this.view.dirty = true;
   }
 
   // Reads a STEP part's file, then builds the tree again with the parts inside it.
@@ -270,6 +484,7 @@ export class Parts {
 
   // ----- meshes -----
   async load(leaf) {
+    if (leaf.decal) return this.build(leaf);
     // A hidden part waits until it's shown, or until its row is hovered (if its file isn't too big).
     if (leaf.state === 'hidden' && (!this.peeks(leaf) || leaf.size > BIG)) return;
     if (leaf.step) { if (leaf.v) this.read(leaf.path, leaf.step, leaf.v); else { leaf.error = 'File not found'; this.draw(); } return; }
@@ -281,6 +496,7 @@ export class Parts {
       this.view.model.add(leaf.obj);
       leaf.loadedV = leaf.meshV = leaf.v;
       this.paint(leaf);
+      this.decorate(leaf);
       this.view.partsChanged();
       this.changed();
       return;
@@ -311,6 +527,7 @@ export class Parts {
     }
     leaf.loading = false;
     this.paint(leaf);
+    this.decorate(leaf);
     this.draw();
     this.view.partsChanged();
     this.changed();
@@ -331,6 +548,10 @@ export class Parts {
     const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: EDGE, transparent: true, opacity: 0.55 }));
     obj.add(mesh, edges);
     return obj;
+  }
+
+  decorate(leaf) {                     // the part's mesh is new: its decals go on it again
+    for (const d of this.decalsOn.get(leaf.path) ?? []) this.build(d);
   }
 
   // Where view.json's "at" and "turn" put the part, and a moving part's pose after them: place · pose.
@@ -371,6 +592,7 @@ export class Parts {
 
   drop(leaf) {
     if (!leaf.obj) return;
+    for (const d of this.decals.values()) if (d.obj?.parent === leaf.obj) this.clearDecal(d);
     this.view.model.remove(leaf.obj);
     leaf.obj.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     leaf.obj = null;
@@ -379,6 +601,7 @@ export class Parts {
   // Shown, see-through or hidden. While a row is hovered, its parts keep their own colors and every
   // other part fades, so one part stands out among hundreds; a hidden one shows see-through.
   paint(leaf) {
+    if (leaf.decal) return this.paintDecal(leaf);
     if (!leaf.obj) return;
     const [mesh, edges] = leaf.obj.children;
     const ghost = leaf.state === 'ghost';
@@ -398,6 +621,7 @@ export class Parts {
     edges.material.color.setHex(EDGE);
     edges.material.opacity = faint ? DIM_EDGE : ghost ? 0.18 : peek ? 0.3 : 0.55;
     edges.renderOrder = mesh.renderOrder;
+    for (const d of this.decalsOn.get(leaf.path) ?? []) this.paintDecal(d);
     this.view.dirty = true;
   }
 
@@ -456,7 +680,13 @@ export class Parts {
     for (const r of this.list.children) r.classList.toggle('traced', !!p && (p === r.dataset.path || p.startsWith(`${r.dataset.path} / `)));
   }
 
+  drawSoon() {                         // draw() once, before the next frame
+    this.drawWait ||= requestAnimationFrame(() => this.draw());
+  }
+
   draw() {
+    cancelAnimationFrame(this.drawWait);
+    this.drawWait = 0;
     const rows = [];
     const hotLeaves = new Map();
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
@@ -473,17 +703,24 @@ export class Parts {
       eye.title = `${SAY[state]}. Click: ${SAY[NEXT[state]].toLowerCase()}.`;
       eye.onclick = () => this.set(leaves, NEXT[state]);
       el.append(eye);
-      if (!node.children) {
+      if (node.decal) {                // a decal shows its picture where a part shows its colour
+        const pic = Object.assign(document.createElement('img'), { className: 'thumb', alt: '' });
+        if (!node.given) pic.src = fileUrl(node.image, node.v);
+        el.append(pic);
+      } else if (!node.children) {
         const sw = document.createElement('span');
         sw.className = 'swatch';
         sw.style.background = hex(node.color);
         el.append(sw);
       }
       const name = document.createElement('span');
-      name.className = `name ${state}`;
-      name.textContent = node.children ? `${node.name} (${leaves.length})` : node.name;
-      name.title = node.path;
+      // A decal's row greys out while its part is hidden: it isn't drawn then.
+      const partHidden = node.decal && this.leaves.get(node.part)?.state === 'hidden';
+      name.className = `name ${state}${partHidden ? ' hidden' : ''}`;
+      name.textContent = node.children ? `${node.name} (${leaves.length})` : node.decal ? `${node.name} · on ${node.part}` : node.name;
+      name.title = [node.path, partHidden && `${node.part} is hidden, so its decal is too`, node.decal && node.tex?.stretch].filter(Boolean).join('\n');
       el.append(name);
+      if (node.decal) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'decal' }));
       if (node.children) {             // after the name, so the list needs no empty column on the left
         const fold = document.createElement('button');
         fold.className = 'fold';

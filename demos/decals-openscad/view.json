@@ -1,0 +1,21 @@
+{
+ "title": "rocket",
+ "parts": [
+  {
+   "name": "rocket",
+   "stl": "stl/view/rocket.stl"
+  }
+ ],
+ "params": {
+  "body_length": 120,
+  "body_diameter": 24,
+  "nose_share": 0.3,
+  "fin_span": 18,
+  "fin_root": 34,
+  "fin_thickness": 2
+ },
+ "customize": {
+  "openscad": "rocket.scad",
+  "built_with": {}
+ }
+}

@@ -1,0 +1,7 @@
+{
+ "title": "Decals fixture: a tube and a plate",
+ "parts": [
+  {"name": "Tube", "stl": "stl/tube.stl", "color": "#c9ccd1", "at": [0, 0, 10], "turn": [0, 90, 0]},
+  {"name": "Plate", "stl": "stl/plate.stl", "color": "#d9a441", "at": [0, 40, 0]}
+ ]
+}

@@ -1,0 +1,6 @@
+[
+  {"name": "Roundel", "image": "decals/roundel.svg", "part": "rocket", "at": [0, -12, 70],
+   "normal": [0, -1, 0], "up": [0, 0, 1], "size": [16, 16], "depth": 12, "mirror": "y"},
+  {"name": "Number", "image": "decals/number.svg", "part": "rocket", "at": [21, -1, 8],
+   "normal": [0, -1, 0], "up": [0, 0, 1], "size": [12, 8], "mirror": "y"}
+]

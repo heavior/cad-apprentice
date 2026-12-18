@@ -10,7 +10,8 @@
     python3 serve.py --lib-folder
 
 Serves the viewer page, the parts list (PROJECT_DIR/view.json, or the STL and STEP files in
-PROJECT_DIR/stl/), the model files, and the offline copies of the two files the page otherwise gets
+PROJECT_DIR/stl/), the model files, the decals (PROJECT_DIR/decals.json) and their pictures
+(PROJECT_DIR/decals/), and the offline copies of the two files the page otherwise gets
 from jsDelivr (/vendor/<jsDelivr's path>, from this computer's folder that --lib-folder prints). Saves each picture the person takes into PROJECT_DIR/notes/ as a PNG, an SVG of
 the marks and a JSON, and prints the JSON's path. Keeps which messages the page has opened by
 itself in notes/.told.json (/told.json, POST /told), so each opens once per project, not on every visit.
@@ -54,7 +55,8 @@ With --attach URL the entry only points at a server already running at URL.
 --lib-folder prints this computer's folder for the offline copies (README.md, "Running skill
 offline"). The server only reads it; the page checks each file's hash (pins.js).
 
-Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project. Writes into
+Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, and .svg and
+.png files from its decals/ folder. Writes into
 notes/, and the Customizer's previews into out/preview/; the saved parts are never written. The
 design file (and, for OpenSCAD, view.json's "customize.built_with") is written only by the
 Customizer's Save, on the person's yes in its dialog (save_values.py).
@@ -117,7 +119,9 @@ PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
     'pins.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
-    'occt/occt-import-js.js')}}
+    'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
+# The decals' pictures (decals.json), served from the project's decals/ folder only.
+DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}
 
 
 def importmap_hash(html):
@@ -145,6 +149,8 @@ POLICY = ("default-src 'self'; script-src 'self' %s blob:; style-src 'self' 'uns
 # compiles the WebAssembly it is given.
 WORKER_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; "
                  "connect-src 'self' https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'")
+# A decal's picture, opened on its own: an SVG that runs nothing and fetches nothing.
+DECAL_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 
 
 
@@ -223,6 +229,9 @@ def scene(project):
         b = (d.get('source') or {}).get('behind')
         if b and all(isinstance(b.get(k), str) for k in ('at', 'mode', 'why')):
             data['behind'] = {'at': b['at'], 'mode': b['mode'], 'why': b['why'], 'shown': d['source']['at']}
+    decals = read_decals(project)
+    if decals is not None:
+        data['decals'] = decals
     return data
 
 
@@ -249,6 +258,95 @@ def read_style(project):
                 raise BadInput('view-style.json: "%s": "%s" must be %s' % (
                     path, k, 'a color, such as "#b9bec4"' if k == 'color' else 'true or false'))
     return style
+
+
+DECAL_KEYS = ('name', 'image', 'part', 'at', 'normal', 'up', 'size', 'depth', 'mirror')
+DECAL_NEEDS = ('name', 'image', 'part', 'at', 'normal', 'up', 'size')
+
+
+def read_decals(project):
+    """decals.json: the agent's own list of pictures laid on the parts (the viewer's README says how).
+    No runner writes it. None when there is none. A broken entry is BadInput naming the decal; a
+    missing picture is only that decal's "error". "mirror" becomes a second entry, reflected."""
+    f = project / 'decals.json'
+    if not os.path.lexists(f):
+        return None
+    entries = read_json(f)
+    example = '[{"name": "Roundel", "image": "decals/roundel.svg", "part": "Body", "at": [0, 10, 5], ' \
+              '"normal": [0, 1, 0], "up": [0, 0, 1], "size": [20, 20]}]'
+    if not isinstance(entries, list):
+        raise BadInput('decals.json must be a list of decals, such as %s' % example)
+    out = []
+    for i, d in enumerate(entries):
+        at = 'decals.json[%d]' % i
+        if not isinstance(d, dict):
+            raise BadInput("%s isn't an object: each decal is one, such as %s" % (at, example[1:-1]))
+        if not isinstance(d.get('name'), str) or not d['name'].strip():
+            raise BadInput('%s needs a "name"' % at)
+        at = 'decals.json: "%s"' % d['name']
+        for k in d:
+            if k not in DECAL_KEYS:
+                raise BadInput('%s has "%s"; a decal can have %s' % (at, k, ', '.join(DECAL_KEYS)))
+        for k in DECAL_NEEDS:
+            if k not in d:
+                raise BadInput('%s needs "%s"' % (at, k))
+        for k in ('image', 'part'):
+            if k == 'part' and isinstance(d[k], str) and not d[k].strip():
+                raise BadInput('%s: "part" is empty: name the part, its full path as the parts list shows it' % at)
+            if k == 'image' and isinstance(d[k], str) and not d[k].strip():
+                raise BadInput('%s: "image" is empty: name the picture, such as "decals/roundel.svg"' % at)
+            if not isinstance(d[k], str) or not d[k].strip():
+                raise BadInput('%s: "%s" must be text' % (at, k))
+        for k in ('at', 'normal', 'up'):
+            if not numbers(d[k], 3):
+                raise BadInput('%s: "%s" must be three numbers, such as [0, 0, 5]' % (at, k))
+        if not numbers(d['size'], 2) or min(d['size']) <= 0:
+            raise BadInput('%s: "size" must be two numbers above 0, the width and height in mm, such as [20, 10]' % at)
+        if 'depth' in d and not (numbers([d['depth']], 1) and d['depth'] > 0):
+            raise BadInput('%s: "depth" must be a number above 0, in mm' % at)
+        if 'mirror' in d and d['mirror'] not in ('x', 'y', 'z'):
+            raise BadInput('%s: "mirror" must be "x", "y" or "z"' % at)
+        n, u = d['normal'], d['up']
+        if math.hypot(*n) < 1e-9:
+            raise BadInput('%s: "normal" must not be [0, 0, 0]' % at)
+        cross = (u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0])
+        if math.hypot(*cross) <= 1e-6 * math.hypot(*u) * math.hypot(*n):
+            raise BadInput('%s: "up" must not be [0, 0, 0] or point along "normal"' % at)
+        if d['image'].startswith('decals/') and decal_file(project, d['image']) is None and not decals_inside(project):
+            raise BadInput('%s: decals/ links out of the project: the viewer reads pictures only from a decals/ folder inside it' % at)
+        if not d['image'].startswith('decals/') or decal_file(project, d['image']) is None:
+            raise BadInput('%s: "image" must be an .svg or .png in the decals/ folder, such as "decals/roundel.svg"' % at)
+        d = dict(d)
+        f = decal_file(project, d['image'])
+        try:
+            st = f.stat()
+        except OSError:
+            d['error'] = '%s is missing' % d['image']
+        else:
+            if stat.S_ISREG(st.st_mode):
+                d['v'] = '%d-%d' % (st.st_mtime_ns, st.st_size)
+            else:
+                d['error'] = "%s isn't a file: point \"image\" at the picture" % d['image']
+        out.append(d)
+        if 'mirror' in d:
+            axis = 'xyz'.index(d['mirror'])
+            m = {k: v for k, v in d.items() if k != 'mirror'}
+            m['name'] = d['name'] + ' (mirror)'
+            for k in ('at', 'normal', 'up'):
+                m[k] = [-x if j == axis else x for j, x in enumerate(d[k])]
+            out.append(m)
+    seen = set()
+    for d in out:
+        if d['name'] in seen:
+            raise BadInput('decals.json has two decals named "%s"' % d['name'])
+        seen.add(d['name'])
+    return out
+
+
+def numbers(v, count):
+    """v is a list of count finite numbers (true and false are not numbers)."""
+    return isinstance(v, list) and len(v) == count and all(
+        isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
 
 
 def style_parts(parts, style, prefix='', color=None):
@@ -415,6 +513,32 @@ def project_file(project, rel):
     except (ValueError, OSError, RuntimeError):      # a null byte in the name, a link loop (RuntimeError on 3.9)
         return None
     return f if f.suffix.lower() in MODELS and f.is_relative_to(project) else None
+
+
+def decals_inside(project):
+    """True when the project's decals/ leads to a folder inside the project (not the project itself)."""
+    try:
+        root = Path(project).resolve()
+        folder = (root / 'decals').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return False
+    return folder.is_relative_to(root) and folder != root
+
+
+def decal_file(project, rel):
+    """The .svg or .png at rel inside the project's decals/ folder, or None for anything else. The
+    check is on the file the name leads to, as in project_file, and decals/ itself must lead to a
+    folder inside the project: a decals/ that links elsewhere hands out nothing."""
+    if not isinstance(rel, str):
+        return None
+    try:
+        root = Path(project).resolve()
+        f = (root / rel).resolve()
+        folder = (root / 'decals').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return None
+    return f if (f.suffix.lower() in DECAL_TYPES and f.is_relative_to(folder) and f != folder
+                 and folder.is_relative_to(root) and folder != root) else None
 
 
 def save_note(project, body, shown=None):
@@ -1146,10 +1270,14 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
         try:
-            worker = urlsplit(getattr(self, 'path', '')).path == '/step-worker.js'
+            path = urlsplit(getattr(self, 'path', '')).path
         except ValueError:              # "GET http://[x": no path urlsplit can read, so no worker
-            worker = False
-        self.send_header('Content-Security-Policy', WORKER_POLICY if worker else POLICY)
+            path = ''
+        worker = path == '/step-worker.js'
+        # A decal's picture: chosen by the file do_GET serves, not by the path as sent (/x%2f..%2fproject/…).
+        picture = self.__dict__.pop('serving', None) in DECAL_TYPES
+        self.send_header('Content-Security-Policy',
+                         WORKER_POLICY if worker else DECAL_POLICY if picture else POLICY)
         self.send_header('X-Content-Type-Options', 'nosniff')   # a file runs only as what it says it is
         super().end_headers()
 
@@ -1237,12 +1365,14 @@ class Handler(SimpleHTTPRequestHandler):
                                         'prompt': unread_prompt(self.project),
                                         'command': unread_command(self.project)})
         if path.startswith('/project/'):
-            f = project_file(self.project, path[len('/project/'):])
+            rel = path[len('/project/'):]
+            f = project_file(self.project, rel) or decal_file(self.project, rel)
             if f is None or not f.is_file():
                 return self.send_error(404)
             data = f.read_bytes()
             self.send_response(200)
-            self.send_header('Content-Type', MODELS[f.suffix.lower()][1])
+            self.serving = f.suffix.lower()          # end_headers picks the policy from it
+            self.send_header('Content-Type', (MODELS.get(f.suffix.lower()) or (None, DECAL_TYPES[f.suffix.lower()]))[1])
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)

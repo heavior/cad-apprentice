@@ -1969,6 +1969,7 @@ class FromElsewhere(Folder):
         cases = (('stl', self.away, "stl is a link, a FIFO"),
                  ('pictures', self.away, "pictures is a link, a FIFO"),
                  ('view.json', os.path.join(self.away, 'rc.txt'), "view.json is a link, a FIFO"),
+                 ('decals.json', os.path.join(self.away, 'rc.txt'), "decals.json is a link, a FIFO"),
                  ('out/run.log', os.path.join(self.away, 'log.txt'), "run.log is a link, a FIFO"),
                  ('out/.versions', os.path.join(self.away, '.versions'), "\\.versions is a link, a FIFO"),
                  ('stl/view', self.away, "view is a link, a FIFO"),

@@ -22,6 +22,14 @@ the git history.
   their sliders, so two parts that only meet when open fail the round. In the viewer the slider or
   the Move tool (M) moves the parts at once, with no build.
 
+- **Decals (DESIGN-35):** paint, stickers, numbers, stripes and logos are pictures laid on a
+  part's skin, not thin colored bodies, which flicker in the view and print as slivers. The viewer
+  draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
+  each, and redraws one when its picture changes. The agent finds where a decal goes on a part with
+  the kit's placing tool.
+- **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-35
+  row; ask the agent to turn them into decals.
+
 - **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The

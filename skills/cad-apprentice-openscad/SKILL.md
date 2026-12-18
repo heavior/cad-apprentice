@@ -76,11 +76,18 @@ airfoils with rounded tips, each detail from the picture that shows it. No low-f
 After each change to a part, its render goes beside its photos on the research page, with the time
 (the research skill, § The model beside the photos), so the person confirms the parts one by one.
 Check each region in side, top, rear and one 3/4 view with fast close-up renders (the model cut
-to a box, a few fixed cameras), and after any cut or paint layer a close-up of its face; the full
+to a box, a few fixed cameras), and after any cut or decal a close-up of its face; the full
 export is last. Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved
 before time goes into a cockpit, gear or other small parts. An agent that hands the build to
 another agent or a long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-34).
+
+**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos and
+drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
+(`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
+with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
+or engraved marks are geometry; when the person asks for the object in colored pieces, those pieces
+are parts.
 
 ## Parts that move
 

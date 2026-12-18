@@ -183,10 +183,10 @@ def png_size(path):
 class Project:
     """A copy of the sample project with the viewer's server on it."""
 
-    def __init__(self):
+    def __init__(self, source=SAMPLE):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name).resolve() / 'sample'
-        shutil.copytree(SAMPLE, self.dir, ignore=shutil.ignore_patterns('notes'))
+        shutil.copytree(source, self.dir, ignore=shutil.ignore_patterns('notes', '*.scad'))
         self.port = 0
         self.start()
 
@@ -284,6 +284,7 @@ HELPERS = r'''() => {
 class Base(unittest.TestCase):
     """One project and browser context per class; a new page per test."""
     fresh_project = False         # a project of its own for each test, for tests that change files
+    source = SAMPLE               # the project folder the tests copy
     reads_step = False            # skips when the STEP reader can't be had (no cache, no network)
 
     @classmethod
@@ -291,7 +292,7 @@ class Base(unittest.TestCase):
         if cls.reads_step and pinned('step') is None:
             raise unittest.SkipTest(NO_STEP_READER)
         cls.ctx = new_context(viewport=WIDE)
-        cls.shared = None if cls.fresh_project else Project()
+        cls.shared = None if cls.fresh_project else Project(cls.source)
 
     @classmethod
     def tearDownClass(cls):
@@ -300,7 +301,7 @@ class Base(unittest.TestCase):
             cls.shared.close()
 
     def setUp(self):
-        self.project = self.shared or Project()
+        self.project = self.shared or Project(self.source)
         self.errors = []
         self.page = None
 
