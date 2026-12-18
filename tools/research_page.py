@@ -1147,7 +1147,7 @@ def page_and_data(folder, served=False, notes_dir=None):
             s = owner_of(f, by_id, owner)
             fit = (cam or {}).get('fit') if isinstance((cam or {}).get('fit'), dict) else {}
             shots.append({'file': f.replace(os.sep, '/'), 'src': root + f.replace(os.sep, '/'),
-                          'match': root + match['png'] if match else None, 'closeup': f in closeups,
+                          'match': redrawn(root, match['png'], match['drawn_ns']) if match else None, 'closeup': f in closeups,
                           'source': {k: s.get(k) for k in ('id', 'title', 'link', 'trust', 'read')} if s else None,
                           'used': users(f), 'camera': cam, 'method': (cam or {}).get('method'),
                           'score': fit.get('score'),

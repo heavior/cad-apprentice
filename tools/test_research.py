@@ -532,6 +532,12 @@ class Blocks(unittest.TestCase):
         self.assertIn('Another airframe: The 2009 mock-up', self.pair(p01, 'S01-03-mockup.png'))
         self.assertIn('>Not drawn yet</div>', self.pair(p01, 'S01-06-nomatch.png'))
         self.assertIn('>the inside of the hangar</div>', self.pair(p01, 'S01-09-none.png'))
+        # Served, the 2D viewer gets the match with its time (?v=), as the page's own picture does, so
+        # a match drawn again while the page is open shows there too; the file version keeps it plain.
+        served, _, _ = research_page.build(folder, served=True)
+        data = json.loads(re.search(r'id="research-data">(.*?)</script>', served, re.S).group(1))
+        shot = next(x for p in data['parts'] for x in p['photos'] if x['file'].endswith('S01-01-passed.png'))
+        self.assertRegex(shot['match'], r'^/research/renders/match/S01-01-passed\.png\?v=\d+$')
         # Pose lines, none for `none` or another airframe.
         self.assertIn('Pose: canopy_angle 40. From the photo: the frame stands about 40 degrees off the sill.',
                       self.pair(p01, 'S01-02-stale.png'))

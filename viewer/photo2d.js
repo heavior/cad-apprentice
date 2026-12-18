@@ -212,7 +212,7 @@ export class Viewer2D {
         draw = (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H); };
       } else {
         const [img, model] = await Promise.all([load(it.src), load(it.match)]);
-        const modelFile = it.match.replace(/^\/research\//, '');
+        const modelFile = it.match.replace(/^\/research\//, '').replace(/\?.*$/, '');   // without the served ?v=
         const [pw, ph] = fit(img.naturalWidth, img.naturalHeight);
         if (this.mode === 'over') {
           [W, H] = [pw, ph];
