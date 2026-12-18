@@ -236,9 +236,9 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   per mechanism: a lid's angle, a drawer's travel. Moving one builds nothing; the page turns or
   slides the parts at once, and the Move tool's drags move the same slider. Their values still count
   as changed, for Save and for the agent's note. When the values sit in a state the object
-  never takes, a line under the values says "The object never sits like this", naming the
-  two; nothing stops the values. A part whose shape changes with its slider builds a preview, as any
-  other value does.
+  never takes, a line under the values names the two and says they "never sit like this together
+  on the object"; nothing stops the values. A part whose shape changes with its slider builds a
+  preview, as any other value does.
 - **Wrong values.** A box that isn't a number, or a value of the wrong kind, turns red with what it
   must be. Nothing is changed for the person and nothing builds until it's fixed.
 - **Outside the limits.** A value past its range is allowed, to test how far the design holds: the

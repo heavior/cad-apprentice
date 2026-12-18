@@ -1198,7 +1198,6 @@ class Handler(SimpleHTTPRequestHandler):
                         except BadInput:
                             for k in customize.TABLE_KEYS:
                                 data.pop(k, None)
-                        data['preview_table_problem'] = str(e)
             return self.send_json(200, data)
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.

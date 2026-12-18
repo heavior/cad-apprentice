@@ -89,7 +89,8 @@ One round, in this order. A step that fails stops the round, after it lists all 
    that's fine. Walls echoed with `echo("WALL", name, mm)` under 0.4 mm are reported as THIN.
 3. **Each part where it sits in "all",** one STL per color, for the pictures and the viewer.
 4. **The hinge test,** for a design with parts that move (rule SCAD-34): each moving part is drawn at
-   its driver's ends and compared with its zero-pose mesh moved by the joint table, and no two parts
+   its driver's ends and compared with its zero-pose mesh moved by the joint table. Each part a
+   driver doesn't move is drawn at that driver's ends and compared with its own mesh. No two parts
    may clash with the drivers at their ends, alone or in pairs. A clash fails the round once
    `view.json` is written, so the viewer shows it. What it tried and found is in `out/hinges.md`.
 5. **Pictures** from those STLs: iso, front, top and side, cropped, on white, with a scale bar on
@@ -175,7 +176,7 @@ Read the last lines of `out/run.log`. Every failure has its own line above `CHEC
 | `SLOW: part X takes N s` | Over 10 s a part. Not a failure, but a Customize site may give up: one MakerWorld design timed out at about 16 s (rule SCAD-13). Make it quicker before publishing |
 | `thin check on X: tried N of M faces` | The part has more faces than the thin check tries, so it measured a sample and a thin spot can slip past. Not a failure. Lower `$fn` or raise `thin.RAYS` |
 | `RANGE TOO WIDE` | The design breaks inside its range. Fix the design for values a person would pick, or narrow the range |
-| `REBUILD: <part> ...` | The hinge test drew a moving part posed, and it isn't its zero-pose mesh moved by the joint table, or drew a part that doesn't move at a driver's end, and it isn't its own mesh. Not a failure: the viewer builds the design for that driver as its slider moves. Fine for a part whose shape changes with its driver; otherwise its pivot or axis is wrong, or a transform sits around the joint (rule SCAD-34) |
+| `REBUILD: <part> ...` | The hinge test drew a moving part posed, and it isn't its zero-pose mesh moved by the joint table, or a part a driver doesn't move, drawn at that driver's end, isn't its own mesh. Not a failure: the viewer builds the design for that driver as its slider moves. Fine for a part whose shape changes with its driver; otherwise its pivot or axis is wrong, or a transform sits around the joint (rule SCAD-34) |
 | `PROBLEM: at <values> (the other drivers at the file's values) parts X and Y share N mm³, about D mm deep: they clash as the mechanism moves ...` | Two parts clash when the drivers sit at those values. Give them room, move a pivot or fix a shape. The close-up is in `out/hinges/`. A pose the object never takes is declared with `NOT_TOGETHER` (rules SCAD-34, DESIGN-36) |
 | `PROBLEM: the pose check could not draw ...`, `the still check could not draw ...` or `could not check whether parts X and Y clash ...` | OpenSCAD failed on a posed drawing, so that check did not run. Fix what it says |
 | `hinges: no clash; every moving part posed by the table; pairs of drivers: ... (out/hinges.md)` | The hinge test's summary line, `hinges: 1 clash; ...` when parts clash. `hinges: the design has no joints ...` is `hinges` mode on a design with nothing that moves |

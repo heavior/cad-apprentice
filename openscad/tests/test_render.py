@@ -4,6 +4,7 @@ the parameter test and the project document. Skipped when OpenSCAD is not found.
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
 import hashlib, json, math, os, re, subprocess, sys, time, unittest
+from unittest import mock
 from pathlib import Path
 
 from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS
@@ -365,8 +366,8 @@ class Joints(Folder):
         self.assertIn('- knob_angle = 90: knob and lid', md)
         self.assertIn('pose check: 8 posed drawings of moving parts at the drivers\' ends (0 from the cache), '
                       '16 OpenSCAD runs', log)
-        self.assertIn('still check: 24 drawings of the parts a driver doesn\'t move, at its ends (0 from the cache), '
-                      '24 OpenSCAD runs', log)
+        self.assertIn('still check: 8 drawings of parts a driver doesn\'t move, at its ends (0 from the cache), '
+                      '16 OpenSCAD runs', log)
         self.assertIn('hinges: no clash; every moving part posed by the table; 1 pose skipped inside a NOT_TOGETHER', log)
         # The round's joint work stays within its budget (20 s; plan step 1.5).
         took = self.steps(log)
@@ -384,9 +385,17 @@ class Joints(Folder):
                       '0 OpenSCAD runs', log)
         self.assertIn('clash check: 5 poses, 2 pairs of parts that may meet (2 from the cache), 0 OpenSCAD runs', log)
         self.assertEqual(self.runs(log), {'pose': 0, 'still': 0, 'clash': 0})
+        # A new OpenSCAD draws everything again.
+        p = os.path.join(d, 'hinged_box.scad')
+        view = scad_parts.export_view(p, os.path.join(d, 'stl', 'view'))
+        table = scad_parts.joints(p)[0]
+        test = lambda: scad_hinges.Test(p, view, table, os.path.join(d, 'out'), pictures=False).run().runs
+        self.assertEqual(test(), {'pose': 0, 'still': 0, 'clash': 0, 'pictures': 0})
+        with mock.patch.object(scad_hinges.Test, 'version', lambda self: 'OpenSCAD 0.0'):
+            got = test()
+        self.assertTrue(got['pose'] > 0 and got['still'] > 0 and got['clash'] > 0, got)
         # What the cache keys on: a -D value (the view STLs stay the same), a change to the design file or a
         # file it includes (the same STLs again, so the pairs stay cached), and the parts' shapes.
-        p = os.path.join(d, 'hinged_box.scad')
         text = read_text(p)
         d, r, log = self.round(extra=['-D', 'knob_angle=30'])
         self.assertEqual(r.returncode, 0, log)
@@ -412,7 +421,7 @@ class Joints(Folder):
         d, r, log = self.round(mode='hinges')
         self.assertEqual(r.returncode, 0, log)
         self.assertIn('pose check: 16 posed drawings of moving parts at the drivers\' ends and middles', log)
-        self.assertIn('still check: 48 drawings of the parts a driver doesn\'t move, at its ends and middle', log)
+        self.assertIn('still check: 16 drawings of parts a driver doesn\'t move, at its ends and middle', log)
         self.assertIn('clash check: 36 poses', log)
         self.assertIn('12 poses skipped inside a NOT_TOGETHER', log)
         took = float(log.split(' hinges ')[-1].split(' s')[0])
@@ -426,8 +435,9 @@ class Joints(Folder):
         self.assertIn('lid_angle / 20', text)
         d, r, log = self.round('_grows', text=text)
         self.assertIn('REBUILD: box at lid_angle = 110: drawn at that value it differs from its mesh by ', log)
-        self.assertIn('though the joint table doesn\'t move it with lid_angle: its shape changes with the driver '
-                      '(rule SCAD-34). The viewer rebuilds the design for lid_angle', log)
+        self.assertIn('though the joint table doesn\'t move it with lid_angle: its shape changes with the driver; if '
+                      'it shouldn\'t, find where the part\'s code reads lid_angle (rule SCAD-34). The viewer rebuilds '
+                      'the design for lid_angle', log)
         self.assertNotIn('REBUILD: box at knob_angle', log)
         view = read_json(os.path.join(d, 'view.json'))
         self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
@@ -437,6 +447,81 @@ class Joints(Folder):
         self.assertEqual(r.returncode, 1, log)
         self.assertIn('knob_angle = 120 is outside its range 0 to 90 in the Moving parts tab: widen the range to '
                       'the object\'s, or set a value inside it (rule SCAD-34)', log)
+
+    def box_with(self, color, line):
+        """hinged_box's text with line added to box(), and color listed for the box."""
+        text = read_text(self.BOX).replace('["box", ["white"]]', '["box", ["white"%s]]' % (
+            ', "%s"' % color if color != 'white' else ''), 1).replace(
+            'module box() paint("white") difference() {',
+            'module box() {\n    %s\n    paint("white") difference() {' % line, 1).replace(
+            'cube([hole_w, wall + 2 * eps, hole_h]);\n}\n', 'cube([hole_w, wall + 2 * eps, hole_h]);\n}}\n', 1)
+        self.assertEqual(text.count(line), 1)
+        self.assertIn('}}\n', text)
+        return text
+
+    def test_a_color_that_shows_only_as_the_lid_opens(self):
+        # A blue flag on the box pops up once the lid is open past 50 degrees. Blue is the box's alone, so
+        # at the file's pose it is empty and has no view STL, but the parts drawn in blue with the lid open
+        # have it. A second round, from the cache, must find it too: each color has its own cache entry.
+        text = self.box_with('blue', 'if (lid_angle > 50) paint("blue") translate([-width / 2 - 6, 0, 0]) cube(5);')
+        for n in range(2):
+            d, r, log = self.round('_flag', text=text)
+            self.assertEqual(r.returncode, 0, log)
+            self.assertIn('REBUILD: box at lid_angle = 110: drawn at that value it differs from its mesh by '
+                          '125.00 mm³', log)
+            view = read_json(os.path.join(d, 'view.json'))
+            self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
+                             {'lid_angle': True, 'knob_angle': False, 'drawer_slide': False, 'flap_angle': False})
+        self.assertRegex(log, r'still check: \d+ drawings of parts a driver doesn\'t move, at its ends \([1-9]\d* from '
+                              r'the cache\)')
+
+    def test_a_part_that_grows_where_the_lid_was(self):
+        # A white tab rises from the box once the lid is open, inside where the closed lid sat. The lid is
+        # left out of the drawings at lid_angle's ends, so it hides nothing.
+        text = self.box_with('white', 'if (lid_angle > 50) paint("white") translate([-5, 0, height + 0.2]) '
+                                      'cube([10, 5, 1.5]);')
+        d, r, log = self.round('_tab', text=text)
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('REBUILD: box at lid_angle = 110: drawn at that value it differs from its mesh by 75.00 mm³',
+                      log)
+        self.assertNotIn('REBUILD: box at knob_angle', log)
+
+    def test_a_part_that_fails_at_a_driver_end(self):
+        # The box asserts once the lid is open: the still check says it couldn't draw it, it doesn't pass it.
+        text = self.box_with('white', 'assert(lid_angle < 100, "the box breaks with the lid open");')
+        d, r, log = self.round('_breaks', text=text)
+        self.assertIn('PROBLEM: the still check could not draw box at lid_angle = 110: ', log)
+        self.assertNotIn('REBUILD: box at lid_angle', log)
+
+    def test_a_part_that_only_changes_color(self):
+        # The box turns from white to red as the lid opens past 50 degrees, keeping its shape: drawn in each
+        # color, its white is gone at the lid's end and its red is new.
+        text = read_text(self.BOX).replace('["box", ["white"]]', '["box", ["white", "red"]]', 1).replace(
+            'module box() paint("white") difference() {',
+            'module box() paint(lid_angle > 50 ? "red" : "white") difference() {', 1)
+        self.assertEqual(text.count('lid_angle > 50'), 1)
+        d, r, log = self.round('_repaint', text=text)
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('REBUILD: box at lid_angle = 110: drawn at that value it differs from its mesh by ', log)
+        self.assertNotIn('REBUILD: box at knob_angle', log)
+        view = read_json(os.path.join(d, 'view.json'))
+        self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
+                         {'lid_angle': True, 'knob_angle': False, 'drawer_slide': False, 'flap_angle': False})
+
+    def test_a_part_another_driver_moves_changes_shape(self):
+        # The drawer's handle slides with drawer_slide but widens as the lid opens: lid_angle doesn't move it,
+        # so the still check draws it at lid_angle's ends too.
+        text = read_text(self.BOX).replace('cube([handle_w, handle_l + eps, arm_t]);',
+                                           'cube([handle_w + lid_angle / 10, handle_l + eps, arm_t]);', 1)
+        self.assertIn('lid_angle / 10', text)
+        d, r, log = self.round('_handle', text=text)
+        self.assertEqual(r.returncode, 0, log)
+        self.assertIn('REBUILD: handle at lid_angle = 110: drawn at that value it differs from its mesh by ', log)
+        self.assertIn('find where the part\'s code reads lid_angle', log)
+        self.assertNotIn('REBUILD: handle at drawer_slide', log)
+        view = read_json(os.path.join(d, 'view.json'))
+        self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
+                         {'lid_angle': True, 'knob_angle': False, 'drawer_slide': False, 'flap_angle': False})
 
     def test_trials_leave_the_drivers_alone(self):
         # A joint's driver moves parts: the hinge test tries it, the parameter test never does.

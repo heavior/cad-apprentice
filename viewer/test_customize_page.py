@@ -1790,7 +1790,7 @@ class Joints(Near, unittest.TestCase):
         line = lambda: pg.inner_text('#cz-apart') if pg.is_visible('#cz-apart') else ''
         self.assertEqual(line(), '')
         self.slide('drawer_slide', 10, 'drawer')          # the drawer out, the doors shut
-        self.assertEqual(line(), 'The object never sits like this: Drawer slide and Flap angle together.')
+        self.assertEqual(line(), 'Drawer slide and Flap angle never sit like this together on the object.')
         self.slide('flap_angle', 85, 'door_l')            # the doors open: fine
         self.assertEqual(line(), '')
         self.slide('flap_angle', 80, 'door_l')            # the box's ends count
