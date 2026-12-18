@@ -1,5 +1,5 @@
 """Traces a real object's shape from square-on photos into tables of numbers, and checks them against the
-photos (rules DESIGN-30 and DESIGN-33). For the research skill's "Trace the shape".
+photos (rules DESIGN-32 and DESIGN-36). For the research skill's "Trace the shape".
 
   uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND RESEARCH_DIR [...]
 
@@ -32,18 +32,23 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 match, RESEARCH_DIR/renders/match/<photo>.png and .json, and for the check
                                 trace/pair_<photo>.png (the photo and the match side by side) and
                                 trace/over_<photo>.png (the match at 50% over the photo). With no PHOTO, the
-                                photos whose match is missing or stale; --all, every one; --part, that part's
-                                photos first. A camera by eye with az and el and no fit looks at the middle of
+                                photos whose match is missing or stale; --all, every one; --part, only that
+                                part's photos (stale ones, or all of them with --all): the feature's test, while
+                                the part is built. Run with no --part when the work is done: the full test
+                                (rule DESIGN-41). A camera by eye with az and el and no fit looks at the middle of
                                 the model from by_eye's "distance" (mm), or from 2.4 times the model's size, as
                                 fit starts. A pose the view STLs can't show is built into DIR/out/poses/; a
                                 pose key at its default is the key left out.
                                 --crop writes trace/pair_<photo>_crop.png, the same box of the photo and its
                                 match, for a detail too small in the pair. Needs OpenSCAD. When a photo has a
                                 check, a redraw whose picture changed, or a new camera or pose, starts a new
-                                check that carries the differences not fixed; one whose picture didn't change
-                                keeps the check, carried over (D8).
+                                check that carries the differences not fixed, and the picture it was checked on
+                                is kept as renders/match/<photo>.before.png, to judge the new one against: better,
+                                worse or only different; one whose picture didn't change keeps the check,
+                                carried over (D8).
   verdict RESEARCH_DIR PHOTO --passed | --difference "WHAT" [--again N] [--part P] | --fixed N
           model|camera|pose|decision "HOW" | --settled N "WHY" | --settled new "WHAT" [--part P] | --open N "WHY"
+          [--confidence N "WHY"]
                                 records what the agent saw in the photo's pair, in its "check" in cameras.json
                                 (earlier checks in "past"), and keeps the picture checked as
                                 renders/match/<photo>.checked.png. --part names the part a difference is in, so
@@ -53,6 +58,9 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 settled, a fix to the model with no changed picture since, to the camera or the
                                 pose with none changed, a third fix of one that came back twice. Fixing or
                                 settling the last difference doesn't pass the photo: look again, then --passed.
+                                --confidence, with a record or alone, says how sure the check is, 0 to 1, and
+                                why (a small or blurred photo, a part hidden, a steep angle); the page shows it
+                                under the pair. A new check starts with none.
   verdict RESEARCH_DIR PHOTO    says where the photo stands: its check, match and pose, and each difference
                                 since it last passed.
   verdict RESEARCH_DIR --part P  says whether the part is done (every photo of it passed on this model), or
@@ -82,7 +90,7 @@ tail, and the real length between them are the scale):
         a straight line from one end to the other.
   A notch in an outline is real only where the background shows through it. A shadow line inside the
         body is not an edge: a notch that follows one is the mask's mistake, fixed in the mask (a hand
-        "png", "hand" points or a bridge), never kept (rule DESIGN-38).
+        "png", "hand" points or a bridge), never kept (rule DESIGN-32).
   hand: points [x px, y px] read by eye where the mask fails, for the side's top line; they replace the
         trace between the first and last x. Name each in shape.md.
   outlines: wings, fins, tails. rows: [from, to, step] distances in photo pixels from the centreline (plan;
@@ -761,9 +769,15 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
     cams = load_cameras(research)
     pictures, frames = read_research(research)
     order = list(names) or sorted(set(pictures) | set(cams))
+    others = 0
     if part:
-        first = part_photos(research, part)
-        order = [f for f in first if f in order] + [f for f in order if f not in first]
+        mine = part_photos(research, part)
+        if names:
+            order = [f for f in mine if f in order] + [f for f in order if f not in mine]
+        else:
+            # the feature's test (rule DESIGN-41): only the part's photos, while the part is built
+            others = len([f for f in order if f not in mine])
+            order = [f for f in mine if f in order]
     refused = current = 0
     for photo in order:
         entry = cams.get(photo)
@@ -791,9 +805,12 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
             save_cameras(research, cams)
         print('%s: %s, %.1f s%s, drawn%s' % (photo, photo_match.words(d['pose']), d['seconds'],
                                              ', the pose built in %.0f s' % d['built'] if d['built'] else '',
-                                             followed_words(did, entry)))
+                                             followed_words(did, entry, research, photo)))
     if current:
         print('%d more photo%s with a match that is up to date' % (current, '' if current == 1 else 's'))
+    if others:
+        print("%s's photos only: %d other%s not looked at. When the work is done, run match with no --part: "
+              'the full test (rule DESIGN-41)' % (part, others, '' if others == 1 else 's'))
     clean_poses(project, cams)
     return refused
 
@@ -820,6 +837,7 @@ def clean_poses(project, cams):
 # ---------------------------------------------------------------- the verdict (D25)
 
 CHECKED = '.checked.png'       # the match picture a check was made on, beside the match (D8)
+BEFORE = '.before.png'         # the picture the check before was made on, once a changed redraw starts a new one
 RESULTS = ('passed', 'differences', 'open')
 KINDS = ('model', 'camera', 'pose', 'decision')
 
@@ -894,18 +912,29 @@ def follow(research, photo, entry, data, project=None):
     to_past(entry, check)
     entry['check'] = dict(render=t, differences=carry(check), **drawn)
     if os.path.lexists(base + CHECKED):
-        os.remove(base + CHECKED)
+        if os.path.islink(base + CHECKED):
+            os.remove(base + CHECKED)
+        else:
+            # kept, so the agent can judge the new picture against it: better, worse or only different
+            if os.path.lexists(base + BEFORE):
+                os.remove(base + BEFORE)
+            os.replace(base + CHECKED, base + BEFORE)
     return 'new'
 
 
-def followed_words(did, entry):
+def followed_words(did, entry, research=None, photo=None):
     """What match did to the check, after "drawn"."""
     if did == 'kept':
         return ", the picture didn't change: the check is carried over"
     if did == 'new':
         ns = [d['n'] for d in entry['check']['differences'] if not d.get('settled')]
-        return ', a new check%s' % (' carrying difference%s %s' % ('' if len(ns) == 1 else 's', ', '.join(map(str, ns)))
-                                    if ns else '')
+        out = ', a new check%s' % (' carrying difference%s %s' % ('' if len(ns) == 1 else 's', ', '.join(map(str, ns)))
+                                   if ns else '')
+        if research and photo and os.path.isfile(match_base(research, photo) + BEFORE):
+            out += ('; the picture changed: look at it beside %s in the research, the one it was last checked on, '
+                    'and the photo: better, worse or only different'
+                    % '/'.join(('renders', 'match', os.path.basename(match_base(research, photo)) + BEFORE)))
+        return out
     return ''
 
 
@@ -977,6 +1006,8 @@ def record(research, photo, entry, m, a):
     import photo_match
     data = m['data']
     settle_new = bool(a.settled) and a.settled[0] == 'new'
+    sure = confidence_of(getattr(a, 'confidence', None))
+    alone = sure is not None and not (a.passed or a.difference is not None or a.fixed or a.settled or a.open)
     note = part_note(research, photo, a.part) if getattr(a, 'part', None) else ''
     if not isinstance(entry.get('check'), dict):
         entry['check'] = {'render': data['time'], 'camera': camera_hash(data.get('camera') or {}),
@@ -986,7 +1017,11 @@ def record(research, photo, entry, m, a):
     first = check.get('result') not in RESULTS
     past = [c for c in entry.get('past') or [] if isinstance(c, dict)]
     t = now()
-    if a.passed:
+    if alone:
+        if first:
+            raise Refused('nothing checked yet to be sure of: record what the pair shows first')
+        said = None
+    elif a.passed:
         if m['stale']:
             raise Refused('its match is stale (the %s changed since it was drawn): run trace.py match, then look '
                           'again' % ' and the '.join(m.get('why') or ['model']))
@@ -1068,10 +1103,16 @@ def record(research, photo, entry, m, a):
             d['asked'] = d.pop('open')
         if opt != 'open' and check.get('result') != 'passed' and not left_in(check):
             said += '; ' + LEFT_NONE
-    if any(d.get('open') for d in check['differences']):
+    if alone:
+        pass
+    elif any(d.get('open') for d in check['differences']):
         check['result'] = 'open'
     elif not a.passed and not (check.get('result') == 'passed' and a.settled):
         check['result'] = 'differences'
+    if sure is not None:
+        check['confidence'] = {'n': sure[0], 'why': sure[1]}
+        if said is not None:
+            said += '; confidence %g: %s' % sure
     check['time'] = t
     base = match_base(research, photo)
     if first or not os.path.isfile(base + CHECKED):
@@ -1079,6 +1120,21 @@ def record(research, photo, entry, m, a):
         photo_match.match_folder(research)        # refused when renders/match links out of the research
         photo_match.write_atomic(base + CHECKED, lambda tmp: shutil.copyfile(base + '.png', tmp))
     return said
+
+
+def confidence_of(given):
+    """--confidence N WHY as (N, WHY), N from 0 to 1; None when not given. Refused: the reason."""
+    if given is None:
+        return None
+    try:
+        n = float(given[0])
+    except ValueError:
+        raise Refused('--confidence takes a number from 0 to 1, not "%s"' % given[0])
+    if not 0 <= n <= 1:
+        raise Refused('--confidence takes a number from 0 to 1, not %s' % given[0])
+    if not given[1].strip():
+        raise Refused('--confidence needs why: what makes the check more or less sure')
+    return round(n, 2), given[1].strip()
 
 
 def command_verdict(research, photo, a):
@@ -1269,7 +1325,7 @@ def main():
                                             'grid, verdict: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
     ap.add_argument('--project', help='fit, match: the folder with view.json, if not the research\'s parent')
-    ap.add_argument('--part', help='match: this part\'s photos first; verdict: whether the part is done, or with '
+    ap.add_argument('--part', help='match: only this part\'s photos; verdict: whether the part is done, or with '
                                    '--difference or --settled new, the part the difference is in')
     ap.add_argument('--all', action='store_true', help='match: every photo, not only the stale ones')
     ap.add_argument('--crop', nargs=5, metavar=('PHOTO', 'X0', 'Y0', 'X1', 'Y1'),
@@ -1283,6 +1339,8 @@ def main():
                    help='verdict: difference N isn\'t an inconsistency; N new records one that is settled at once')
     v.add_argument('--open', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N is to ask the person about')
     ap.add_argument('--again', type=int, metavar='N', help='verdict, with --difference: it came back after N was fixed')
+    ap.add_argument('--confidence', nargs=2, metavar=('N', 'WHY'),
+                    help='verdict: how sure the check is, 0 to 1, and why; with a record or alone')
     a = ap.parse_args()
     try:
         if a.command == 'trace':
@@ -1301,7 +1359,7 @@ def main():
                 ap.error('--again goes with --difference')
             if not a.rest and a.part:
                 return command_part(a.research, a.part)
-            records = a.passed or any(x is not None for x in (a.difference, a.fixed, a.settled, a.open))
+            records = a.passed or any(x is not None for x in (a.difference, a.fixed, a.settled, a.open, a.confidence))
             if len(a.rest) != 1:
                 ap.error('verdict needs a photo, with one of --passed, --difference, --fixed, --settled, --open '
                          'or none to see where it stands; or --part P')

@@ -76,25 +76,29 @@ airfoils with rounded tips, each detail from the picture that shows it. No low-f
 After each change to a part, its render goes beside its photos on the research page, with the time
 (the research skill, § The model beside the photos), so the person confirms the parts one by one.
 Each photo's render is from that photo's camera, in the pose the photo shows, a cockpit photo from
-inside with the canopy open (rule DESIGN-37): after each change, `tools/trace.py match` draws
-them, and you compare each pair, fix every inconsistency in the model, and check again. The part
-isn't done until its photos pass. A pose uses the joints' drivers (§ Parts that move) when the
+inside with the canopy open (rule DESIGN-40): after each change to a part, `tools/trace.py match
+--part P09` draws that part's photos, and you compare each pair, fix every inconsistency in the
+model, and check again; a render that changed is judged against the one checked before it,
+better, worse or only different. The part isn't done until its photos pass, and the model isn't
+ready until `match` with no `--part`, the full test, has checked every photo (rule DESIGN-41). A
+curved region is built from the lines read off its photos, weighed by their confidence and
+challenged at the other photos' angles (rule DESIGN-33). A pose uses the joints' drivers (§ Parts that move) when the
 model has them, otherwise a build at the photo's values.
 Before a part counts as done, look at it with an engineer's common sense and ask whether it makes
 sense as a piece of the real object: what it does, how it was made, what holds it, how it meets
-what's around it (rule DESIGN-38). "Does a broken line make sense here? Is the piece solid? Should
+what's around it (rule DESIGN-31). "Does a broken line make sense here? Is the piece solid? Should
 it be connected?" are examples of that look, not a list to tick off. Whatever wouldn't make sense
 on the real object is fixed, or asked about, never left.
 A new detail the build finds, or a person's note, goes back into the research with what shows
-it, however small (rule DESIGN-39): the research is what each later render is checked against.
+it, however small (rule DESIGN-42): the research is what each later render is checked against.
 Check each region in side, top, rear and one 3/4 view with fast close-up renders (the model cut
 to a box, a few fixed cameras), and after any cut or decal a close-up of its face; the full
 export is last. Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved
 before time goes into a cockpit, gear or other small parts. An agent that hands the build to
 another agent or a long run reads the first overlay itself and sends back a bad one at once
-(rules DESIGN-30 to DESIGN-34, DESIGN-37).
+(rules DESIGN-30 to DESIGN-37, DESIGN-40, DESIGN-41).
 
-**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos and
+**Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos and
 drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
 (`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
 with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
@@ -104,10 +108,10 @@ are parts.
 ## Parts that move
 
 Every part that moves on the object moves in the model, on a `hinge()` or a `slide()` (rules
-DESIGN-36, SCAD-34). Paste `<kit>/openscad/template/joints.scad` whole after the Hidden tab's
+DESIGN-39, SCAD-34). Paste `<kit>/openscad/template/joints.scad` whole after the Hidden tab's
 values, in place of the template's `in_part()`. `<kit>/openscad/tests/hinged_box.scad` shows a
 driver, a `lookup()` follower, a slide, a mirrored pair, a nested joint and a NOT_TOGETHER.
-The drivers are also what a photo's pose sets (rule DESIGN-37), so a model with joints is matched
+The drivers are also what a photo's pose sets (rule DESIGN-40), so a model with joints is matched
 to its photos with no build.
 
 - **One driver per mechanism, and it is the driving part's own angle or travel:** `lid_angle` is

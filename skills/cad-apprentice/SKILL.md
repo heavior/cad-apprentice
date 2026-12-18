@@ -158,15 +158,18 @@ Follow the workflow in the kit's README.md and the rules:
    Keep the person's own edits.
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
-A model of a real object is built from a shape spec traced from its photos before any modelling
-(the cad-apprentice-research skill, § Trace the shape). The first build is already the accurate,
+A model of a real object is run like a software project (rule DESIGN-30): research, make sense
+of the object and trace its photos into a shape spec before any modelling (the
+cad-apprentice-research skill, § Trace the shape and § Read the surface), build one task at a
+time with its photos checked as it lands, and the full test of every photo at the end (rule
+DESIGN-41). The first build is already the accurate,
 smooth final shape, never a low-fidelity draft; every round shows overlays on the side, top and
 front photos; and an agent that hands the build to another checks the first overlay itself (rules
-DESIGN-30 to DESIGN-34).
+DESIGN-30 to DESIGN-37).
 After each change to a part, its render goes beside its photos on the research page, with the time
 (the research skill, § The model beside the photos), so the person confirms the parts one by one.
 
-**Markings are decals, not bodies** (rule DESIGN-35): paint, stickers, numbers, stripes, logos and
+**Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos and
 drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
 (`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
 with `python3 <kit>/tools/decals.py place STL --from X,Y,Z --dir DX,DY,DZ`, where STL is the part's

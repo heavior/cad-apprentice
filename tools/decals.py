@@ -1,4 +1,4 @@
-"""Decals: pictures laid on a part's skin in the viewer (rule DESIGN-35; viewer/README.md, decals.json).
+"""Decals: pictures laid on a part's skin in the viewer (rule DESIGN-38; viewer/README.md, decals.json).
 
   python3 <kit>/tools/decals.py place PART.stl --from X,Y,Z --dir DX,DY,DZ [--up UX,UY,UZ]
 

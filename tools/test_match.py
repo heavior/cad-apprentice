@@ -376,7 +376,7 @@ class NoOpenSCAD(unittest.TestCase):
             with mock.patch.object(M._kit()[0], 'binary', side_effect=SystemExit('OpenSCAD not found. Install it')):
                 code, out, err = run('match', research)
             self.assertEqual(code, 2)
-            self.assertEqual(err.strip(), "OpenSCAD isn't installed: the photo checks (rule DESIGN-37) need it; "
+            self.assertEqual(err.strip(), "OpenSCAD isn't installed: the photo checks (rule DESIGN-40) need it; "
                                           "SETUP.md says how to install it")
             self.assertTrue(os.path.exists(os.path.join(research, 'renders', 'match', 'no-openscad.json')))
             self.assertEqual(R.check_line(SIDE, None, None, False, True)[0], "Not checked: OpenSCAD isn't installed.")

@@ -2111,7 +2111,9 @@ class NotesTest(Base):
         self.page.locator('#toast').wait_for(state='visible')
         f = self.project.notes()[before]
         note = json.loads(f.read_text())
-        self.assertEqual(note['crop'], {'x': crop['x'], 'y': crop['y'], 'width': crop['w'], 'height': crop['h']})
+        full = self.ev('() => [viewer.notes.W, viewer.notes.H]')
+        self.assertEqual(note['crop'], {'x': crop['x'], 'y': crop['y'], 'width': crop['w'], 'height': crop['h'],
+                                        'full_width': full[0], 'full_height': full[1]})
         self.assertEqual(png_size(f.with_suffix('.png')), (crop['w'], crop['h']))
         self.assertEqual([note['image']['width'], note['image']['height']], [crop['w'], crop['h']])
         self.assertEqual([m['type'] for m in note['marks']], ['line', 'arrow'])

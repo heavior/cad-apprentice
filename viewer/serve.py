@@ -668,7 +668,7 @@ def research_parts(project):
 
 
 RESEARCH_ON = ('photo', 'render', 'paper')       # what a research picture note was drawn on
-RESEARCH_MODE = ('side', 'over', 'photo')        # the model beside the photo, over it, or the photo alone
+RESEARCH_MODE = ('side', 'over', 'lines', 'photo')    # the model beside the photo, over it, the photo's lines, or the photo alone
 RESEARCH_PAPER = ('blank', 'grid', 'render', 'photo')
 BROKEN = 'the note was broken. Tell your agent.'
 

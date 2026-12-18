@@ -102,6 +102,13 @@ class Curves(unittest.TestCase):
         self.assertEqual(root.get('viewBox'), '0 0 600 400')
         self.assertTrue(root.get('data-edges').startswith('crop 0 0 600 400 scale '))
         self.assertTrue(os.path.isfile(os.path.join(self.dir, 'trace', 'lines_below.png')))
+        over = Image.open(os.path.join(self.dir, 'renders', 'lines', 'below.png'))    # for the research page
+        self.assertEqual((over.mode, over.size), ('RGBA', (600, 400)))
+        a = np.asarray(over)[:, :, 3]
+        self.assertEqual(a[5, 5], 0)                                    # clear where there is no line
+        x = 300
+        y = int(round(want[np.argmin(np.abs(run[:, 0] - x))]))
+        self.assertGreater(a[y - 2:y + 3, x].max(), 0)                  # the line where it was fitted
 
     def test_a_round_part_and_a_mirrored_line(self):
         lines(self.dir, '<path id="L01" data-part="P03" data-name="dome rim" data-kind="crease" data-round="300,160" '
@@ -181,7 +188,10 @@ class Curves(unittest.TestCase):
         self.assertIn('shadow', f.get('data-why'))
         self.assertTrue(f.get('d'))    # kept, drawn grey
         self.assertEqual(f.get('stroke'), '#969696')
+        page = os.path.join(self.dir, 'renders', 'lines', 'below.png')
+        os.remove(page)
         quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.6', 'it missed the side photo by 4 px'))
+        self.assertTrue(os.path.isfile(page))                           # drawn again
         _, by = read_lines(self.dir)
         self.assertEqual((by['L01'].get('data-confidence'), by['L01'].get('data-why')),
                          ('0.6', 'it missed the side photo by 4 px'))

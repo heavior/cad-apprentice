@@ -1,5 +1,5 @@
 // Decals demo: a model rocket, its markings (a roundel on each side, a number on a fin) drawn as
-// decals in decals.json, not modelled (rule DESIGN-35). A display model, not a print.
+// decals in decals.json, not modelled (rule DESIGN-38). A display model, not a print.
 // Axes: Z up along the body from its tail, X and Y across. Sizes in mm.
 
 /* [Body] */

@@ -13,7 +13,7 @@ the model drawn from the same camera (renders/match/<photo>.png) or the reason t
 the pose and the photo's check under the pair; the part's sketches and latest renders
 (renders/<part id>-<view>.png, each with the time its file was written); what the sources say; and
 the person's notes from ../notes/ with the agent's answers. Then what no source shows, and the
-sources. A part's `does:` and `made:` show under its name (rule DESIGN-38), or that spec.md doesn't say yet. A
+sources. A part's `does:` and `made:` show under its name (rule DESIGN-31), or that spec.md doesn't say yet. A
 part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the model
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
@@ -306,7 +306,9 @@ h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .pair .pic{border:0;border-radius:0}.pair .pic.model{background:#fff}.pair .pic.model img{object-fit:contain}
 .pair .pic.model .tag{background:rgba(255,255,255,.92);color:#1b2a4a;border:1px solid var(--line)}
-.pair .pic.model .tag.stale{white-space:normal;background:#fff3bf;color:#8a5a00;border-color:#f08c00}
+.pp.three{grid-column:span 2}.pair.three{grid-template-columns:1fr 1fr 1fr}
+.pair .pic.traced .tag{background:rgba(255,255,255,.92);color:#1b2a4a;border:1px solid var(--line)}
+.pair .pic.traced .tag.stale,.pair .pic.model .tag.stale{white-space:normal;background:#fff3bf;color:#8a5a00;border-color:#f08c00}
 .pair .pic.none{display:grid;place-items:center;background:#f8f9fa;color:var(--soft);font-size:12px;text-align:center;padding:8px;cursor:default}
 .lines{font-size:12px;color:var(--soft);padding:4px 2px 0}.lines div{margin-top:1px}
 .lines .ok{color:#2b8a3e}.lines .warn{color:#8a5a00}
@@ -352,7 +354,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft
 @media (max-width:900px){#wrap{grid-template-columns:minmax(0,1fr);padding:10px}
 #toc{position:sticky;top:50px;z-index:4;display:flex;gap:4px;overflow-x:auto;padding:4px;max-height:none}.block{scroll-margin-top:96px}
 #toc .row.sep{display:none}#toc .row{border:1px solid var(--line);background:#fff}#toc .row .name{max-width:120px}
-.cols,.pairs{grid-template-columns:minmax(0,1fr)}#top .sub{display:none}}
+.cols,.pairs{grid-template-columns:minmax(0,1fr)}.pp.three{grid-column:auto}#top .sub{display:none}}
 .po{display:none}
 @page{size:A4;margin:12mm 12mm 14mm}
 @media print{html,body{background:#fff;color:#111;font-size:10pt}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -510,17 +512,18 @@ class Boxes:
     def __init__(self):
         self.ids, self.html = {}, []
 
-    def add(self, href, caption):
-        """The id that opens href large (made on first use, with its caption's HTML)."""
+    def add(self, href, caption, under=''):
+        """The id that opens href large (made on first use, with its caption's HTML); under, a picture the
+        same shape shown beneath it (the photo under its lines)."""
         if href not in self.ids:
             n = 'pic%d' % (len(self.html) + 1)
             self.ids[href] = n
             name = e(unquote(href.split('?v=')[0].rsplit('/', 1)[-1]))
             self.html.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
                              '<label class="shut" for="see-%s" title="close"></label>'
-                             '<p><img src="%s" alt="%s" loading="lazy"></p><p>%s<br>%s · <a href="%s" target="_blank">'
+                             '<p><img src="%s" alt="%s" loading="lazy"%s></p><p>%s<br>%s · <a href="%s" target="_blank">'
                              'open the file</a> · <label for="see-%s"><u>close</u></label></p></div>'
-                             % (n, n, n, e(href), name, name, caption, e(href), n))
+                             % (n, n, n, e(href), name, under_style(under, '100% 100%'), name, caption, e(href), n))
         return self.ids[href]
 
 
@@ -530,13 +533,21 @@ def url(href):
     return quote(m.group(1), safe='/') + (m.group(2) or '')
 
 
-def pic(href, caption, boxes, cls='pic', tag='', extra='', title=''):
-    """A picture that opens large on a click: href is its path as the page links it."""
+def pic(href, caption, boxes, cls='pic', tag='', extra='', title='', under=''):
+    """A picture that opens large on a click: href is its path as the page links it; under, a picture the
+    same shape shown beneath it."""
     href = url(href)
-    n = boxes.add(href, caption)
-    return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy">%s%s</label>'
+    under = url(under) if under else ''
+    n = boxes.add(href, caption, under)
+    return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy"%s>%s%s</label>'
             % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(unquote(href.split('?')[0].rsplit('/', 1)[-1])),
-               '<span class="tag">%s</span>' % tag if tag else '', extra))
+               under_style(under, 'cover'), '<span class="tag">%s</span>' % tag if tag else '', extra))
+
+
+def under_style(href, size):
+    """The style that shows href beneath a picture, or ''. href is an escaped address (url()), so it has
+    no quote or bracket to end the url()."""
+    return ' style="background:url(&quot;%s&quot;) center/%s no-repeat"' % (e(href), size) if href else ''
 
 
 def photo(f, by_id, owner, boxes, root, extra='', closeup=False):
@@ -1003,6 +1014,7 @@ def check_of(cam, match, frames, fusion, no_openscad):
         return out('Not checked on this model yet.', '', True, 'unchecked')
     if not check_current(check, match):
         return out('The model changed since this check.', 'warn', True, 'old')
+    sure = sure_words(check)
     diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     still = [d for d in diffs if d.get('open')]
     new = [d for d in diffs if not d.get('open') and not d.get('fixed') and not d.get('settled')]
@@ -1014,9 +1026,9 @@ def check_of(cam, match, frames, fusion, no_openscad):
         if still:
             said.append('%s open, to ask the person: %s' % (plural(len(still), 'difference'), ' '.join(
                 '%s; %s.' % (what_of(d), d['open']) for d in still)))
-        return out(' '.join(said), 'warn', True, 'open' if still else 'found', open_=len(still))
+        return out(' '.join(said) + sure, 'warn', True, 'open' if still else 'found', open_=len(still))
     if check['result'] != 'passed':
-        return out('Every difference is fixed or settled: not passed yet, the pair waits for another look.',
+        return out('Every difference is fixed or settled: not passed yet, the pair waits for another look.' + sure,
                    'warn', True, 'reviewed')
     done = since_pass(cam)
     fixes = [d for d in done if d.get('fixed')]
@@ -1031,7 +1043,16 @@ def check_of(cam, match, frames, fusion, no_openscad):
         line = 'Passed %s.' % when(check.get('time'))
     if settled:
         line += ' Settled: %s.' % '; '.join(str(d.get('what', '')) for d in settled)
-    return out(line, 'ok', True, 'passed', passed=True)
+    return out(line + sure, 'ok', True, 'passed', passed=True)
+
+
+def sure_words(check):
+    """How sure the check is, as trace.py verdict --confidence gave it (rule DESIGN-40), or ''."""
+    c = check.get('confidence')
+    if not isinstance(c, dict) or not isinstance(c.get('n'), (int, float)) or isinstance(c.get('n'), bool):
+        return ''
+    why = str(c.get('why') or '').strip().rstrip('.')
+    return ' Confidence %g%s.' % (c['n'], ': ' + why if why else '')
 
 
 def check_line(cam, match, frames, fusion, no_openscad):
@@ -1057,6 +1078,29 @@ def photo_state(f, cam, match, check):
                       'counted': check['counted'], 'passed': check['passed'], 'open': check['open'],
                       'record': rec if isinstance(rec, dict) else None,
                       'past': len(past) if isinstance(past, list) else 0}}
+
+
+def lines_of(folder, f):
+    """The photo's lines as the page lays them over it (rules DESIGN-33 and DESIGN-40): renders/lines/<photo>.png,
+    which tools/curves.py draws from lines/<photo>.svg. {'png', 'ns', 'stale'}, or None when there is none;
+    stale when the .svg changed since the picture was drawn."""
+    stem = os.path.splitext(os.path.basename(f))[0]
+    png = os.path.join(folder, 'renders', 'lines', stem + '.png')
+    if os.path.islink(os.path.join(folder, 'renders')) or not plain(png):
+        return None
+    ns = os.stat(png).st_mtime_ns
+    svg = os.path.join(folder, 'lines', stem + '.svg')
+    return {'png': 'renders/lines/%s.png' % stem, 'ns': ns, 'stale': plain(svg) and os.stat(svg).st_mtime_ns > ns}
+
+
+def traced_pic(f, lines, boxes, root):
+    """The photo with its lines over it, between the photo and its match (rule DESIGN-40)."""
+    name = os.path.basename(f)
+    cap = 'the lines read off %s, from lines/%s.svg' % (e(name), e(os.path.splitext(name)[0]))
+    tag = 'lines changed since this picture: run curves.py fit' if lines['stale'] else 'lines'
+    out = pic(redrawn(root, lines['png'], lines['ns']), cap, boxes, 'pic traced', e(tag),
+              under=root + f.replace(os.sep, '/'))
+    return out.replace('<span class="tag">', '<span class="tag stale">') if lines['stale'] else out
 
 
 def model_pic(f, cam, match, frames, boxes, root, extra):
@@ -1267,6 +1311,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         for f in files:
             cam = cams.get(os.path.basename(f))
             match = match_of(folder, f, cam) if cam is not None and cam.get('method') != 'none' else None
+            traced = lines_of(folder, f)
             c = check_of(cam, match, frames, fusion, no_openscad)
             line, cls, counts_, ok, open_now = c['line'], c['cls'], c['counted'], c['passed'], c['open']
             states.append(photo_state(f, cam, match, c))
@@ -1277,6 +1322,7 @@ def page_and_data(folder, served=False, notes_dir=None):
             fit = (cam or {}).get('fit') if isinstance((cam or {}).get('fit'), dict) else {}
             shots.append({'file': f.replace(os.sep, '/'), 'src': url(root + f.replace(os.sep, '/')),
                           'match': url(redrawn(root, match['png'], match['drawn_ns'])) if match else None, 'closeup': f in closeups,
+                          'lines': url(redrawn(root, traced['png'], traced['ns'])) if traced else None,
                           'source': {k: s.get(k) for k in ('id', 'title', 'link', 'trust', 'read')} if s else None,
                           'used': users(f), 'camera': cam, 'method': (cam or {}).get('method'),
                           'score': fit.get('score'),
@@ -1285,8 +1331,10 @@ def page_and_data(folder, served=False, notes_dir=None):
             if counts_ and cam is not None:
                 lines += '<div class="pose">%s</div>' % e(pose_line(cam))
             lines += '<div class="%s">%s</div>' % (('check ' + cls).strip(), e(line))
-            pairs.append('<div class="pp"><div class="pair">%s%s</div><div class="lines">%s</div></div>' % (
+            pairs.append('<div class="pp%s"><div class="pair%s">%s%s%s</div><div class="lines">%s</div></div>' % (
+                ' three' if traced else '', ' three' if traced else '',
                 photo(f, by_id, owner, boxes, root, badge(f), f in closeups),
+                traced_pic(f, traced, boxes, root) if traced else '',
                 model_pic(f, cam, match, frames, boxes, root, badge(match['png']) if match else ''), lines))
         acts = status_chip(when_, changed, open_)
         if counted:
@@ -1296,7 +1344,7 @@ def page_and_data(folder, served=False, notes_dir=None):
              '<div class="desc">%s</div></div><div class="acts">%s</div></div>' % (
                  e(pid), run('%s · Research' % head.get('object', ''), pid), e(pid), e(p.get('name', '')),
                  e(p.get('color', '')), acts)]
-        # What the part does and how it is made (rule DESIGN-38): the agent's reading of the part, shown
+        # What the part does and how it is made (rule DESIGN-31): the agent's reading of the part, shown
         # where the person confirms it, so a wrong reading is caught before anything is traced or built.
         sense = ''.join('<div><b>%s</b> %s</div>' % (k, e(str(p[key]))) for key, k in (
             ('does', 'Does:'), ('made', 'Made:')) if p.get(key))
@@ -1304,7 +1352,7 @@ def page_and_data(folder, served=False, notes_dir=None):
             b.append('<div class="sense">%s</div>' % sense)
         else:
             b.append('<p class="when warn">spec.md doesn\'t say yet what %s does or how it\'s made '
-                     '(<code>does:</code> and <code>made:</code>, rule DESIGN-38).</p>' % e(pid))
+                     '(<code>does:</code> and <code>made:</code>, rule DESIGN-31).</p>' % e(pid))
         if not p.get('model'):
             b.append('<p class="when">spec.md names no model parts for %s, so any change to the model counts.</p>' % e(pid))
         sketches = [x for x in reversed(mine) if x['on'] == 'paper' and x['picture']]

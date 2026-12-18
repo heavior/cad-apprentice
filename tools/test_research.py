@@ -631,8 +631,39 @@ class Blocks(unittest.TestCase):
     def pair(self, page, photo):
         """The pair of a photo with its two lines."""
         i = page.index('<img src="references/%s"' % photo)
-        start = page.rindex('<div class="pp">', 0, i)
+        start = page.rindex('<div class="pp', 0, i)
         return page[start:page.index('</div></div></div>', i) + 18]
+
+    def test_a_photo_with_lines_stands_as_three_pictures(self):
+        """The photo, the photo with its lines (renders/lines/, drawn by curves.py) and the match: rule DESIGN-40."""
+        folder = self.checked()
+        os.makedirs(os.path.join(folder, 'lines'))
+        svg = os.path.join(folder, 'lines', 'S01-01-passed.svg')
+        with open(svg, 'w') as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        os.utime(svg, (1e9, 1e9))
+        os.makedirs(os.path.join(folder, 'renders', 'lines'))
+        tiny_png(os.path.join(folder, 'renders', 'lines', 'S01-01-passed.png'))
+        pair = self.pair(self.block(self.page(folder), 'P01'), 'S01-01-passed.png')
+        self.assertTrue(pair.startswith('<div class="pp three"><div class="pair three">'), pair[:80])
+        pics = re.findall(r'<img src="([^"]+)"[^>]*?(?: style="([^"]*)")?>', pair)
+        self.assertEqual([p[0] for p in pics],
+                         ['references/S01-01-passed.png', 'renders/lines/S01-01-passed.png',
+                          'renders/match/S01-01-passed.png'])
+        self.assertEqual(pics[1][1], 'background:url(&quot;references/S01-01-passed.png&quot;) center/cover no-repeat')
+        self.assertIn('<span class="tag">lines</span>', pair)
+        os.utime(svg, None)                                         # the lines changed since their picture
+        pair = self.pair(self.block(self.page(folder), 'P01'), 'S01-01-passed.png')
+        self.assertIn('<span class="tag stale">lines changed since this picture: run curves.py fit</span>', pair)
+        other = self.pair(self.block(self.page(folder), 'P01'), 'S01-02-stale.png')
+        self.assertTrue(other.startswith('<div class="pp"><div class="pair">'))
+        self.assertNotIn('renders/lines/', other)
+
+    def test_how_sure_a_check_is_follows_its_line(self):
+        check = {'result': 'passed', 'differences': [], 'confidence': {'n': 0.7, 'why': 'a small photo.'}}
+        self.assertEqual(research_page.sure_words(check), ' Confidence 0.7: a small photo.')
+        for bad in ({'n': True}, {'n': '0.7'}, 'high', None):
+            self.assertEqual(research_page.sure_words({'confidence': bad}), '')
 
     def test_each_photo_beside_its_model_with_its_check_line(self):
         folder = self.checked()
@@ -738,7 +769,7 @@ class Blocks(unittest.TestCase):
         self.assertIn('confirmed %s, with 1 difference open' % today, p02)
         self.assertIn('not confirmed yet', p03)
         self.assertIn('spec.md names no model parts for P03, so any change to the model counts.', p03)
-        # What each part does and how it is made (rule DESIGN-38), or that spec.md doesn't say yet.
+        # What each part does and how it is made (rule DESIGN-31), or that spec.md doesn't say yet.
         self.assertIn('<div class="sense"><div><b>Does:</b> carries the &lt;wing&gt;</div>'
                       '<div><b>Made:</b> two moulded halves, bonded</div></div>', p01)
         self.assertIn("spec.md doesn't say yet what P03 does or how it's made", p03)
@@ -966,7 +997,7 @@ class Skills(unittest.TestCase):
         text = skill('cad-apprentice-research')
         for words in ('trace.py fit', 'trace.py match', 'trace.py verdict', 'cameras.json', '`airframe`',
                       '`pose`', '--settled', 'research note', '--answer', '`model:', '`slider:', '`range:',
-                      'builds: A1', '## Airframes', '## Left out', '`mask`', '`photos`', 'DESIGN-37', 'DESIGN-38'):
+                      'builds: A1', '## Airframes', '## Left out', '`mask`', '`photos`', 'DESIGN-40', 'DESIGN-31'):
             self.assertIn(words, text)
         self.assertIn('`check` (the tables', text)   # trace.py check still lays the tables over the photos
         self.assertIn('## The model beside the photos', text)
@@ -984,7 +1015,7 @@ class Skills(unittest.TestCase):
 
     def test_the_openscad_skill_matches_each_photo(self):
         text = skill('cad-apprentice-openscad')
-        for words in ('DESIGN-37', 'DESIGN-38', 'trace.py match', '(rules DESIGN-30 to DESIGN-34, DESIGN-37)'):
+        for words in ('DESIGN-40', 'DESIGN-31', 'trace.py match', '(rules DESIGN-30 to DESIGN-37, DESIGN-40)'):
             self.assertIn(words, text)
 
     def test_the_viewer_skill_has_the_research_side(self):
@@ -993,14 +1024,68 @@ class Skills(unittest.TestCase):
             self.assertIn(words, text)
 
 
-# DESIGN-37 and DESIGN-38 as the research viewer's plan gives them (D21, and the block after its step 5.2)
-DESIGN_37 = (
-    '- DESIGN-37. **Every reference photo has its match, and the agent checks the pair and fixes '
+# The real-object rules as the kit author asked for them on 2026-12-18: a copy run as a software project
+# (DESIGN-30), its sense kept at every step (DESIGN-31), lines with their confidence (DESIGN-33), the
+# photo, its lines and the render with the check (DESIGN-40), and the feature's tests then the full test (DESIGN-41).
+DESIGN_30 = (
+    '- DESIGN-30. **A copy of a real object is run like a software project: research, make sense,'
+    ' write the tasks, build each with its tests, then the full test.** The research collects '
+    'what the object is: its sources, pictures, frames and sizes, its parts and features, on the '
+    'research page. Making sense comes next, as a pass of its own: the object taken apart into '
+    'its parts and small parts, its symmetry, what each part does and how it is made (rule '
+    'DESIGN-31), and every reference photo read with the tracer for its outlines, sections and '
+    'lines (rules DESIGN-32, DESIGN-33). Its outcome is the shape spec: the review spec a builder'
+    ' works from, with the close-ups, the traces and every detail the builder needs to know, '
+    'split into tasks, a part or a region each. Then the build, one task at a time, each tested '
+    'as it lands: its photos matched and checked (rule DESIGN-40); and when the work and the '
+    'feedback in hand are all done, the full test of every photo (rule DESIGN-41). Why: the kit '
+    'author, on 2026-12-18: "we treat this as similar to a software project. We plan, we do '
+    'research, we do plan, we write task, then we execute. And as we execute, we test every '
+    'execution step. And at the end, we run full test."')
+DESIGN_31 = (
+    '- DESIGN-31. **Make sense of the object first, then of every part, and keep that sense at '
+    'every step.** Before tracing or modelling, understand the object as a physical thing: what '
+    'it is for, what its parts are and what each one does, how each is made, joined and held, '
+    'what is mirrored, and what moves and how. The trace, the lines, the model and every check '
+    'are read through that, step by step: a line, a section or a part that would make no sense on'
+    ' the real object is wrong, however well it fits the pixels. Before a part counts as done, '
+    "look at it with an engineer's common sense and ask whether it makes sense as a piece of the "
+    "real object: what it does, how it was made, what holds it, how it meets what's around it. "
+    '"Does a broken line make sense here? Is the piece solid? Should it be connected?" are '
+    "examples of that look, not a list to tick off; the question is open. Whatever wouldn't make "
+    'sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 that look '
+    "found, on a real aircraft's model, a strip between flap and aileron that doesn't exist, a "
+    'step in the flap\'s edge and a bracket hanging in the air; and the kit author: "remaining '
+    'function-aware at each step of the replicator skill is crucial: only when you make sense of '
+    'the real object (parts, symmetrics, curves) - only then you have a chance of designing '
+    'something useful."')
+DESIGN_33 = (
+    '- DESIGN-33. **A curved surface is read off the photos as lines, each with how sure it is.**'
+    ' Before a curved region is modelled, the photos that show it get lines drawn over them: the '
+    'outlines, creases, blends and turns of the surface, the panel and paint lines, each one an '
+    'edge of a named part (which part, what kind of edge, which side, its twin on the other '
+    "side), found from the photo's own edges, joined by what the part is, and fitted as rule "
+    'DESIGN-32 says. A soft, low-contrast edge counts as much as a sharp one. A mirrored part is '
+    'evidence of the shape, but each side is traced on its own edges: a photo is seldom '
+    'square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside how '
+    'much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of '
+    'another part). A false line is marked false and kept, so no one draws it again. The person '
+    'looks at the lines before the region is modelled. The builder weighs each line by its '
+    'confidence and challenges the curves it builds on: matched against the other photos, at '
+    "their angles, a line that holds is marked so, and one that doesn't is moved, lowered or "
+    "marked false, never forced into the model. The kit's `tools/curves.py` finds the edges, fits"
+    ' the lines and keeps them with their confidence in `research/lines/<photo>.svg` (the '
+    'research skill, § Read the surface). Why: the kit author, on 2026-12-18: "confidence for the'
+    ' lines is not 100% and when modelling, agent should challenge specific curves to better '
+    'match at different angles. And some curves are false positive", and "it\'s good to save '
+    'confidence measure for each line, so that later modeller can take this into account."')
+DESIGN_40 = (
+    '- DESIGN-40. **Every reference photo has its match, and the agent checks the pair and fixes '
     'what differs.** For a model of a real object, each photo in the research gets a render of '
     'the model from the same camera, of the same thing, in the same configuration. The same '
-    "camera: perspective with the photo's lens, from where the photo was taken, inside the object "
-    "when it was taken inside; a drawing's view gets the orthographic render of that view at its "
-    'scale. The same thing: the airframe or version the model builds, in any paint; a photo of '
+    "camera: perspective with the photo's lens, from where the photo was taken, inside the object"
+    " when it was taken inside; a drawing's view gets the orthographic render of that view at its"
+    ' scale. The same thing: the airframe or version the model builds, in any paint; a photo of '
     "another one gets no render, is filed with why and isn't checked. The same configuration: "
     'every moving part set to what the photo shows (a cockpit photo with the canopy open gets a '
     'render with the canopy open; a flight photo, the gear up), not the defaults when the photo '
@@ -1010,69 +1095,76 @@ DESIGN_37 = (
     "stands and the rest the research skill lists aren't inconsistencies; the agent settles them "
     'and says so. Every inconsistency is fixed, in the model, or in the camera or the pose when '
     "they are what is wrong, and the photo is matched and checked again. One the agent can't fix "
-    '(the sources disagree, the photo is unclear, a trusted size would change, it came back after '
-    'two fixes) is written down and asked about, and the part waits. A part is done only when '
+    '(the sources disagree, the photo is unclear, a trusted size would change, it came back after'
+    ' two fixes) is written down and asked about, and the part waits. A part is done only when '
     'every photo of it that shows the airframe the model builds has passed on the current model; '
     "a change that shows in a photo makes its check old. Each check's result, with each "
     "inconsistency and what fixed or settled it, is kept beside the photo's camera in "
-    '`research/cameras.json`, and the research page shows it under the pair. A photo with nothing '
-    "of the model in it (a test rig, a hangar, the real object's inside structure) has no render "
-    'either, and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the '
-    'research skill, § The model beside the photos).')
-DESIGN_38 = (
-    '- DESIGN-38. **Make sense of the object first, then of every part.** Before tracing or '
-    'modelling, understand the object as a physical thing: what it is for, what its parts are and '
-    'what each one does, how each is made, joined and held, and what moves and how. The trace and '
-    'the model are read through that. Traced points are noisy: fit each edge and section the '
-    'shape the part really has: a straight line where it is straight, otherwise a smooth spline '
-    'through the points. A true circular or elliptic arc is rare: use one only where the part is '
-    'made round (a hole, a dome, a turned or rolled part) and the photo bears it out, never to '
-    'tidy a curve that flattens, turns or changes how fast it bends. Keep a wobble, a kink or a '
-    "step only where a photo clearly shows it, and give the fit's largest miss in the shape spec. "
-    'An outline has a notch only where the background shows through it: a shadow line '
-    'inside the body is not an edge, whatever the mask made of it. '
-    "Before a part counts as done, look at it with an engineer's common sense and ask "
-    'whether it makes sense as a piece of the real object: what it does, how it was made, what '
-    'holds it, how it meets what\'s around it. "Does a broken line make sense here? Is the piece '
-    'solid? Should it be connected?" are examples of that look, not a list to tick off; the '
-    "question is open. Whatever wouldn't make sense on the real object is fixed, or asked about, "
-    "never left. Why: on 2026-12-18 a real aircraft's wing edges, traced point by point, wobbled 20-30 mm "
-    'on a wing with straight edges, and the same look found a strip between flap and aileron that '
-    "doesn't exist, a step in the flap's edge and a bracket hanging in the air; and its rear "
-    'outline from one photo had two notches up beside the belly that followed shadows, not the '
-    "background; and arcs fitted to the same aircraft's belly fairings missed where they "
-    'flattened and turned.')
+    '`research/cameras.json`, and the research page shows it under the pair. A photo with nothing'
+    " of the model in it (a test rig, a hangar, the real object's inside structure) has no render"
+    ' either, and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the '
+    'research skill, § The model beside the photos). On the research page each photo then stands '
+    'as three pictures: the photo, the photo with its lines (rule DESIGN-33), and the render from'
+    ' its camera, stamped with the time it was drawn; and under them the check: whether they '
+    'match, how sure the check is, and what is missing or different. Each part also keeps its '
+    'latest render, stamped with its time, beside its reference photos, so the person goes down '
+    'the spec and confirms the parts one by one. Why: the kit author, on 2026-12-18: "after '
+    'implementation, the researcher has original reference photo, traced reference photo, and '
+    'render at the same angle that matches. And the summary of the match, right? Does it match? '
+    'What\'s the confidence level? What\'s missing?"')
+DESIGN_41 = (
+    "- DESIGN-41. **Test as software is tested: the feature's checks while working on it, the "
+    'full test when the work is done.** While a part or a region is being built or fixed, only '
+    'its photos are matched and checked, after each change, so each step is tested as it lands. '
+    'When all the work and the feedback in hand are done, before the model is called ready, every'
+    ' photo is matched again: the full test. Each new render is compared with the one its last '
+    "check was made on. One that hasn't visibly changed keeps its check without a new look. One "
+    'that has is looked at beside the render before it and the photo: better, worse, or only '
+    'different. A worse one, and any old difference that is back, is fixed before the work is '
+    'called done. Why: the kit author, on 2026-12-18: "after a bunch of features is complete and '
+    'before merging, we run full tests. And so here it\'s the same", and "If the render noticeably'
+    ' changed compared to the previous render, then we need to make sure if it got better, if it '
+    'got worse".')
 
 
 class Rules(unittest.TestCase):
-    """rules/design.md holds DESIGN-37 and DESIGN-38 word for word, and the index, the audit and the
-    sources know them (step 5.2 of the research viewer's plan)."""
+    """rules/design.md holds the real-object rules word for word, in order, and the index, the audit and the
+    sources know them."""
 
     def read(self, *path):
         with open(os.path.join(os.path.dirname(HERE), *path), encoding='utf-8') as f:
             return ' '.join(f.read().split())
 
-    def test_the_two_rules_word_for_word(self):
+    def test_the_rules_word_for_word_and_in_order(self):
         text = self.read('rules', 'design.md')
-        self.assertIn(DESIGN_37, text)
-        self.assertIn(DESIGN_38, text)
-        self.assertLess(text.index('- DESIGN-36.'), text.index('- DESIGN-37.'))
-        self.assertLess(text.index('- DESIGN-37.'), text.index('- DESIGN-38.'))
+        for rule in (DESIGN_30, DESIGN_31, DESIGN_33, DESIGN_40, DESIGN_41):
+            self.assertIn(rule, text)
+        for n in range(29, 42):
+            self.assertLess(text.index('- DESIGN-%d.' % n), text.index('- DESIGN-%d.' % (n + 1)))
+        # DESIGN-32 keeps the fitting that was part of the making-sense rule
+        trace = text[text.index('- DESIGN-32.'):text.index('- DESIGN-33.')]
+        for words in ('otherwise a smooth spline through the points', 'A true circular or elliptic arc is rare',
+                      'a shadow line inside the body is not an edge', "give the fit's largest miss"):
+            self.assertIn(words, trace)
 
     def test_the_index_the_audit_and_the_sources(self):
-        self.assertIn('making sense of the object and its parts, the research keeping every detail | DESIGN-1–39 |',
+        self.assertIn("the feature's tests and the full test, the research keeping every detail | DESIGN-1–42 |",
                       self.read('rules.md'))
         audit = self.read('rules', 'audit.md')
-        self.assertLess(audit.index('| DESIGN-36 |'), audit.index('| DESIGN-37 |'))
-        self.assertLess(audit.index('| DESIGN-37 |'), audit.index('| DESIGN-38 |'))
-        self.assertLess(audit.index('| DESIGN-38 |'), audit.index('| DESIGN-39 |'))
+        rows = ('| DESIGN-29 |', '| DESIGN-30–31 |', '| DESIGN-32 |', '| DESIGN-33 |', '| DESIGN-34–37 |',
+                '| DESIGN-38 |', '| DESIGN-39 |', '| DESIGN-40 |', '| DESIGN-41 |', '| DESIGN-42 |')
+        for a, b in zip(rows, rows[1:]):
+            self.assertLess(audit.index(a), audit.index(b))
         self.assertIn('not by a fixed list', audit)
-        self.assertIn("DESIGN-38: from the kit author's words of 2026-12-18 in a real aircraft's audit; not verified against "
-                      'an outside source', self.read('sources', 'design.md'))
+        sources = self.read('sources', 'design.md')
+        for n in (30, 33, 38, 39, 41, 42):
+            self.assertIn('DESIGN-%d: from the kit author' % n, sources)
+        self.assertIn("DESIGN-31 and DESIGN-32's fitting: from the kit author's words of 2026-12-18 in a real "
+                      "aircraft's audit", sources)
 
 
 class KeepTheResearch(unittest.TestCase):
-    """DESIGN-39 (his words of 2026-12-18): every detail the model learns goes back into the research, and the
+    """DESIGN-42 (his words of 2026-12-18): every detail the model learns goes back into the research, and the
     research and OpenSCAD skills say so."""
 
     def read(self, *path):
@@ -1081,12 +1173,12 @@ class KeepTheResearch(unittest.TestCase):
 
     def test_the_rule_and_where_it_is_told(self):
         text = self.read('rules', 'design.md')
-        self.assertLess(text.index('- DESIGN-38.'), text.index('- DESIGN-39.'))
+        self.assertLess(text.index('- DESIGN-41.'), text.index('- DESIGN-42.'))
         self.assertIn('this is the only way you will have a reference to check if new renders broke old parts', text)
-        self.assertIn("DESIGN-39: from the kit author's words of 2026-12-18", self.read('sources', 'design.md'))
+        self.assertIn("DESIGN-42: from the kit author's words of 2026-12-18", self.read('sources', 'design.md'))
         for skill in ('cad-apprentice-research', 'cad-apprentice-openscad'):
             words = self.read('skills', skill, 'SKILL.md')
-            self.assertIn('(rule DESIGN-39)', words, skill)
+            self.assertIn('(rule DESIGN-42)', words, skill)
             self.assertIn('later render', words, skill)
 
 

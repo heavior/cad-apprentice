@@ -673,7 +673,7 @@ class Test:
                 'at %s (the other drivers at the file\'s values) parts %s and %s share %.2f mm³, about %.2f mm deep: '
                 'they clash as the mechanism moves. Give them room, move a pivot or fix a shape; narrow the range only '
                 'if the object\'s is narrower; a pose the object never takes is declared with '
-                'echo("NOT_TOGETHER", ...) (rules SCAD-34, DESIGN-36)%s'
+                'echo("NOT_TOGETHER", ...) (rules SCAD-34, DESIGN-39)%s'
                 % (pose_text(table, c['vals']), c['a'], c['b'], c['v'], c['deep'],
                    '; close-up: out/hinges/%s' % c['picture'] if c.get('picture') else ''))
 

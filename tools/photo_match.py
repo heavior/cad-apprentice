@@ -35,7 +35,7 @@ TOLERANCE = 2.0
 VIEWS = ('side', 'top', 'front', 'rear')    # a drawing's views
 POSES = os.path.join('out', 'poses')
 HASH = re.compile(r'^[0-9a-f]{16}$')
-NO_OPENSCAD = ("OpenSCAD isn't installed: the photo checks (rule DESIGN-37) need it; SETUP.md says how to "
+NO_OPENSCAD = ("OpenSCAD isn't installed: the photo checks (rule DESIGN-40) need it; SETUP.md says how to "
                "install it")
 NO_OPENSCAD_FILE = 'no-openscad.json'
 

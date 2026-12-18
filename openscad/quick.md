@@ -67,7 +67,7 @@ A part that moves stands on a `hinge()` or a `slide()`, with one driver for each
 - **Hulls of a few slabs look low-poly on a curved body.** A plane's fuselage built as hulls of
   ovals with 48 sides showed facets and steps in the viewer (a jet trainer, 2026-12-17). Loft it instead:
   one `polyhedron()` through 100 or more sections of 96 or more points, the stations smoothed
-  between with a spline, and the same for wings with an airfoil and a rounded tip (rule DESIGN-31).
+  between with a spline, and the same for wings with an airfoil and a rounded tip (rule DESIGN-34).
   It renders fast with `--backend=manifold`.
 
 ## The tools
@@ -123,7 +123,7 @@ without asking:
 When the person is there, these come before speed:
 
 1. Before any code: a picture of the idea (a sketch, or a rough first round of plain shapes; for a
-   copy of a real object, the shape spec traced from its photos instead, rule DESIGN-30) and
+   copy of a real object, the shape spec traced from its photos instead, rule DESIGN-32) and
    your questions.
 2. Every iteration: the pictures, and the viewer (`<kit>/viewer/README.md`).
 3. Fits (a snap, a grip, a hole for a screw) are set from a test print on the person's printer, not

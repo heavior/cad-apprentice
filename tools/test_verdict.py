@@ -313,6 +313,67 @@ class Records(Toy, unittest.TestCase):
 
 
 @need()
+class PartRuns(Toy, unittest.TestCase):
+    """match --part P draws only P's photos: the feature's test; match alone, every stale one: the full test
+    (rule DESIGN-41)."""
+
+    def run_match(self, *args):
+        drawn = []
+
+        def match(research, p, entry, project=None, log=print):
+            drawn.append(p)
+            return self.fake(p, 20)
+        with mock.patch.object(M, 'openscad', return_value='openscad'), mock.patch.object(M, 'match', match):
+            code, out, err = run('match', self.research, *args)
+        self.assertEqual(code, 0, out + err)
+        return drawn, out
+
+    def test_only_the_parts_photos_then_all(self):
+        cams = self.cams()
+        cams['other.png'] = dict(CAM)
+        self.save(cams)
+        Image.new('RGB', (200, 150), 'white').save(os.path.join(self.research, 'references', 'other.png'))
+        drawn, out = self.run_match('--part', 'P01')
+        self.assertNotIn('other.png', drawn)
+        self.assertIn('a.png', drawn)
+        self.assertIn("P01's photos only: 1 other not looked at. When the work is done, run match with no --part: "
+                      'the full test (rule DESIGN-41)', out)
+        drawn, out = self.run_match()
+        self.assertEqual(drawn, ['other.png'])                      # the rest are up to date
+        self.assertNotIn('photos only', out)
+
+
+@need()
+class Confidence(Toy, unittest.TestCase):
+    """--confidence N WHY: how sure the check is (rule DESIGN-40), with a record or alone, shown under the pair."""
+
+    def test_with_a_record_and_alone(self):
+        self.draw()
+        self.assertEqual(self.verdict('--difference', 'the fin is too tall', '--confidence', '0.6', 'a small photo'),
+                         'a.png: difference 1 recorded; confidence 0.6: a small photo')
+        self.assertEqual(self.entry()['check']['confidence'], {'n': 0.6, 'why': 'a small photo'})
+        self.assertTrue(self.line().endswith(' Confidence 0.6: a small photo.'), self.line())
+        self.verdict('--fixed', '1', 'decision', 'the person said so')
+        self.verdict('--passed')
+        self.assertEqual(self.line(), 'Passed after 1 fix: the fin is too tall (decision). Confidence 0.6: a small photo.')
+        out = self.verdict('--confidence', '0.9', 'the close-up shows the fin')
+        self.assertTrue(out.endswith('Confidence 0.9: the close-up shows the fin.'), out)
+        self.assertEqual(self.entry()['check']['result'], 'passed')     # alone, it changes nothing else
+
+    def test_refused(self):
+        self.draw()
+        self.assertEqual(self.verdict('--confidence', '0.5', 'why', ok=False),
+                         'a.png: refused: nothing checked yet to be sure of: record what the pair shows first')
+        self.assertEqual(self.verdict('--passed', '--confidence', '1.5', 'why', ok=False),
+                         'a.png: refused: --confidence takes a number from 0 to 1, not 1.5')
+        self.assertEqual(self.verdict('--passed', '--confidence', 'high', 'why', ok=False),
+                         'a.png: refused: --confidence takes a number from 0 to 1, not "high"')
+        self.assertEqual(self.verdict('--passed', '--confidence', '0.5', ' ', ok=False),
+                         'a.png: refused: --confidence needs why: what makes the check more or less sure')
+        self.assertNotIn('check', self.entry())
+
+
+@need()
 class Redraws(Toy, unittest.TestCase):
     """What trace.py match does to a check: a new one, or the same one carried over (D8, D25)."""
 
@@ -330,7 +391,14 @@ class Redraws(Toy, unittest.TestCase):
         self.assertNotIn('past', kept)
         self.assertTrue(os.path.exists(self.checked()))
         self.change_model()
-        self.assertEqual(self.draw(x=40).split('drawn', 1)[1], ', a new check carrying difference 1')
+        with open(self.checked(), 'rb') as f:
+            was = f.read()
+        self.assertEqual(self.draw(x=40).split('drawn', 1)[1],
+                         ', a new check carrying difference 1; the picture changed: look at it beside '
+                         'renders/match/a.before.png in the research, the one it was last checked on, and the photo: '
+                         'better, worse or only different')
+        with open(self.checked().replace('.checked.png', '.before.png'), 'rb') as f:
+            self.assertEqual(f.read(), was)                         # kept, to judge the new picture against
         e = self.entry()
         self.assertEqual(e['past'], [kept['check']])
         b = e['check']

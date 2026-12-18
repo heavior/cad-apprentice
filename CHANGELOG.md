@@ -6,7 +6,22 @@ the git history.
 
 ## Unreleased
 
-- **A research viewer with notes (R20, DESIGN-37 to DESIGN-39):** the research page opens in the
+- **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
+  research, then making sense of the object as a pass of its own (its parts and small parts, what
+  each does, and every photo traced), then the build one task at a time, each tested as it lands,
+  and a full test of every photo at the end. A curved surface is read off the photos as lines,
+  each with how sure it is and why: `tools/curves.py` finds the photo's edges, soft ones too,
+  fits the lines you write in `research/lines/<photo>.svg`, and marks a line held at another
+  photo's angle, lowered or false; a false line stays, grey, so no one draws it again. On the
+  research page each photo then stands as three pictures: the photo, the photo with its lines, and
+  the model from its camera, with the time it was drawn; under them, whether they match, how sure
+  the check is (`trace.py verdict --confidence 0.6 "why"`) and what differs. The viewer's 2D view
+  shows a photo with its lines too. `trace.py match --part P09` matches only that part's photos
+  while it is built; `match` alone is the full test. A render that changed keeps the one its last
+  check was made on, `renders/match/<photo>.before.png`, to judge the new one against: better,
+  worse or only different. The rules on copying a real object were put in the order the work runs.
+
+- **A research viewer with notes (R20, DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
   viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
   beside each photo, its sketches, its renders and what the sources say. A click on a photo, a
   render or a sketch opens it in a 2D viewer with the 3D viewer's pens, and a word or a drawing goes
@@ -48,17 +63,17 @@ the git history.
   says "as built at 14:32" when the file has changed since. A preview that waits for your agent's
   build says since when, and a Save during the agent's round says its rebuild starts once that ends.
 
-- **Moving parts (DESIGN-36, SCAD-34):** a lid, a door, a drawer or landing gear moves in an
+- **Moving parts (DESIGN-39, SCAD-34):** a lid, a door, a drawer or landing gear moves in an
   OpenSCAD design on one slider for each mechanism, and each round tries the parts at the ends of
   their sliders, so two parts that only meet when open fail the round. In the viewer the slider or
   the Move tool (M) moves the parts at once, with no build.
 
-- **Decals (DESIGN-35):** paint, stickers, numbers, stripes and logos are pictures laid on a
+- **Decals (DESIGN-38):** paint, stickers, numbers, stripes and logos are pictures laid on a
   part's skin, not thin colored bodies, which flicker in the view and print as slivers. The viewer
   draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
   each, and redraws one when its picture changes. The agent finds where a decal goes on a part with
   the kit's placing tool.
-- **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-35
+- **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-38
   row; ask the agent to turn them into decals.
 
 - **Research page: a picture opens large in the Claude app's file pane too:** a click on a
@@ -71,7 +86,7 @@ the git history.
   sent yet. Kept in the browser per project; marks land on the same spots of the model in a window of
   another size.
 
-- **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
+- **The model beside the photos (DESIGN-40, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The
   builder renders a part again after each change, so the person confirms the parts one by one.
@@ -81,14 +96,14 @@ the git history.
   `live` mode for it: `live:box,lid` redraws only those parts' viewer STLs, with no checks or
   pictures, and plain `live` redraws every part and `view.json`.
 
-- **Real-object rules (DESIGN-30, DESIGN-33) and skills:** from building a model of a real aircraft.
+- **Real-object rules (DESIGN-32, DESIGN-36) and skills:** from building a model of a real aircraft.
   The scale is checked before tracing (camera distance, centreline anchors, two features agreeing
   across views), photos are tagged by airframe, the trace ends at its last station, and a noted
   disagreement blocks modelling. Each region is checked in rear and 3/4 views too, cuts and paint
   against their face, details from two views, using fast per-region close-ups before the full
   export.
 
-- **`tools/trace.py`:** the tracing for a real object (rules DESIGN-30, DESIGN-33) is a kit tool. A
+- **`tools/trace.py`:** the tracing for a real object (rules DESIGN-32, DESIGN-36) is a kit tool. A
   small `trace/config.json` per project holds the photo scales; `trace` masks and traces the outlines
   in mm, `tables` writes smooth section tables for the model, `check` lays them over the photos, and
   `model` lays the rendered model over them and scores the match. The research and OpenSCAD skills

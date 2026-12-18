@@ -4,8 +4,8 @@
 // instead of a view. After the first mark the picture stays: the modes, next and previous and the
 // filmstrip are grey until the marks are saved or discarded.
 //
-// A photo shows three ways: beside the model from its camera (one picture, the two side by side), the
-// model over it at half strength, or alone. A render shows alone. Paper is blank, grid, or a render or
+// A photo shows four ways: beside the model from its camera (one picture, the two side by side), the
+// model over it at half strength, with the lines read off it (tools/curves.py, rule DESIGN-33), or alone. A render shows alone. Paper is blank, grid, or a render or
 // photo faded under the pen. Save sends the picture with the marks, the note box's words and what it
 // was drawn on (the research block of D3) to the server, as the 3D viewer sends its notes.
 
@@ -19,9 +19,16 @@ const GAP = 24;                        // px between the photo and the model sid
 const OVER = 0.5;                      // the model over the photo
 const FADED = 0.35;                    // a picture under a sketch
 const TRUST_WORDS = { 1: 'the maker', 2: 'an encyclopedia', 3: 'press', 4: 'a photo or video', 5: 'a guess' };
-const MODES = [['side', 'Side by side'], ['over', 'Model over the photo'], ['photo', 'Photo only']];
+const MODES = [['side', 'Side by side'], ['over', 'Model over the photo'], ['lines', 'Photo with its lines'],
+  ['photo', 'Photo only']];
 const PAPERS = [['blank', 'Blank'], ['grid', 'Grid'], ['render', 'Over a render'], ['photo', 'Over a photo']];
 const NO_MATCH = 'No model from this camera yet';
+const NO_LINES = 'No lines read off this photo yet';
+
+// Whether a photo can show in a mode: the model's modes need its match, the lines mode its lines.
+function usable(it, mode) {
+  return mode === 'photo' || (mode === 'lines' ? !!it.lines : !!it.match);
+}
 const NO_UNDER = { render: 'No render to draw over yet', photo: 'No photo to draw over yet' };
 const HINT = {
   blank: 'A sketch of a part from nothing: blank or grid paper, the same pens as everywhere. It goes to your agent like any note, filed under the part.',
@@ -118,14 +125,14 @@ export class Viewer2D {
     return part ? [...part.photos.map((p) => ({ ...p, kind: 'photo' })), ...part.renders.map((r) => ({ ...r, kind: 'render' }))] : [];
   }
 
-  // Opens a photo (mode side, over or photo) or a render; i is its place in items(part).
+  // Opens a photo (mode side, over, lines or photo) or a render; i is its place in items(part).
   show(part, i, mode = 'side') {
     const it = this.items(part)[i];
     if (!it) return;
     this.part = part;
     this.at = i;
     this.on = it.kind;
-    this.mode = it.kind === 'photo' ? (it.match ? mode : 'photo') : null;
+    this.mode = it.kind === 'photo' ? (usable(it, mode) ? mode : 'photo') : null;
     this.paper = null;
     this.start();
   }
@@ -210,6 +217,12 @@ export class Viewer2D {
         [W, H] = fit(img.naturalWidth, img.naturalHeight);
         regions = [{ x: 0, y: 0, w: W, h: H, file: it.file, nw: img.naturalWidth, nh: img.naturalHeight }];
         draw = (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H); };
+      } else if (this.mode === 'lines') {
+        // The lines are a clear picture the photo's size (renders/lines/), drawn over it whole.
+        const [img, lines] = await Promise.all([load(it.src), load(it.lines)]);
+        [W, H] = fit(img.naturalWidth, img.naturalHeight);
+        regions = [{ x: 0, y: 0, w: W, h: H, file: it.file, nw: img.naturalWidth, nh: img.naturalHeight }];
+        draw = (g) => { g.drawImage(img, 0, 0, W, H); g.drawImage(lines, 0, 0, W, H); };
       } else {
         const [img, model] = await Promise.all([load(it.src), load(it.match)]);
         const modelFile = it.match.replace(/^\/research\//, '').replace(/\?.*$/, '');   // without the served ?v=
@@ -278,7 +291,7 @@ export class Viewer2D {
       for (const [id, label] of MODES) {
         const b = el('button', { textContent: label, className: id === this.mode ? 'on' : '' });
         b.dataset.mode = id;
-        if (id !== 'photo' && !it.match) { b.disabled = true; b.title = NO_MATCH; }
+        if (!usable(it, id)) { b.disabled = true; b.title = id === 'lines' ? NO_LINES : NO_MATCH; }
         b.onclick = () => { if (this.mode !== id) { this.mode = id; this.paint(); } };
         this.modes.append(b);
       }
@@ -335,8 +348,9 @@ export class Viewer2D {
     if (this.on === 'paper') { this.paper = it.kind; this.at = i; this.paint(); return; }
     this.at = i;
     this.on = it.kind;
-    if (it.kind === 'photo') this.mode = it.match ? (this.mode && this.mode !== 'photo' ? this.mode : 'side') : 'photo';
-    else this.mode = null;
+    if (it.kind === 'photo') {
+      this.mode = this.mode && this.mode !== 'photo' && usable(it, this.mode) ? this.mode : (it.match ? 'side' : 'photo');
+    } else this.mode = null;
     this.paint();
   }
 

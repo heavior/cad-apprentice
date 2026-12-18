@@ -467,6 +467,7 @@ class Viewer(TwoD):
         self.assertEqual(self.mode_buttons(), [
             ['Side by side', True, 'No model from this camera yet', False],
             ['Model over the photo', True, 'No model from this camera yet', False],
+            ['Photo with its lines', True, 'No lines read off this photo yet', False],
             ['Photo only', False, '', True]])
 
     def test_next_previous_and_the_filmstrip(self):

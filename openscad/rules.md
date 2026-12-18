@@ -318,7 +318,7 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
 
 - SCAD-34. **A part that moves stands on a `hinge()` or a `slide()`, moved by one driver.** Paste
   [template/joints.scad](template/joints.scad) whole, word for word, after the Hidden tab's values,
-  in place of the design's `in_part()` module; the lint checks the copy. Rule DESIGN-36 says which
+  in place of the design's `in_part()` module; the lint checks the copy. Rule DESIGN-39 says which
   parts move.
   - **One driver per mechanism.** A driver is a visible parameter with a range in the file's first
     tab, `/* [Moving parts] */`: `lid_angle = 0; // [0:110]` in degrees, or `drawer_slide = 0; //

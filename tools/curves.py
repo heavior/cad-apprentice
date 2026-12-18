@@ -1,5 +1,5 @@
 """Reads a curved surface off a photo as lines: the edges the photo really has, joined into the parts they
-belong to, each fitted with a smooth spline and saved with how sure it is (rule DESIGN-40). For the research
+belong to, each fitted with a smooth spline and saved with how sure it is (rule DESIGN-33). For the research
 skill's "Read the surface".
 
   uv run --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND RESEARCH_DIR PHOTO [...]
@@ -14,10 +14,13 @@ skill's "Read the surface".
         with none is drawn faint, its number in brackets.
   fit RESEARCH_DIR PHOTO
         reads research/lines/<photo>.svg (below), fits each line, writes its path and its evidence back into
-        the file and draws trace/lines_<photo>.png, the lines over the photo with their ids and confidence.
+        the file and draws trace/lines_<photo>.png, the lines over the photo with their ids and confidence, and
+        research/renders/lines/<photo>.png, the lines alone the photo's size, which the research page lays over
+        the photo beside its match.
   mark RESEARCH_DIR PHOTO LINE (--held PHOTO2 | --false WHY | --confidence N WHY)
         records what a later check found: the line held when the model was matched to another photo, it was
-        a false line (it stays in the file, drawn grey), or the line's confidence changed and why.
+        a false line (it stays in the file, drawn grey), or the line's confidence changed and why; the
+        page's picture of the lines is drawn again.
 
 research/lines/<photo>.svg is the record. Each line is a <path> you write with:
   id                 L01, L02 ...
@@ -551,6 +554,7 @@ def command_fit(research, photo):
     ET.indent(tree) if hasattr(ET, 'indent') else None
     tree.write(path, encoding='unicode', xml_declaration=False)
     picture = draw_lines(research, photo, im, rec, paths, done)
+    overlay(research, photo, root)
     print('%d lines fitted into %s; the picture: %s' % (len(done), path, picture))
     for p in paths:
         if p.get('id') in done:
@@ -592,6 +596,44 @@ def draw_lines(research, photo, im, rec, paths, done):
     return name
 
 
+def overlay(research, photo, root):
+    """renders/lines/<photo>.png: the lines alone on a clear picture the photo's size, for the research page to
+    lay over the photo (rule DESIGN-40). It holds none of the photo, so it can be kept with the research; the
+    page can't show the .svg itself (the viewer sends no SVG, which could carry a script)."""
+    try:
+        w, h = int(float(root.get('width'))), int(float(root.get('height')))
+    except (TypeError, ValueError):
+        return None
+    pic = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    g = ImageDraw.Draw(pic)
+    width = max(2, round(max(w, h) / 450))
+    f = font(max(12, max(w, h) // 70))
+    for p in paths_of(root):
+        if not p.get('d'):
+            continue
+        col, dashed = style(p)
+        runs = [r for r in runs_of(p.get('d')) if len(r) > 1]
+        if not runs:
+            continue
+        for run in runs:
+            q = [tuple(v) for v in run.tolist()]
+            if dashed:
+                step = max(1, round(6 * width / 2))
+                for k in range(0, len(q) - 1, 2 * step):
+                    g.line(q[k:k + step + 1], fill=col + (255,), width=width)
+            else:
+                g.line(q, fill=col + (255,), width=width)
+        run = max(runs, key=len)
+        a, b = run[len(run) // 2]
+        g.text((a + 4, b - getattr(f, 'size', 11) - 4), '%s %s' % (p.get('id'), p.get('data-confidence', '')),
+               fill=col + (255,), font=f, stroke_width=3, stroke_fill=(255, 255, 255, 255))
+    folder = os.path.join(research, 'renders', LINES)
+    os.makedirs(folder, exist_ok=True)
+    name = os.path.join(folder, stem(photo) + '.png')
+    pic.save(name)
+    return name
+
+
 def command_mark(research, photo, line, held, false, confidence):
     path, tree = load_svg(research, photo)
     p = next((q for q in paths_of(tree.getroot()) if q.get('id') == line), None)
@@ -614,6 +656,7 @@ def command_mark(research, photo, line, held, false, confidence):
         p.set('data-why', why)
     style(p)
     tree.write(path, encoding='unicode', xml_declaration=False)
+    overlay(research, photo, tree.getroot())
     print('%s %s: status %s, confidence %s%s' % (photo, line, p.get('data-status', 'open'), p.get('data-confidence'),
                                                 ', held in ' + p.get('data-held') if p.get('data-held') else ''))
 

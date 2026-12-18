@@ -19,7 +19,7 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
 - BASIC-4. **Show every iteration twice: pictures and the viewer.** Each iteration comes with
   renders that show the feedback was handled, and sketch pictures when sketches changed. Text
   doesn't work as well as visuals for these tasks. When the design comes from photos, the person's or the
-  research's, overlay it on them to check the angles and the outline, from the first round (rules DESIGN-30, DESIGN-33). The viewer shows each round too, without being asked:
+  research's, overlay it on them to check the angles and the outline, from the first round (rules DESIGN-32, DESIGN-36). The viewer shows each round too, without being asked:
   open it with the first round, in the agent app's panel beside the chat when the app has one, and
   bring it back up after each round (`viewer/README.md`). A link to it in the report doesn't count,
   and the end of a long run the person didn't watch is a round too: open the viewer on the newest
