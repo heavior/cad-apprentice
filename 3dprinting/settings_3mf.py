@@ -97,6 +97,16 @@ def set_settings(cfg, values, filament=None):
         old = cfg.get(key)
         if k == 'filament':
             slots = [filament] if filament else list(range(1, count + 1))
+            # One filament's value goes in its own place in a list of every filament's: a list given whole,
+            # a setting the project doesn't hold, or one of another shape would change the other
+            # filaments too, unmarked, so the slicer would quietly put their presets back.
+            if filament and isinstance(value, list):
+                sys.exit('%s: --filament %d sets one filament\'s value; a list sets every filament\'s. Give one '
+                         'value, or leave out --filament' % (key, filament))
+            if filament and not (isinstance(old, list) and old and len(old) % count == 0):
+                sys.exit('%s: this project holds no list of each filament\'s value for it (%s), so --filament %d '
+                         'can\'t set one filament alone. Leave out --filament to set it for every filament, or '
+                         'set it in the slicer' % (key, 'not there' if old is None else json.dumps(old), filament))
             if isinstance(value, list):
                 cfg[key] = [str(v) for v in value]
             elif isinstance(old, list) and old and len(old) % count == 0:

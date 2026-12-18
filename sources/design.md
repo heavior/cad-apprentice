@@ -29,8 +29,8 @@ DFA practices that several of these courses and guides share:
 
 ## From practice
 
-Rules DESIGN-1–4 and DESIGN-6–19 come from building designs with a person, so they have no outside
-source. Where a rule gives a number from "once" or a named design, that was seen on that design.
+Rules DESIGN-1–4, DESIGN-6–19 and DESIGN-27–29 come from building designs with a person, so they
+have no outside source. Where a rule gives a number from "once" or a named design, that was seen on that design.
 
 DESIGN-30: from the kit author's words of 2026-12-18, on running a copy like a software project;
 not verified against an outside source.
@@ -38,13 +38,22 @@ not verified against an outside source.
 DESIGN-31 and DESIGN-32's fitting: from the kit author's words of 2026-12-18 in a real aircraft's
 audit; not verified against an outside source.
 
+DESIGN-32 (the trace as a stage of its own) and DESIGN-34 to DESIGN-37: from the kit author's review
+of 2026-12-17, after a night's build of a real aircraft on an outline never checked against a photo;
+not verified against an outside source.
+
 DESIGN-33: from the kit author's words of 2026-12-18, after tracing a real aircraft's belly into
 lines; not verified against an outside source.
 
-DESIGN-38: from the kit author's chat of 2026-12-17 (Thu); not verified against an outside source.
+DESIGN-38: from the kit author's chat of 2026-12-17 (Thu), and on 2026-12-18 what a marking is
+(decorative or informative, flat information too; never a seam or a rivet) and that markings are
+found before modelling; not verified against an outside source.
 
 DESIGN-39: from the kit author's chat of 2026-12-17 (Thu), on a plane's nose gear and its door that
 clash when both stand at 90°; not verified against an outside source.
+
+DESIGN-40: from the kit author's words of 2026-12-18, on the photo, its lines and the render at its
+angle, with what matches and how sure; not verified against an outside source.
 
 DESIGN-41: from the kit author's words of 2026-12-18, on testing a copy as software is tested; not
 verified against an outside source.

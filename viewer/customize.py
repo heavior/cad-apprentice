@@ -670,7 +670,7 @@ class Customizer:
         if d.get('source'):
             # The parameters are the snapshot's; the file may be newer (D5): its values, for the names both have.
             try:
-                now = save_values.file_values('openscad', d['target'], list(vals))[0]
+                now = save_values.file_values('openscad', d['target'], list(vals), self.project)[0]
             except (OSError, ValueError):
                 now = {}
         defaults.update({k: v for k, v in now.items() if k in vals and v is not None})
@@ -691,7 +691,8 @@ class Customizer:
         more = [self.project / 'stl' / 'params.json'] if d['kind'] == 'fusion' else []
         if d['kind'] == 'openscad':           # the files of its own it includes: their parameters show too
             try:
-                more = [Path(g) for g in scad_params.includes(self.file_of(d), source['text'] if source else None)]
+                more = [Path(g) for g in scad_params.includes(self.file_of(d), source['text'] if source else None,
+                                                             top=self.project)]
             except (OSError, UnicodeDecodeError):
                 more = []
         if source:
@@ -940,7 +941,7 @@ class Customizer:
             values = check(d['params'], values, d['baseline'], d['defaults'], True)
         names = list(d['defaults'])
         try:
-            now, why = save_values.file_values(d['kind'], self.file_of(d), names)
+            now, why = save_values.file_values(d['kind'], self.file_of(d), names, self.project)
         except OSError as e:
             raise BadValues("can't read %s: %s" % (d['design'], e))
         s = self.status()
@@ -968,7 +969,7 @@ class Customizer:
         # The names of the files Save writes these values into: the design's, or a file it includes
         # that sets one (a fit scene's part). The design's own first.
         try:
-            files = {Path(f).resolve() for f in save_values.owners(d['kind'], self.file_of(d), names).values()}
+            files = {Path(f).resolve() for f in save_values.owners(d['kind'], self.file_of(d), names, self.project).values()}
         except OSError:
             files = set()
         mine = Path(self.file_of(d)).resolve()
@@ -992,7 +993,8 @@ class Customizer:
         f = self.file_of(d)
         with self.cv:
             try:
-                skipped = save_values.write(d['kind'], f, values, {k: v for k, v in expect.items() if k in values})
+                skipped = save_values.write(d['kind'], f, values, {k: v for k, v in expect.items() if k in values},
+                                            self.project)
             except save_values.Changed:
                 changed = True
             except OSError as e:

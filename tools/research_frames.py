@@ -7,7 +7,8 @@ The video goes into a temp folder (a link is downloaded with yt-dlp, at most 720
 when there are some; a local file is copied first, so the original stays). ffmpeg picks a frame at
 each scene change, plus one at each --at time, at most --max in all. Frames are saved to DIR as
 `<id>-f01-0m12s.jpg`, captions as `<id>-captions.txt`. One line per frame is printed, ready for
-sources.md. The temp folder is always deleted. Exit 0 done, 1 nothing to show, 2 a tool is missing.
+sources.md. A link must start with http:// or https://. --id is letters, digits, - and _ only. The temp
+folder is always deleted. Exit 0 done, 1 nothing to show, 2 a tool is missing or an argument is wrong.
 Plain Python, standard library only.
 """
 import argparse, glob, os, re, shutil, subprocess, sys, tempfile
@@ -17,10 +18,14 @@ SAME_SPOT = 0.5   # seconds: a scene frame this close to a requested time is dro
 
 
 def parse_time(text):
-    """'1:24' -> 84.0, '1:02:03' -> 3723.0, '84' or '84s' -> 84.0."""
-    text = text.strip().lower().rstrip('s')
+    """'1:24' -> 84.0, '1:02:03' -> 3723.0, '84' or '84s' -> 84.0. A ValueError for anything else."""
+    text = text.strip().lower()
+    text = text[:-1] if text.endswith('s') else text
+    parts = text.split(':')
+    if not 1 <= len(parts) <= 3 or not all(re.fullmatch(r'\d+(\.\d+)?', p) for p in parts):
+        raise ValueError('"%s" is not a time such as 1:24, 1:02:03 or 84' % text)
     seconds = 0.0
-    for part in text.split(':'):
+    for part in parts:
         seconds = seconds * 60 + float(part)
     return seconds
 
@@ -57,10 +62,12 @@ def vtt_to_text(vtt):
 
 
 def link_at(url, seconds):
-    """A YouTube link that opens at the time, else ''."""
+    """A YouTube link that opens at the time, else ''. The time goes before a #part, which the page
+    keeps to itself."""
     if not re.search(r'(youtube\.com|youtu\.be)/', url):
         return ''
-    return url + ('&' if '?' in url else '?') + 't=%ds' % int(seconds)
+    url, hash_, part = url.partition('#')
+    return url + ('&' if '?' in url else '?') + 't=%ds' % int(seconds) + hash_ + part
 
 
 def find_ytdlp():
@@ -96,7 +103,9 @@ def scene_times(video, threshold):
 
 def choose_times(scenes, at, duration, limit):
     """The times to take: every --at time, then scene changes thinned to fit; evenly spaced if none."""
-    at = sorted(set(min(t, max(duration - 0.1, 0)) for t in at))[:limit]
+    if duration > 0:    # a video whose length is unknown keeps the times asked for
+        at = [min(t, max(duration - 0.1, 0)) for t in at]
+    at = sorted(set(at))[:limit]
     scenes = [t for t in scenes if all(abs(t - a) > SAME_SPOT for a in at)]
     if not scenes and not at and duration > 0:
         scenes = [duration * (i + 0.5) / limit for i in range(limit)]
@@ -113,7 +122,7 @@ def download(cmd, url, tmp):
     """Fetch the video and captions into tmp. Returns the video path or None."""
     subprocess.run(cmd + ['--no-playlist', '-f', 'bv*[height<=720]+ba/b[height<=720]/b', '--write-subs',
                           '--write-auto-subs', '--sub-langs', 'en.*,.*-orig', '--sub-format', 'vtt',
-                          '-o', os.path.join(tmp, 'video.%(ext)s'), url])
+                          '-o', os.path.join(tmp, 'video.%(ext)s'), '--ignore-config', '--', url])
     for name in sorted(os.listdir(tmp)):
         if name.startswith('video.') and not name.endswith(('.vtt', '.part', '.ytdl')):
             return os.path.join(tmp, name)
@@ -145,20 +154,29 @@ def main(argv=None):
     ap.add_argument('--scenes', type=float, default=0.35, help='scene change threshold (0-1)')
     ap.add_argument('--max', type=int, default=40, help='most frames to keep')
     a = ap.parse_args(argv)
+    try:
+        at = [parse_time(t) for t in a.at.split(',') if t.strip()]
+    except ValueError as e:
+        ap.error('--at: %s' % e)
+    if not 0 <= a.scenes <= 1:
+        ap.error('--scenes is 0 to 1')
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', a.id):
+        ap.error('--id is letters, digits, - and _ only, such as S07')
 
     if not shutil.which('ffmpeg'):
         print('ffmpeg is missing, so nothing was downloaded. Install it (macOS: brew install ffmpeg) and run again.')
         return 2
     local = os.path.isfile(a.source)
     cmd = None
+    if not local and not re.match(r'https?://', a.source, re.I):
+        print('%s is neither a file nor a link starting with http:// or https://. Nothing was downloaded.' % a.source)
+        return 2
     if not local:
         cmd = find_ytdlp()
         if not cmd:
             print('yt-dlp is missing, so nothing was downloaded. Install it (macOS: brew install yt-dlp, '
                   'or pip install yt-dlp) and run again.')
             return 2
-    at = [parse_time(t) for t in a.at.split(',') if t.strip()]
-
     tmp = tempfile.mkdtemp(prefix='research-frames-')
     try:
         if local:

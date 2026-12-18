@@ -157,8 +157,16 @@ class Print(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('RESEARCH_PROJECT'), 'RESEARCH_PROJECT names no copy of a project')
     def test_a_real_project(self):
-        # Too big to copy again (its STLs): the page is written into its research/, as research_page.py does.
-        pages, found, checked = self.check_print(os.path.join(os.environ['RESEARCH_PROJECT'], 'research'))
+        # The page is written into research/, as research_page.py does: so into a copy of it, never the
+        # project's own. The rest of the project (its STLs, too big to copy) is linked beside the copy.
+        real = os.path.abspath(os.environ['RESEARCH_PROJECT'])
+        project = os.path.join(self.tmp, os.path.basename(real))
+        os.makedirs(project)
+        for name in os.listdir(real):
+            if name != 'research':
+                os.symlink(os.path.join(real, name), os.path.join(project, name))
+        shutil.copytree(os.path.join(real, 'research'), os.path.join(project, 'research'), symlinks=True)
+        pages, found, checked = self.check_print(os.path.join(project, 'research'))
         self.assertTrue(found)
         self.assertTrue(checked['check'])
 

@@ -2340,6 +2340,10 @@ class HttpResearchTest(HttpBase):
         self.assertEqual((side['match']['png'], side['match']['stale']), ('renders/match/S01-01-side.png', True))
         self.assertEqual((side['check']['state'], side['check']['line']), ('unchecked', 'Not checked on this model yet.'))
         self.assertEqual(data['parts'][0]['renders'][0]['file'], 'renders/P01-side.png')
+        # A match drawn again with its .json the same still changes the data, so the page fetches itself again.
+        png = self.research / 'renders' / 'match' / 'S01-01-side.png'
+        os.utime(png, ns=(side['match']['drawn_ns'] + 10**9,) * 2)
+        self.assertNotEqual(self.get('/research.json')[2], body)
         (self.research / 'cameras.json').write_text('{"x": 1}')
         code, _, body = self.get('/research.json')
         self.assertEqual(code, 500)
@@ -2542,6 +2546,46 @@ class HttpNoResearchTest(HttpBase):
     def test_research_with_no_spec_yet_is_the_sketches_page(self):
         (self.project / 'research' / 'references').mkdir(parents=True)
         self.assertIn(b'<h3>Sketches</h3>', self.get('/research')[2])
+
+
+class HttpResearchOnlyTest(HttpBase):
+    """Research and no model yet: the viewer opens on the research, and its switch greys "3D model"."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.project / 'stl')
+        make_research(self.project)
+
+    def test_the_scene_has_no_model(self):
+        self.assertEqual(serve.scene(self.project), {'parts': [], 'title': 'proj', 'research': True, 'model': False})
+        code, _, body = self.get('/scene.json')
+        self.assertEqual((code, json.loads(body)['model']), (200, False))
+
+    def test_an_empty_stl_folder_is_no_model_either(self):
+        (self.project / 'stl').mkdir()
+        self.assertIs(serve.scene(self.project)['model'], False)
+
+    def test_the_3d_page_sends_the_person_to_the_research(self):
+        for path in ('/', '/index.html'):
+            code, h, _ = self.get(path)
+            self.assertEqual((code, h['location']), (302, '/research'), path)
+
+    def test_the_research_page_greys_the_3d_switch(self):
+        code, _, body = self.get('/research')
+        self.assertEqual(code, 200)
+        self.assertIn(b'<body data-no-model', body)
+        self.assertTrue(json.loads(self.get('/research.json')[2])['research'])
+
+    def test_with_a_model_nothing_changes(self):
+        (self.project / 'stl').mkdir()
+        (self.project / 'stl' / 'deck.stl').write_bytes(STL)
+        self.assertNotIn('model', serve.scene(self.project))
+        self.assertEqual(self.get('/')[0], 200)
+        self.assertNotIn(b'data-no-model', self.get('/research')[2])
+
+    def test_with_no_research_it_is_still_refused(self):
+        shutil.rmtree(self.project / 'research')
+        self.assertEqual(self.scene_error(), '%s has no view.json and no stl/ folder' % self.project)
 
 
 # Paths the research routes never send: escapes, other kinds of file, folders that link out, notes'

@@ -20,6 +20,9 @@ RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
 INCLUDE = re.compile(r'^\s*include\s*<([^>]+)>')
 
 
+TEXT_MAX = 8 << 20     # bytes: an included file past this isn't read
+
+
 def own_includes(path, text=None):
     """[(line, file)] for each `include <x>` of the file that names a file of the design's own, found
     beside the file (a fit scene that pulls in the part, say). A library (BOSL2 and the like, found on
@@ -27,6 +30,8 @@ def own_includes(path, text=None):
     text as the run read it, when given."""
     out, block = [], False
     if text is None:
+        if Path(path).stat().st_size > TEXT_MAX:
+            return out
         text = Path(path).read_text(encoding='utf8')
     for n, line in enumerate(text.splitlines(), 1):
         if block:
@@ -42,13 +47,26 @@ def own_includes(path, text=None):
     return out
 
 
-def includes(path, text=None):
-    """Every file of the design's own that path includes, nested ones too, each once. text: path's own
-    text, when given."""
+def project_top(path, top=None):
+    """The folder a design's included files must be in: top (the project) when given, else the folder
+    this runs in when the design is inside it (the viewer runs its worker in the project), else the
+    design's own folder. Save writes into included files, and a design from elsewhere could include
+    one of the person's files by an absolute path or ../; a scene in fit/ that includes ../part.scad
+    is still the project's own."""
+    if top is not None:
+        return Path(top).resolve()
+    path, here = Path(path).resolve(), Path.cwd().resolve()
+    return here if path.is_relative_to(here) else path.parent
+
+
+def includes(path, text=None, top=None):
+    """Every file of the design's own that path includes, nested ones too, each once, inside the
+    project (project_top). text: path's own text, when given."""
     seen, out = {Path(path).resolve()}, []
+    top = project_top(path, top)
     def walk(f, text=None):
         for _, g in own_includes(f, text):
-            if g not in seen:
+            if g not in seen and g.is_relative_to(top):
                 seen.add(g)
                 out.append(g)
                 walk(g)
@@ -56,28 +74,29 @@ def includes(path, text=None):
     return out
 
 
-def read_all(path, _seen=None, text=None):
+def read_all(path, _seen=None, text=None, top=None):
     """read(), with the parameters of the files of the design's own that it includes, each in its
     place: a scene that includes the part shows the part's parameters too. OpenSCAD's own Customizer
     leaves an included file's out. Each has 'file', the file it's set in. A name set again after the
     include (or twice) keeps only the last one, the value OpenSCAD uses. text: path's own text, when
     given (its includes are read from their files); 'file' still names path."""
     path = Path(path).resolve()
+    top = project_top(path, top)        # as includes(): only the project's own files
     seen = _seen if _seen is not None else set()
     seen.add(path)
     own = read(path, text)
     for p in own:
         p['file'] = str(path)
-    merged, incs = [], own_includes(path, text)
+    merged, incs = [], [i for i in own_includes(path, text) if i[1].is_relative_to(top)]
     for p in own:
         while incs and incs[0][0] < p['line']:
             f = incs.pop(0)[1]
             if f not in seen:
-                merged += read_all(f, seen)
+                merged += read_all(f, seen, top=top)
         merged.append(p)
     for _, f in incs:
         if f not in seen:
-            merged += read_all(f, seen)
+            merged += read_all(f, seen, top=top)
     last = {p['name']: i for i, p in enumerate(merged)}
     return [p for i, p in enumerate(merged) if last[p['name']] == i]
 

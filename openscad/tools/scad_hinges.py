@@ -19,12 +19,16 @@ values inside each driver's range, and the pairs on a 3 × 3 grid (min, middle, 
 to the parts check (rule SCAD-7), and a pose inside a NOT_TOGETHER box is skipped and listed. Each pair of
 parts that may meet there is intersected as in the parts check: a shared space over OVERLAP_MM3 and deeper
 than TOUCH_MM is a clash. A declared FIT holds at the file's pose only: anywhere else its parts must not clash.
+A part the pose or still check found changing shape with a driver isn't its view STLs moved: at a pose with
+that driver off its file value it is drawn there by OpenSCAD, and that drawing is what is intersected. Such a
+driver is tried in a pair with every other driver, as its parts' swept boxes can't tell what they reach.
 
 It writes out/hinges.md (what it tried and found, the skipped poses, a close-up of each clash in out/hinges/)
 and out/hinges-cache.json: each render and pair that passed, keyed by the OpenSCAD version, the SHA-256 of
 the STLs it compared with and the poses or -D values it used; a render also keeps the SHA-256 of every file
 OpenSCAD read for it (the design and what it includes, uses or imports, from its -d depfile) and counts only
-while they are the same. A round of a design that didn't change runs no OpenSCAD for it.
+while they are the same. A round of a design that didn't change runs no OpenSCAD for it, but for the parts
+that change shape with a driver: those are drawn again each round.
 """
 import hashlib, itertools, json, math, os, shutil, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +44,7 @@ POSE_SHARE = 1e-4   # a part drawn posed may differ from its moved mesh by OVERL
 SAME = 1e-7         # two matrices this close are the same pose
 CACHE_MAX = 20000   # entries out/hinges-cache.json keeps, the last used first
 CACHE_VERSION = 2
+KIT_NAMES = ('$unposed', '$drivers', '$part_only', '$color_only')    # the kit's own -D names, never the person's
 
 
 def chain(table, part):
@@ -146,11 +151,13 @@ def swept_boxes(table, boxes):
     return out
 
 
-def driver_pairs(table, swept):
+def driver_pairs(table, swept, changing=()):
     """The pairs of drivers whose swept boxes meet, in the table's order: only their parts can reach each other,
-    so only they are tried together."""
-    ds = [d for d in table['drivers'] if d in swept]
-    return [(a, b) for a, b in itertools.combinations(ds, 2) if meet(swept[a], swept[b])]
+    so only they are tried together. changing: drivers some part changes shape with; a swept box, made from
+    the view STLs, can't tell what those parts reach, so each is paired with every other driver."""
+    ds = [d for d in table['drivers'] if d in swept or d in changing]
+    return [(a, b) for a, b in itertools.combinations(ds, 2)
+            if a in changing or b in changing or meet(swept[a], swept[b])]
 
 
 def file_values(table):
@@ -219,24 +226,42 @@ def same(a, b):
     return all(abs(a[i][j] - b[i][j]) < SAME for i in range(4) for j in range(4))
 
 
-def to_check(table, boxes, vals):
+def to_check(table, boxes, vals, drawn=None):
     """The pairs of parts to intersect at a pose: [(a, b, matrix of a, matrix of b)]. At least one of the two
     moves with a driver off its file value; their relative pose isn't the file's (the parts check covered
-    that); and their posed boxes, grown by TOUCH_MM, meet."""
+    that); and their posed boxes, grown by TOUCH_MM, meet. drawn: {part: box} of the parts drawn at this pose
+    (their shape changes with a driver off its file value): such a part counts as moved, whatever its
+    relative pose, and its drawing's box stands in for its posed one."""
     base = file_values(table)
-    moving = {p for p in boxes if any(vals[d] != base[d] for d in part_drivers(table, p))}
+    drawn = drawn or {}
+    moving = {p for p in boxes if p in drawn or any(vals[d] != base[d] for d in part_drivers(table, p))}
     out = []
     for a, b in itertools.combinations(sorted(boxes), 2):
         if a not in moving and b not in moving:
             continue
         ma, mb = pose(table, a, vals), pose(table, b, vals)
         fa, fb = pose(table, a), pose(table, b)
-        if same(scad_parts.matmul(inverse(ma), mb), scad_parts.matmul(inverse(fa), fb)):
+        if a not in drawn and b not in drawn and \
+                same(scad_parts.matmul(inverse(ma), mb), scad_parts.matmul(inverse(fa), fb)):
             continue
-        if not meet(grow(posed_box(boxes[a], ma), TOUCH_MM), grow(posed_box(boxes[b], mb), TOUCH_MM)):
+        ba = drawn[a] if a in drawn else posed_box(boxes[a], ma)
+        bb = drawn[b] if b in drawn else posed_box(boxes[b], mb)
+        if not meet(grow(ba, TOUCH_MM), grow(bb, TOUCH_MM)):
             continue
         out.append((a, b, ma, mb))
     return out
+
+
+def stl_box(path):
+    """An STL's box [min, max], None when it has no triangles."""
+    pts = [p for t in mesh.stl_check.read(path) for p in t]
+    if not pts:
+        return None
+    return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]
+
+
+def drawing_key(defines):
+    return json.dumps([[n, scad.literal(y)] for n, y in defines])
 
 
 def key(*parts):
@@ -272,6 +297,8 @@ class Test:
         self.used = {}
         self.shas = {}
         self.rebuild, self.problems, self.lines = [], [], []
+        self.changes = {}         # {part: drivers it changes shape with}, from the pose and still checks
+        self.drawings = {}        # {drawing_key(defines): (STL, '' when empty, None when it failed; why)}
         self.runs = {'pose': 0, 'still': 0, 'clash': 0, 'pictures': 0}
         self.cached = {'pose': 0, 'still': 0, 'clash': 0}
         self.openscad = None
@@ -351,7 +378,7 @@ class Test:
         table = self.table
         base = file_values(table)
         ranges = [[n, d['min'], d['max']] for n, d in table['drivers'].items()]
-        given = [(n, y) for n, y in self.defines if n not in ('$unposed', '$drivers', '$part_only', '$color_only')]
+        given = [(n, y) for n, y in self.defines if n not in KIT_NAMES]
         todo = []
         self.pose_tried = 0
         for d, x in table['drivers'].items():
@@ -375,10 +402,14 @@ class Test:
             p = job['p']
             whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
             real, r = self.draw(job, work)
+            # Kept for the clash check, which draws a part that changes shape just so.
             if r.empty and not r.warnings and not r.timed_out:
+                self.drawings[drawing_key(job['defines'])] = ('', '')
                 return job, whole, '', 1                 # gone at this pose: all of it differs
             if not r.ok:
+                self.drawings[drawing_key(job['defines'])] = (None, r.why())
                 return job, None, r.why(), 1
+            self.drawings[drawing_key(job['defines'])] = (real, '')
             dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)),
                                   self.mesh_text(p, pose(table, p, {job['d']: job['v']})), work)
             return job, dv, why, 2
@@ -396,6 +427,7 @@ class Test:
                                     'isn\'t the geometry\'s (a transform around the joint? rule SCAD-34). The viewer '
                                     'rebuilds the design for %s' % (job['what'], dv, job['d']))
                 self.mark(job['d'])
+                self.changes.setdefault(job['p'], set()).add(job['d'])
             else:
                 self.keep(job)
 
@@ -421,7 +453,7 @@ class Test:
         stls = [self.sha(t['stl']) for t in withs]
         # The colors come from the design's colors list (read from the file, no OpenSCAD run), so a color
         # that is empty at the file's values is drawn too. A design without colors is drawn whole.
-        lay = scad_parts.layout(self.path)
+        lay = scad_parts.layout(self.path, self.text)
         listed = {p: lay['colors'].get(p, []) for p in self.files}
         colors = sorted({c for cs in listed.values() for c in cs}) or [None]
         with_color = lambda ds, c: ds + ([('$color_only', c)] if c else [])
@@ -563,6 +595,7 @@ class Test:
                                     'shouldn\'t, find where the part\'s code reads %s (rule SCAD-34). The viewer '
                                     'rebuilds the design for %s' % (b['what'], b['dv'], d, d, d))
                 self.mark(d)
+                self.changes.setdefault(p, set()).add(d)
             else:
                 for job in b['jobs']:
                     self.keep(job)
@@ -617,31 +650,88 @@ class Test:
 
     # The clash check.
 
+    def posed_defines(self, p, vals):
+        """The defines that draw part p where it sits at the pose vals, as the pose check draws it."""
+        base = file_values(self.table)
+        off = [(d, v) for d, v in vals.items() if v != base[d]]
+        ranges = [[n, d['min'], d['max']] for n, d in self.table['drivers'].items()]
+        given = [(n, y) for n, y in self.defines if n not in KIT_NAMES and n not in dict(off)]
+        return given + off + [('$unposed', False), ('$drivers', ranges), ('$part_only', p)]
+
     def clash_check(self, work, shots):
         table = self.table
+        base = file_values(table)
+        changing = {d for ds in self.changes.values() for d in ds}
         self.swept = swept_boxes(table, self.boxes)
-        self.pairs = driver_pairs(table, self.swept)
+        self.pairs = driver_pairs(table, self.swept, changing)
         self.poses, self.skipped = poses(table, self.pairs, self.sweep)
-        jobs, self.tried = {}, []
+        # A part that changes shape with a driver off its file value is drawn at the pose: its view STLs moved
+        # aren't its shape there. The pose check's drawings at a driver's end are used again.
+        at, need = [], {}
         for vals in self.poses:
-            pairs = to_check(table, {p: b for p, b in self.boxes.items() if p in self.files}, vals)
+            off = {d for d, v in vals.items() if v != base[d]}
+            mine = {}
+            for p in sorted(self.files):
+                if self.changes.get(p, set()) & off:
+                    ds = self.posed_defines(p, vals)
+                    mine[p] = drawing_key(ds)
+                    if mine[p] not in self.drawings:
+                        need[mine[p]] = ds
+            at.append((vals, mine))
+
+        def draw_one(k):
+            real, r = self.draw(dict(defines=need[k]), work)
+            if r.empty and not r.warnings and not r.timed_out:
+                return k, ('', '')
+            return k, (real, '') if r.ok else (None, r.why())
+
+        with ThreadPoolExecutor(self.jobs) as ex:
+            self.drawings.update(ex.map(draw_one, list(need)))
+        self.runs['clash'] += len(need)
+        boxes_of = {}
+        jobs, self.tried = {}, []
+        for vals, mine in at:
+            boxes = {p: b for p, b in self.boxes.items() if p in self.files}
+            drawn, stls = {}, {}
+            for p, dk in mine.items():
+                stl, why = self.drawings[dk]
+                if stl is None and dk not in boxes_of:
+                    boxes_of[dk] = None
+                    # Never "no clash" for a part that couldn't be drawn here: it is a problem of its own.
+                    self.problems.append('the clash check could not draw %s at %s, so whether it clashes there '
+                                         'is not known: %s (rule SCAD-34)' % (p, pose_text(table, vals), why))
+                if not stl:              # failed, or nothing of it at this pose: nothing to intersect
+                    boxes.pop(p, None)
+                    continue
+                if stl not in boxes_of:
+                    boxes_of[stl] = stl_box(stl)
+                if boxes_of[stl] is None:
+                    boxes.pop(p, None)
+                    continue
+                drawn[p], stls[p] = boxes_of[stl], stl
             ks = []
-            for a, b, ma, mb in pairs:
-                k = key('pair', self.version(), self.stls(a), rounded(ma), self.stls(b), rounded(mb))
+            for a, b, ma, mb in to_check(table, boxes, vals, drawn):
+                sides = []
+                for p, m in ((a, ma), (b, mb)):
+                    if p in stls:      # drawn where it sits: no move
+                        sides.append((['drawn', self.sha(stls[p])], 'import(%s);' % json.dumps(os.path.abspath(stls[p]))))
+                    else:
+                        sides.append(([self.stls(p), rounded(m)], self.mesh_text(p, m)))
+                k = key('pair', self.version(), *sides[0][0], *sides[1][0])
                 ks.append((a, b, k))
                 if k not in jobs:
-                    jobs[k] = (a, b, ma, mb, vals)
+                    jobs[k] = (a, b, sides[0][1], sides[1][1], vals, {p: stls[p] for p in (a, b) if p in stls})
             self.tried.append((vals, ks))
         todo = []
-        for k, (a, b, ma, mb, vals) in jobs.items():
+        for k, (a, b, ta, tb, vals, _) in jobs.items():
             if self.hit(k, '%s and %s at %s' % (a, b, pose_text(table, vals))):
                 self.cached['clash'] += 1
             else:
                 todo.append(k)
 
         def one(k):
-            a, b, ma, mb, vals = jobs[k]
-            return k, scad_parts.shared(self.mesh_text(a, ma), self.mesh_text(b, mb), work, self.timeout)
+            a, b, ta, tb, vals, _ = jobs[k]
+            return k, scad_parts.shared(ta, tb, work, self.timeout)
 
         with ThreadPoolExecutor(self.jobs) as ex:
             found = dict(ex.map(one, todo))
@@ -662,7 +752,8 @@ class Test:
                 elif v > OVERLAP_MM3 and deep > TOUCH_MM:
                     # Once, at the first pose it shows in: the same two parts at the same matrices clash alike.
                     if k not in said:
-                        self.clashes.append(dict(vals=vals, a=a, b=b, v=v, deep=deep, box=box, key=k))
+                        self.clashes.append(dict(vals=vals, a=a, b=b, v=v, deep=deep, box=box, key=k,
+                                                 drawn=jobs[k][5]))
                         said.add(k)
                 else:
                     self.used[k] = '%s and %s at %s' % (a, b, where)
@@ -698,6 +789,13 @@ class Test:
             # The two parts see-through in their colors, the space they share in red inside them.
             body = {}
             for p in (c['a'], c['b']):
+                if p in c['drawn']:
+                    # Drawn at the pose: a copy beside the scene, as the drawing goes with the round's work folder.
+                    keep = os.path.join(shots, 'clash_%d_%s.stl' % (n, scad_parts.safe(p)))
+                    shutil.copyfile(c['drawn'][p], keep)
+                    body[p] = [(scad_parts.shown_color(self.files[p][0]),
+                                'import(%s);' % json.dumps(os.path.basename(keep)))]
+                    continue
                 m = pose(self.table, p, c['vals'])
                 body[p] = []
                 for t in self.files[p]:

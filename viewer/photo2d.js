@@ -40,14 +40,20 @@ const HINT = {
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const base = (f) => String(f).split('/').pop();
-const loaded = new Map();              // src → Promise of the decoded image
+// The decoded pictures, one per file: a picture drawn again comes with a new ?v=, and takes the old
+// one's place, so the page holds no more pictures than the research has.
+export const loaded = new Map();       // src without its ?v= → { src, img: Promise of the decoded image }
 function load(src) {
-  if (!loaded.has(src)) {
+  const file = src.replace(/\?.*$/, '');
+  if (loaded.get(file)?.src !== src) {
     const img = new Image();
     img.src = src;
-    loaded.set(src, img.decode().then(() => img, () => { loaded.delete(src); throw new Error(`${base(src)} didn't load`); }));
+    loaded.set(file, { src, img: img.decode().then(() => img, () => {
+      if (loaded.get(file)?.src === src) loaded.delete(file);
+      throw new Error(`${base(file)} didn't load`);
+    }) });
   }
-  return loaded.get(src);
+  return loaded.get(file).img;
 }
 // A picture's size scaled down to at most MAX_SIDE on its long side, never up.
 function fit(w, h, most = MAX_SIDE) {
@@ -57,8 +63,10 @@ function fit(w, h, most = MAX_SIDE) {
 
 export class Viewer2D {
   // saved(words): called after a save, with the words for the toast; the page reloads its blocks.
-  constructor({ saved }) {
+  // gone(words): the picture open went from the research, and the viewer closed; words for the toast.
+  constructor({ saved, gone }) {
     this.saved = saved;
+    this.gone = gone;
     this.box = el('div', { id: 'v2d', hidden: true });
     this.bar = el('div', { className: 'v2bar' });
     this.layer = el('div');
@@ -148,6 +156,7 @@ export class Viewer2D {
   }
 
   start() {
+    this.fresh = undefined;
     this.text.value = '';
     this.box.hidden = false;
     this.ann.open((x, y) => this.locate(x, y));
@@ -162,7 +171,7 @@ export class Viewer2D {
     if (this.on === 'paper') {
       out.paper = this.paper;
       if (it && (this.paper === 'render' || this.paper === 'photo')) out.file = it.file;
-    } else {
+    } else if (it) {
       out.file = it.file;
       if (this.on === 'photo') {
         out.mode = this.mode;
@@ -343,8 +352,8 @@ export class Viewer2D {
 
   // A picture picked in the filmstrip: shown as it is, or, on paper, under the sketch.
   pick(i) {
-    if (this.ann.locked) return;
     const it = this.items(this.part)[i];
+    if (this.ann.locked || !it) return;
     if (this.on === 'paper') { this.paper = it.kind; this.at = i; this.paint(); return; }
     this.at = i;
     this.on = it.kind;
@@ -362,7 +371,10 @@ export class Viewer2D {
 
   paintSide() {
     const part = this.part, it = this.items(part)[this.at], s = this.side;
+    // The note box moves into the new side: whoever is typing in it goes on where they were.
+    const t = this.text, typing = document.activeElement === t && [t.selectionStart, t.selectionEnd, t.scrollTop];
     s.replaceChildren();
+    if (typing) queueMicrotask(() => { t.focus({ preventScroll: true }); t.setSelectionRange(typing[0], typing[1]); t.scrollTop = typing[2]; });
     const hint = (t) => el('div', { className: 'hint', textContent: t });
     const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.on} with your marks and this note to your agent${
       part ? `, filed under ${part.id}` : ''}. It shows on the block until your agent answers.`;
@@ -398,8 +410,51 @@ export class Viewer2D {
   // The first mark keeps the picture: the modes, next and previous and the filmstrip wait for Save or
   // Discard. Unlocked, the bar is painted afresh, each button as the picture allows.
   lock(locked) {
-    if (!locked) { this.paintBar(); return; }
-    this.greyed();
+    if (locked) { this.greyed(); return; }
+    this.paintBar();
+    // What came in while the marks held the picture shows now, after this click is done.
+    if (this.fresh !== undefined && this.ann.isOpen) setTimeout(() => { if (this.fresh !== undefined) this.update(this.fresh); });
+  }
+
+  // The page fetched itself again: part is the open part's new data, or null when it is gone. Its
+  // pictures may be new (a match, lines or a render drawn again), more or fewer. Marks stay on the
+  // picture they were drawn on: until Save or Discard nothing changes but a line saying what is gone.
+  update(part) {
+    if (!this.isOpen || !this.part) return;
+    const old = this.items(this.part)[this.at], items = this.items(part);
+    let at = old ? items.findIndex((x) => x.kind === old.kind && x.file === old.file) : this.at;
+    const what = !part ? this.part.id : old && at < 0 ? base(old.file) : null;
+    const msg = this.ann.msg, said = msg.classList.contains('gone');
+    if (said) { msg.textContent = ''; msg.className = 'amsg'; }
+    if (this.ann.locked) {
+      this.fresh = part;
+      if (what && (said || !msg.textContent)) {
+        msg.className = 'amsg bad gone';
+        msg.textContent = `${what} is no longer in the research, so this note can't be saved.`;
+      }
+      return;
+    }
+    this.fresh = undefined;
+    if (what && this.on !== 'paper' || !part) {
+      this.ann.close();
+      this.gone?.(`${what} is no longer in the research, so the 2D viewer closed.`);
+      return;
+    }
+    if (JSON.stringify(part) === JSON.stringify(this.part)) { this.part = part; return; }
+    let again = false;
+    if (at < 0) {                    // the paper's picture went: another of its kind, or blank paper
+      const under = items.find((x) => x.kind === old.kind);
+      at = under ? items.indexOf(under) : null;
+      if (!under) this.paper = 'blank';
+      again = true;
+    }
+    const it = items[at];
+    if (it && old && (it.src !== old.src || it.match !== old.match || it.lines !== old.lines)) again = true;
+    if (this.on === 'photo' && !usable(it, this.mode)) { this.mode = 'photo'; again = true; }
+    this.part = part;
+    this.at = at;
+    if (again) this.paint();
+    else { this.paintBar(); this.paintFilm(); this.paintSide(); }
   }
 
   greyed() {

@@ -3,7 +3,7 @@ redraw starts or carries over, past, and when a part is done. Run from the kit f
 uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_verdict.py
 They skip without numpy, pillow and scipy; the loop end to end skips without OpenSCAD too.
 """
-import io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import io, json, os, re, shutil, subprocess, sys, tempfile, threading, unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -133,7 +133,8 @@ class Toy:
         Image.fromarray(picture(x)).save(os.path.join(folder, stem + '.png'))
         data = {'camera': {k: entry[k] for k in R.CAMERA_KEYS if k in entry}, 'pose': T.pose_of(entry),
                 'stls': {'body.stl': R.stl_stamp(os.path.join(self.tmp, 'body.stl'))}, 'time': self.tick(),
-                'seconds': 0.1, 'drawn': {}}
+                'seconds': 0.1, 'drawn': {}, 'photo': photo,
+                'model': R.stl_stamp(os.path.join(self.tmp, 'body.stl'))}
         with open(os.path.join(folder, stem + '.json'), 'w') as f:
             json.dump(data, f)
         return dict(data, built=0)
@@ -246,14 +247,28 @@ class Records(Toy, unittest.TestCase):
     def test_fixed_model_with_no_redraw_or_an_unchanged_picture_is_refused(self):
         self.draw()
         self.verdict('--difference', 'the fin is too tall')
-        words = ("a.png: refused: the match wasn't drawn again with a changed picture since difference 1 was found: "
-                 "change the model, run trace.py match, then look again")
+        words = ("a.png: refused: the match wasn't drawn again from a changed model, with a changed picture, since "
+                 "difference 1 was found: change the model, run trace.py match, then look again")
         self.assertEqual(self.verdict('--fixed', '1', 'model', 'shorter', ok=False), words)
         self.change_model()
         self.assertIn("the check is carried over", self.draw(x=21))     # 1 px: D8 doesn't see it
         self.assertEqual(self.verdict('--fixed', '1', 'model', 'shorter', ok=False), words)
         self.change_model()
         self.draw(x=40)
+        self.verdict('--fixed', '1', 'model', 'shorter')
+
+    def test_fixed_model_after_only_the_camera_changed_is_refused(self):
+        self.draw()
+        self.verdict('--difference', 'the fin is too tall')
+        cams = self.cams()
+        cams['a.png']['by_eye']['el'] = 4
+        self.save(cams)
+        self.assertIn('a new check carrying difference 1', self.draw(x=40))    # a new camera: the model the same
+        self.assertEqual(self.verdict('--fixed', '1', 'model', 'shorter', ok=False),
+                         "a.png: refused: the match wasn't drawn again from a changed model, with a changed picture, "
+                         "since difference 1 was found: change the model, run trace.py match, then look again")
+        self.change_model()
+        self.draw(x=60)
         self.verdict('--fixed', '1', 'model', 'shorter')
 
     def test_fixed_camera_or_pose_with_none_changed_is_refused(self):
@@ -310,6 +325,253 @@ class Records(Toy, unittest.TestCase):
         with open(png, 'rb') as a, open(self.checked(), 'rb') as b:
             self.assertEqual(a.read(), b.read())
         self.assertEqual(self.line(), 'Passed %s.' % R.when(self.entry()['check']['time']))
+
+
+@need()
+class Hostile(Toy, unittest.TestCase):
+    """Audit 4: a cameras.json from elsewhere, two runs at once, hand-edited values, links in the research."""
+
+    def match_with(self, *args, pictures=None, during=None):
+        """`trace.py match RESEARCH ARGS`, photo_match.match drawing pictures[photo] (20 if none named) and
+        calling during(photo) first, as another run would meanwhile. Returns (code, out, err)."""
+        def match(research, p, entry, project=None, log=print):
+            if during:
+                during(p)
+            x = (pictures or {}).get(p, 20)
+            if isinstance(x, Exception):
+                raise x
+            return self.fake(p, x)
+        with mock.patch.object(M, 'openscad', return_value='openscad'), mock.patch.object(M, 'match', match):
+            return run('match', self.research, *args)
+
+    def test_a_name_with_a_folder_is_refused_and_nothing_is_written_outside(self):
+        for name in ('../out.png', os.path.join(self.tmp, 'abs.png'), '.hidden.png', 'sub/a.png'):
+            cams = self.cams()
+            cams[name] = dict(CAM)
+            self.save(cams)
+            code, out, err = run('match', self.research)
+            self.assertEqual(code, 2, name)
+            self.assertIn("cameras.json: %r isn't a photo's file name in references/" % name, err)
+            with self.assertRaisesRegex(M.MatchError, "isn't a file name in references/"):
+                M.match(self.research, name, CAM)
+            del cams[name]
+            self.save(cams)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['body.stl', 'research'])
+        self.assertFalse(os.path.exists(os.path.join(self.research, 'renders')))
+
+    def test_two_photos_of_one_name_but_for_the_extension_are_refused(self):
+        cams = self.cams()
+        cams['A.jpg'] = dict(CAM)
+        self.save(cams)
+        code, out, err = run('match', self.research)
+        self.assertEqual(code, 2)
+        self.assertIn('cameras.json: a.png and A.jpg have the same name but for the extension, so their matches '
+                      'would be the same files: rename one of the photos, and its entry', err)
+        del cams['A.jpg']
+        self.save(cams)
+        self.draw()
+        self.assertIsNotNone(R.match_of(self.research, 'a.png', CAM))
+        self.assertIsNone(R.match_of(self.research, 'a.jpg', CAM))      # a.json is a.png's
+
+    def test_a_verdict_recorded_while_match_draws_another_photo_is_kept(self):
+        self.draw('near.png')
+        self.verdict('--passed', photo='near.png')        # so its redraw starts a new check, and saves
+
+        def during(p):
+            if p == 'near.png':
+                code, out, err = run('verdict', self.research, 'a.png', '--difference', 'the fin is too tall')
+                self.assertEqual(out, 'a.png: difference 1 recorded\n', err)
+        code, out, err = self.match_with('a.png', 'near.png', pictures={'near.png': 40}, during=during)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn('near.png: the defaults, 0.1 s, drawn, a new check', out)
+        self.assertEqual([d['what'] for d in self.entry()['check']['differences']], ['the fin is too tall'])
+
+    def test_a_save_never_writes_through_a_link_and_two_at_once_lose_nothing(self):
+        victim = os.path.join(self.tmp, 'victim.txt')
+        with open(victim, 'w') as f:
+            f.write('mine')
+        os.symlink(victim, os.path.join(self.research, 'cameras.json.tmp'))
+        self.draw()
+        self.verdict('--passed')
+        with open(victim) as f:
+            self.assertEqual(f.read(), 'mine')
+        self.assertFalse(os.path.islink(os.path.join(self.research, 'cameras.json')))
+        self.assertEqual(self.entry()['check']['result'], 'passed')
+
+        def bump(photo):
+            for _ in range(25):
+                T.update_entry(self.research, photo, lambda e: e.update(n=e.get('n', 0) + 1) or True)
+        runs = [threading.Thread(target=bump, args=(p,)) for p in ('a.png', 'near.png', 'feat.png')]
+        for t in runs:
+            t.start()
+        for t in runs:
+            t.join()
+        self.assertEqual([self.entry(p).get('n') for p in ('a.png', 'near.png', 'feat.png')], [25, 25, 25])
+        self.assertEqual([f for f in os.listdir(self.research) if 'tmp' in f], ['cameras.json.tmp'])   # the link
+
+    def test_a_fit_saves_only_its_fit_and_not_over_a_change_made_meanwhile(self):
+        cams = self.cams()
+        cams['a.png'] = dict(CAM, inside=True, points=[])
+        cams['near.png'] = dict(CAM, inside=True, points=[])
+        self.save(cams)
+
+        def fitted(research, photo, entry):
+            now = self.cams()
+            if photo == 'a.png':
+                now['feat.png']['check'] = {'render': 'r', 'differences': []}      # a verdict meanwhile
+            else:
+                now['near.png']['by_eye']['el'] = 7                                  # the camera moved meanwhile
+            self.save(now)
+            entry['fit'], entry['method'] = {'az': 1}, 'fitted'
+            return 'fitted from 0 points'
+        with mock.patch.object(T, 'fit_from_points', fitted):
+            code, out, err = run('fit', self.research, 'a.png', 'near.png')
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(out.splitlines(), ['a.png: fitted from 0 points',
+                                            'near.png: refused: its entry in cameras.json changed while it was '
+                                            'fitted: run trace.py fit again'])
+        self.assertEqual(self.entry()['fit'], {'az': 1})
+        self.assertEqual(self.entry('feat.png')['check'], {'render': 'r', 'differences': []})
+        self.assertNotIn('fit', self.entry('near.png'))
+        self.assertEqual(self.entry('near.png')['by_eye']['el'], 7)
+
+    def test_match_with_another_project_is_refused(self):
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        code, out, err = run('match', self.research, '--project', other)
+        self.assertEqual(code, 2)
+        self.assertIn("match draws the model of the folder the research is in, %s: --project can't name another"
+                      % os.path.realpath(self.tmp), err)
+        code, out, err = self.match_with('a.png', '--project', self.tmp + '/')       # the parent, as the skill has it
+        self.assertEqual(code, 0, out + err)
+
+    def test_trace_as_a_link_out_is_refused_and_a_gitignore_link_is_not_followed(self):
+        elsewhere = os.path.join(self.tmp, 'elsewhere')
+        os.makedirs(elsewhere)
+        os.symlink(elsewhere, os.path.join(self.research, 'trace'))
+        code, out, err = run('grid', self.research, 'a.png')
+        self.assertEqual(code, 2)
+        self.assertIn('trace links out of the research folder, so nothing is written there', err)
+        self.assertEqual(os.listdir(elsewhere), [])
+        os.remove(os.path.join(self.research, 'trace'))
+        os.makedirs(os.path.join(self.research, 'trace'))
+        victim = os.path.join(self.tmp, 'victim')
+        os.symlink(victim, os.path.join(self.research, 'trace', '.gitignore'))     # a link to nothing yet
+        code, out, err = run('grid', self.research, 'a.png')
+        self.assertEqual(code, 0, out + err)
+        self.assertFalse(os.path.lexists(victim))
+
+    def test_a_fit_again_that_found_the_same_camera_is_the_same_camera(self):
+        fit = {'az': 90, 'el': 0, 'roll': 0, 'distance': 500, 'x': 0, 'y': 0, 'scale': 1, 'eye': [1, 2, 3],
+               'look': [0, 0, 0], 'size': [200, 150], 'time': '2026-12-18T10:00:00', 'seconds': 3.1}
+        cams = self.cams()
+        cams['a.png']['fit'] = fit
+        self.save(cams)
+        self.draw()
+        self.verdict('--difference', 'the camera sits low')
+        cams = self.cams()
+        cams['a.png']['fit'] = dict(fit, time='2026-12-18T11:00:00', seconds=2.9)
+        self.save(cams)
+        self.assertEqual(T.camera_hash(self.entry()), self.entry()['check']['camera'])
+        self.assertFalse(R.match_of(self.research, 'a.png', self.entry())['stale'])
+        self.assertEqual(self.verdict('--fixed', '1', 'camera', 'refitted', ok=False),
+                         "a.png: refused: the camera hasn't changed since difference 1 was found")
+
+    def test_a_record_with_part_and_no_photo_is_refused(self):
+        for record in (['--passed'], ['--difference', 'y'], ['--fixed', '1', 'model', 'z']):
+            code, out, err = run('verdict', self.research, '--part', 'P01', *record)
+            self.assertEqual(code, 2, record)
+            self.assertIn('a record needs a photo', err)
+            self.assertEqual(out, '')
+
+    def test_an_option_the_command_doesnt_read_is_refused(self):
+        for argv, words in ((['verdict', self.research, 'a.png', '--passed', '--crop', 'a.png', '0', '0', '9', '9'],
+                             '--crop goes with match only, not verdict'),
+                            (['fit', self.research, '--crop', 'a.png', '0', '0', '9', '9'],
+                             '--crop goes with match only, not fit'),
+                            (['fit', self.research, '--all'], '--all goes with match only, not fit'),
+                            (['match', self.research, '--passed'], '--passed goes with verdict only, not match'),
+                            (['grid', self.research, 'a.png', '--part', 'P01'],
+                             '--part goes with match or verdict only, not grid'),
+                            (['verdict', self.research, 'a.png', '--project', self.tmp],
+                             '--project goes with fit or match only, not verdict'),
+                            (['fit', self.research, '-D', 'x=1'], '-D goes with model only, not fit')):
+            code, out, err = run(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn(words, err)
+        code, out, err = run('--help')
+        self.assertEqual(code, 0)
+        self.assertIn('checks them against the photos (rules DESIGN-32 and DESIGN-36). For the research skill\'s '
+                      '"Trace the shape".', ' '.join(out.split()))
+        self.assertIn("by the person's decision", ' '.join(out.split()))
+
+    def test_an_old_before_picture_goes_when_there_is_none_to_keep(self):
+        before = os.path.join(self.research, 'renders', 'match', 'a.before.png')
+        self.draw(x=20)
+        self.verdict('--passed')
+        self.assertIn('the picture changed: look at it beside renders/match/a.before.png', self.draw(x=120))
+        self.verdict('--difference', 'two')
+        os.remove(self.checked())                          # the picture checked on is gone
+        line = self.draw(x=60)
+        self.assertEqual(line, 'a.png: the defaults, 0.1 s, drawn, a new check carrying difference 1')
+        self.assertFalse(os.path.lexists(before))         # it showed x=20, two checks back
+        cams = self.cams()
+        cams['a.png']['by_eye']['el'] = 4
+        self.save(cams)
+        self.verdict('--passed', ok=False)
+        self.verdict('--difference', 'three')
+        self.assertIn('; the camera changed: look at the picture beside renders/match/a.before.png',
+                      self.draw(x=60))
+
+    def test_hand_edited_values_refuse_their_photo_and_the_rest_are_drawn(self):
+        code, out, err = self.match_with(pictures={'a.png': KeyError('scale')})
+        self.assertEqual(code, 2, out + err)
+        lines = dict(x.split(': ', 1) for x in out.splitlines() if ': ' in x)
+        self.assertEqual(lines['a.png'], "refused: 'scale'")
+        self.assertRegex(lines['near.png'], 'drawn$')
+        size = (1600, 1200)
+        fit = {'az': 90, 'el': 0, 'roll': 0, 'distance': 500, 'x': 0, 'y': 0, 'scale': 1, 'eye': [1, 2, 3],
+               'look': [0, 0, 0], 'size': [200, 150]}
+        for entry, words in (
+                ({'method': 'by_eye', 'by_eye': 'left'}, 'by_eye is the camera by eye'),
+                ({'method': 'by_eye', 'by_eye': {'eye': [0, 0, 0], 'look': [1, 0, 0], 'roll': 'x'}}, 'roll'),
+                ({'method': 'by_eye', 'by_eye': {'eye': [0, 0, 0], 'look': [0, 0, 0]}}, 'the same point'),
+                ({'method': 'fitted', 'by_eye': {'az': 1, 'el': 1}, 'fit': {k: v for k, v in fit.items()
+                                                                            if k != 'scale'}},
+                 'the fit in cameras.json is missing a number or has a wrong one'),
+                ({'method': 'fitted', 'by_eye': {'az': 1, 'el': 1}, 'fit': dict(fit, scale='big')},
+                 'the fit in cameras.json is missing a number or has a wrong one')):
+            with self.assertRaisesRegex(M.MatchError, re.escape(words)):
+                M.camera_of(entry, size)
+        P = M._kit()[2]
+        with self.assertRaisesRegex(P.FitError, "a fit from the outline needs by_eye's az and el"):
+            P.fit(None, None, {'eye': [0, 0, 0], 'look': [1, 0, 0]})
+        with self.assertRaisesRegex(P.FitError, 'is a list of the marked points'):
+            P.fit_points('x', {'eye': [0, 0, 0], 'look': [1, 0, 0]}, size=size)
+        with self.assertRaises(P.FitError):
+            P.fit_points([], 'left', size=size)
+
+    def test_a_passed_check_with_a_difference_left_isnt_passed(self):
+        self.draw()
+        self.verdict('--passed')
+        cams = self.cams()
+        cams['a.png']['check']['differences'].append({'n': 1, 'what': 'x'})       # a hand edit
+        self.save(cams)
+        self.assertEqual(self.line(), '1 difference found, not fixed yet: x.')
+        self.assertFalse(T.passed_now(self.entry(), R.match_of(self.research, 'a.png', self.entry())))
+
+    def test_a_turned_photo_is_read_upright(self):
+        im = Image.new('RGB', (200, 150), 'white')
+        exif = im.getexif()
+        exif[0x0112] = 6                                   # stored on its side: shown turned a quarter
+        im.save(os.path.join(self.research, 'references', 'a.jpg'), exif=exif)
+        P = M._kit()[2]
+        self.assertEqual(P.photo_size(os.path.join(self.research, 'references', 'a.jpg')), (150, 200))
+        self.assertEqual(P.open_photo(os.path.join(self.research, 'references', 'a.jpg')).size, (150, 200))
+        code, out, err = run('grid', self.research, 'a.jpg')
+        self.assertEqual(code, 0, out + err)
+        with Image.open(os.path.join(self.research, 'trace', 'grid_a.png')) as g:
+            self.assertEqual(g.size, (150, 200))
 
 
 @need()
@@ -593,7 +855,6 @@ class Loop(unittest.TestCase):
             self.assertEqual(out, 'side.png: difference 1 recorded\n')
             with open(os.path.join(research, 'cameras.json')) as f:
                 a = json.load(f)['side.png']['check']
-            time.sleep(1)               # a match's time is to the second, and it names the picture a check is of
             write_stl(os.path.join(tmp, 'fin.stl'), box((-40, 2900, 900), (40, 3700, 2200)))   # 400 mm back
             code, out, err = run('match', research)
             self.assertEqual(code, 0, out + err)
@@ -680,7 +941,7 @@ class SkillLoop(unittest.TestCase):
 
     def test_the_loop_as_the_skill_spells_it(self):
         with open(SKILL) as f:
-            skill = f.read()
+            skill = ' '.join(f.read().split())      # a command may be wrapped onto two lines
         for form in ('`tools/trace.py fit research/ --project .`', '`tools/trace.py match research/ --project .`',
                      'trace.py verdict research/ PHOTO --difference "', 'None: `--passed`', '`--settled 2 "',
                      '`--fixed 1 model "', '`trace.py verdict research/ --part P09`'):
@@ -744,7 +1005,6 @@ class SkillLoop(unittest.TestCase):
             self.assertEqual(out.splitlines()[0], 'P01: not done, 1 of 2 photos passed; left:')
             self.assertIn('open.png', out)
             # 7. Fix it in the model, match again (the new check carries difference 1), record the fix, pass.
-            time.sleep(1)                       # a match's time is to the second
             self.live(40)
             code, out, err = self.trace('match', 'research/', '--project', '.')
             self.assertEqual(code, 0, out + err)

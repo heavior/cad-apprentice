@@ -57,7 +57,7 @@ offline"). The server only reads it; the page checks each file's hash (pins.js).
 
 Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, .svg and .png
 files from its decals/ folder, and the research page's files from research/ (its text files and the
-pictures in references/ and renders/). Writes into
+pictures in references/, renders/ and figures/). Writes into
 notes/, and the Customizer's previews into out/preview/; it draws no renders; the saved parts are never written. The
 design file (and, for OpenSCAD, view.json's "customize.built_with") is written only by the
 Customizer's Save, on the person's yes in its dialog (save_values.py).
@@ -140,7 +140,7 @@ PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
 # The decals' pictures (decals.json), served from the project's decals/ folder only.
 DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}
-# The research's pictures (references/ and renders/) and the notes' pictures. No SVG: an SVG can hold a script.
+# The research's pictures (references/, renders/ and figures/) and the notes' pictures. No SVG: an SVG can hold a script.
 RESEARCH_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
                   '.gif': 'image/gif'}
 PICTURE_TYPES = {**DECAL_TYPES, **RESEARCH_TYPES}     # each sent with DECAL_POLICY
@@ -219,9 +219,20 @@ def read_json(f):
         raise BadInput("%s isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it" % f.name)
 
 
+def has_research(project):
+    folder = research_folder(project)
+    return bool(folder and (folder / 'spec.md').is_file())
+
+
 def scene(project):
-    """The parts tree. Each part with a file gets "v", which changes when its file changes."""
+    """The parts tree. Each part with a file gets "v", which changes when its file changes. A project
+    with research/spec.md and no model yet (no view.json, no STL or STEP files) gets no parts and
+    "model": false: the research comes before the model, and the viewer shows it on its own."""
     view = project / 'view.json'
+    if not os.path.lexists(view) and has_research(project):
+        folder = project / 'stl'
+        if not folder.is_dir() or not folder_parts(folder, project, top=True):
+            return {'parts': [], 'title': project.name, 'research': True, 'model': False}
     if os.path.lexists(view):
         data = read_json(view)
         if not isinstance(data, dict) or not isinstance(data.get('parts'), list) or not data['parts']:
@@ -254,8 +265,7 @@ def scene(project):
     decals = read_decals(project)
     if decals is not None:
         data['decals'] = decals
-    folder = research_folder(project)
-    if folder and (folder / 'spec.md').is_file():
+    if has_research(project):
         data['research'] = True        # the page offers the research beside the model
     return data
 
@@ -614,7 +624,13 @@ def research_html(project):
     if folder is None or not os.path.lexists(folder / 'spec.md'):
         return research_page.sketches_page(served=True, notes_dir=project / 'notes')
     research_files(folder)
-    return research_page.build(str(folder), served=True, notes_dir=project / 'notes')[0]
+    page = research_page.build(str(folder), served=True, notes_dir=project / 'notes')[0]
+    try:
+        model = scene(project).get('model', True)
+    except (BadInput, OSError):
+        model = True             # the 3D page says what's wrong with it
+    # No model yet: the page's switch shows "3D model" greyed, with why (research.js).
+    return page if model else page.replace('<body', '<body data-no-model', 1)
 
 
 def research_files(folder):
@@ -711,11 +727,8 @@ def research_block(project, block, picture):
 def research_note_file(project, rel):
     """The file a research note was drawn on, as a path inside research/; BadInput for one outside."""
     folder = research_folder(project)
-    try:
-        f = (folder / rel).resolve() if folder is not None and isinstance(rel, str) and rel else None
-    except (ValueError, OSError, RuntimeError):
-        f = None
-    if f is None or not f.is_relative_to(folder) or f == folder or not f.is_file():
+    f = research_file(project, rel) if rel else None      # only a picture the page can show
+    if f is None or not f.is_file():
         raise BadInput("the picture the note was drawn on isn't in the research folder, so the note "
                        "wasn't saved. Reload the page and try again.")
     return f.relative_to(folder).as_posix()
@@ -762,7 +775,7 @@ def save_note(project, body, shown=None):
     Customizer's values of the model on screen, when it shows a preview (D18 of the plan). A note
     from the research page carries a "research" block: with no PNG it is a word note, .json only."""
     try:
-        note = json.loads(body)
+        note = strict_json(body)
         words = isinstance(note, dict) and 'research' in note and 'png' not in note
         if not words:
             png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
@@ -783,6 +796,15 @@ def save_note(project, body, shown=None):
         note.pop('customizer_values', None)
         note.pop('customizer_changed', None)
         shown = None                 # drawn on a photo, a render or paper: no Customizer preview in it
+    # Every field is checked before a name is claimed, so a broken note leaves no picture behind.
+    if 'customizer_values' in note:
+        shown = note.pop('customizer_values')
+        if shown is not None and not isinstance(shown, dict):
+            raise BadInput('the note was broken. Tell your agent.')
+    if not isinstance(note.get('customizer_changed', {}), (dict, type(None))):
+        raise BadInput('the note was broken. Tell your agent.')
+    if not note.get('customizer_changed'):
+        note.pop('customizer_changed', None)
     folder = project / 'notes'
     name = customize.claim(folder, datetime.now().strftime('%Y-%m-%d_%H%M%S'))  # never a shared name
     try:
@@ -793,23 +815,25 @@ def save_note(project, body, shown=None):
         raise
     note['picture'] = name + '.png'
     note['marks_svg'] = name + '.svg'
-    # The page names the values of the scene it shows (the scene's own customizer_values): a view
-    # locked by marks keeps its scene while newer previews come in. A page that names none (an older
-    # one) gets the server's newest.
-    if 'customizer_values' in note:
-        shown = note.pop('customizer_values')
-        if shown is not None and not isinstance(shown, dict):
-            raise BadInput('the note was broken. Tell your agent.')
-    if not isinstance(note.get('customizer_changed', {}), (dict, type(None))):
-        raise BadInput('the note was broken. Tell your agent.')
-    if not note.get('customizer_changed'):
-        note.pop('customizer_changed', None)
+    # The page names the values of the scene it shows (the scene's own customizer_values, taken above):
+    # a view locked by marks keeps its scene while newer previews come in. A page that names none (an
+    # older one) gets the server's newest.
     if shown is not None:
         note['customizer_values'] = shown
         note['customizer_text'] = ('The model in this picture is a Customizer preview, built with '
                                    'customizer_values, not the saved parts.')
     # The JSON goes last, so whoever sees it (--next-note) sees it whole.
     return customize.finish_note(folder, name, note)
+
+
+def no_constant(name):
+    raise ValueError('%s is not a number JSON allows' % name)
+
+
+def strict_json(body):
+    """json.loads without NaN and Infinity: Python takes them, but a note holding one is no JSON to a
+    stricter reader (a browser's JSON.parse, Node)."""
+    return json.loads(body, parse_constant=no_constant)
 
 
 _told_lock = threading.Lock()
@@ -827,7 +851,7 @@ def read_told(project):
 def add_told(project, body):
     """Adds {name: value} pairs (short strings) to notes/.told.json and returns the whole of it."""
     try:
-        new = json.loads(body)
+        new = strict_json(body)
     except (ValueError, RecursionError):
         raise BadInput('not JSON')
     if not isinstance(new, dict) or not all(isinstance(k, str) and isinstance(v, str) and 0 < len(k) <= 64
@@ -866,20 +890,25 @@ def note_files(folder):
 def write_answer(project, name, text):
     """--answer NAME: the agent's answer to notes/NAME.json, as notes/NAME.answer.json ({"time",
     "text"}), for the research page to show under the note (D4 of the research viewer's plan). A
-    second answer is NAME.answer-2.json, and so on: none is ever written over. Returns its path."""
+    second answer is NAME.answer-2.json, and so on: none is ever written over. Returns its path.
+    Each answer carries the mark a note does, made for its own name (customize.finish_note), so the
+    page tells this computer's answers from ones that came with a project (customize.made_here)."""
     folder = project / 'notes'
     if not NOTE_NAME.fullmatch(name):
         raise BadInput("%s isn't a note's name (one such as 2026-12-18_101500), so no answer was written"
                        % one_line(name))
     if folder.is_symlink() or not plain(folder / (name + '.json')):
         raise BadInput('%s is not a note in %s' % (name, folder))
-    answer = json.dumps({'time': datetime.now().isoformat(timespec='seconds'), 'text': text},
-                        indent=1, ensure_ascii=False) + '\n'
+    answer = {'time': datetime.now().isoformat(timespec='seconds'), 'text': text}
+    key = customize.note_key(make=True)
     n = 1
     while True:
-        f = folder / ('%s.answer%s.json' % (name, '' if n == 1 else '-%d' % n))
+        stem = '%s.answer%s' % (name, '' if n == 1 else '-%d' % n)
+        f = folder / (stem + '.json')
+        signed = key and customize.signed_text(folder, stem, answer)
+        out = {**answer, customize.MARK: customize.mark(key, signed)} if signed else answer
         try:
-            customize.write_new(f, answer)
+            customize.write_new(f, customize.note_text(out))
             return f
         except FileExistsError:
             n += 1
@@ -1616,7 +1645,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(200, read_told(self.project))
         if path == '/driver-state':
             # The page can't tell a driver that is switched off from one that is on but not answering:
-            # both fail to load. Only this computer can.
+            # both fail to load. Only this computer can. Asking can write a note, so only this
+            # viewer's own pages may.
+            if self.headers.get('Sec-Fetch-Site', 'same-origin') not in ('same-origin', 'none'):
+                return self.send_json(403, {'error': "only this viewer's own pages may do that"})
             state = driver_state()
             if state != 'hung':
                 self.server.driver_hung_at = None         # a later hang is told again
@@ -1700,8 +1732,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_lib(path[len('/vendor/'):])
         if path not in PAGE:
             return self.send_error(404)
+        if PAGE[path] == 'index.html' and self.model_less():
+            # Research and no model yet: the 3D page would have nothing to show.
+            self.send_response(302)
+            self.send_header('Location', '/research')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         self.path = '/' + PAGE[path]
         super().do_GET()
+
+    def model_less(self):
+        try:
+            return scene(self.project).get('model') is False
+        except (BadInput, OSError):
+            return False
 
     def tell_driver_hung(self):
         """Leaves the agent one note, once per run of this server, that the 3D mouse driver is not
@@ -1789,7 +1834,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.customizer:
             raise BadInput('no Customizer on this server')
         try:
-            data = json.loads(body)
+            data = strict_json(body)
         except (ValueError, RecursionError):
             raise BadInput('not JSON')
         if not isinstance(data, dict):

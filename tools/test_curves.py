@@ -20,17 +20,21 @@ PHOTO = 'below.png'
 NS = '{http://www.w3.org/2000/svg}'
 
 
-def photo(folder):
+def body_picture(size=(600, 400)):
     """A red body seen from below, mirrored about y = 200: an ellipse 400 px long and 160 across, with a darker
     dome on each side of the axis, 18 px round, at (300, 160) and (300, 240), and a dark vent on one side only."""
-    os.makedirs(os.path.join(folder, 'references'))
-    im = Image.new('RGB', (600, 400), (235, 235, 240))
+    im = Image.new('RGB', size, (235, 235, 240))
     d = ImageDraw.Draw(im)
     d.ellipse([100, 120, 500, 280], fill=(215, 40, 40))
     for y in (160, 240):
         d.ellipse([282, y - 18, 318, y + 18], fill=(150, 20, 20))
     d.rectangle([400, 150, 440, 165], fill=(60, 10, 10))
-    im.save(os.path.join(folder, 'references', PHOTO))
+    return im
+
+
+def photo(folder):
+    os.makedirs(os.path.join(folder, 'references'))
+    body_picture().save(os.path.join(folder, 'references', PHOTO))
 
 
 def quiet(f, *a):
@@ -45,34 +49,51 @@ def chain_at(rec, x, y):
     return best[0]
 
 
-def lines(folder, body):
+def lines(folder, body, name='below', root=''):
     os.makedirs(os.path.join(folder, 'lines'), exist_ok=True)
-    with open(os.path.join(folder, 'lines', 'below.svg'), 'w') as f:
-        f.write('<svg xmlns="http://www.w3.org/2000/svg">%s</svg>' % body)
+    with open(os.path.join(folder, 'lines', name + '.svg'), 'w') as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg"%s>%s</svg>' % (root, body))
 
 
-def read_lines(folder):
-    root = ET.parse(os.path.join(folder, 'lines', 'below.svg')).getroot()
+def read_lines(folder, name='below'):
+    root = ET.parse(os.path.join(folder, 'lines', name + '.svg')).getroot()
     return root, {p.get('id'): p for p in root.iter(NS + 'path')}
+
+
+def overlay_alpha(folder, name='below'):
+    with Image.open(os.path.join(folder, 'renders', 'lines', name + '.png')) as im:
+        return np.asarray(im)[:, :, 3]
 
 
 @unittest.skipIf(np is None, 'needs numpy, pillow and scipy')
 class Curves(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.dir = tempfile.mkdtemp()
-        photo(cls.dir)
-        cls.said = quiet(C.command_edges, cls.dir, PHOTO, None, True)
-        with open(os.path.join(cls.dir, 'trace', 'edges_below.json')) as f:
+        # The photo and its edges are made once; each test works on its own copy of them.
+        cls.made = tempfile.mkdtemp()
+        photo(cls.made)
+        cls.said = quiet(C.command_edges, cls.made, PHOTO, None, True)
+        with open(os.path.join(cls.made, 'trace', 'edges_below.json')) as f:
             cls.rec = json.load(f)
         cls.top = chain_at(cls.rec, 300, 120)
 
     @classmethod
     def tearDownClass(cls):
-        shutil.rmtree(cls.dir)
+        shutil.rmtree(cls.made)
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.dir = os.path.join(tmp, 'research')
+        shutil.copytree(self.made, self.dir)
 
     def fit(self):
         return quiet(C.command_fit, self.dir, PHOTO)
+
+    def outline(self, lid='L01', side='centre', more=''):
+        return ('<path id="%s" data-part="P01" data-name="body outline" data-kind="outline" data-side="%s" '
+                'data-chains="%s@150,100,450,160" data-confidence="0.9" data-why="clean edge"%s/>'
+                % (lid, side, self.top, more))
 
     def test_edges_writes_the_chains_the_close_ups_and_the_axis(self):
         self.assertTrue(os.path.isfile(os.path.join(self.dir, 'trace', 'edges_below.png')))
@@ -86,8 +107,7 @@ class Curves(unittest.TestCase):
         self.assertIn('mirror axis: y = ', self.said)
 
     def test_a_line_from_a_chain_is_fitted_and_measured(self):
-        lines(self.dir, '<path id="L01" data-part="P01" data-name="body outline" data-kind="outline" '
-                        'data-chains="%s@150,100,450,160" data-confidence="0.9" data-why="clean edge"/>' % self.top)
+        lines(self.dir, self.outline())
         self.fit()
         root, by = read_lines(self.dir)
         p = by['L01']
@@ -110,11 +130,74 @@ class Curves(unittest.TestCase):
         y = int(round(want[np.argmin(np.abs(run[:, 0] - x))]))
         self.assertGreater(a[y - 2:y + 3, x].max(), 0)                  # the line where it was fitted
 
+    def test_fit_counts_every_long_edge_traced_or_skipped(self):
+        # Rule DESIGN-33: every edge a picture shows gets a line, or is skipped with why; none is left silently.
+        lines(self.dir, self.outline())
+        said = self.fit()
+        root, _ = read_lines(self.dir)
+        n, left = int(root.get('data-long')), root.get('data-left').split()
+        self.assertGreater(n, 1)
+        self.assertTrue(left)
+        self.assertEqual(int(root.get('data-traced')) + len(left), n)
+        self.assertIn('neither traced nor skipped: %s' % ' '.join(left), said)
+        skip = '<g data-skip="%s" data-why="the vent and the domes, later">' % ' '.join(left)
+        lines(self.dir, self.outline() + skip + '</g>')
+        said = self.fit()
+        root, _ = read_lines(self.dir)
+        self.assertEqual((root.get('data-left'), int(root.get('data-skipped'))), ('', len(left)))
+        self.assertIn('every one is accounted for', said)
+        for bad, why in (('<g data-skip="%s">' % left[0], 'needs data-why'),
+                         ('<g data-skip="999" data-why="x">', '999 is not a chain number')):
+            lines(self.dir, self.outline() + bad + '</g>')
+            with self.assertRaises(C.Problem) as e:
+                self.fit()
+            self.assertIn(why, str(e.exception))
+
+    def test_check_passes_only_when_every_picture_is_traced(self):
+        with open(os.path.join(self.dir, 'sources.md'), 'w') as f:
+            f.write('# Sources: T\n\n- id: S01\n  pass: 1\n  kind: photo\n  trust: 3\n  title: t\n'
+                    '  link: https://example.com\n  read: 2026-12-18\n  gives: x\n'
+                    '  files: [references/below.png, references/other.png]\n')
+        with open(os.path.join(self.dir, 'spec.md'), 'w') as f:
+            f.write('# Spec: T\n')
+        shutil.copy(os.path.join(self.dir, 'references', PHOTO), os.path.join(self.dir, 'references', 'other.png'))
+        run = lambda: subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'check', self.dir],
+                                     capture_output=True, text=True)
+        r = run()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('no lines yet', r.stdout)
+        self.assertIn('no edges yet', r.stdout)
+        self.assertIn('0 of 2 pictures traced', r.stdout)
+        lines(self.dir, self.outline())
+        self.fit()
+        self.assertIn('neither:', run().stdout)
+        root, _ = read_lines(self.dir)
+        path = os.path.join(self.dir, 'lines', 'below.svg')
+        with open(path) as f:
+            text = f.read()
+        with open(path, 'w') as f:    # the skips added to the fitted file: it changed since its fit
+            f.write(text.replace('</svg>', '<g data-skip="%s" data-why="later"/></svg>' % root.get('data-left')))
+        self.assertIn('changed since it was fitted', run().stdout)
+        self.fit()
+        quiet(C.command_edges, self.dir, 'other.png', None, False)
+        lines(self.dir, '<g data-skip="%s" data-why="a test copy">' % ' '.join(
+            json.load(open(os.path.join(self.dir, 'trace', 'edges_other.json')))['chains']) + '</g>', 'other')
+        quiet(C.command_fit, self.dir, 'other.png')
+        r = run()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('2 of 2 pictures traced: making sense of the surface can end', r.stdout)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'check', self.dir, PHOTO],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('check takes the research folder only', r.stderr)
+
     def test_a_round_part_and_a_mirrored_line(self):
-        lines(self.dir, '<path id="L01" data-part="P03" data-name="dome rim" data-kind="crease" data-round="300,160" '
-                        'data-radius="8,30" data-confidence="0.7" data-why="clean rim"/>'
+        lines(self.dir, '<path id="L01" data-part="P03" data-name="dome rim" data-kind="crease" data-side="left" '
+                        'data-twin="L02" data-round="300,160" data-radius="8,30" data-confidence="0.7" '
+                        'data-why="clean rim"/>'
                         '<path id="L02" data-part="P03" data-name="dome rim, far side" data-kind="crease?" '
-                        'data-mirror-of="L01" data-confidence="0.4" data-why="a guess from its twin"/>')
+                        'data-side="right" data-twin="L01" data-mirror-of="L01" data-confidence="0.4" '
+                        'data-why="a guess from its twin"/>')
         self.fit()
         _, by = read_lines(self.dir)
         rim = C.runs_of(by['L01'].get('d'))[0]
@@ -126,27 +209,28 @@ class Curves(unittest.TestCase):
         self.assertEqual(by['L02'].get('stroke-dasharray'), '6 5')    # under 0.5: drawn dashed
 
     def test_a_line_with_no_confidence_is_refused_and_the_rest_are_fitted(self):
-        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-chains="%s@150,100,450,160"/>'
-                        '<path id="L02" data-part="P01" data-kind="outline" data-chains="%s@150,100,450,160" '
-                        'data-confidence="0.8" data-why="clean"/>' % (self.top, self.top))
+        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-side="centre" '
+                        'data-chains="%s@150,100,450,160"/>' % self.top + self.outline('L02'))
         with self.assertRaises(C.Problem) as e:
             self.fit()
         self.assertIn('L01: no data-confidence', str(e.exception))
         _, by = read_lines(self.dir)
         self.assertTrue(by['L02'].get('d'))
+        self.assertIsNone(by['L01'].get('d'))
 
     def test_a_chain_that_folds_back_is_refused(self):
-        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-chains="%s" data-along="x" '
-                        'data-confidence="0.8" data-why="clean"/>' % chain_at(self.rec, 300, 142))
+        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-side="centre" data-chains="%s" '
+                        'data-along="x" data-confidence="0.8" data-why="clean"/>' % chain_at(self.rec, 300, 142))
         with self.assertRaises(C.Problem) as e:
             self.fit()
         self.assertIn('fold back along x', str(e.exception))
 
     def test_unsure_where_from_no_part_and_a_wrong_kind_are_refused(self):
-        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-confidence="0.5"/>'
-                        '<path id="L02" data-kind="outline" data-chains="%s" data-confidence="0.5"/>'
-                        '<path id="L03" data-part="P01" data-kind="edge" data-chains="%s" data-confidence="0.5"/>'
-                        % (self.top, self.top))
+        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-side="one" data-confidence="0.5" '
+                        'data-why="w"/>'
+                        '<path id="L02" data-kind="outline" data-side="one" data-chains="%s" data-confidence="0.5"/>'
+                        '<path id="L03" data-part="P01" data-kind="edge" data-side="one" data-chains="%s" '
+                        'data-confidence="0.5" data-why="w"/>' % (self.top, self.top))
         with self.assertRaises(C.Problem) as e:
             self.fit()
         said = str(e.exception)
@@ -154,31 +238,146 @@ class Curves(unittest.TestCase):
         self.assertIn('L02: no data-part', said)
         self.assertIn('L03: data-kind "edge"', said)
 
-    def test_confident_with_little_under_it_needs_a_why(self):
+    def test_every_confidence_needs_a_why(self):
+        # DESIGN-33: each line carries its confidence with why, sure or not, an edge under it or not.
         vent = '%s@395,145,445,155' % chain_at(self.rec, 420, 150)
         self.assertLess(self.rec['chains'][chain_at(self.rec, 420, 150)]['twin'], 0.3)    # no twin
-        body = ('<path id="L01" data-part="P04" data-kind="panel" data-chains="%s" data-confidence="0.9" '
-                'data-why="clean"/><path id="L02" data-part="P04" data-kind="panel" data-mirror-of="L01" '
-                'data-confidence="%s"%s/>')
-        lines(self.dir, body % (vent, '0.8', ''))
-        with self.assertRaises(C.Problem) as e:
+        body = ('<path id="L01" data-part="P04" data-kind="panel" data-side="left" data-chains="%s" '
+                'data-confidence="0.9" data-why="clean"/><path id="L02" data-part="P04" data-kind="panel" '
+                'data-side="right" data-mirror-of="L01" data-confidence="%s"%s/>')
+        for conf in ('0.8', '0.3'):
+            lines(self.dir, body % (vent, conf, ''))
+            with self.assertRaises(C.Problem) as e:
+                self.fit()
+            self.assertIn('L02: data-confidence %s needs data-why' % conf, str(e.exception))
+        lines(self.dir, body % (vent, '0.8', ' data-why="  "'))
+        with self.assertRaises(C.Problem):
             self.fit()
-        self.assertIn('L02: confidence 0.8 but the photo shows an edge under only 0.00 of it', str(e.exception))
         lines(self.dir, body % (vent, '0.8', ' data-why="the vent is on both sides in the side photos"'))
-        self.fit()
-        lines(self.dir, body % (vent, '0.3', ''))
         self.fit()
         _, by = read_lines(self.dir)
         self.assertEqual(by['L02'].get('data-support'), '0.00')
 
+    def test_side_and_twin_are_checked(self):
+        cases = (('', 'L01: data-side is left, right, centre or one, not ""'),
+                 ('data-side="top"', 'L01: data-side is left, right, centre or one, not "top"'),
+                 ('data-side="left" data-twin="L07"', 'L01: data-twin names L07, no other line in this file'),
+                 ('data-side="left" data-twin="L01"', 'L01: data-twin names L01, no other line in this file'),
+                 ('data-side="one" data-twin="L02"', 'L01: data-side "one" is a part with no twin, but data-twin'))
+        for attrs, said in cases:
+            lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" %s data-chains="%s@150,100,450,160" '
+                            'data-confidence="0.9" data-why="clean"/>' % (attrs, self.top) + self.outline('L02'))
+            with self.assertRaises(C.Problem) as e:
+                self.fit()
+            self.assertIn(said, str(e.exception))
+        lines(self.dir, self.outline('L01', 'left', ' data-twin="L02"') + self.outline('L02', 'right', ' data-twin="L01"'))
+        self.fit()
+
+    def test_a_repeated_id_is_refused_in_fit_and_mark(self):
+        lines(self.dir, self.outline('L01') + self.outline('L01'))
+        with self.assertRaises(C.Problem) as e:
+            self.fit()
+        self.assertIn('L01: 2 lines have this id; give each its own', str(e.exception))
+        _, by = read_lines(self.dir)
+        with self.assertRaises(C.Problem) as e:
+            C.command_mark(self.dir, PHOTO, 'L01', None, 'a shadow', None)
+        self.assertIn('has 2 lines L01', str(e.exception))
+
+    def test_a_refused_line_is_not_drawn_on_the_page_picture(self):
+        # A d left from before, or written by hand, on a line fit refuses: it stays off the overlay.
+        lines(self.dir, self.outline('L01') + '<path id="L02" data-part="P01" data-kind="outline" data-side="centre" '
+                                              'data-chains="%s" data-confidence="0.9" d="M 0 0 L 599 399"/>' % self.top)
+        with self.assertRaises(C.Problem):
+            self.fit()
+        a = overlay_alpha(self.dir)
+        self.assertEqual(max(a[k, round(k * 599 / 399)] for k in range(20, 380, 7)), 0)
+        _, by = read_lines(self.dir)
+        self.assertIsNone(by['L02'].get('d'))
+        self.assertIsNone(by['L02'].get('data-support'))
+        self.assertTrue(by['L01'].get('d'))
+
+    def test_a_bad_path_or_confidence_is_a_problem_not_a_crash(self):
+        for d in ('M 1 2 L 3', 'M 1 2 C 3 4 5 6', 'm 1 2 l 3 4', 'M 1e300 2 L 3 4', 'M inf 2 L 3 4', 'L 1 2'):
+            with self.assertRaises(C.Problem, msg=d):
+                C.runs_of(d)
+        self.assertEqual(len(C.runs_of('M 1 2 L 3 4 M 5 6 L 7 8')), 2)
+        false = ('<path id="L02" data-part="P01" data-kind="outline" data-side="centre" data-status="false" '
+                 'data-confidence="0" data-why="false: a shadow" d="M 1 2 L 3"/>')
+        lines(self.dir, self.outline() + false)
+        with self.assertRaises(C.Problem) as e:
+            self.fit()
+        self.assertIn('L02: its d is not a path fit writes', str(e.exception))
+        lines(self.dir, self.outline().replace('"0.9"', '"high"'))
+        with self.assertRaises(C.Problem) as e:
+            self.fit()
+        self.assertIn('L01: data-confidence is a number from 0 to 1, not "high"', str(e.exception))
+        for attrs, said in (('data-gap="abc"', 'L01: data-gap is a number above 0, not "abc"'),
+                            ('data-smooth="nan"', 'L01: data-smooth is a number above 0, not "nan"')):
+            lines(self.dir, self.outline(more=' ' + attrs))
+            with self.assertRaises(C.Problem) as e:
+                self.fit()
+            self.assertIn(said, str(e.exception))
+        lines(self.dir, '<path id="L01" data-part="P03" data-kind="crease" data-side="one" data-round="300,160" '
+                        'data-radius="30,8" data-confidence="0.7" data-why="w"/>')
+        with self.assertRaises(C.Problem) as e:
+            self.fit()
+        self.assertIn('L01: data-radius', str(e.exception))
+        # From the command line: exit 2 and the reason, no traceback.
+        lines(self.dir, self.outline() + false)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'fit', self.dir, PHOTO],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('its d is not a path fit writes', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'mark', self.dir, PHOTO, 'L01',
+                            '--confidence', 'abc', 'why'], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('--confidence is a number from 0 to 1, not "abc"', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_a_photo_turned_by_its_exif_is_read_as_shown(self):
+        # A phone's portrait photo: 600 x 400 pixels stored, Orientation 6, shown 400 x 600.
+        shown = body_picture().rotate(90, expand=True)              # what the page shows
+        stored = shown.transpose(Image.ROTATE_90)                     # what the file holds, turned back
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        stored.save(os.path.join(self.dir, 'references', 'phone.jpg'), exif=exif, quality=95)
+        self.assertEqual(stored.size, (600, 400))
+        quiet(C.command_edges, self.dir, 'phone.jpg', None, False)
+        with open(os.path.join(self.dir, 'trace', 'edges_phone.json')) as f:
+            rec = json.load(f)
+        self.assertEqual(rec['crop'], [0, 0, 400, 600])
+        side = chain_at(rec, 120, 300)                                # the body's left side, upright
+        lines(self.dir, '<path id="L01" data-part="P01" data-kind="outline" data-side="left" data-chains="%s@100,150,190,450" '
+                        'data-confidence="0.9" data-why="clean"/>' % side, 'phone')
+        quiet(C.command_fit, self.dir, 'phone.jpg')
+        root, by = read_lines(self.dir, 'phone')
+        self.assertEqual(root.get('viewBox'), '0 0 400 600')
+        run = np.concatenate(C.runs_of(by['L01'].get('d')))
+        self.assertLess(abs(run[np.argmin(np.abs(run[:, 1] - 300)), 0] - 120), 3)    # where the page shows it
+        self.assertEqual(overlay_alpha(self.dir, 'phone').shape, (600, 400))
+        quiet(C.command_mark, self.dir, 'phone.jpg', 'L01', None, None, ('0.8', 'held in the side photo'))
+        self.assertEqual(overlay_alpha(self.dir, 'phone').shape, (600, 400))
+
+    def test_the_page_picture_is_the_photos_size_whatever_the_file_says(self):
+        for root in (' width="200000" height="200000"', ''):
+            lines(self.dir, self.outline(), root=root)
+            quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.8', 'checked'))
+            self.assertEqual(overlay_alpha(self.dir).shape, (400, 600), root)
+            self.assertGreater(overlay_alpha(self.dir).max(), -1)
+        lines(self.dir, self.outline(), root=' width="200000" height="200000"')
+        self.fit()
+        self.assertEqual(overlay_alpha(self.dir).shape, (400, 600))
+
     def test_mark_keeps_a_false_line_and_records_where_one_held(self):
-        lines(self.dir, '<path id="L01" data-part="P01" data-name="body outline" data-kind="outline" '
-                        'data-chains="%s@150,100,450,160" data-confidence="0.9" data-why="clean"/>'
-                        '<path id="L02" data-part="P01" data-kind="shadow" data-chains="%s@150,100,450,160" '
-                        'data-confidence="0.6" data-why="maybe"/>' % (self.top, self.top))
+        for name in ('side.jpg', 'top view.jpg', 'top.jpg'):
+            body_picture().save(os.path.join(self.dir, 'references', name))
+        lines(self.dir, self.outline() + '<path id="L02" data-part="P01" data-kind="shadow" data-side="centre" '
+                                         'data-chains="%s@150,100,450,160" data-confidence="0.6" data-why="maybe"/>'
+              % self.top)
         self.fit()
         quiet(C.command_mark, self.dir, PHOTO, 'L01', 'side.jpg', None, None)
-        quiet(C.command_mark, self.dir, PHOTO, 'L01', 'side.jpg', None, None)
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', 'references/side.jpg', None, None)
         quiet(C.command_mark, self.dir, PHOTO, 'L02', None, 'the edge of a shadow', None)
         self.fit()
         _, by = read_lines(self.dir)
@@ -197,10 +396,65 @@ class Curves(unittest.TestCase):
                          ('0.6', 'it missed the side photo by 4 px'))
         with self.assertRaises(C.Problem):
             C.command_mark(self.dir, PHOTO, 'L09', 'side.jpg', None, None)
+        # A name with a space is one name.
+        said = quiet(C.command_mark, self.dir, PHOTO, 'L01', 'top view.jpg', None, None)
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', 'top.jpg', None, None)
+        _, by = read_lines(self.dir)
+        self.assertEqual(C.held_names(by['L01']), ['side.jpg', 'top view.jpg', 'top.jpg'])
+        self.assertIn('held in side.jpg, top view.jpg', said)
+        with self.assertRaises(C.Problem) as e:
+            C.command_mark(self.dir, PHOTO, 'L01', 'gone.jpg', None, None)
+        self.assertIn('--held gone.jpg: no such picture in references/', str(e.exception))
+
+    def test_mark_takes_one_finding_and_a_new_confidence_opens_a_false_line(self):
+        lines(self.dir, self.outline())
+        self.fit()
+        with self.assertRaises(C.Problem):
+            C.command_mark(self.dir, PHOTO, 'L01', None, 'a shadow', ('0.8', 'y'))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as e:
+            C.main(['mark', self.dir, PHOTO, 'L01', '--false', 'x', '--confidence', '0.8', 'y'])
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn('not allowed with argument', err.getvalue())
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, 'a shadow', None)
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.8', 'it is the hull after all'))
+        _, by = read_lines(self.dir)
+        self.assertEqual((by['L01'].get('data-status'), by['L01'].get('data-confidence')), ('open', '0.8'))
+        for bad in ((None, '  ', None), (None, None, ('0.5', ' ')), (None, None, ('2', 'w'))):
+            with self.assertRaises(C.Problem):
+                C.command_mark(self.dir, PHOTO, 'L01', *bad)
+
+    def test_a_note_in_the_file_is_kept(self):
+        lines(self.dir, '<!-- the hull seam, ask about it -->' + self.outline())
+        self.fit()
+        with open(os.path.join(self.dir, 'lines', 'below.svg')) as f:
+            self.assertIn('<!-- the hull seam, ask about it -->', f.read())
+
+    def test_photo_is_a_name_in_references_with_no_twin_by_ending(self):
+        lines(self.dir, self.outline())
+        quiet(C.command_fit, self.dir, 'references/below.png')
+        for bad in ('../below.png', 'close/below.png', '/tmp/below.png', ''):
+            with self.assertRaises(C.Problem) as e:
+                C.command_fit(self.dir, bad)
+            self.assertIn('name a picture in references/', str(e.exception))
+        os.makedirs(os.path.join(self.dir, 'references', 'close'))
+        body_picture().save(os.path.join(self.dir, 'references', 'close', 'below.jpg'))
+        for command in (lambda: C.command_edges(self.dir, PHOTO, None, False), lambda: C.command_fit(self.dir, PHOTO),
+                        lambda: C.command_mark(self.dir, PHOTO, 'L01', None, 'x', None)):
+            with self.assertRaises(C.Problem) as e:
+                command()
+            self.assertIn('references/below.png and references/close/below.jpg have the same name but for the '
+                          'extension, so their lines would be the same files: rename one of the photos', str(e.exception))
+        os.remove(os.path.join(self.dir, 'references', 'close', 'below.jpg'))
+        body_picture().save(os.path.join(self.dir, 'references', 'Below.JPG'))     # one name on the Mac's disk
+        with self.assertRaises(C.Problem) as e:
+            C.command_fit(self.dir, PHOTO)
+        self.assertIn('references/below.png and references/Below.JPG have the same name but for the extension',
+                      str(e.exception))
 
     def test_lines_numbered_from_another_edges_run_are_refused(self):
-        lines(self.dir, '<svg/>')
         root_path = os.path.join(self.dir, 'lines', 'below.svg')
+        os.makedirs(os.path.dirname(root_path))
         with open(root_path, 'w') as f:
             f.write('<svg xmlns="http://www.w3.org/2000/svg" data-edges="crop 0 0 300 300 scale 4.0000"></svg>')
         with self.assertRaises(C.Problem) as e:
@@ -212,6 +466,13 @@ class Curves(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         self.assertIn('Run curves.py edges first', r.stderr)
+
+    def test_a_missing_library_exits_2(self):
+        run = ('import runpy, sys; sys.modules["scipy"] = None; sys.argv = ["curves.py", "fit", "x", "y"]; '
+               'runpy.run_path(%r, run_name="__main__")' % os.path.join(HERE, 'curves.py'))
+        r = subprocess.run([sys.executable, '-c', run], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('curves.py needs numpy, pillow and scipy', r.stderr)
 
 
 if __name__ == '__main__':

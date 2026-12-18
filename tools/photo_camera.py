@@ -125,6 +125,35 @@ def sample(tris, n=POINTS, seed=1):
     return (1 - s)[:, None] * t[:, 0] + (s * (1 - r))[:, None] * t[:, 1] + (s * r)[:, None] * t[:, 2]
 
 
+# --- The photo ------------------------------------------------------------------------------------------
+# A phone keeps its photos as the sensor took them and says in EXIF which way is up. A browser shows them turned
+# upright, so every px the agent reads off a photo is upright: the tools read them the same way.
+
+def open_photo(path):
+    """The photo at path as an RGB picture, turned upright by its EXIF orientation."""
+    from PIL import Image, ImageOps
+    with Image.open(path) as im:
+        return ImageOps.exif_transpose(im).convert('RGB')
+
+
+def photo_size(path):
+    """The photo's (W, H) px upright, by its EXIF orientation, without reading its pixels."""
+    from PIL import Image
+    with Image.open(path) as im:
+        W, H = im.size
+        turned = im.getexif().get(0x0112) in (5, 6, 7, 8)     # 90 or 270 degrees: the sides swap
+    return (H, W) if turned else (W, H)
+
+
+def angle(v):
+    """True for an angle or a length: a plain number, not true/false, not NaN or infinite."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and bool(np.isfinite(v))
+
+
+def triple(v):
+    return isinstance(v, (list, tuple)) and len(v) == 3 and all(angle(x) for x in v)
+
+
 # --- The camera ------------------------------------------------------------------------------------------
 
 def axes(az, el, roll):
@@ -185,6 +214,10 @@ def bounds(by_eye, size):
 def fit(points, mask, by_eye):
     """The camera whose silhouette of the points covers the mask best, from the camera by eye
     ({"az", "el", "roll"}) and within D6's bounds of it. Returns the fit as cameras.json keeps it."""
+    if not isinstance(by_eye, dict) or not all(angle(by_eye.get(k, 0)) for k in ('az', 'el', 'roll')) \
+            or 'az' not in by_eye or 'el' not in by_eye:
+        raise FitError('a fit from the outline needs by_eye\'s az and el (and roll if any) in degrees; a camera '
+                       'by eye with an eye and a look is fitted from marked points ("points")')
     if not mask.any():
         raise FitError('the photo\'s mask has nothing in it: no pixel has the object\'s colour')
     ys, xs = np.nonzero(mask)
@@ -324,14 +357,22 @@ def fit_points(points, by_eye, bounds=POINT_BOUNDS, *, size, crop=False):
     root mean square as a percent of the photo's diagonal."""
     t0 = time.time()
     fewest = FEWEST_CROP if crop else FEWEST
+    if not isinstance(points, list):
+        raise FitError('"points" is a list of the marked points, each {"name", "px": [x, y], "mm": [x, y, z]}')
     if len(points) < fewest:
         raise FitError('%d points marked: the fit needs at least %d%s' % (
             len(points), fewest, ', since a crop\'s principal point is found too' if crop else ''))
     for p in points:
-        if len(p.get('px') or []) != 2 or len(p.get('mm') or []) != 3:
-            raise FitError('point %s needs "px": [x, y] and "mm": [x, y, z]' % p.get('name', '(no name)'))
-    if not by_eye.get('eye') or not by_eye.get('look'):
+        if not isinstance(p, dict) or not (isinstance(p.get('px'), list) and len(p['px']) == 2
+                                           and all(angle(x) for x in p['px'])) or not triple(p.get('mm')):
+            raise FitError('point %s needs "px": [x, y] and "mm": [x, y, z], each a number'
+                           % (p.get('name', '(no name)') if isinstance(p, dict) else p))
+    if not isinstance(by_eye, dict) or not triple(by_eye.get('eye')) or not triple(by_eye.get('look')):
         raise FitError('the camera by eye needs "eye" and "look" in mm for a fit from points')
+    if not angle(by_eye.get('roll', 0)):
+        raise FitError('by_eye\'s roll is an angle in degrees, not %r' % (by_eye.get('roll'),))
+    if list(by_eye['eye']) == list(by_eye['look']):
+        raise FitError('the camera by eye\'s eye and look are the same point: the look is where it looks at')
     px = np.array([p['px'] for p in points], float)
     mm = np.array([p['mm'] for p in points], float)
     W, H = size

@@ -1,6 +1,6 @@
 ---
 name: cad-apprentice-research
-description: Research a real object before modelling it with cad-apprentice, official sources first, then the rest, each ranked by trust; pictures, video frames, sizes (from sources, or estimated from things of known size), and a numbered list of parts and features (moving, lit, effects, textures, close-ups). Then traces the shape from the square-on photos into a shape spec (profiles, sections, wing and fin outlines, in mm, checked by overlays on the photos). Writes the technical spec and the shape spec a builder works from, and a research page the person can look at. Use when the person asks to replicate, copy or model a real object, prop, vehicle or building from pictures, or to research one first. The replicate skill runs it first.
+description: Research a real object before modelling it with cad-apprentice, official sources first, then the rest, each ranked by trust; pictures, video frames, sizes (from sources, or estimated from things of known size), and a numbered list of parts and features (moving, lit, effects, textures, close-ups). Then traces the shape from the square-on photos into a shape spec (profiles, sections, wing and fin outlines, in mm, checked by overlays on the photos). Writes the technical spec and the shape spec a builder works from, and a research page the person can look at. Reads curved surfaces as lines with how sure each is, and checks the model against each photo from that photo's camera. Use when the person asks to replicate, copy or model a real object, prop, vehicle or building from pictures, or to research one first.
 ---
 
 # Research an object before modelling it
@@ -17,13 +17,13 @@ A copy of a real object runs like a software project (rule DESIGN-30), in three 
 
 1. **Research** (§ Steps): the sources, pictures, frames and sizes, the parts and features, on the
    research page.
-2. **Make sense** (§ Trace the shape, § Read the surface): the object taken apart into its parts
-   and small parts, what each does, how it is made and what is mirrored (rule DESIGN-31), and
-   every reference photo read for its outlines, sections and lines. Its outcome is `shape.md`, the
-   review spec the builder works from, split into tasks.
-3. **Build and test** (§ The model beside the photos): one task at a time, each tested as it
-   lands by matching and checking its own photos; when the work and the feedback in hand are done,
-   the full test of every photo (rule DESIGN-41).
+2. **Make sense** (§ Steps step 8, § Trace the shape, § Read the surface): the object taken apart
+   into its parts and small parts, what each does, how it is made and what is mirrored (rule
+   DESIGN-31), and every reference photo read for its outlines, sections and lines. Its outcome is
+   `shape.md`, the review spec the builder works from, split into tasks.
+3. **Build and test** (§ The model beside the photos): `shape.md`'s tasks in order, one at a time,
+   each tested as it lands by matching and checking its own photos; when the work and the feedback
+   in hand are done, the full test of every photo (rule DESIGN-41).
 
 ## The folder
 
@@ -69,12 +69,12 @@ object is a reference to look at, never a file you load into the build.
    adds nothing: skip it. The same picture often turns up in several places: keep one copy, under
    the source closest to whoever took it. An official page read from a web archive keeps its trust;
    its `gives` line names the capture date.
-5. **Save pictures** into `references/`. Download the image file itself, open it to check it is
-   a real picture (Pillow opens it, it isn't a thumbnail under 300 px), and look at it. Note its
-   view (front, side, top, three-quarter, close-up) and whether it is square-on from far away:
-   only those are good for measuring ratios. Some image hosts refuse a browser's User-Agent from a
-   script and want a plain client name instead; try that before giving up on a picture. As you
-   save each photo, write its airframe, its camera by eye and its pose into
+5. **Save pictures** into `references/`. Download the image file itself, open it to check it is a
+   real picture (Pillow opens it, it isn't a thumbnail under 300 px), and look at it. Note its view
+   (front, side, top, three-quarter, close-up) and whether it is square-on from far away: only those
+   are good for measuring ratios. Some image hosts refuse a browser's User-Agent from a script and
+   want a plain client name instead; try that before giving up on a picture. As you save each photo,
+   write its airframe (§ Trace the shape, step 0), its camera by eye and its pose into
    `research/cameras.json` (§ The model beside the photos).
 6. **Videos:** for every part with fewer than two sides in pictures, or no close-up, look for a
    video that shows it, and pull frames at the times it is on screen. Run the frame tool on the link. It keeps still frames and captions and deletes the
@@ -109,10 +109,14 @@ object is a reference to look at, never a file you load into the build.
    they exist. Look for those in videos: they show the motion. The `moving` feature also gives the
    order things move in, from the videos, as "the door opens, then the gear comes down". The builder
    declares from it the states the real object never takes (rule SCAD-34).
-   A lit part says the light's color and whether it blinks. A `marking` (paint, a sticker, a
-   number, a stripe, a logo) becomes a decal in the build (rule DESIGN-38), so its feature also
-   gives `image` (the SVG file in `decals/`, or what to draw it from), `colors`, `size_mm` (width
-   and height), `station` (where along the object), `side` and `photos`.
+   A lit part says the light's color and whether it blinks. A `marking` is decorative or
+   informative (paint, a sticker, a number, a stripe, a logo, a warning or service text, a flat
+   screen or an instrument's face) and becomes a decal in the build (rule DESIGN-38). A seam, a
+   panel line or a rivet is not a marking: it belongs to how its part is made. Markings are part of
+   making sense, before any model: find each one on the photos, then give its feature `image` (its
+   SVG file in `decals/`, drawn now from the most square-on photo, text as paths), `colors`,
+   `size_mm` (width and height), `station` (where along the object), `side` and `photos`. Only its
+   place in `decals.json` waits for the model's skin.
 9. **Check the angles, then the gaps.** For each part, list the views you have (front, side,
    top, back, three-quarter, close-up, inside). A part short of two sides or a close-up sends you
    back to step 3 or 6 once more. Then list what no source shows: a hidden side, an inside, a size with no source and
@@ -132,7 +136,8 @@ object is a reference to look at, never a file you load into the build.
 11. **Make sense of it and trace it** (§ Trace the shape and § Read the surface below). The
     research isn't done until the shape spec is: the builder starts from it, not from the photos.
 12. **Tell the person** in a few lines: how many sources and pictures, the overall sizes and how
-    sure they are, the biggest gaps, and the trace overlays (side, top, front).
+    sure they are, the biggest gaps, and the trace overlays (side and top, and the front where you
+    traced it by hand).
 
 ## Trace the shape
 
@@ -147,17 +152,18 @@ builder never reads a body size off a photo by eye.
    wheel), and its pixels at both ends. Anchor on centreline features, not a near wing tip that
    perspective magnifies, estimate the camera's distance, and measure at least two features in
    both views: they must agree before tracing.
-2. **Trace with the kit's tool**, `tools/trace.py`, run as
-   `uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND research/`.
-   Write `trace/config.json` first (the header of the tool says every field): the two photos, each
-   one's nose and tail pixels and ground or centre line, the real length, the mask colour, what to
-   clear or bridge, and the wings and fins to trace. Then `trace` (masks and `trace/trace.json`: look
-   at the masks), `tables` (`trace/shape.scad`, the tables a model includes) and `check` (the tables
-   laid back over each photo). Overlays are git-ignored. By hand, the same steps: mask the object's pixels (by colour, or by hand-marked
-   points where the background fights the mask), and clear what isn't the object (a stand, a
-   person, a ladder). Per column of the side view: the top and bottom lines; per column of the
-   plan: the half width; the same for the front. Bridge what's not the body's skin (an antenna, a
-   wheel, an open door) with a straight line, and say so in the table. Scale to mm.
+2. **Trace with the kit's tool**, `tools/trace.py`, run as `uv run --with numpy --with pillow --with
+   scipy python3 <kit>/tools/trace.py COMMAND research/`. Write `trace/config.json` first (the
+   header of the tool says every field): the two photos, each one's nose and tail pixels and ground
+   or centre line, the real length, the mask colour, what to clear or bridge, and the wings and fins
+   to trace. Then `trace` (masks and `trace/trace.json`: look at the masks), `tables`
+   (`trace/shape.scad`, the tables a model includes) and `check` (the tables laid back over each
+   photo). Overlays are git-ignored. The tool traces the side and the plan; trace the front by hand.
+   By hand, the same steps: mask the object's pixels (by colour, or by hand-marked points where the
+   background fights the mask), and clear what isn't the object (a stand, a person, a ladder). Per
+   column of the side view: the top and bottom lines; per column of the plan: the half width; the
+   same for the front. Bridge what's not the body's skin (an antenna, a wheel, an open door) with a
+   straight line, and say so in the table. Scale to mm.
 3. **Turn the outlines into sections.** At stations every few percent of the length (closer where
    the shape changes fast): top, bottom, half width, the height of the widest line, and how round or
    flat the section is (a superellipse exponent, or the front photo's outline at that station). Where
@@ -179,7 +185,7 @@ builder never reads a body size off a photo by eye.
    smooth spline through the points. A true circular or elliptic arc is rare: use one only where
    the part is made round (a hole, a dome, a turned or rolled part) and the photo bears it out.
    Keep a wobble, a kink or a step only where a photo clearly shows it, and give
-   the fit's largest miss in `shape.md`. Then ask of each line whether it makes sense on the real
+   the fit's largest miss in `shape.md`. Then ask of each traced edge whether it makes sense on the real
    object. An outline has a notch only where the background shows through it: a shadow line
    inside the body is not an edge, however the mask took it. Look at a notch in the photo itself:
    can you see sky, ground or hangar through it? One aircraft's rear outline had two notches
@@ -195,10 +201,15 @@ builder never reads a body size off a photo by eye.
 ## Read the surface
 
 A curved region (a fairing, a canopy, a nose, a blended wing root) is read off the photos as lines
-before it is modelled (rule DESIGN-33): its outlines, creases, blends and turns, its panel and
-paint lines. Each line is an edge of a named part, and none is certain. Run
+before it is modelled (rule DESIGN-33): its outlines, creases, blends and turns, its panel and paint
+lines. Each line is an edge of a named part, and none is certain. Every picture in `references/`
+gets its lines, not only the curved regions' or the outside views': close-ups, the inside, drawings
+and renders of the real object, and pictures with no camera yet, each with every edge it shows (an
+underside's panels and doors as much as its outline). Make sense isn't done until
+`curves.py check research/` passes: every picture traced, each of its long edges traced or skipped
+with why; the research page shows each picture's counts. Run
 `uv run --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND research/ PHOTO`
-(the header of the tool says every field):
+(PHOTO is the photo's file name in `references/`; the header of the tool says every field):
 
 1. **Find the edges:** `edges research/ PHOTO [--crop X0 Y0 X1 Y1] [--mirror]`. It finds the
    photo's edges, soft ones too, joins them into numbered chains and writes
@@ -215,10 +226,17 @@ paint lines. Each line is an edge of a named part, and none is certain. Run
    miss, and draws `trace/lines_<photo>.png` and `renders/lines/<photo>.png`. Look at the picture
    and ask of each line whether it makes sense on the real object (rule DESIGN-31). A line on a
    shadow, a reflection or another part's seam is false: `mark research/ PHOTO L07 --false "the
-   shadow of the canopy frame"`. It stays in the file, grey, so no one draws it again.
-4. **Show the person** the lines with the research page before the region is modelled; nothing
+   shadow of the canopy frame"`. It stays in the file, grey, so no one draws it again. fit also
+   counts the photo's long edges: each is traced (a line on it, a false one too) or left, and it
+   names the ones left. Trace each one that is the object's, an edge inside it as much as its
+   outline; skip only what isn't the object (the background, a person, the ground), in a
+   `<g data-skip="12 14" data-why="the hangar wall behind"/>`, never an edge of the object to save
+   the work: the person sees how many each picture skipped. Fit again until none is left.
+4. **Check every picture:** `check research/` (no PHOTO) prints each picture's state and exits 1
+   while one is left; make sense ends only when it passes.
+5. **Show the person** the lines with the research page before the region is modelled; nothing
    waits for them, but what they say is a note like any other.
-5. **The builder challenges them.** Weigh each line by its confidence. When the region's model is
+6. **The builder challenges them.** Weigh each line by its confidence. When the region's model is
    matched to the other photos, at their angles: a line that holds is `--held OTHER_PHOTO`, one
    that doesn't is moved, lowered (`--confidence 0.4 "missed the side photo by 6 px"`) or marked
    false, never forced into the model.
@@ -264,31 +282,34 @@ the researched spec and confirm one by one" (2026-12-17).
 - **When the person confirms a part,** add `confirmed: <date>` to its entry in `spec.md`. The page
   shows it, and says "the model has changed since" when a render is newer.
 
+Build `shape.md`'s tasks in order. A part task is tested with `--part` and its id; a region task,
+with `--part` for each part id it names.
+
 Every photo of the object gets a render of the model from the same camera, of the same thing, in
 the same configuration, and you check the two side by side, one photo at a time, and fix every
 inconsistency (rule DESIGN-40). Until there is a model, steps 1 and 2 only.
 
 1. **What the photo shows and from where,** as you save it, in `research/cameras.json`. Its
-   `airframe`: which of `spec.md`'s `## Airframes` it shows, from your tags (step 0); a photo of
-   another airframe is filed and not checked, and its line says why. Its camera by eye: from
-   outside, `by_eye` with `az`, `el` and `roll`; taken inside the object (a cockpit, a cabin,
-   looking down over a sill), `"inside": true` and `by_eye` with `eye` and `look` in mm in the
-   model's frame. A lens that bends straight lines (a helmet or action camera): `"lens_kind":
-   "wide"`. A close-up cut from a bigger photo: `"crop": true`. A photo with nothing of the model
-   in it (a test rig, a hangar, the real object's inside structure): `"method": "none"` and
-   `why`. A drawing: `"method": "drawing"` and its `view`, with the scale from its scale bar or a
-   size it states.
+   `airframe`: which of `spec.md`'s `## Airframes` it shows, from your tags (§ Trace the shape, step
+   0); a photo of another airframe is filed and not checked, and its line says why. Its camera by
+   eye: from outside, `by_eye` with `az`, `el` and `roll`; taken inside the object (a cockpit, a
+   cabin, looking down over a sill), `"inside": true` and `by_eye` with `eye` and `look` in mm in
+   the model's frame. A lens that bends straight lines (a helmet or action camera): `"lens_kind":
+   "wide"`. A close-up cut from a bigger photo: `"crop": true`. A photo with nothing of the model in
+   it (a test rig, a hangar, the real object's inside structure): `"method": "none"` and `why`. A
+   drawing: `"method": "drawing"` and its `view`, with the scale from its scale bar or a size it
+   states.
 2. **Its configuration:** `pose`, each moving part's parameter as the photo shows it (`{"canopy_angle":
    40, "gear_nose_angle": 90}`), and `pose_from`, a few words on what in the photo shows it. Leave
    out what the photo doesn't show.
 3. **Fit the camera:** `tools/trace.py fit research/ --project .`. It needs the object's colour in
-   `trace/config.json`'s `mask` (and a photo's own entry when a box must be cleared, such as a
-   tow bar). A photo taken inside, or with no clean outline, needs `points` first: 6 or more
-   things you can name in the photo and in the model, their pixel read off `trace.py grid
-   research/ PHOTO` (it writes `trace/grid_<photo>.png`), their mm from the posed model (the
-   part's placement in the design, or the posed STL), never from a size read off the same photo,
-   2 or more off the plane the rest share. Look at `trace/fit_<photo>.png`; a camera left
-   `by_eye` gets a better start or more points.
+   `trace/config.json`'s `mask` (and a photo's own entry when a box must be cleared, such as a tow
+   bar). A photo taken inside, or with no clean outline, needs `points` first: 6 or more (8 for a
+   close-up cut from a bigger photo) things you can name in the photo and in the model, their pixel
+   read off `trace.py grid research/ PHOTO` (it writes `trace/grid_<photo>.png`), their mm from the
+   posed model (the part's placement in the design, or the posed STL), never from a size read off
+   the same photo, 2 or more off the plane the rest share. Look at `trace/fit_<photo>.png`; a camera
+   left `by_eye` gets a better start or more points.
 4. **Render the match:** `tools/trace.py match research/ --project .`. It draws each stale photo's
    render from its camera in its pose, into `research/renders/match/`, and for you
    `trace/pair_<photo>.png`, the photo and the render side by side, and `trace/over_<photo>.png`,
@@ -297,40 +318,41 @@ inconsistency (rule DESIGN-40). Until there is a model, steps 1 and 2 only.
    One that changed starts a new check and keeps the picture the last one was made on as
    `renders/match/<photo>.before.png`: look at the two and the photo, and say whether it got
    better, worse or only different. A worse one is fixed like any difference.
-5. **Check, one photo at a time.** Open `trace/pair_<photo>.png` (the overlay, or `--crop` for a
-   close-up, when a detail is small) and compare: the outline, the proportions, each modelled
-   part's place and size, the moving parts' positions, the colours by name, the markings.
-   Record each difference: `trace.py verdict research/ PHOTO --difference "the canopy frame is
-   twice as thick as in the photo"`; add `--part P02` when it is in one part, so it holds back only
-   that part. None: `--passed`. Each part the pair shows also gets the look of rule DESIGN-31:
-   would it make sense as a piece of the real object? Say how sure the check is, with the record
-   or on its own: `--confidence 0.6 "a small photo, the fin half hidden"`; the page shows it under
-   the pair.
-6. **Settle what isn't an inconsistency,** with no question: shades and light (a preview has flat
-   colours), a wide lens's bending near the edges, people, stands, tow bars, ground equipment and
-   props, wear, dirt, rivets and panel lines, detail under 4 px in the pair, colours and markings
-   on the same airframe in other paint, and what `spec.md`'s `## Left out` lists once the person
-   has answered on it: propose that list to them before your first check, and until they answer,
-   record what it would cover as `--open N "waits on your answer about ## Left out"`. Settle with
-   `--settled 2 "a person in the seat"`, or record and settle it in one go with `--settled new
-   "a person in the seat"`.
-7. **Fix every inconsistency,** in the model, or in the camera or the pose if they are what's
-   wrong; match again (the new check carries the difference over with its number), check again,
-   and record what fixed it: `--fixed 1 model "frame from 40 to 20 mm"`. Fixing or settling the
-   last one doesn't pass the photo: look at the pair again, then `--passed`. Mark fixed only what
-   your change touched: the tool checks that the picture changed, not where. If it is still
-   there after the redraw, record the try all the same (`--fixed 1 model "what you tried"`),
-   then `--difference "…" --again 1`; one that comes back later is recorded the same way, and
-   `--again` finds its number in the photo's earlier checks. Ask the person instead (`--open 1
-   "why"`) when the sources disagree, the photo is unclear, the fix would change a size or a
-   colour a trusted source or `decisions.md` gives, the same one comes back after two fixes (the
-   tool then refuses a third), or a part still has one after three rounds. Their answer is a
-   decision (`--fixed 1 decision "…"` and a line in `decisions.md`).
-8. **A part is done** when every photo of it (`refs` and `closeup`) has passed on the current
-   model (a photo of another airframe doesn't count): `trace.py verdict research/ --part P09`
-   says so, or what is left; `trace.py verdict research/ PHOTO` alone shows one photo's check and
-   each difference. After a change to a part, match and check its photos before you say
-   it's done.
+5. **Check, one photo at a time.** Open `trace/pair_<photo>.png` (the overlay, or `trace.py match
+   research/ --crop PHOTO X0 Y0 X1 Y1` for a close-up, when a detail is small) and compare: the
+   outline, the proportions, each modelled part's place and size, the moving parts' positions, the
+   colours by name, the markings. Record each difference: `trace.py verdict research/ PHOTO
+   --difference "the canopy frame is twice as thick as in the photo"`; add `--part P02` when it is
+   in one part, so it holds back only that part. None: `--passed`. Each part the pair shows also
+   gets the look of rule DESIGN-31: would it make sense as a piece of the real object? Say how sure
+   the check is, with the record or on its own: `--confidence 0.6 "a small photo, the fin half
+   hidden"`; the page shows it under the pair.
+6. **Settle what isn't an inconsistency,** with no question. Ask of each difference whether it is in
+   the object the model builds, or only in this photo or this preview. Some examples: shades and
+   light (a preview has flat colours), a wide lens's bending near the edges, people, stands, tow
+   bars, ground equipment and props, wear, dirt, seams and rivets the model leaves out, detail under
+   4 px in the pair, colours and markings on the same airframe in other paint, and what `spec.md`'s
+   `## Left out` lists once the person has answered on it: propose that list to them before your
+   first check, and until they answer, record what it would cover as `--open N "waits on your answer
+   about ## Left out"`. Settle with `--settled 2 "a person in the seat"`, or record and settle it in
+   one go with `--settled new "a person in the seat"`.
+7. **Fix every inconsistency,** in the model, or in the camera or the pose if they are what's wrong;
+   match again (the new check carries the difference over with its number), check again, and record
+   what fixed it: `--fixed 1 model "frame from 40 to 20 mm"`. Fixing or settling the last one
+   doesn't pass the photo: look at the pair again, then `--passed`. Mark fixed only what your change
+   touched: the tool checks that the picture changed, not where. If it is still there after the
+   redraw, record the try all the same (`--fixed 1 model "what you tried"`), then `--difference "…"
+   --again 1`; one that comes back later is recorded the same way, and `--again` finds its number in
+   the photo's checks since it last passed. Ask the person instead (`--open 1 "why"`) when the
+   sources disagree, the photo is unclear, the fix would change a size or a colour a trusted source
+   or `decisions.md` gives, the same one comes back after two fixes (the tool then refuses a third),
+   or a part still has one after three rounds. Their answer is a decision (`--fixed 1 decision "…"`
+   and a line in `decisions.md`).
+8. **A part is done** when every photo of it (its `refs` and `closeup`, and its features' `refs`)
+   has passed on the current model (a photo of another airframe doesn't count): `trace.py verdict
+   research/ --part P09` says so, or what is left; `trace.py verdict research/ PHOTO` alone shows
+   one photo's check and each difference. After a change to a part, match and check its photos
+   before you say it's done.
 9. **The full test.** When the work and the feedback in hand are all done, before you call the
    model ready, run `match` with no `--part`: every stale photo is drawn again and checked, the
    changed ones against their `.before.png`. Any old difference that is back is fixed first.
@@ -456,7 +478,8 @@ counts any change to the model. A `moving` feature may also have `slider: [canop
 parameter that moves it, and `range: 0-45°` (from a source, else left out).
 
 When the research shows more than one airframe or look of the object, `spec.md` lists them, and its
-header names the one the model builds. `## Left out` lists what the model leaves out on purpose,
+header names the one the model builds (`builds:` is for people: no tool reads it; the tools go by
+`differs:`, below). `## Left out` lists what the model leaves out on purpose,
 proposed to the person (§ The model beside the photos):
 
 ```

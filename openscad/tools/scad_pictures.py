@@ -268,10 +268,14 @@ def from_note(note, round_values=None, known=None):
     return shot, dropped
 
 
+def _real(v):
+    # A plain number a picture can use: not true/false, not NaN or infinite, not too big for a float.
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and scad.readable(v)
+
+
 def _number(v, low=None):
     # A real number over 0 (or at least low).
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and \
-        (v > 0 if low is None else v >= low)
+    return _real(v) and (v > 0 if low is None else v >= low)
 
 
 def _known(path, leaves):
@@ -287,7 +291,8 @@ def fill(png, size, margin=0.9):
     """How much closer the camera should go so the model fills `margin` of the frame (centered on the
     frame's middle, as --autocenter puts it): over 1 is closer, under 1 farther (the model touches the
     edge, so part of it may be cut off). None when it is close enough already."""
-    im = Image.open(png).convert('RGB')
+    with Image.open(png) as f:     # closed at once: finish() writes the same file
+        im = f.convert('RGB')
     if im.width > size[0]:
         im = im.reduce(im.width // size[0])    # the big drawing, looked at the size it ends up
     px, w, h = im.load(), im.width, im.height
@@ -308,7 +313,8 @@ def finish(png, mmpx, size, whole=False, crop=None):
     # The background turns white while the drawing is still big and its pixels exact, then it shrinks
     # to size, smoothly. Then the crop to the model plus a margin, and the scale bar. whole keeps the
     # whole frame; crop ([x, y, w, h], parts of the picture) cuts that piece in place of the crop to the model.
-    im = Image.open(png).convert('RGB')
+    with Image.open(png) as f:
+        im = f.convert('RGB')
     model = ImageChops.difference(im, Image.new('RGB', im.size, BACKGROUND)).convert('L').point(
         lambda v: 255 if v else 0)
     im = Image.composite(im, Image.new('RGB', im.size, (255, 255, 255)), model)
@@ -384,7 +390,8 @@ SHOT_KEYS = ('name', 'view', 'camera', 'part', 'hide', 'see_through', 'values', 
 LIST_KEYS = ('design', 'shots')
 DEFAULT_SIZE = (1600, 1200)
 VALUE_NAME = re.compile(r'^\$?[A-Za-z_][A-Za-z0-9_]*$')
-SCENE_LINE = re.compile(r'^(?:color\((?P<color>.*?)\) )?(?P<move>multmatrix\(.*\) )?import\((?P<path>".*")\);$')
+SCENE_LINE = re.compile(r'^(?:color\((?P<color>[^()]*)\) )?(?P<move>multmatrix\(\[[^()]*\]\) )?'
+                        r'import\((?P<path>"(?:\\.|[^"\\])*")\);$')
 SEE_THROUGH = 0.3      # how much of a see-through part shows
 GHOST = '"#d8d8d0"'     # a see-through part's color when the scene gives it none
 
@@ -420,8 +427,7 @@ def check_rel(name, what):
 def check_camera(cam, who):
     """A shot's camera: {eye, target} or {position, target, up, view_height_mm}, with numbers."""
     def vec(v):
-        return isinstance(v, list) and len(v) == 3 and all(
-            isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
+        return isinstance(v, list) and len(v) == 3 and all(_real(x) for x in v)
     words = ('%s: camera is {"eye": [x, y, z], "target": [x, y, z]}, or a note\'s {"position", "target", "up", '
              '"view_height_mm"}, each a list of 3 numbers and the height in mm' % who)
     if not isinstance(cam, dict) or set(cam) not in ({'eye', 'target'}, {'position', 'target', 'up', 'view_height_mm'}):
@@ -474,6 +480,10 @@ def check_shot(shot, n):
                 any(isinstance(x, dict) for x in v.values()):
             raise SystemExit('%s: values is {"name": value, ...}, the design\'s values by name, as -D takes them'
                              % who)
+        bad = sorted(k for k, x in v.items() if not scad.readable(x))
+        if bad:
+            raise SystemExit('%s: values %s: OpenSCAD can\'t read this number (not a number, infinite or too big). '
+                             'Write a plain number' % (who, ', '.join(bad)))
         if (v or 'part' in shot) and (shot.get('hide') or shot.get('see_through')):
             raise SystemExit('%s: a shot with values or a part draws the design, so it can\'t also hide parts or '
                              'show them see-through (those take the round\'s meshes). Run a round with those '
@@ -531,6 +541,15 @@ def read_shots(path):
             raise SystemExit('%s: two shots are called %s and %s; names that differ only in capitals are the '
                              'same file on a Mac. Rename one' % (path, json.dumps(seen[key]), json.dumps(shot['name'])))
         seen[key] = shot['name']
+    # A picture and a folder can't share a path: shot "x" is x.png, which shot "x.png/y" needs as a folder.
+    pngs = {same_file(n + '.png'): n for n in seen.values()}
+    for name in seen.values():
+        parts = name.split('/')
+        for i in range(1, len(parts)):
+            other = pngs.get(same_file('/'.join(parts[:i])))
+            if other is not None:
+                raise SystemExit('%s: shot %s is the picture %s.png, which shot %s needs as a folder. Rename one'
+                                 % (path, json.dumps(other), other, json.dumps(name)))
     return data
 
 
@@ -609,14 +628,16 @@ def scene_text(scene, project, view, hide=(), see_through=()):
 
 class Project:
     """Where a shot's files are: FILE (a scene or a design), the project folder (the one holding out/ when
-    FILE is in out/, else FILE's own), its pictures/ and view.json, and the design to draw for values."""
+    FILE is a round's scene in out/, else FILE's own, as scad_run takes it), its pictures/ and view.json,
+    and the design to draw for values."""
 
     def __init__(self, file, design=None):
         self.file = file
         here = os.path.dirname(os.path.abspath(file))
-        self.project = os.path.dirname(here) if os.path.basename(here) == 'out' else here
-        self.pictures = os.path.join(self.project, 'pictures')
         self.scene = file if is_scene(file) else None
+        # A design kept in a folder that happens to be called out is its own project, as for scad_run.
+        self.project = os.path.dirname(here) if self.scene and os.path.basename(here) == 'out' else here
+        self.pictures = os.path.join(self.project, 'pictures')
         self.listed = design          # the list's "design", from the project folder
 
     def design(self):
@@ -636,6 +657,10 @@ class Project:
                                  'out/shown.json to name it. Add "design": "my_design.scad" at the top of the '
                                  'shot list, or run a round')
             p = os.path.join(self.project, check_rel(rel, 'out/shown.json: design'))
+        # A design the list or out/shown.json names is the project's: a linked folder on the way would draw
+        # a file from elsewhere.
+        if (self.listed or self.scene) and not inside(p, self.project):
+            raise SystemExit('%s is outside the project %s: name a design file inside it' % (p, self.project))
         scad.plain_folders(files=[p])
         if not os.path.isfile(p):
             raise SystemExit('%s: no such design file. Fix "design" at the top of the shot list' % p)
@@ -800,12 +825,12 @@ def main():
     ap.add_argument('--size', default=None, help='1600x1200 when left out')
     ap.add_argument('--camera')
     ap.add_argument('--name', default=None, help='the close-up\'s file name, close_up when left out')
-    ap.add_argument('--timeout', type=float, default=scad.TIMEOUT, help='seconds for each render')
+    ap.add_argument('--timeout', type=scad.seconds, default=scad.TIMEOUT, help='seconds for each render')
     ap.add_argument('--shots', nargs='+', metavar=('LIST', 'NAME'),
                     help='take the shots in LIST again (pictures/shots.json), all or the ones named')
     ap.add_argument('--save-shot', action='store_true', help='add the pictures drawn to pictures/shots.json')
     ap.add_argument('--shot-from-note', metavar='NOTE', help='a viewer note\'s camera as a shot: drawn and saved')
-    ap.add_argument('--jobs', type=int, default=4, help='pictures drawn at once with --shots')
+    ap.add_argument('--jobs', type=scad.jobs, default=4, help='pictures drawn at once with --shots')
     a = ap.parse_args()
     try:
         size = tuple(int(x) for x in (a.size or '1600x1200').lower().split('x'))
@@ -834,6 +859,7 @@ def main():
                          'and add them to pictures/shots.json')
     scad.plain_folders(where.pictures if save else outdir, outdir)
     values = {k: v for k, v in defines}
+    design = file_design(where, a.part, values) if save else None
     if a.camera:
         try:
             nums = [float(x) for x in a.camera.split(',')]
@@ -849,7 +875,7 @@ def main():
         if r.ok and save:
             nums = [int(x) if x.is_integer() else x for x in nums]
             shot = dict(name=rel_name(png, where.pictures), camera={'eye': nums[:3], 'target': nums[3:]})
-            say_saved(where, [extras(shot, a.part, values, size)], file_design(where, a.part, values))
+            say_saved(where, [extras(shot, a.part, values, size)], design)
         sys.exit(0 if r.ok else 1)
     views = (a.views or 'iso,front,top,side').split(',')
     bad, good = 0, []
@@ -861,7 +887,7 @@ def main():
             view = next(v for v in sorted(views, key=len, reverse=True) if png.endswith('_%s.png' % v))
             good.append(extras(dict(name=rel_name(png, where.pictures), view=view), a.part, values, size))
     if save and good:
-        say_saved(where, good, file_design(where, a.part, values))
+        say_saved(where, good, design)
     sys.exit(1 if bad else 0)
 
 
@@ -876,15 +902,29 @@ def extras(shot, part, values, size):
     return shot
 
 
+def list_design(pictures):
+    """The "design" of the list in pictures/, None when it has none or there is no list yet."""
+    path = os.path.join(pictures, 'shots.json')
+    return read_shots(path).get('design') if os.path.lexists(path) else None
+
+
 def file_design(where, part, values):
     # The design to name in the list, when a shot with values or a part was drawn from a design file that
-    # isn't the round's: a retake from out/scene.scad then draws the same file.
+    # isn't the round's: a retake from out/scene.scad then draws the same file. Called before drawing, so a
+    # list that names another design stops it there: its retakes would draw that one.
     if not (part or values) or where.scene:
         return None
     rel = os.path.relpath(os.path.realpath(where.file), os.path.realpath(where.project)).replace(os.sep, '/')
     if rel == '..' or rel.startswith('../') or os.path.isabs(rel):
         raise SystemExit('%s is outside the project %s (it\'s a link to %s), so a list can\'t name it: save the '
                          'shot from a design file inside the project' % (where.file, where.project, rel))
+    listed = list_design(where.pictures)
+    if listed is not None:
+        if listed != rel:
+            raise SystemExit('%s draws its shots with values from %s, and this one is of %s. Keep one design '
+                             'to a list, or save this shot from %s' % (
+                                 os.path.join(where.pictures, 'shots.json'), listed, rel, listed))
+        return rel
     try:
         with open(os.path.join(where.project, 'out', 'shown.json'), encoding='utf8') as f:
             if json.load(f).get('design') == rel:
@@ -913,6 +953,10 @@ def retake(a, where):
                              'Change the shot in the list, or save it again with --save-shot' % flag)
     lst, names = a.shots[0], a.shots[1:]
     outdir = os.path.dirname(os.path.abspath(lst))
+    # The list's pictures and the design it names are the project's: one from elsewhere would mix two.
+    if not inside(outdir, where.pictures):
+        raise SystemExit('%s isn\'t in the project\'s pictures/ (%s): --shots takes the list there, as '
+                         '--save-shot keeps it' % (lst, where.pictures))
     data = read_shots(lst)
     where.listed = data.get('design')
     shots = data['shots']
@@ -928,7 +972,7 @@ def retake(a, where):
     if said:
         print(said)
     bad = 0
-    for png, r in take_all(shots, where, outdir, a.jobs, a.timeout):
+    for png, r in take_all(shots, where, outdir, a.jobs or os.cpu_count() or 4, a.timeout):
         print(png if r.ok else 'FAILED %s: %s' % (png, r.why()))
         bad += not r.ok
     sys.exit(1 if bad else 0)
@@ -970,13 +1014,20 @@ def note_shot(a, where):
     else:
         shot['from_note'] = os.path.basename(note_path)
     check_shot(shot, 0)
+    # As --shots draws it: from the list's design when it names one, and a design that isn't the round's
+    # is named in the list.
+    where.listed = list_design(where.pictures)
+    design = file_design(where, None, shot.get('values'))
     if dropped:
         print('left out %d hidden or see-through part%s the round no longer has: %s' % (
             len(dropped), 's' if len(dropped) > 1 else '', ', '.join(dropped)))
+    said = cost([shot])
+    if said:
+        print(said)
     png, r, _ = take(shot, where, where.pictures, a.timeout)
     print(png if r.ok else 'FAILED: %s' % r.why())
     if r.ok:
-        say_saved(where, [shot])
+        say_saved(where, [shot], design)
     sys.exit(0 if r.ok else 1)
 
 

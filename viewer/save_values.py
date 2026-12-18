@@ -126,7 +126,7 @@ def places(kind, text, names):
     return (scad_places if kind == 'openscad' else fusion_places)(text, names)
 
 
-def owners(kind, f, names):
+def owners(kind, f, names, top=None):
     """{name: the file that sets it}. For OpenSCAD a name the design doesn't set itself may be set in a
     file of its own that it includes (a fit scene that pulls in the part): Save writes it there."""
     out = {k: Path(f) for k in names}
@@ -136,7 +136,7 @@ def owners(kind, f, names):
     left = [k for k, v in places(kind, text_of(f), list(names)).items() if isinstance(v, str)]
     # Every included file in order, a later one over an earlier: OpenSCAD uses the last value, so
     # when two included files set a name, Save writes the later one, the one that counts.
-    for g in scad_params.includes(f):
+    for g in scad_params.includes(f, top=top):
         here = places(kind, text_of(g), left)
         for k in left:
             if here[k] != NOT_SET:
@@ -144,17 +144,17 @@ def owners(kind, f, names):
     return out
 
 
-def by_file(kind, f, names):
+def by_file(kind, f, names, top=None):
     groups = {}
-    for k, g in owners(kind, f, names).items():
+    for k, g in owners(kind, f, names, top).items():
         groups.setdefault(g, []).append(k)
     return groups
 
 
-def file_values(kind, f, names):
+def file_values(kind, f, names, top=None):
     """{name: the file's value now, or None} and {name: why it can't be written}, for names."""
     p = {}
-    for g, ks in by_file(kind, f, list(names)).items():
+    for g, ks in by_file(kind, f, list(names), top).items():
         p.update(places(kind, text_of(g), ks))
     return ({k: (v[2] if isinstance(v, tuple) else None) for k, v in p.items()},
             {k: v for k, v in p.items() if isinstance(v, str)})
@@ -169,12 +169,12 @@ def new_text(kind, place, v):
     return num_text(whole(v)) + (' ' + unit if unit else '')
 
 
-def write(kind, f, values, expect=None):
+def write(kind, f, values, expect=None, top=None):
     """Writes values {name: value} into the design file f, each into the file that sets it (rule:
     owners()). expect {name: the value the person saw in the file}: Changed when one differs now.
     Returns {name: why} for the values it couldn't write; the rest are written, all at once."""
-    groups = by_file(kind, f, list(values))
-    now = file_values(kind, f, list(values))[0]
+    groups = by_file(kind, f, list(values), top)
+    now = file_values(kind, f, list(values), top)[0]
     for k, want in (expect or {}).items():
         if k in values and now.get(k) is not None and now[k] != want:
             raise Changed(k)

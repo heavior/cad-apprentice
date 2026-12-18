@@ -46,6 +46,10 @@ expect(p == [], 'a sliver fit at 2/3 of its declared depth passes')
 # A squeeze under 0.1 mm is a touch, not a fit: said as such, not as "the grip is gone".
 p, _ = fits.check([('arms', 'post', 0.5, 0.05)], {('arms', 'post'): 0.05}, names)
 expect(len(p) == 1 and 'at least 0.1' in p[0], 'a squeeze under 0.1 mm is refused as a fit')
+# Not a number, or an endless one: never a fit, and never a pass for the overlap it covers.
+for bad in (float('nan'), float('inf'), 10 ** 400):
+    p, n = fits.check([('arms', 'post', 90.0, 1.2)], {('arms', 'post'): bad}, names)
+    expect(len(p) == 1 and 'is not a fit' in p[0] and n == [], 'a fit of %s is refused' % str(bad)[:8])
 # Bodies go by name: Fusion's default name, or one name twice, is a problem.
 p, _ = fits.check([], None, ['Body1', 'post'])
 expect(len(p) == 1 and "Fusion's default" in p[0], 'a body still named Body1 is a problem')

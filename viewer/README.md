@@ -418,10 +418,11 @@ to load.
 
 ### Decals: `decals.json`
 
-**Paint, stickers, numbers, stripes and logos are decals** ([rules/design.md](../rules/design.md)):
-an SVG file in `PROJECT_DIR/decals/`, its text turned into paths, laid on a part's skin
-by an entry in `PROJECT_DIR/decals.json`. Like `view-style.json`, it is the agent's own file: no
-runner writes it. Keep both in git with the design.
+**Paint, stickers, numbers, stripes, logos, printed text, flat screens and instrument faces are
+decals** ([rules/design.md](../rules/design.md)): an SVG file in `PROJECT_DIR/decals/`, its text
+turned into paths, laid on a part's skin by an entry in `PROJECT_DIR/decals.json`. Like
+`view-style.json`, it is the agent's own file: no runner writes it. Keep both in git with the
+design.
 
 ![The decals demo in the viewer: a roundel on each side of the body and a number on a fin, each a row of its own under Decals](../demos/decals-openscad/pictures/viewer.png)
 
@@ -623,6 +624,27 @@ python3 viewer/serve.py PROJECT_DIR --read 2026-12-16_165534 2026-12-16_165602
 The list is `notes/.read`. Until a note is on it, every round's log and `--unread` list it again,
 and once it has waited 10 minutes the page's badge counts it too. A project from before `.read`
 starts it from `.had`: what was handed out then counts as read.
+
+## The Research side
+
+When the project has a `research/` folder, a switch at the top, **3D model | Research**, opens its
+research page on the same server, at `/research`: each part is a block with its photos, the model
+drawn from each photo's camera, its sketches, its renders and what the sources say. A project with
+research and no model yet opens straight on the research, with the 3D model switch greyed. The
+cad-apprentice-research skill writes the research and says what the page shows.
+
+A click on a photo, a render or a sketch opens it in a 2D viewer with the 3D viewer's pens. A word
+or a drawing left there is a research note, filed by part, in `notes/` like any other. On the
+`--watch` line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for a note on a
+picture, `(research, P04)` for words on a part, `(research, P04, confirm)` for the Confirm button.
+The agent answers each in its part's thread, the answer on stdin:
+
+```bash
+python3 viewer/serve.py PROJECT_DIR --answer 2026-12-18_101500
+```
+
+The answer is `notes/NAME.answer.json` (a second one `NAME.answer-2.json`, never written over), and
+the page shows it under the note. Then the agent marks the note read with `--read`, as above.
 
 ## The 3D mouse
 

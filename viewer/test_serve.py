@@ -436,7 +436,8 @@ class ServerTest(unittest.TestCase):
             self.assertEqual((code, json.loads(data)['error']), (400, serve.BROKEN), research)
         for research in ({**good, 'file': '../secret.txt'}, {**good, 'file': 'references/none.jpg'},
                          {**good, 'file': str(self.project / 'secret.txt')}, {k: v for k, v in good.items() if k != 'file'},
-                         {**good, 'file': ''}, {**good, 'file': 'references'}, {**good, 'file': 3}):
+                         {**good, 'file': ''}, {**good, 'file': 'references'}, {**good, 'file': 3},
+                         {**good, 'file': 'spec.md'}, {**good, 'file': 'cameras.json'}):
             code, data = self.post_note({'png': PNG, 'svg': '<svg/>', 'research': research})
             self.assertEqual(code, 400, research)
             self.assertIn("isn't in the research folder", json.loads(data)['error'])
@@ -455,6 +456,25 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.post_note(note)[0], 400, note)
         self.assertFalse(list((self.project / 'notes').glob('*.json')))
         self.assertFalse(list((self.project / 'notes').glob('*.claim')))
+
+    def test_a_broken_picture_note_leaves_nothing_behind(self):
+        # Every field is checked before the note's name is claimed and its picture written.
+        for note in ({'png': PNG, 'svg': '<svg/>', 'customizer_values': [1]},
+                     {'png': PNG, 'svg': '<svg/>', 'customizer_changed': 'yes'}):
+            code, data = self.post_note(note)
+            self.assertEqual(code, 400, note)
+        self.assertEqual(list((self.project / 'notes').glob('*')) if (self.project / 'notes').exists() else [], [])
+
+    def test_nan_and_infinity_are_refused(self):
+        # Python reads them; a browser's JSON.parse and Node don't, so a note holding one is broken.
+        self.make_research()
+        for word in ('NaN', 'Infinity', '-Infinity'):
+            body = ('{"png": "%s", "svg": "<svg/>", "research": {"part": "P01", "on": "photo", '
+                    '"file": "references/S01-01-side.jpg", "camera": {"az": %s}}}' % (PNG, word))
+            code, _ = self.req('POST', '/notes', body.encode(), {
+                'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:%d' % self.port})
+            self.assertEqual(code, 400, word)
+        self.assertFalse(list((self.project / 'notes').glob('*.json')))
 
     def test_a_part_needs_research(self):
         code, data = self.post_note({'research': {'part': 'P01'}, 'text': 'x'})
@@ -931,6 +951,36 @@ class ServerTest(unittest.TestCase):
         self.assertRegex(first['time'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$')
         self.assertEqual(json.loads((self.project / 'notes' / (stem + '.answer-2.json')).read_text())['text'],
                          'And the fin.')
+
+    def test_answers_are_marked_as_made_here_as_notes_are(self):
+        # The page labels only a marked answer "Your agent": one that came with a project isn't.
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        notes = self.project / 'notes'
+        for text in ('Made the nose longer.', 'And the fin.'):
+            self.assertEqual(self.answer(stem, text).returncode, 0)
+        first, second = notes / (stem + '.answer.json'), notes / (stem + '.answer-2.json')
+        for f in (first, second):
+            self.assertTrue(customize.made_here(f), f.name)
+            self.assertEqual(f.read_text(encoding='utf-8'), customize.note_text(json.loads(f.read_text(encoding='utf-8'))))
+        # Its words changed, or the mark moved to another answer's name: not made here.
+        kept = first.read_text(encoding='utf-8')
+        first.write_text(kept.replace('nose longer', 'nose shorter'), encoding='utf-8')
+        self.assertFalse(customize.made_here(first))
+        first.write_text(kept, encoding='utf-8')
+        third = notes / (stem + '.answer-3.json')
+        third.write_text(kept, encoding='utf-8')
+        self.assertFalse(customize.made_here(third))
+        # The same answer in another project's notes folder: not made here either.
+        other = self.other_project('elsewhere')
+        shutil.copy(notes / (stem + '.json'), other / 'notes')
+        shutil.copy(first, other / 'notes')
+        self.assertFalse(customize.made_here(other / 'notes' / first.name))
+        # With no key to mark it, the answer is written all the same, unmarked.
+        with mock.patch.object(customize, 'note_key', return_value=None):    # a read-only home, say
+            f = serve.write_answer(self.project, stem, 'No key.')
+        self.assertEqual(json.loads(f.read_text(encoding='utf-8')).keys(), {'time', 'text'})
+        self.assertFalse(customize.made_here(f))
 
     def test_an_answer_needs_a_note_by_its_name(self):
         serve.start_had(self.project)

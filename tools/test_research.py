@@ -1,7 +1,7 @@
 """Tests for research_frames.py and research_page.py. Run from the kit folder:
 python3 -m unittest discover tools
 """
-import datetime, io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+import contextlib, datetime, io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -168,6 +168,17 @@ class Page(unittest.TestCase):
         self.assertNotIn('<script', page)
         self.assertIn('2 sources', out)
 
+    def test_a_picture_not_traced_is_named_but_is_not_a_problem(self):
+        # Rule DESIGN-33: every picture is traced; until then the page and the tool name each one.
+        folder = make_folder(self.tmp)
+        code, out = run_page(folder)
+        self.assertEqual(code, 0, out)
+        self.assertIn('not traced yet (tools/curves.py check, rule DESIGN-33): S01-01-top.png, S02-01-nose.png', out)
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertIn('Pictures traced: 0 of 2', page)
+        self.assertIn('no edges yet', page)
+
     def test_problems_are_reported_and_the_page_still_written(self):
         sources = SOURCES.replace('S02\n  pass: 2', 'S01\n  pass: 2').replace('references/S02-01-nose.png', 'references/missing.png')
         spec = (SPEC.replace('part: P01', 'part: P99').replace('from: S01\n  trust: 1', 'from: estimate\n  trust: 2'))
@@ -328,7 +339,7 @@ class Page(unittest.TestCase):
         code, out = run_page(folder)
         self.assertEqual(code, 1)
         self.assertIn("S02-01-nose.png has no airframe (one of spec.md's ## Airframes: A1, A2)", out)
-        self.assertNotIn('S01-01-top.png', out.split('wrote')[0])
+        self.assertNotIn('S01-01-top.png', out.split('not traced yet')[0])
 
     def test_with_airframes_an_artists_render_needs_none(self):
         spec = SPEC.replace('## Parts', '## Airframes\n- **A1 The plane.**\n\n## Parts')
@@ -401,7 +412,8 @@ class Page(unittest.TestCase):
     def test_each_part_shows_its_latest_render_beside_its_photos(self):
         folder = make_folder(self.tmp)
         code, out = run_page(folder)
-        page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
         self.assertIn('Photos, each beside the model from the same camera', page)
         self.assertIn('Not drawn yet', page)
         self.assertIn('not confirmed yet', page)
@@ -419,7 +431,8 @@ class Page(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn('renders/X9-side.png: its name starts with no part id', out)
         self.assertIn('2 renders', out)
-        page = open(os.path.join(folder, 'index.html'), encoding='utf-8').read()
+        with open(os.path.join(folder, 'index.html'), encoding='utf-8') as f:
+            page = f.read()
         # After the pairs, newest first, each with the time it was rendered, and a click opens it large.
         self.assertLess(page.index('Photos, each beside'), page.index('Latest renders'))
         self.assertLess(page.index('src="renders/P01-top.png"'), page.index('src="renders/P01-side.png"'))
@@ -735,7 +748,8 @@ class Blocks(unittest.TestCase):
         p01 = self.block(self.page(folder), 'P01')
         self.assertIn("Not checked: OpenSCAD isn&#x27;t installed.", self.pair(p01, 'S01-06-nomatch.png'))
         self.assertIn('Passed 2026-12-19 14:02.', self.pair(p01, 'S01-01-passed.png'))
-        view = json.load(open(os.path.join(self.tmp, 'view.json')))
+        with open(os.path.join(self.tmp, 'view.json'), encoding='utf-8') as f:
+            view = json.load(f)
         view['customize'] = {'fusion': 'plane.f3d'}
         write_json(os.path.join(self.tmp, 'view.json'), view)
         p01 = self.block(self.page(folder), 'P01')
@@ -756,8 +770,11 @@ class Blocks(unittest.TestCase):
         evil = '<img src=x onerror=alert(1)>'
         first = self.note(folder, today + '_100100', {'part': 'P01', 'on': 'photo', 'file': 'references/S01-01-passed.png'},
                           evil, picture=True)
-        write_json(first[:-5] + '.answer.json', {'time': today + 'T10:05', 'text': 'Done: <b>fixed</b>'})
-        write_json(first[:-5] + '.answer-2.json', {'time': today + 'T10:09', 'text': 'and the second'})
+        # The answers as this computer's viewer writes them: signed (serve.py's write_answer).
+        for name, answer in (('.answer.json', {'time': today + 'T10:05', 'text': 'Done: <b>fixed</b>'}),
+                             ('.answer-2.json', {'time': today + 'T10:09', 'text': 'and the second'})):
+            write_json(first[:-5] + name, answer)
+            testkey.sign(first[:-5] + name)
         self.note(folder, today + '_100200', {'part': 'P01', 'on': 'render', 'file': 'renders/match/S01-07-open.png'},
                   'from elsewhere', picture=True, sign=False)
         self.note(folder, today + '_100300', {'part': 'P03', 'on': 'paper'}, 'the tip', picture=True)
@@ -803,6 +820,19 @@ class Blocks(unittest.TestCase):
         # D19 on P03: its sketch, and the agent building from it.
         self.assertIn('src="../notes/%s_100300.png"' % today, p03)
         self.assertIn('Your agent is building it from your sketch.', p03)
+
+    def test_an_answer_not_made_here_is_not_called_your_agents(self):
+        """An answer the viewer here didn't sign (serve.py's write_answer) came with the project: it says so."""
+        folder = self.checked()
+        today = datetime.date.today().isoformat()
+        first = self.note(folder, today + '_100100', {'part': 'P01', 'on': 'paper'}, 'the nose')
+        write_json(first[:-5] + '.answer.json', {'time': today + 'T10:05', 'text': 'signed here'})
+        testkey.sign(first[:-5] + '.answer.json')
+        write_json(first[:-5] + '.answer-2.json', {'time': today + 'T10:09', 'text': 'brought in'})
+        p01 = self.block(self.page(folder), 'P01')
+        self.assertRegex(p01, r'<b>Your agent</b>[^<]*</div>signed here')
+        self.assertRegex(p01, r'<b>An answer not made on this computer</b>[^<]*</div>brought in')
+        self.assertNotRegex(p01, r'<b>Your agent</b>[^<]*</div>brought in')
 
     def test_a_spec_with_parts_and_no_photos(self):
         spec = """# Spec: Box\n\nobject: box\n\n## Parts\n\n- id: P01\n  name: base\n  color: grey\n\n- id: P02\n  name: lid\n  color: grey\n"""
@@ -870,6 +900,174 @@ and welcome
 and welcome
 the nose
 '''
+
+
+MARKING = """
+- id: F02
+  part: P01
+  name: roundel
+  kind: marking
+  level: 2
+  says: on the fin
+"""
+
+
+class Untrusted(unittest.TestCase):
+    """What spec.md, sources.md, cameras.json and view.json say comes from anyone who wrote the project: a
+    value of the wrong type is a problem line, never a crash, and the page shows only what the viewer sends."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def page(self, folder, served=False):
+        page, bad, counts = research_page.build(folder, served=served)
+        return page, '\n'.join(bad)
+
+    def test_a_list_where_one_value_belongs_is_a_problem_not_a_crash(self):
+        sources = SOURCES.replace('link: https://example.com/owner', 'link: [https://a.example, https://b.example]')
+        spec = SPEC.replace('part: P01\n  name: nose cone', 'part: [P01, P02]\n  name: nose cone').replace(
+            'from: S01', 'from: [S01, S02]')
+        folder = make_folder(self.tmp, sources, spec)
+        page, bad = self.page(folder)
+        self.assertIn('source S02: link is one address, not a list', bad)
+        self.assertIn('feature F01: part is one part id, not a list', bad)
+        self.assertIn('size Z01: from is one source id or estimate, not a list', bad)
+        self.assertNotIn('href="[', page)
+
+    def test_a_view_json_or_pose_that_is_not_an_object(self):
+        folder = make_folder(self.tmp, view=['not', 'an', 'object'])
+        page, bad = self.page(folder)
+        self.assertIn("view.json is not an object of parts and params, so the page doesn't read it", bad)
+        cams = json.loads(json.dumps(CAMERAS))
+        cams['S02-01-nose.png']['pose'] = ['canopy_angle', 30]
+        shutil.rmtree(self.tmp)
+        folder = make_folder(self.tmp, cameras=cams, view=VIEW)
+        page, bad = self.page(folder)
+        self.assertIn('S02-01-nose.png: pose is an object of view.json\'s params and their values, such as '
+                      '{"canopy_angle": 30}', bad)
+
+    def test_only_the_pictures_the_viewer_sends_are_shown(self):
+        """serve.py's research_file sends a picture only from inside references/, renders/ or figures/, folders
+        that lead inside research/: the file version shows no more, and says what it left out."""
+        outside = os.path.join(self.tmp, 'outside')
+        os.makedirs(outside)
+        tiny_png(os.path.join(outside, 'far.png'))
+        sources = SOURCES.replace('files: [references/S01-01-top.png]',
+                                  'files: [references/S01-01-top.png, top.png, references/far/far.png]')
+        folder = make_folder(self.tmp, sources)
+        tiny_png(os.path.join(folder, 'top.png'))
+        os.symlink(outside, os.path.join(folder, 'references', 'far'))
+        os.makedirs(os.path.join(folder, 'renders'))
+        os.symlink(os.path.join(outside, 'far.png'), os.path.join(folder, 'renders', 'P01-far.png'))
+        for served in (False, True):
+            page, bad = self.page(folder, served)
+            for f in ('top.png', 'references/far/far.png', 'renders/P01-far.png'):
+                self.assertIn(research_page.LEFT_OUT % f, bad)
+                self.assertNotRegex(page, r'"(/research/)?%s"' % re.escape(f))
+            self.assertIn('references/S01-01-top.png"', page)
+
+    def test_a_file_that_is_not_a_picture_is_its_name_not_a_link(self):
+        sources = SOURCES.replace('files: [references/S01-01-top.png]',
+                                  'files: [references/S01-01-top.png, javascript:alert(1), references/a #1.pdf]')
+        folder = make_folder(self.tmp, sources)
+        for served in (False, True):
+            page, bad = self.page(folder, served)
+            self.assertNotIn('javascript:alert(1)"', page)
+            self.assertIn('<span>javascript:alert(1)</span>', page)
+            self.assertIn('<span>references/a #1.pdf</span>', page)
+            self.assertNotIn('a #1.pdf"', page)
+
+    def test_a_documents_name_is_an_address_in_its_link(self):
+        folder = make_folder(self.tmp)
+        with open(os.path.join(folder, 'notes #1?.md'), 'w', encoding='utf-8') as f:
+            f.write('# The nose\n\nlong\n')
+        page, bad = self.page(folder)
+        self.assertIn('<a href="notes%20%231%3F.md">The nose</a>', page)
+
+    def test_two_photos_with_the_same_name_but_for_the_extension_get_no_lines(self):
+        folder = make_folder(self.tmp)
+        os.makedirs(os.path.join(folder, 'references', 'close'))
+        tiny_png(os.path.join(folder, 'references', 'close', 'S01-01-TOP.jpg'))
+        os.makedirs(os.path.join(folder, 'renders', 'lines'))
+        tiny_png(os.path.join(folder, 'renders', 'lines', 'S01-01-top.png'))
+        page, bad = self.page(folder)
+        self.assertIn('references/S01-01-top.png and references/close/S01-01-TOP.jpg have the same name but for '
+                      'the extension, so their lines would be the same files: rename one of the photos', bad)
+        self.assertNotIn('renders/lines/S01-01-top.png', page)
+        os.remove(os.path.join(folder, 'references', 'close', 'S01-01-TOP.jpg'))
+        page, bad = self.page(folder)
+        self.assertNotIn('same name but for the extension', bad)
+        self.assertIn('renders/lines/S01-01-top.png', page)
+
+    def decal(self, name, text='<svg xmlns="http://www.w3.org/2000/svg"/>'):
+        os.makedirs(os.path.join(self.tmp, 'decals'), exist_ok=True)
+        with open(os.path.join(self.tmp, 'decals', name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_a_marking_shows_its_picture_and_its_fields(self):
+        marking = MARKING.replace('  says:', '  image: decals/roundel 1.svg\n  colors: [red, white, blue]\n'
+                                  '  size_mm: [300, 280]\n  station: fin, 400 from the tip\n  side: both\n'
+                                  '  photos: [references/S01-01-top.png]\n  says:')
+        folder = make_folder(self.tmp, spec=SPEC.replace('## Sizes', marking + '\n## Sizes'))
+        self.decal('roundel 1.svg')
+        for served, src in ((False, '../decals/roundel%201.svg'), (True, '/project/decals/roundel%201.svg')):
+            page, bad = self.page(folder, served)
+            feat = re.search(r'<div class="feat" id="F02">.*?</div></div>', page, re.S).group(0)
+            self.assertRegex(feat, r'<label class="pic decal" for="see-pic\d+"[^>]*><img src="%s"' % re.escape(src))
+            self.assertIn('<b>Colors:</b> red, white, blue', feat)
+            self.assertIn('<b>Size:</b> 300 × 280 mm', feat)
+            self.assertIn('<b>Station:</b> fin, 400 from the tip', feat)
+            self.assertIn('<b>Side:</b> both', feat)
+            self.assertIn('<b>Photos:</b> references/S01-01-top.png', feat)
+            self.assertNotIn('F02', bad)
+
+    def test_a_marking_with_no_fields_shows_none(self):
+        folder = make_folder(self.tmp, spec=SPEC.replace('## Sizes', MARKING + '\n## Sizes'))
+        page, bad = self.page(folder)
+        feat = re.search(r'<div class="feat" id="F02">.*?</label></div>', page, re.S).group(0)
+        self.assertNotIn('class="params"', feat)
+        self.assertNotIn('F02', bad)
+
+    def test_a_marking_picture_outside_decals_or_missing_is_a_problem(self):
+        os.makedirs(os.path.join(self.tmp, 'elsewhere'))
+        with open(os.path.join(self.tmp, 'elsewhere', 'x.svg'), 'w') as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        self.decal('real.svg')
+        os.symlink(os.path.join(self.tmp, 'elsewhere', 'x.svg'), os.path.join(self.tmp, 'decals', 'out.svg'))
+        for image, why in (('decals/../view.json', "isn't one the page can show"), ('../../secret.svg', "isn't one"),
+                           ('/etc/hosts', "isn't one"), ('elsewhere/x.svg', "isn't one"),
+                           ('decals/out.svg', "isn't one"), ('decals/gone.svg', 'not found')):
+            shutil.rmtree(os.path.join(self.tmp, 'research'), True)
+            marking = MARKING.replace('  says:', '  image: %s\n  says:' % image)
+            folder = make_folder(self.tmp, spec=SPEC.replace('## Sizes', marking + '\n## Sizes'), view=VIEW)
+            page, bad = self.page(folder)
+            self.assertIn('feature F02: image %s %s' % (image, why), bad)
+            self.assertNotIn('decal', re.search(r'<div class="feat" id="F02">.*?</label></div>', page, re.S).group(0))
+        # decals/ itself a link to a folder outside the project: the viewer sends nothing from it.
+        away = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, away, True)
+        shutil.copy(os.path.join(self.tmp, 'elsewhere', 'x.svg'), away)
+        shutil.rmtree(os.path.join(self.tmp, 'decals'))
+        os.symlink(away, os.path.join(self.tmp, 'decals'))
+        shutil.rmtree(os.path.join(self.tmp, 'research'))
+        marking = MARKING.replace('  says:', '  image: decals/x.svg\n  says:')
+        folder = make_folder(self.tmp, spec=SPEC.replace('## Sizes', marking + '\n## Sizes'))
+        self.assertIn("feature F02: image decals/x.svg isn't one", self.page(folder)[1])
+
+    def test_a_script_in_a_marking_svg_never_runs(self):
+        """The SVG is shown only as a picture (<img>), which runs no script: never put in the page, and no
+        "open the file" link that would open it as a page of its own."""
+        script = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert("svg")</script></svg>'
+        self.decal('evil.svg', script)
+        marking = MARKING.replace('  says:', '  image: decals/evil.svg\n  says:')
+        folder = make_folder(self.tmp, spec=SPEC.replace('## Sizes', marking + '\n## Sizes'))
+        for served in (False, True):
+            page, bad = self.page(folder, served)
+            self.assertNotIn('alert("svg")', page)
+            self.assertNotIn('<svg', page[page.index('id="F02"'):])
+            self.assertRegex(page, r'<img src="[^"]*decals/evil\.svg"')
+            self.assertNotRegex(page, r'<a href="[^"]*evil\.svg"')
 
 
 class CheckLines(unittest.TestCase):
@@ -940,6 +1138,42 @@ class Frames(unittest.TestCase):
         self.assertIn(4.2, t)
         self.assertEqual(t, sorted(t))
         self.assertEqual(len(research_frames.choose_times([], [], 10, 5)), 5)
+
+    def test_a_time_that_is_not_one_is_refused(self):
+        for bad in ('nan', 'inf', 'abc', '-5', '1:-2', '1:2:3:4', '', '1e3', 's'):
+            with self.assertRaises(ValueError, msg=bad):
+                research_frames.parse_time(bad)
+        err = io.StringIO()
+        for args in (['--at', '0:12,nan'], ['--at', '-5'], ['--scenes', 'nan'], ['--id', '../x'], ['--id', 'S 1']):
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as e:
+                research_frames.main(['x.mp4', '--out', 'o', '--id', 'S01'] + args)
+            self.assertEqual(e.exception.code, 2, args)
+        self.assertIn('--at: "nan" is not a time such as 1:24', err.getvalue())
+        self.assertNotIn('Traceback', err.getvalue())
+
+    def test_a_link_with_a_hash_gets_its_time_before_it(self):
+        self.assertEqual(research_frames.link_at('https://www.youtube.com/watch?v=abc#chapter', 84),
+                         'https://www.youtube.com/watch?v=abc&t=84s#chapter')
+        self.assertEqual(research_frames.link_at('https://youtu.be/abc#x', 84), 'https://youtu.be/abc?t=84s#x')
+
+    def test_a_video_of_unknown_length_keeps_the_times_asked_for(self):
+        self.assertEqual(research_frames.choose_times([], [10, 20, 30], 0.0, 40), [10, 20, 30])
+        self.assertEqual(research_frames.choose_times([], [10, 99], 50.0, 40), [10, 49.9])
+
+    def test_the_link_reaches_yt_dlp_as_a_link_only(self):
+        from unittest import mock
+        calls, tmp = [], tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with mock.patch('subprocess.run', side_effect=lambda c, **k: calls.append(c)):
+            research_frames.download(['yt-dlp'], 'https://example.com/v', tmp)
+        self.assertEqual(calls[0][-3:], ['--ignore-config', '--', 'https://example.com/v'])
+        out = io.StringIO()
+        with mock.patch('shutil.which', return_value='/bin/x'), mock.patch('subprocess.run') as run, \
+                redirect_stdout(out):
+            self.assertEqual(research_frames.main(['--out', 'o', '--id', 'S01', '--', '--exec=touch x']), 2)
+            self.assertEqual(research_frames.main(['file:///etc/passwd', '--out', 'o', '--id', 'S01']), 2)
+        run.assert_not_called()
+        self.assertIn('neither a file nor a link starting with http:// or https://', out.getvalue())
 
     def test_missing_ffmpeg_exits_2(self):
         from unittest import mock
@@ -1015,7 +1249,7 @@ class Skills(unittest.TestCase):
 
     def test_the_openscad_skill_matches_each_photo(self):
         text = skill('cad-apprentice-openscad')
-        for words in ('DESIGN-40', 'DESIGN-31', 'trace.py match', '(rules DESIGN-30 to DESIGN-37, DESIGN-40)'):
+        for words in ('DESIGN-40', 'DESIGN-31', 'trace.py match', '(rules DESIGN-30 to DESIGN-37, DESIGN-40, DESIGN-41)'):
             self.assertIn(words, text)
 
     def test_the_viewer_skill_has_the_research_side(self):
@@ -1046,7 +1280,7 @@ DESIGN_31 = (
     '- DESIGN-31. **Make sense of the object first, then of every part, and keep that sense at '
     'every step.** Before tracing or modelling, understand the object as a physical thing: what '
     'it is for, what its parts are and what each one does, how each is made, joined and held, '
-    'what is mirrored, and what moves and how. The trace, the lines, the model and every check '
+    'what is mirrored, what moves and how, and what is painted or printed on it (rule DESIGN-38). The trace, the lines, the model and every check '
     'are read through that, step by step: a line, a section or a part that would make no sense on'
     ' the real object is wrong, however well it fits the pixels. Before a part counts as done, '
     "look at it with an engineer's common sense and ask whether it makes sense as a piece of the "
@@ -1065,7 +1299,13 @@ DESIGN_33 = (
     'outlines, creases, blends and turns of the surface, the panel and paint lines, each one an '
     'edge of a named part (which part, what kind of edge, which side, its twin on the other '
     "side), found from the photo's own edges, joined by what the part is, and fitted as rule "
-    'DESIGN-32 says. A soft, low-contrast edge counts as much as a sharp one. A mirrored part is '
+    'DESIGN-32 says. Every picture of the object gets its lines, not only the outside views: '
+    'close-ups, the inside (a cockpit, a cabin), drawings and renders of the real object, and '
+    'pictures with no camera yet; and each gets every edge it shows, an underside\'s panels, doors '
+    'and fairings as much as its outline. Making sense of the object (rule DESIGN-31) isn\'t done '
+    'while a picture has none, or while an edge of the object it shows is left: each long edge is '
+    'traced, or set aside with why when it isn\'t the object\'s (the background, a person, the '
+    'ground). A soft, low-contrast edge counts as much as a sharp one. A mirrored part is '
     'evidence of the shape, but each side is traced on its own edges: a photo is seldom '
     'square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside how '
     'much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of '
@@ -1074,11 +1314,13 @@ DESIGN_33 = (
     'confidence and challenges the curves it builds on: matched against the other photos, at '
     "their angles, a line that holds is marked so, and one that doesn't is moved, lowered or "
     "marked false, never forced into the model. The kit's `tools/curves.py` finds the edges, fits"
-    ' the lines and keeps them with their confidence in `research/lines/<photo>.svg` (the '
-    'research skill, § Read the surface). Why: the kit author, on 2026-12-18: "confidence for the'
+    ' the lines, keeps them with their confidence in `research/lines/<photo>.svg` and checks that '
+    'every picture is traced (the research skill, § Read the surface). Why: the kit author, on 2026-12-18: "confidence for the'
     ' lines is not 100% and when modelling, agent should challenge specific curves to better '
     'match at different angles. And some curves are false positive", and "it\'s good to save '
-    'confidence measure for each line, so that later modeller can take this into account."')
+    'confidence measure for each line, so that later modeller can take this into account." And, '
+    'looking at the lines of a real aircraft\'s research: "Every picture should have traces", and '
+    'of its underside, "like 10x more traces".')
 DESIGN_40 = (
     '- DESIGN-40. **Every reference photo has its match, and the agent checks the pair and fixes '
     'what differs.** For a model of a real object, each photo in the research gets a render of '

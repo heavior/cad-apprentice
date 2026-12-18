@@ -5,7 +5,7 @@ gets the same checks (rule SCAD-10): it never trusts the exit code alone. A run 
 or ERROR line, a failed assert(), a non-zero exit, a missing output file, an empty model or a run
 that takes longer than its time limit.
 """
-import json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import argparse, json, math, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -255,6 +255,47 @@ def bosl2_version():
     return None
 
 
+NAME = re.compile(r'^\$?[A-Za-z_][A-Za-z0-9_]*$')     # a name -D can set
+
+
+def readable(v):
+    """True when v is a value OpenSCAD reads back as given: a number (never NaN, infinite or too big for
+    OpenSCAD's numbers), text, true/false, undef, or a list of those."""
+    if v is None or isinstance(v, (bool, str)):
+        return True
+    if isinstance(v, (int, float)):
+        try:
+            return math.isfinite(float(v))
+        except OverflowError:
+            return False
+    if isinstance(v, (list, tuple)):
+        return all(readable(x) for x in v)
+    return False
+
+
+def seconds(text):
+    """An argparse type: a time limit in seconds, a number above 0."""
+    try:
+        v = float(text)
+    except ValueError:
+        v = None
+    if v is None or not math.isfinite(v) or v <= 0:
+        raise argparse.ArgumentTypeError('%s is not a time in seconds: give a number above 0' % text)
+    return v
+
+
+def jobs(text):
+    """An argparse type: how many OpenSCAD runs at once, 1 or more (0: one per processor)."""
+    try:
+        v = int(text)
+    except ValueError:
+        v = -1
+    if v < 0:
+        raise argparse.ArgumentTypeError('%s is not a number of runs: give 1 or more, or 0 for one per processor'
+                                         % text)
+    return v
+
+
 def literal(v):
     # A Python value as OpenSCAD text, for -D. Strings get quotes; True becomes true.
     if isinstance(v, bool):
@@ -291,10 +332,17 @@ def parse_defines(items):
         try:
             if not sep or not k.strip():
                 raise ValueError('no "="')
-            out.append((k.strip(), parse_value(v)))
+            value = parse_value(v)
         except ValueError:
             raise SystemExit('-D %s: not a value. Write -D name=value; quote text: -D \'%s="text"\''
                              % (d, k.strip() or 'name'))
+        if not NAME.match(k.strip()):
+            raise SystemExit('-D %s: %s is not a name OpenSCAD reads: letters, digits and _, not starting with '
+                             'a digit' % (d, k.strip()))
+        if not readable(value):
+            raise SystemExit('-D %s: OpenSCAD can\'t read this number (not a number, infinite or too big). '
+                             'Write a plain number' % d)
+        out.append((k.strip(), value))
     return out
 
 
@@ -384,6 +432,14 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None, te
 
 
 def _run(r, scad, out, defines, extra, timeout, cwd, render, summary, text=None, name=None):
+    # Every -D any tool passes, checked once here: a bad name or a value OpenSCAD can't read back
+    # (NaN, infinite, too big) would draw something other than what was asked.
+    for k, value in defines:
+        if not isinstance(k, str) or not NAME.match(k) or not readable(value):
+            r.warnings.append('-D %s: %s, so OpenSCAD was not run' % (
+                k, 'not a name OpenSCAD reads' if not isinstance(k, str) or not NAME.match(k)
+                else 'not a value OpenSCAD can read (not a number, infinite or too big)'))
+            return r
     args = [binary(), '--hardwarnings', '-o', out] + (['--backend=manifold'] if manifold() else [])
     if out.endswith(('.stl', '.png', '.3mf', '.off')):
         args += ['--summary', 'all', '--summary-file', summary]

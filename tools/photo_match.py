@@ -13,7 +13,7 @@ Customizer's worker) kept in the project's out/poses/<hash>/.
 
 Run with numpy, scipy and pillow; scad_pictures.py imports camera_args() alone, which needs none.
 """
-import datetime, json, math, os, re, shutil, subprocess, sys, tempfile, time
+import datetime, hashlib, json, math, os, re, shutil, stat, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCAD_TOOLS = os.path.join(HERE, '..', 'openscad', 'tools')
@@ -88,11 +88,15 @@ def camera_of(entry, size, pts=None):
                              '[x, y], where the model\'s origin is on the drawing}' % ', '.join(VIEWS))
         return {'view': view}
     f, by_eye = entry.get('fit'), entry.get('by_eye') or {}
+    if not isinstance(by_eye, dict):
+        raise MatchError('by_eye is the camera by eye, {"az", "el"} or {"eye", "look"}, not %r' % (by_eye,))
     if method in ('fitted', 'rough') and isinstance(f, dict):
-        fsize = (f.get('geometry') or {}).get('mask' if f.get('by') == 'silhouette' else 'size') or size
-        cam = pc.camera(f, tuple(fsize))
-        r, u, b = pc.axes(f['az'], f['el'], f['roll'])
+        cam, (r, u, b) = _fit_camera(f, size), pc.axes(f['az'], f['el'], f['roll'])
     elif _triple(by_eye.get('eye')) and _triple(by_eye.get('look')):
+        if by_eye['eye'] == by_eye['look']:
+            raise MatchError('by_eye\'s eye and look are the same point: the look is where the camera looks at')
+        if not _number(by_eye.get('roll', 0)):
+            raise MatchError('by_eye\'s roll is an angle in degrees, not %r' % (by_eye.get('roll'),))
         az, el = pc.look_angles(by_eye['eye'], by_eye['look'])
         r, u, b = pc.axes(az, el, by_eye.get('roll', 0))
         cam = {'position': list(by_eye['eye']), 'target': list(by_eye['look']), 'up': [round(float(v), 4) for v in u],
@@ -122,6 +126,20 @@ def camera_of(entry, size, pts=None):
     cam = dict(cam, size=list(size), right=[float(v) for v in r], back=[float(v) for v in b])
     cam['up'] = [float(v) for v in u]
     return cam
+
+
+def _fit_camera(f, size):
+    """The camera of a fit in cameras.json, checked: a fit edited by hand, or half there, is refused."""
+    pc = _kit()[2]
+    need = ('az', 'el', 'roll', 'distance', 'x', 'y', 'scale')
+    geometry = f.get('geometry') if isinstance(f.get('geometry'), dict) else {}
+    fsize = geometry.get('mask' if f.get('by') == 'silhouette' else 'size') or size
+    fsize = list(fsize) if isinstance(fsize, (list, tuple)) else None
+    if not all(_number(f.get(k)) for k in need) or not _triple(f.get('eye')) or not _triple(f.get('look')) \
+            or not _pair(fsize) or f['scale'] <= 0 or f['distance'] <= 0 or min(fsize) <= 0:
+        raise MatchError('the fit in cameras.json is missing a number or has a wrong one (it needs %s, eye and '
+                         'look): run trace.py fit again' % ', '.join(need))
+    return pc.camera(f, tuple(fsize))
 
 
 def _lens(by_eye):
@@ -475,13 +493,23 @@ def match_folder(research):
 
 
 def write_atomic(path, write):
-    """Writes path through a temporary file beside it, renamed into place, so nothing half-written stays."""
-    tmp = os.path.join(os.path.dirname(path), '.%s.tmp%s' % (os.path.basename(path), os.path.splitext(path)[1]))
+    """Writes path through a new temporary file beside it, renamed into place, so nothing half-written stays.
+    The temporary file's name is new each time and made only if nothing has it, so two runs at once, or a link
+    left at a name, can't send the writing anywhere else; a link at path itself is replaced, not followed."""
+    folder, name = os.path.split(path)
+    fd, tmp = tempfile.mkstemp(dir=folder or '.', prefix='.%s.' % name, suffix='.tmp' + os.path.splitext(name)[1])
+    os.close(fd)
     try:
+        try:
+            mode = os.stat(path, follow_symlinks=False).st_mode
+            mode = stat.S_IMODE(mode) if stat.S_ISREG(mode) else 0o644
+        except OSError:
+            mode = 0o644
+        os.chmod(tmp, mode)
         write(tmp)
         os.replace(tmp, path)
     finally:
-        if os.path.exists(tmp):
+        if os.path.lexists(tmp):
             os.remove(tmp)
 
 
@@ -493,6 +521,46 @@ def write_json(path, data):
     write_atomic(path, w)
 
 
+def photo_name(photo):
+    """A photo's name in cameras.json is a file in references/, never a path: refused otherwise, so nothing
+    is read or written outside the research folder."""
+    if not bare_name(photo):
+        raise MatchError('%r isn\'t a file name in references/ (a name with no folder, not starting with a dot)'
+                         % (photo,))
+    return photo
+
+
+def bare_name(name):
+    """True for a plain file name: no folder, no leading dot, no NUL."""
+    return (isinstance(name, str) and name != '' and not name.startswith('.') and '\0' not in name
+            and '/' not in name and '\\' not in name and os.path.basename(name) == name)
+
+
+def stem_key(name):
+    """The name a photo's match files go by, compared the way the Mac's disk compares names (case and accents
+    written two ways count as the same)."""
+    import unicodedata
+    return unicodedata.normalize('NFC', os.path.splitext(name)[0]).casefold()
+
+
+def camera_keys(entry):
+    """The keys of cameras.json a match is drawn from (D8), less the fit's time and seconds: a fit again that
+    found the same camera is the same camera."""
+    return _kit()[3].match_camera(entry)
+
+
+def model_stamp(project):
+    """12 hex digits for the model as built, whatever the pose: the stamps of view.json's STLs and of the design
+    and the files it reads. A difference fixed in the model needs a match drawn since with another one (D25)."""
+    rp = _kit()[3]
+    h = hashlib.sha1()
+    for e in sorted(view_entries_all(project), key=lambda e: e['stl']):
+        h.update(('%s %s\n' % (os.path.relpath(e['stl'], project), rp.stl_stamp(e['stl']))).encode('utf-8'))
+    design = rp.design_of(project)
+    h.update(str(rp.pose_hash(design, {}) if design else None).encode('utf-8'))
+    return h.hexdigest()[:12]
+
+
 def words(pose):
     """'canopy_angle 90' or 'the defaults'."""
     return ', '.join('%s %s' % (k, v) for k, v in pose.items()) if pose else 'the defaults'
@@ -501,13 +569,12 @@ def words(pose):
 def match(research, photo, entry, project=None, log=print):
     """Draws a photo's match: renders/match/<stem>.png and .json, trace/pair_<stem>.png and
     trace/over_<stem>.png. Returns its .json, with 'built' the seconds a build of the pose took."""
-    from PIL import Image
     rp = _kit()[3]
     project = project or os.path.join(research, '..')
+    photo = photo_name(photo)
     folder = match_folder(research)
     t0 = time.time()
-    with Image.open(os.path.join(research, 'references', photo)) as im:
-        photo_size = im.size
+    photo_size = _kit()[2].photo_size(os.path.join(research, 'references', photo))
     cam = camera_of(entry, size_of(photo_size))
     pose = entry.get('pose') if isinstance(entry.get('pose'), dict) else {}
     entries, h, built = model(project, pose, log)
@@ -516,15 +583,18 @@ def match(research, photo, entry, project=None, log=print):
         cam = camera_of(entry, size_of(photo_size), pts)
     stem = os.path.splitext(photo)[0]
     png = os.path.join(folder, stem + '.png')
+    if os.path.dirname(os.path.realpath(png)) != os.path.realpath(folder):
+        raise MatchError('renders/match/%s.png isn\'t in the research folder, so nothing is written there' % stem)
     seconds, D = [], []
     write_atomic(png, lambda tmp: seconds.append(render(entries, cam, photo_size, tmp, pts=pts)))
     drawn = {k: cam[k] for k in ('position', 'target', 'up', 'lens', 'centre', 'size') if k in cam}
     if 'view' in cam:
         drawn = {'view': cam['view'], 'size': list(size_of(photo_size))}
     drawn['distance'] = round(seconds[0][1], 3)
-    data = {'camera': {k: entry[k] for k in rp.CAMERA_KEYS if k in entry}, 'pose': pose,
+    # time to the microsecond: a redraw in the same second is another picture (D8)
+    data = {'photo': photo, 'camera': camera_keys(entry), 'pose': pose,
             'stls': {e['key'].replace(os.sep, '/'): rp.stl_stamp(e['stl']) for e in entries},
-            'time': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'),
+            'model': model_stamp(project), 'time': datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S.%f'),
             'seconds': round(time.time() - t0 - built, 1), 'drawn': drawn}
     if h:
         data['pose_hash'] = rp.pose_hash(rp.design_of(project), pose)   # the photo's pose, as match_of hashes it
@@ -534,14 +604,27 @@ def match(research, photo, entry, project=None, log=print):
 
 
 def trace_path(research, name):
-    """research/trace/<name>, with the .gitignore that keeps its pictures out of git (they hold the photos)."""
+    """research/trace/<name>, with the .gitignore that keeps its pictures out of git (they hold the photos).
+    Refused when trace/ links out of the research folder: the pictures would land where nothing keeps them
+    out of git. A link left at the name itself is taken away, so the picture is written in trace/."""
+    top = os.path.realpath(research)
     folder = os.path.join(research, 'trace')
+    if os.path.islink(folder) or (os.path.exists(folder) and not os.path.realpath(folder).startswith(top + os.sep)):
+        raise MatchError('trace links out of the research folder, so nothing is written there')
     os.makedirs(folder, exist_ok=True)
     ignore = os.path.join(folder, '.gitignore')
-    if not os.path.exists(ignore):
-        with open(ignore, 'w') as f:
-            f.write('*.png\n')
-    return os.path.join(folder, name)
+    if not os.path.lexists(ignore):
+        try:
+            fd = os.open(ignore, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, 'w') as f:
+                f.write('*.png\n')
+    path = os.path.join(folder, name)
+    if os.path.islink(path):
+        os.remove(path)
+    return path
 
 
 def side_by_side(a, b, long=PAIR):
@@ -570,8 +653,8 @@ def pictures(research, photo, png):
     """trace/pair_<stem>.png (the photo and its match side by side) and trace/over_<stem>.png (the match at
     50% over the photo), each at most PAIR px on its long side (D24)."""
     from PIL import Image
-    stem = os.path.splitext(photo)[0]
-    ph = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    stem = os.path.splitext(photo_name(photo))[0]
+    ph = _kit()[2].open_photo(os.path.join(research, 'references', photo))
     mt = Image.open(png).convert('RGB')
     pair = side_by_side(ph, mt)
     write_atomic(trace_path(research, 'pair_%s.png' % stem), lambda tmp: pair.save(tmp, 'PNG'))
@@ -584,9 +667,11 @@ def crop(research, photo, box):
     """trace/pair_<stem>_crop.png: the same box (x0, y0, x1, y1 in the photo's px) of the photo and its
     match, side by side at up to PAIR px on the long side."""
     from PIL import Image
-    stem = os.path.splitext(photo)[0]
-    png = os.path.join(research, 'renders', 'match', stem + '.png')
-    ph = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    stem = os.path.splitext(photo_name(photo))[0]
+    png = os.path.join(match_folder(research), stem + '.png')
+    if not os.path.isfile(png) or os.path.islink(png):
+        raise MatchError('no match yet: run trace.py match first')
+    ph = _kit()[2].open_photo(os.path.join(research, 'references', photo))
     mt = Image.open(png).convert('RGB')
     x0, y0, x1, y1 = box
     W, H = ph.size

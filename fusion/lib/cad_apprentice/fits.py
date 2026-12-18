@@ -4,6 +4,8 @@
 # the overlap check turns round for that pair: it must overlap, about that deep. Clearing it is a
 # problem, so an agent never "fixes" a fit away. Plain Python, no Fusion: helpers.part_overlaps measures.
 # TOUCH_MM, FIT_DEEP, FIT_SHALLOW and FIT_MIN match the OpenSCAD side's (openscad/tools/scad_parts.py).
+import math
+
 TOUCH_MM = 0.05     # shared space less deep than this on average is a touch, not an overlap
 FIT_DEEP = 1.5      # a fit's shared space may run this many times its declared depth (+ TOUCH_MM)
 # ...and no shallower than its depth over this: the average of a sliver (arm tip in a post) is about
@@ -38,6 +40,17 @@ def judge(a, b, mm3, deep, fit):
                   % (a, b, deep, fit))
 
 
+def a_fit(v):
+    """A depth a fit can have: a plain number, at least FIT_MIN. Not NaN (any comparison with it is
+    False, so it got past v < FIT_MIN), infinity, or a whole number too big for a float."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v) and v >= FIT_MIN
+    except OverflowError:
+        return False
+
+
 def check(shared, fits, names):
     """shared: (name, name, mm3, deep) for every pair of parts, 0, 0 where they don't meet. fits:
     {(name, name): mm}, either order. names: every part. Returns (problems, notes)."""
@@ -56,7 +69,7 @@ def check(shared, fits, names):
                          'and fit lines can\'t say which one' % x)
         seen.add(x)
     for k, v in sorted(fits.items()):
-        if k[0] == k[1] or not isinstance(v, (int, float)) or isinstance(v, bool) or v < FIT_MIN:
+        if k[0] == k[1] or not a_fit(v):
             probs.append('fit %s and %s: %r is not a fit; give two different parts and how deep they press '
                          'in per side, in mm, at least %g (less is a touch a printer can\'t make)'
                          % (k[0], k[1], v, FIT_MIN))
@@ -66,7 +79,7 @@ def check(shared, fits, names):
     for a, b, mm3, deep in shared:
         key = tuple(sorted((a, b)))
         fit = fits.get(key)
-        if fit is not None and (not isinstance(fit, (int, float)) or isinstance(fit, bool) or fit < FIT_MIN):
+        if fit is not None and not a_fit(fit):
             continue
         p, n = judge(key[0], key[1], mm3, deep, fit)
         probs += [p] if p else []

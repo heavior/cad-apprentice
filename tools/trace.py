@@ -27,9 +27,10 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 the photo has each point, cyan = where the camera puts it).
   grid RESEARCH_DIR PHOTO       draws a labelled grid of 100 px squares over the photo, trace/grid_<photo>.png,
                                 to read a marked point's px off.
-  match RESEARCH_DIR [PHOTO ...] [--project DIR] [--part P] [--all] [--crop PHOTO X0 Y0 X1 Y1]
-                                draws the model from each photo's camera and in its pose (cameras.json): the
-                                match, RESEARCH_DIR/renders/match/<photo>.png and .json, and for the check
+  match RESEARCH_DIR [PHOTO ...] [--part P] [--all] [--crop PHOTO X0 Y0 X1 Y1]
+                                draws the model (the research's parent folder's) from each photo's camera and
+                                in its pose (cameras.json): the match, RESEARCH_DIR/renders/match/<photo>.png
+                                and .json, and for the check
                                 trace/pair_<photo>.png (the photo and the match side by side) and
                                 trace/over_<photo>.png (the match at 50% over the photo). With no PHOTO, the
                                 photos whose match is missing or stale; --all, every one; --part, only that
@@ -37,7 +38,7 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 the part is built. Run with no --part when the work is done: the full test
                                 (rule DESIGN-41). A camera by eye with az and el and no fit looks at the middle of
                                 the model from by_eye's "distance" (mm), or from 2.4 times the model's size, as
-                                fit starts. A pose the view STLs can't show is built into DIR/out/poses/; a
+                                fit starts. A pose the view STLs can't show is built into out/poses/ there; a
                                 pose key at its default is the key left out.
                                 --crop writes trace/pair_<photo>_crop.png, the same box of the photo and its
                                 match, for a detail too small in the pair. Needs OpenSCAD. When a photo has a
@@ -104,7 +105,11 @@ For fit, "mask" at the top is the object's colour in every photo, and "photos" g
    "photos": {"S03-01-front34.jpg": {"clear": [[440, 305, 640, 427]]}}}
 Exit 0 done, 2 a Python library is missing, the config is wrong, or fit, match or verdict refused a photo.
 """
-import argparse, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, contextlib, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+try:
+    import fcntl
+except ImportError:                  # Windows: no lock, as before
+    fcntl = None
 
 sys.dont_write_bytecode = True
 LIBS = 'uv run --with numpy --with pillow --with scipy python3'
@@ -112,7 +117,7 @@ try:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
     from scipy import ndimage
-    import photo_camera, research_page
+    import photo_camera, photo_match, research_page
 except ImportError as e:
     sys.exit('trace.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]))
 
@@ -134,19 +139,20 @@ def load_config(research):
     for v, keys in (('side', ('photo', 'nose_px', 'end_px', 'ground_y')), ('plan', ('photo', 'nose_px', 'end_px', 'centre_y'))):
         if not isinstance(c.get(v), dict) or any(k not in c[v] for k in keys):
             raise ConfigError('config.json needs "%s": {%s}' % (v, ', '.join(keys)))
+        if not photo_match.bare_name(c[v]['photo']):
+            raise ConfigError('config.json\'s %s photo is a file name in references/, not %r' % (v, c[v]['photo']))
     if not c.get('length_mm'):
         raise ConfigError('config.json needs "length_mm", the real length between the nose and tail pixels')
     return c
 
 
 def out_path(research, name):
-    folder = os.path.join(research, TRACE)
-    os.makedirs(folder, exist_ok=True)
-    ignore = os.path.join(folder, '.gitignore')
-    if not os.path.exists(ignore):    # the pictures hold the photos (other people's work)
-        with open(ignore, 'w') as f:
-            f.write('*.png\n')
-    return os.path.join(folder, name)
+    """research/trace/<name>, with its .gitignore: the pictures hold the photos (other people's work).
+    Refused when trace/ links out of the research folder (photo_match.trace_path)."""
+    try:
+        return photo_match.trace_path(research, name)
+    except photo_match.MatchError as e:
+        raise ConfigError(str(e))
 
 
 def scales(c):
@@ -165,7 +171,7 @@ def make_mask(research, entry, long=None):
         path = cfg['png'] if os.path.isabs(cfg['png']) else os.path.join(research, TRACE, cfg['png'])
         im = Image.open(path).convert('L')
     else:
-        im = Image.open(os.path.join(research, 'references', entry['photo'])).convert('RGB')
+        im = photo_camera.open_photo(os.path.join(research, 'references', entry['photo']))
     k = long / max(im.size) if long else 1
     if long:
         im = im.resize((max(1, round(im.size[0] * k)), max(1, round(im.size[1] * k))), Image.BILINEAR)
@@ -428,7 +434,7 @@ def command_check(research, scad=None):
     S = lambda x, z: (s['nose_px'] + x / ks, s['ground_y'] - z / ks)
     P = lambda x, y: (p['nose_px'] + x / kp, p['centre_y'] + y / kp)
     fus = read_table(text, 'FUS')
-    im = Image.open(os.path.join(research, 'references', s['photo'])).convert('RGB'); d = ImageDraw.Draw(im)
+    im = photo_camera.open_photo(os.path.join(research, 'references', s['photo'])); d = ImageDraw.Draw(im)
     d.line([S(r[0], r[1]) for r in fus], fill='yellow', width=2)
     d.line([S(r[0], r[2]) for r in fus], fill='yellow', width=2)
     d.line([S(r[0], r[4]) for r in fus], fill='cyan', width=1)
@@ -438,7 +444,7 @@ def command_check(research, scad=None):
             d.line([S(r[1], r[0]) for r in rows], fill='magenta', width=2)
             d.line([S(r[2], r[0]) for r in rows], fill='magenta', width=2)
     im.save(out_path(research, 'check_side.png'))
-    im = Image.open(os.path.join(research, 'references', p['photo'])).convert('RGB'); d = ImageDraw.Draw(im)
+    im = photo_camera.open_photo(os.path.join(research, 'references', p['photo'])); d = ImageDraw.Draw(im)
     for sign in (-1, 1):
         d.line([P(r[0], sign * r[3]) for r in fus], fill='yellow', width=2)
         for spec in c.get('edges', []):
@@ -504,12 +510,12 @@ def command_model(research, scad, defines):
     binary = openscad_binary()
     with tempfile.TemporaryDirectory() as tmp:
         a, m = render_view(binary, scad, '0,0,0,90,0,0,1', defines, tmp)
-        photo = Image.open(os.path.join(research, 'references', s['photo']))
+        photo = photo_camera.open_photo(os.path.join(research, 'references', s['photo']))
         img, iou = place(load_mask(research, 'side'), photo, a, m, s['nose_px'], s['end_px'], ybase=s['ground_y'])
         img.save(out_path(research, 'model_side.png'))
         print('side: the model covers %.0f%% of the photo\'s object and the photo\'s (IoU)' % (iou * 100))
         a, m = render_view(binary, scad, '0,0,0,180,0,0,1', defines, tmp)       # from below, as the plan photo
-        photo = Image.open(os.path.join(research, 'references', p['photo']))
+        photo = photo_camera.open_photo(os.path.join(research, 'references', p['photo']))
         img, iou = place(load_mask(research, 'plan'), photo, a, m, p['nose_px'], p['end_px'], ymid=p['centre_y'])
         img.save(out_path(research, 'model_plan.png'))
         print('plan: IoU %.0f%%' % (iou * 100))
@@ -546,19 +552,68 @@ def photo_entry(research, photo, default, photos):
 
 
 def load_cameras(research):
+    """cameras.json, its names checked: each a photo's file name in references/ (never a folder or a path, so
+    nothing is drawn or written outside the research), and no two that differ only in their extension (or in
+    upper and lower case), since a photo's match files go by its name without the extension."""
     try:
-        return research_page.load_cameras(research)
+        cams = research_page.load_cameras(research)
     except ValueError as e:
         raise ConfigError(str(e))
+    seen = {}
+    for name in cams:
+        if not photo_match.bare_name(name):
+            raise ConfigError('cameras.json: %r isn\'t a photo\'s file name in references/ (a name with no folder, '
+                              'not starting with a dot): give the file name alone' % (name,))
+        other = seen.setdefault(photo_match.stem_key(name), name)
+        if other != name:
+            raise ConfigError('cameras.json: %s and %s have the same name but for the extension, so their matches '
+                              'would be the same files: rename one of the photos, and its entry' % (other, name))
+    return cams
 
 
 def save_cameras(research, cams):
-    """cameras.json, through a file beside it, so a stopped run never leaves half a file."""
+    """cameras.json, through a new file beside it renamed into place, so a stopped run, or two at once, never
+    leave half a file. Call it inside locked(), with cameras.json loaded inside the same lock."""
     path = os.path.join(research, research_page.CAMERAS)
-    with open(path + '.tmp', 'w', encoding='utf-8') as f:
-        json.dump(cams, f, indent=2, ensure_ascii=False)
-        f.write('\n')
-    os.replace(path + '.tmp', path)
+
+    def write(tmp):
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(cams, f, indent=2, ensure_ascii=False, allow_nan=False)
+            f.write('\n')
+    photo_match.write_atomic(path, write)
+
+
+@contextlib.contextmanager
+def locked(research):
+    """Holds the research's cameras.json for one load, change and save: another trace.py run waits its turn, so
+    neither saves over what the other wrote. Never held twice at once: the second would wait forever."""
+    fd = None
+    if fcntl is not None:
+        try:
+            fd = os.open(research, os.O_RDONLY)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            pass                    # a folder that can't be locked: go on without, as before
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)            # closing it lets the lock go
+
+
+def update_entry(research, photo, change):
+    """Loads cameras.json, calls change(entry) on the photo's entry as it is now and saves it when change
+    returns something, all inside the lock, so a verdict or a fit written meanwhile stays. Returns what change
+    returned; None when the photo has no entry now."""
+    with locked(research):
+        cams = load_cameras(research)
+        entry = cams.get(photo)
+        if entry is None:
+            return None
+        out = change(entry)
+        if out:
+            save_cameras(research, cams)
+        return out
 
 
 def read_research(research):
@@ -608,7 +663,7 @@ def draw_fit(research, photo, points, f, mask):
     """trace/fit_<photo>.png: the photo with the fitted model over it, cyan the model, red what it misses."""
     x, y = photo_camera.project(points - f['look'], f['az'], f['el'], f['roll'], f['distance'])
     model = photo_camera.silhouette(x, y, f['scale'], f['x'], f['y'], mask.shape)
-    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    im = photo_camera.open_photo(os.path.join(research, 'references', photo))
     grow = lambda m: np.asarray(Image.fromarray(np.uint8(m * 255)).resize(im.size, Image.NEAREST)) > 0
     model, missed = grow(model), grow(mask & ~model)
     base = np.asarray(im).astype(float)
@@ -621,7 +676,7 @@ def draw_fit(research, photo, points, f, mask):
 def draw_points(research, photo, points, f):
     """trace/fit_<photo>.png for a fit from points: green where the photo has each point, cyan where the camera
     puts it, a line between."""
-    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    im = photo_camera.open_photo(os.path.join(research, 'references', photo))
     d = ImageDraw.Draw(im)
     cam = photo_camera.camera(f, im.size)
     params = list(f['eye']) + [f['az'], f['el'], f['roll'], cam['lens'], f['x'] - (im.size[0] - 1) / 2,
@@ -639,9 +694,8 @@ def draw_points(research, photo, points, f):
 
 def fit_from_points(research, photo, entry):
     """A photo's camera from its marked points (D23). Returns the line to print."""
-    with Image.open(os.path.join(research, 'references', photo)) as im:
-        size = im.size
-    f = photo_camera.fit_points(entry.get('points') or [], entry['by_eye'], size=size, crop=bool(entry.get('crop')))
+    size = photo_camera.photo_size(os.path.join(research, 'references', photo))
+    f = photo_camera.fit_points(entry.get('points') or [], entry.get('by_eye'), size=size, crop=bool(entry.get('crop')))
     entry['fit'], entry['method'] = f, photo_camera.method(f, entry.get('lens_kind'))
     draw_points(research, photo, entry['points'], f)
     bound = ', '.join('%s on its bound' % n for n in f['on_bound'])
@@ -653,7 +707,7 @@ def fit_from_points(research, photo, entry):
 
 def command_grid(research, photo):
     """trace/grid_<photo>.png: the photo under a grid of 100 px squares, each line labelled with its px."""
-    im = Image.open(os.path.join(research, 'references', photo)).convert('RGB')
+    im = photo_camera.open_photo(os.path.join(research, 'references', photo))
     W, H = im.size
     d = ImageDraw.Draw(im)
     font = ImageFont.load_default(size=14)
@@ -681,44 +735,51 @@ def command_fit(research, names, project=None):
     models, refused = {}, 0
     view = research_page.read_json(os.path.join(project, 'view.json')) or {}
     for photo in names or sorted(set(pictures) | set(cams)):
-        entry = cams.get(photo, {})
-        why = why_skipped(entry, frames)
-        if why is None and (entry.get('inside') or entry.get('points')):
-            try:
-                line = fit_from_points(research, photo, entry)
-            except photo_camera.FitError as e:
-                print('%s: refused: %s' % (photo, e))
-                refused += 1
-                continue
-            cams[photo] = entry
-            save_cameras(research, cams)
-            print('%s: %s' % (photo, line))
-            continue
+        entry = load_cameras(research).get(photo, {})      # as it is now: a verdict may have come in meanwhile
+        try:
+            line = fit_one(research, project, photo, entry, frames, default, photos, view, models)
+        except photo_camera.FitError as e:
+            line = 'refused: %s' % e
+        except Exception as e:      # a hand-edited value fit can't read: this photo is refused, the rest go on
+            line = 'refused: %s' % (str(e) or type(e).__name__)
+        refused += line.startswith('refused')
+        print('%s: %s' % (photo, line))
+    return refused
+
+
+FIT_FROM = ('by_eye', 'points', 'inside', 'crop', 'lens_kind', 'pose')     # what a fit is made from
+
+
+def fit_one(research, project, photo, entry, frames, default, photos, view, models):
+    """Fits one photo's camera and saves it into cameras.json as it is now. Returns the line to print."""
+    why = why_skipped(entry, frames)
+    if why is None and (entry.get('inside') or entry.get('points')):
+        line = fit_from_points(research, photo, entry)
+    else:
         if why is None and photo_entry(research, photo, default, photos) is None:
-            why, refused = 'refused: ' + NO_MASK, refused + 1
+            why = 'refused: ' + NO_MASK
         if why:
-            print('%s: %s' % (photo, why))
-            continue
-        import photo_match
+            return why
         pose = entry.get('pose')
         key = json.dumps(photo_match.normal_pose(view, pose if isinstance(pose, dict) else {}), sort_keys=True)
-        try:
-            if key not in models:
-                models[key] = photo_camera.sample(photo_camera.load_model(project, pose))
-            mask = make_mask(research, photo_entry(research, photo, default, photos), photo_camera.LONG)
-            f = photo_camera.fit(models[key], mask, entry['by_eye'])
-        except photo_camera.FitError as e:
-            print('%s: refused: %s' % (photo, e))
-            refused += 1
-            continue
+        if key not in models:
+            models[key] = photo_camera.sample(photo_camera.load_model(project, pose))
+        mask = make_mask(research, photo_entry(research, photo, default, photos), photo_camera.LONG)
+        f = photo_camera.fit(models[key], mask, entry['by_eye'])
         entry['fit'], entry['method'] = f, photo_camera.method(f, entry.get('lens_kind'))
-        cams[photo] = entry
-        save_cameras(research, cams)
         draw_fit(research, photo, models[key], f, mask)
         words = bound_words(f, entry['by_eye'])
-        print('%s: %s, IoU %.2f, lens %.1f degrees, %.1f s%s' % (photo, entry['method'], f['score'], f['lens'],
-                                                                 f['seconds'], ', ' + words if words else ''))
-    return refused
+        line = '%s, IoU %.2f, lens %.1f degrees, %.1f s%s' % (entry['method'], f['score'], f['lens'], f['seconds'],
+                                                              ', ' + words if words else '')
+
+    def save(now):
+        if any(now.get(k) != entry.get(k) for k in FIT_FROM):
+            return False
+        now['fit'], now['method'] = entry['fit'], entry['method']
+        return True
+    if not update_entry(research, photo, save):
+        return 'refused: its entry in cameras.json changed while it was fitted: run trace.py fit again'
+    return line
 
 
 def part_photos(research, pid):
@@ -780,7 +841,7 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
             order = [f for f in mine if f in order]
     refused = current = 0
     for photo in order:
-        entry = cams.get(photo)
+        entry = load_cameras(research).get(photo)           # as it is now: a verdict may have come in meanwhile
         if entry is None:
             print('%s: skipped: no camera in cameras.json' % photo)
             continue
@@ -796,22 +857,25 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
                 continue
         try:
             d = photo_match.match(research, photo, entry, project)
-        except (photo_match.MatchError, OSError) as e:
-            print('%s: refused: %s' % (photo, e))
+            now = {}
+
+            def follow_now(e):
+                now.update(entry=e)
+                return follow(research, photo, e, d, project)
+            did = update_entry(research, photo, follow_now)
+        except Exception as e:      # MatchError, a file it can't read or a hand-edited value: the rest go on
+            print('%s: refused: %s' % (photo, str(e) or type(e).__name__))
             refused += 1
             continue
-        did = follow(research, photo, entry, d, project)
-        if did:
-            save_cameras(research, cams)
         print('%s: %s, %.1f s%s, drawn%s' % (photo, photo_match.words(d['pose']), d['seconds'],
                                              ', the pose built in %.0f s' % d['built'] if d['built'] else '',
-                                             followed_words(did, entry, research, photo)))
+                                             followed_words(did, now.get('entry'), research, photo)))
     if current:
         print('%d more photo%s with a match that is up to date' % (current, '' if current == 1 else 's'))
     if others:
         print("%s's photos only: %d other%s not looked at. When the work is done, run match with no --part: "
               'the full test (rule DESIGN-41)' % (part, others, '' if others == 1 else 's'))
-    clean_poses(project, cams)
+    clean_poses(project, load_cameras(research))
     return refused
 
 
@@ -851,9 +915,20 @@ def now():
 
 
 def camera_hash(entry):
-    """12 hex digits for a photo's camera: the keys of cameras.json a match is drawn from (D5)."""
-    cam = {k: entry[k] for k in research_page.CAMERA_KEYS if k in entry}
+    """12 hex digits for a photo's camera: the keys of cameras.json a match is drawn from (D5), less the fit's
+    time and seconds (photo_match.camera_keys)."""
+    cam = photo_match.camera_keys(entry)
     return hashlib.sha1(json.dumps(cam, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def drawn_on(data):
+    """What a check records of the match it stands for (data, the match's .json): its camera's hash, its pose,
+    and the model's stamp (photo_match.model_stamp) when the match has one."""
+    out = {'camera': camera_hash(data.get('camera') or {}),
+           'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}}
+    if isinstance(data.get('model'), str):
+        out['model'] = data['model']
+    return out
 
 
 def pose_of(entry):
@@ -896,8 +971,7 @@ def follow(research, photo, entry, data, project=None):
     check, t = entry.get('check'), data.get('time')
     if not isinstance(check, dict) or not t or t in (check.get('render'), check.get('carried')):
         return None
-    drawn = {'camera': camera_hash(data.get('camera') or {}),
-             'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}}
+    drawn = drawn_on(data)
     base = match_base(research, photo)
     if check.get('result') not in RESULTS:
         check.update(render=t, **drawn)
@@ -911,14 +985,15 @@ def follow(research, photo, entry, data, project=None):
         return 'kept'
     to_past(entry, check)
     entry['check'] = dict(render=t, differences=carry(check), **drawn)
-    if os.path.lexists(base + CHECKED):
-        if os.path.islink(base + CHECKED):
-            os.remove(base + CHECKED)
-        else:
-            # kept, so the agent can judge the new picture against it: better, worse or only different
-            if os.path.lexists(base + BEFORE):
-                os.remove(base + BEFORE)
-            os.replace(base + CHECKED, base + BEFORE)
+    # the picture the old check was made on is kept as BEFORE, so the agent can judge the new picture against
+    # it: better, worse or only different. With none to keep (gone, or a link), an older BEFORE goes too: it
+    # isn't the picture the last check was made on.
+    if os.path.isfile(base + CHECKED) and not os.path.islink(base + CHECKED):
+        os.replace(base + CHECKED, base + BEFORE)
+    else:
+        for p in (base + CHECKED, base + BEFORE):
+            if os.path.lexists(p):
+                os.remove(p)
     return 'new'
 
 
@@ -930,10 +1005,16 @@ def followed_words(did, entry, research=None, photo=None):
         ns = [d['n'] for d in entry['check']['differences'] if not d.get('settled')]
         out = ', a new check%s' % (' carrying difference%s %s' % ('' if len(ns) == 1 else 's', ', '.join(map(str, ns)))
                                    if ns else '')
+        # follow() keeps BEFORE only when it has just moved the checked picture there
         if research and photo and os.path.isfile(match_base(research, photo) + BEFORE):
-            out += ('; the picture changed: look at it beside %s in the research, the one it was last checked on, '
-                    'and the photo: better, worse or only different'
-                    % '/'.join(('renders', 'match', os.path.basename(match_base(research, photo)) + BEFORE)))
+            old, new = (entry.get('past') or [{}])[-1], entry['check']
+            what = ['camera'] if old.get('camera') != new.get('camera') else []
+            if not same_pose(os.path.join(research, '..'), old.get('pose'), new.get('pose')):
+                what.append('pose')
+            out += ('; the %s changed: look at %s beside %s in the research, the one it was last checked on, and '
+                    'the photo: better, worse or only different'
+                    % (' and the '.join(what) or 'picture', 'the picture' if what else 'it',
+                       '/'.join(('renders', 'match', os.path.basename(match_base(research, photo)) + BEFORE))))
         return out
     return ''
 
@@ -1010,8 +1091,7 @@ def record(research, photo, entry, m, a):
     alone = sure is not None and not (a.passed or a.difference is not None or a.fixed or a.settled or a.open)
     note = part_note(research, photo, a.part) if getattr(a, 'part', None) else ''
     if not isinstance(entry.get('check'), dict):
-        entry['check'] = {'render': data['time'], 'camera': camera_hash(data.get('camera') or {}),
-                          'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}, 'differences': []}
+        entry['check'] = dict(render=data['time'], differences=[], **drawn_on(data))
     check = entry['check']
     check['differences'] = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     first = check.get('result') not in RESULTS
@@ -1046,7 +1126,7 @@ def record(research, photo, entry, m, a):
         if check.get('result') == 'passed':
             # it passed on this picture: the pass stays in past, and the new difference starts a check of its own
             to_past(entry, check)
-            check = dict({k: check[k] for k in ('render', 'carried', 'camera', 'pose') if k in check},
+            check = dict({k: check[k] for k in ('render', 'carried', 'camera', 'pose', 'model') if k in check},
                          differences=carry(check))
             entry['check'], past, first = check, entry['past'], False
         d = add_difference(check, past, a.difference.strip(), t, again, part)
@@ -1083,9 +1163,11 @@ def record(research, photo, entry, m, a):
                 # the cap: what comes back after two fixes goes to the person, and only his answer fixes it
                 raise Refused('it came back after two fixes: ask the person (--open %d)' % n)
             where = (numbered(past, n) + [check])[0]        # the check it was found in
-            if kind == 'model' and not numbered(past, n):
-                raise Refused('the match wasn\'t drawn again with a changed picture since difference %d was found: '
-                              'change the model, run trace.py match, then look again' % n)
+            # a fix in the model: a check since, of a match drawn from another model (its stamp; a check from
+            # before matches had one asks only for a check since)
+            if kind == 'model' and (where is check or ('model' in where and where['model'] == check.get('model'))):
+                raise Refused('the match wasn\'t drawn again from a changed model, with a changed picture, since '
+                              'difference %d was found: change the model, run trace.py match, then look again' % n)
             if kind == 'camera' and where.get('camera') == camera_hash(entry):
                 raise Refused('the camera hasn\'t changed since difference %d was found' % n)
             if kind == 'pose' and same_pose(os.path.join(research, '..'), where.get('pose'), pose_of(entry)):
@@ -1140,8 +1222,20 @@ def confidence_of(given):
 def command_verdict(research, photo, a):
     """Records a verdict on a photo's pair (D25). Returns 0, or 2 when it was refused."""
     photo = os.path.basename(photo)
-    cams = load_cameras(research)
     _, frames = read_research(research)
+    with locked(research):          # a match or a fit saving meanwhile waits, and this verdict isn't lost
+        code, said, entry = record_verdict(research, photo, a, frames)
+    if code:
+        return code
+    if said is None:
+        said = check_words(entry, research_page.match_of(research, photo, entry), frames, no_openscad(research))
+    print('%s: %s' % (photo, said))
+    return 0
+
+
+def record_verdict(research, photo, a, frames):
+    """command_verdict's load, record and save, inside the lock: (0, the words, the entry), or (2, …) refused."""
+    cams = load_cameras(research)
     entry, followed = cams.get(photo), None
     try:
         if entry is None:
@@ -1163,12 +1257,9 @@ def command_verdict(research, photo, a):
         if followed:
             save_cameras(research, cams)
         print('%s: refused: %s' % (photo, e))
-        return 2
+        return 2, None, entry
     save_cameras(research, cams)
-    if said is None:
-        said = check_words(entry, research_page.match_of(research, photo, entry), frames, no_openscad(research))
-    print('%s: %s' % (photo, said))
-    return 0
+    return 0, said, entry
 
 
 def sentence(text):
@@ -1227,7 +1318,7 @@ def command_state(research, photo):
     if m is None:
         print('  No match yet: run trace.py match.')
     else:
-        print('  Match drawn %s%s.' % (str(m['data'].get('time') or '?').replace('T', ' '),
+        print('  Match drawn %s%s.' % (str(m['data'].get('time') or '?').replace('T', ' ')[:19],
                                       ', stale: the %s changed' % ' and the '.join(m['why']) if m['stale'] else ''))
     print('  ' + research_page.pose_line(entry))
     if isinstance(entry.get('check'), dict):
@@ -1245,7 +1336,7 @@ def passed_now(entry, m):
     """D25: the photo has a check that passed and isn't old (of the match as drawn now)."""
     c = entry.get('check')
     return (isinstance(c, dict) and c.get('result') == 'passed' and m is not None and not m['stale'] and m['checked']
-            and m['data'].get('time') in (c.get('render'), c.get('carried')))
+            and m['data'].get('time') in (c.get('render'), c.get('carried')) and not left_in(c))
 
 
 def command_part(research, pid):
@@ -1318,13 +1409,14 @@ def photo_names(research, names):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap = argparse.ArgumentParser(description=' '.join(__doc__.split('\n\n')[0].split()))
     ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid', 'match', 'verdict'))
     ap.add_argument('research')
     ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit, match: photos; '
                                             'grid, verdict: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
-    ap.add_argument('--project', help='fit, match: the folder with view.json, if not the research\'s parent')
+    ap.add_argument('--project', help='fit: the folder with view.json, if not the research\'s parent (match always '
+                                      'draws the model of the research\'s parent)')
     ap.add_argument('--part', help='match: only this part\'s photos; verdict: whether the part is done, or with '
                                    '--difference or --settled new, the part the difference is in')
     ap.add_argument('--all', action='store_true', help='match: every photo, not only the stale ones')
@@ -1334,7 +1426,7 @@ def main():
     v.add_argument('--passed', action='store_true', help='verdict: the pair shows no difference left')
     v.add_argument('--difference', metavar='WHAT', help='verdict: one inconsistency between the photo and the match')
     v.add_argument('--fixed', nargs=3, metavar=('N', 'KIND', 'HOW'),
-                   help='verdict: difference N fixed in the model, camera, pose, or by his decision')
+                   help='verdict: difference N fixed in the model, camera, pose, or by the person\'s decision')
     v.add_argument('--settled', nargs=2, metavar=('N', 'WHY'),
                    help='verdict: difference N isn\'t an inconsistency; N new records one that is settled at once')
     v.add_argument('--open', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N is to ask the person about')
@@ -1342,6 +1434,19 @@ def main():
     ap.add_argument('--confidence', nargs=2, metavar=('N', 'WHY'),
                     help='verdict: how sure the check is, 0 to 1, and why; with a record or alone')
     a = ap.parse_args()
+    # an option the command doesn't read is refused, never silently left out
+    for name, given, used_by in (('--crop', a.crop, ('match',)), ('--all', a.all, ('match',)),
+                                 ('--part', a.part, ('match', 'verdict')), ('-D', a.D, ('model',)),
+                                 ('--project', a.project, ('fit', 'match')),
+                                 *(('--' + k, getattr(a, k) is not None and getattr(a, k) is not False, ('verdict',))
+                                   for k in ('passed', 'difference', 'fixed', 'settled', 'open', 'again', 'confidence'))):
+        if given and a.command not in used_by:
+            ap.error('%s goes with %s only, not %s' % (name, ' or '.join(used_by), a.command))
+    if a.command == 'match' and a.project and (os.path.realpath(a.project)
+                                               != os.path.realpath(os.path.join(a.research, '..'))):
+        # the checks read the model from the research's parent (D8): a match of another model would be stale
+        ap.error('match draws the model of the folder the research is in, %s: --project can\'t name another'
+                 % os.path.realpath(os.path.join(a.research, '..')))
     try:
         if a.command == 'trace':
             command_trace(a.research)
@@ -1357,9 +1462,12 @@ def main():
         elif a.command == 'verdict':
             if a.again is not None and a.difference is None:
                 ap.error('--again goes with --difference')
-            if not a.rest and a.part:
-                return command_part(a.research, a.part)
             records = a.passed or any(x is not None for x in (a.difference, a.fixed, a.settled, a.open, a.confidence))
+            if not a.rest and a.part:
+                if records:
+                    ap.error('a record needs a photo: verdict RESEARCH_DIR PHOTO --passed (or another record); '
+                             '--part P with no photo only says whether the part is done')
+                return command_part(a.research, a.part)
             if len(a.rest) != 1:
                 ap.error('verdict needs a photo, with one of --passed, --difference, --fixed, --settled, --open '
                          'or none to see where it stands; or --part P')

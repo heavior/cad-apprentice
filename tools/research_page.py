@@ -18,7 +18,8 @@ part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
 """
-import datetime, hashlib, html, json, math, os, pathlib, re, stat, sys
+import datetime, hashlib, html, json, math, os, pathlib, re, stat, sys, unicodedata
+import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
@@ -129,11 +130,18 @@ def twin_name(name, own, taken):
     return label
 
 
+def named_parts(parts):
+    """The entries of a view.json parts list that are objects with a name: a view.json from elsewhere can
+    hold anything."""
+    return [p for p in parts if isinstance(p, dict) and isinstance(p.get('name'), str)] if isinstance(parts, list) else []
+
+
 def view_paths(view):
     """Every group's and part's path in view.json, joined with " / " as the viewer names them."""
     out = set()
 
     def walk(parts, prefix):
+        parts = named_parts(parts)
         own, taken = {p['name'] for p in parts}, set()
         for p in parts:
             path = '%s / %s' % (prefix, twin_name(p['name'], own, taken)) if prefix else twin_name(p['name'], own, taken)
@@ -158,9 +166,13 @@ def camera_problems(sources, spec, folder):
         try:
             with open(path, encoding='utf-8') as f:
                 view = json.load(f)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             bad.append('view.json: %s' % e)
-    params = set((view or {}).get('params') or {})
+        if view is not None and not isinstance(view, dict):
+            bad.append('view.json is not an object of parts and params, so the page doesn\'t read it')
+            view = None
+    params = (view or {}).get('params')
+    params = set(params) if isinstance(params, dict) else set()
     frames = airframes(spec)
     for photo in photos_of(sources, spec):
         c = cams.get(photo)
@@ -174,8 +186,12 @@ def camera_problems(sources, spec, folder):
             bad.append('%s: method drawing needs view (the drawing\'s view, such as side)' % photo)
         if m == 'nearest_view':
             bad.append('%s: method nearest_view is gone: a photo inside has its own camera (inside and by_eye)' % photo)
-        if view is not None:
-            for k in c.get('pose') or {}:
+        pose = c.get('pose')
+        if pose is not None and not isinstance(pose, dict):
+            bad.append('%s: pose is an object of view.json\'s params and their values, such as {"canopy_angle": 30}'
+                       % photo)
+        elif view is not None:
+            for k in pose or {}:
                 if k not in params:
                     bad.append('%s: pose %s is not one of view.json\'s params' % (photo, k))
         if frames is not None:
@@ -243,16 +259,22 @@ def problems_in(sources, spec, folder):
     for e in src:
         if not e.get('link'):
             bad.append('source %s has no link' % e['id'])
+        elif not isinstance(e['link'], str):
+            bad.append('source %s: link is one address, not a list' % e['id'])
         if not e.get('trust'):
             bad.append('source %s has no trust' % e['id'])
         elif trust_of(e['trust']) is None:
             bad.append('source %s: trust %r is not 1 to 5' % (e['id'], e['trust']))
     for e in feats:
-        if e.get('part') not in {p['id'] for p in parts}:
+        if not isinstance(e.get('part', ''), str):
+            bad.append('feature %s: part is one part id, not a list' % e['id'])
+        elif e.get('part') not in {p['id'] for p in parts}:
             bad.append('feature %s: part %r is not a known part' % (e['id'], e.get('part', '')))
     source_ids = {e['id'] for e in src}
     for e in sizes:
-        if e.get('from') != 'estimate' and e.get('from') not in source_ids:
+        if not isinstance(e.get('from', ''), str):
+            bad.append('size %s: from is one source id or estimate, not a list' % e['id'])
+        elif e.get('from') != 'estimate' and e.get('from') not in source_ids:
             bad.append('size %s: from %r is neither a source nor estimate' % (e['id'], e.get('from', '')))
         t = trust_of(e.get('trust'))
         if t is None:
@@ -267,6 +289,38 @@ def problems_in(sources, spec, folder):
                     if not os.path.isfile(os.path.join(folder, f)):
                         bad.append('%s %s: %s %s does not exist' % (kind, e['id'], k, f))
     return bad + camera_problems(sources, spec, folder)
+
+
+def trace_state(folder, photo):
+    """How far a picture's tracing is (rule DESIGN-33), from the files tools/curves.py writes: {'done', 'line',
+    'long', 'traced', 'skipped', 'left'}. Done when its lines were fitted since lines/<photo>.svg and its
+    edges last changed and every long edge is traced or skipped. tools/curves.py check prints the same."""
+    st = os.path.splitext(os.path.basename(photo))[0]
+    edges = os.path.join(folder, 'trace', 'edges_%s.json' % st)
+    svg = os.path.join(folder, 'lines', st + '.svg')
+    png = os.path.join(folder, 'renders', 'lines', st + '.png')
+    out = {'done': False, 'long': None, 'traced': None, 'skipped': None, 'left': None}
+    if not plain(edges):
+        return dict(out, line='no edges yet: curves.py edges')
+    if not plain(svg):
+        return dict(out, line='no lines yet: lines/%s.svg' % st)
+    try:
+        root = ET.parse(svg).getroot()
+    except (OSError, ET.ParseError) as e:
+        return dict(out, line='lines/%s.svg can\'t be read: %s' % (st, e))
+    try:
+        n, traced, skipped = (int(root.get(k)) for k in ('data-long', 'data-traced', 'data-skipped'))
+    except (TypeError, ValueError):
+        return dict(out, line='not fitted with this kit\'s fit yet: curves.py fit')
+    left = (root.get('data-left') or '').split()
+    out.update(long=n, traced=traced, skipped=skipped, left=left)
+    fitted = os.stat(png).st_mtime_ns if plain(png) else -1
+    if fitted < max(os.stat(svg).st_mtime_ns, os.stat(edges).st_mtime_ns):
+        return dict(out, line='changed since it was fitted: curves.py fit')
+    counts = '%d long edges: %d traced, %d skipped' % (n, traced, skipped)
+    if left:
+        return dict(out, line='%s, %d neither: %s' % (counts, len(left), ' '.join(left)))
+    return dict(out, done=True, line='done, ' + counts)
 
 
 # The viewer's look (viewer/index.html), copied: the file version can't load the viewer's files (D2).
@@ -328,6 +382,7 @@ p.when{margin:4px 0}
 .feat .params{grid-column:2/4;display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 .kind-moving{background:#d0ebff;color:#1864ab}.kind-marking{background:#f3d9fa;color:#862e9c}.kind-texture,.kind-color{background:#fff0f6;color:#a61e4d}
 .mini{display:flex;gap:4px;flex-wrap:wrap}.mini .pic{width:52px;aspect-ratio:auto;height:34px;border-radius:3px}
+.pic.decal{background:#fff}.pic.decal img{object-fit:contain}
 details.fold{margin-top:10px;border-top:1px solid #eef1f4;padding-top:8px}
 details.fold summary{cursor:pointer;font-weight:600;color:var(--soft);list-style:none}
 details.fold summary::before{content:'\\203a  ';display:inline-block;transition:transform .15s}details.fold[open] summary::before{transform:rotate(90deg)}
@@ -385,6 +440,7 @@ SERVED_CSS = '''button{font:inherit;color:inherit;cursor:pointer}[hidden]{displa
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;padding:2px;background:#f1f3f5;flex:none}
 .seg a{border-radius:5px;padding:3px 12px;font-weight:600;color:var(--soft);text-decoration:none}.seg a:hover{color:var(--ink)}
 .seg a.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg a.off,.seg a.off:hover{color:#b8bec5;cursor:default}
 #wrap.alone{grid-template-columns:minmax(0,1fr);max-width:1100px}
 #toc .filters{display:flex;gap:4px;flex-wrap:wrap;margin:4px 2px 6px}#toc .filters button{border:0}
 .pic .pen{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:6px;border:0;background:rgba(255,255,255,.92);display:none;place-items:center;padding:0;color:var(--ink)}
@@ -512,18 +568,20 @@ class Boxes:
     def __init__(self):
         self.ids, self.html = {}, []
 
-    def add(self, href, caption, under=''):
+    def add(self, href, caption, under='', open_link=True):
         """The id that opens href large (made on first use, with its caption's HTML); under, a picture the
-        same shape shown beneath it (the photo under its lines)."""
+        same shape shown beneath it (the photo under its lines); open_link False leaves out "open the file"
+        (an SVG opened as a page could run a script in it; shown as a picture, it can't)."""
         if href not in self.ids:
             n = 'pic%d' % (len(self.html) + 1)
             self.ids[href] = n
             name = e(unquote(href.split('?v=')[0].rsplit('/', 1)[-1]))
             self.html.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
                              '<label class="shut" for="see-%s" title="close"></label>'
-                             '<p><img src="%s" alt="%s" loading="lazy"%s></p><p>%s<br>%s · <a href="%s" target="_blank">'
-                             'open the file</a> · <label for="see-%s"><u>close</u></label></p></div>'
-                             % (n, n, n, e(href), name, under_style(under, '100% 100%'), name, caption, e(href), n))
+                             '<p><img src="%s" alt="%s" loading="lazy"%s></p><p>%s<br>%s · %s<label for="see-%s">'
+                             '<u>close</u></label></p></div>'
+                             % (n, n, n, e(href), name, under_style(under, '100% 100%'), name, caption,
+                                '<a href="%s" target="_blank">open the file</a> · ' % e(href) if open_link else '', n))
         return self.ids[href]
 
 
@@ -533,12 +591,12 @@ def url(href):
     return quote(m.group(1), safe='/') + (m.group(2) or '')
 
 
-def pic(href, caption, boxes, cls='pic', tag='', extra='', title='', under=''):
+def pic(href, caption, boxes, cls='pic', tag='', extra='', title='', under='', open_link=True):
     """A picture that opens large on a click: href is its path as the page links it; under, a picture the
-    same shape shown beneath it."""
+    same shape shown beneath it; open_link, as Boxes.add."""
     href = url(href)
     under = url(under) if under else ''
-    n = boxes.add(href, caption, under)
+    n = boxes.add(href, caption, under, open_link)
     return ('<label class="%s" for="see-%s"%s><img src="%s" alt="%s" loading="lazy"%s>%s%s</label>'
             % (cls, n, ' title="%s"' % e(title) if title else '', e(href), e(unquote(href.split('?')[0].rsplit('/', 1)[-1])),
                under_style(under, 'cover'), '<span class="tag">%s</span>' % tag if tag else '', extra))
@@ -559,16 +617,16 @@ def photo(f, by_id, owner, boxes, root, extra='', closeup=False):
     return pic(root + f.replace(os.sep, '/'), credit(s), boxes, tag=tag, extra=extra, title=title)
 
 
-def mini(files, by_id, owner, boxes, root):
-    """Small thumbnails, as the sources table shows each source's files; a file that isn't a picture
-    is a link."""
+def mini(files, by_id, owner, boxes, root, folder):
+    """Small thumbnails, as the sources table shows each source's files; a file that isn't a picture the
+    viewer sends (can_show) is its name as plain text, no link: the server sends nothing else, and a
+    name in sources.md can be any address (javascript:, say)."""
     out = []
     for f in as_list(files):
-        href = root + f.replace(os.sep, '/')
-        if f.lower().endswith(IMAGES):
-            out.append(pic(href, credit(owner_of(f, by_id, owner)), boxes, title=f))
+        if f.lower().endswith(IMAGES) and can_show(folder, f):
+            out.append(pic(root + f.replace(os.sep, '/'), credit(owner_of(f, by_id, owner)), boxes, title=f))
         else:
-            out.append('<a href="%s">%s</a>' % (e(href), e(f)))
+            out.append('<span>%s</span>' % e(f))
     return '<div class="mini">%s</div>' % ''.join(out) if out else ''
 
 
@@ -605,7 +663,7 @@ def documents_of(folder):
                 continue
             rel = os.path.normpath(ref).replace(os.sep, '/')
             if (os.path.isabs(ref) or rel.split('/')[0] not in FIGURE_DIRS or not rel.lower().endswith(FIGURE_TYPES)
-                    or os.path.islink(os.path.join(folder, rel.split('/')[0]))):
+                    or os.path.islink(os.path.join(folder, rel.split('/')[0])) or not viewer_sends(folder, rel)):
                 bad.append("%s: picture %s isn't one the page can show (put it in figures/ as a PNG, JPEG, WebP or "
                            "GIF, and name it from there: figures/%s)" % (name, ref, os.path.basename(ref)))
             elif not plain(os.path.join(folder, rel)):
@@ -627,9 +685,10 @@ def documents_of(folder):
 
 
 def renders_of(folder, part_ids):
-    """{part id: [(path, mtime)]} from renders/, newest first; and the renders that name no part."""
+    """{part id: [(path, mtime)]} from renders/, newest first; the renders that name no part; and those
+    left out, as the viewer doesn't send them (viewer_sends())."""
     d = os.path.join(folder, 'renders')
-    found, loose = {}, []
+    found, loose, skipped = {}, [], []
     names = sorted(os.listdir(d)) if os.path.isdir(d) else []
     for f in names:
         if not f.lower().endswith(IMAGES):
@@ -637,13 +696,15 @@ def renders_of(folder, part_ids):
         m = re.match(r'([^-_.]+)[-_.]', f)
         pid = m.group(1) if m else None
         rel = 'renders/' + f
-        if pid in part_ids:
+        if not viewer_sends(folder, rel) or not os.path.isfile(os.path.join(d, f)):
+            skipped.append(rel)
+        elif pid in part_ids:
             found.setdefault(pid, []).append((rel, os.path.getmtime(os.path.join(d, f))))
         else:
             loose.append(rel)
     for v in found.values():
         v.sort(key=lambda r: -r[1])
-    return found, loose
+    return found, loose, skipped
 
 
 def stamp(mtime):
@@ -675,7 +736,9 @@ def render_strip(pid, renders, boxes, root, badge=lambda f: ''):
 
 
 def link(url, label):
-    if re.match(r'https?://', url or ''):
+    """label linked to url when url is one web address; else label as text."""
+    label = ', '.join(label) if isinstance(label, list) else label
+    if isinstance(url, str) and re.match(r'https?://', url):
         return '<a href="%s">%s</a>' % (e(url), e(label))
     return e(label)
 
@@ -700,6 +763,98 @@ def plain(path):
         return stat.S_ISREG(os.lstat(path).st_mode)
     except OSError:
         return False
+
+
+def viewer_sends(folder, rel):
+    """True when the viewer's server sends rel (a path inside research/) to the served page: serve.py's
+    research_file, mirrored here, so both pages show only those pictures. The file the name leads to,
+    links followed, must be a picture inside references/, renders/ or figures/, and that folder must
+    lead inside research/: a picture at research/'s top, or in a folder that links elsewhere, isn't sent."""
+    if not isinstance(rel, str) or not rel:
+        return False
+    try:
+        top = pathlib.Path(folder).resolve()
+        f = (top / rel).resolve()
+        subs = [(top / n).resolve() for n in ('references', 'renders', 'figures')]
+    except (ValueError, OSError, RuntimeError):
+        return False
+    return f.suffix.lower() in IMAGES and any(
+        f.is_relative_to(s) and f != s and s.is_relative_to(top) and s != top for s in subs)
+
+
+def can_show(folder, rel):
+    """viewer_sends(), and the file is there."""
+    return viewer_sends(folder, rel) and os.path.isfile(os.path.join(folder, rel))
+
+
+# What the page says of a picture it leaves out because the viewer doesn't send it (viewer_sends()).
+LEFT_OUT = ("%s isn't inside research/references/, renders/ or figures/ (a folder that links elsewhere doesn't "
+            "count), so the viewer doesn't send it and the page leaves it out: move it into references/")
+
+DECAL_TYPES = ('.svg', '.png')
+
+
+def viewer_sends_decal(project, rel):
+    """True when the viewer's server sends rel (a path inside the project) as a decal: serve.py's
+    decal_file, mirrored here. The file the name leads to must be an .svg or .png inside decals/, and
+    decals/ must lead inside the project."""
+    if not isinstance(rel, str) or not rel:
+        return False
+    try:
+        root = pathlib.Path(project).resolve()
+        f = (root / rel).resolve()
+        d = (root / 'decals').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return False
+    return f.suffix.lower() in DECAL_TYPES and f.is_relative_to(d) and f != d and d.is_relative_to(root) and d != root
+
+
+def stem_key(name):
+    """A picture's name without its folder and extension, compared as the Mac's disk compares names (case,
+    and accents written two ways, count as the same), as photo_match.py compares them."""
+    return unicodedata.normalize('NFC', os.path.splitext(os.path.basename(name))[0]).casefold()
+
+
+def stem_clashes(folder, named):
+    """[[path, path...]] for the pictures in references/ (its folders too) and those the research names
+    (named) that have the same name but for the extension: a photo's lines are named that way, so
+    theirs would be the same files."""
+    paths, seen, named = {}, set(), list(named)
+    for d, dirs, files in os.walk(os.path.join(folder, 'references')):
+        dirs.sort()
+        named += [os.path.relpath(os.path.join(d, f), folder) for f in sorted(files)]
+    for f in named:
+        rel = os.path.normpath(f).replace(os.sep, '/')
+        try:
+            st = os.stat(os.path.join(folder, rel))
+        except (OSError, ValueError):
+            continue
+        if not rel.lower().endswith(IMAGES) or (st.st_dev, st.st_ino) in seen:
+            continue
+        seen.add((st.st_dev, st.st_ino))
+        paths.setdefault(stem_key(rel), []).append(rel)
+    return [sorted(v) for v in paths.values() if len(v) > 1]
+
+
+# As curves.py and trace.py say it.
+CLASH = ('%s have the same name but for the extension, so their lines would be the same files: rename one of '
+         'the photos')
+
+DESIGN_MAX = 8 << 20    # bytes: a design file or one it reads past this isn't read
+
+
+def read_capped(path, limit=DESIGN_MAX):
+    """path's bytes when it is a plain file no bigger than limit, else None; a link is followed only
+    to a plain file, never to a FIFO or a device."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0))
+        with os.fdopen(fd, 'rb') as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+                return None
+            return f.read(limit + 1)
+    except OSError:
+        return None
 
 
 def read_json(path):
@@ -734,7 +889,7 @@ def note_time(name):
 def notes_of(folder, notes_dir=None):
     """The research notes in <research>/../notes/ (D3), or in notes_dir, oldest first, each a dict:
     name, part, on, file, text, picture (its .png's name or ''), confirm, checks, here (made on this
-    computer), had (the agent has had it), waiting, answers [(time, text)] (D4). Only plain files are
+    computer), had (the agent has had it), waiting, answers [(time, text, here)] (D4). Only plain files are
     read, and a notes folder that is a link is skipped, as the server skips it."""
     d = str(notes_dir) if notes_dir is not None else os.path.join(folder, '..', 'notes')
     if os.path.islink(d) or not os.path.isdir(d):
@@ -756,7 +911,8 @@ def notes_of(folder, notes_dir=None):
         if m and PLAIN_NAME.match(n):
             a = read_json(os.path.join(d, n))
             if a and isinstance(a.get('text'), str):
-                answers.setdefault(m.group(1), []).append((int(m.group(2) or 1), str(a.get('time') or ''), a['text']))
+                answers.setdefault(m.group(1), []).append((int(m.group(2) or 1), str(a.get('time') or ''), a['text'],
+                                                          os.path.join(d, n)))
     out = []
     for n in names:
         m = NOTE_NAME.match(n[:-5]) if n.endswith('.json') else None
@@ -780,11 +936,14 @@ def notes_of(folder, notes_dir=None):
                     'text': text, 'picture': png if note.get('picture') == png and plain(os.path.join(d, png)) else '',
                     'confirm': note.get('confirm') is True, 'open': _count(checks.get('open')),
                     'had': had is not None and n in had, 'waiting': had is not None and n not in had,
-                    'answers': [(t, x) for _, t, x in sorted(answers.get(stem, []))]})
+                    'answers': [(t, x, f) for _, t, x, f in sorted(answers.get(stem, []))]})
     if out:
         made_here = customize_module().made_here
         for x in out:
             x['here'] = made_here(pathlib.Path(x['path']))
+            # An answer is the agent's here only when this computer's viewer signed it (serve.py's
+            # write_answer): a project from elsewhere can bring answers that say anything.
+            x['answers'] = [(t, text, made_here(pathlib.Path(f))) for t, text, f in x['answers']]
     out.sort(key=lambda x: x['order'])
     return out
 
@@ -811,8 +970,9 @@ def note_html(x, boxes, notes_root):
     picture = ''
     if x['picture']:
         picture = pic(notes_root + x['picture'], 'your note, %s' % e(note_time(x['name'])), boxes)
-    replies = ''.join('<div class="reply"><div class="who"><b>Your agent</b>%s</div>%s</div>' % (
-        ' · %s' % e(t.replace('T', ' ')[:16]) if t else '', e(text)) for t, text in x['answers'])
+    replies = ''.join('<div class="reply"><div class="who"><b>%s</b>%s</div>%s</div>' % (
+        'Your agent' if here else 'An answer not made on this computer',
+        ' · %s' % e(t.replace('T', ' ')[:16]) if t else '', e(text)) for t, text, here in x['answers'])
     return '<div class="note%s">%s<div><div class="who"><b>You</b> · %s · %s%s</div><p>%s</p>%s</div></div>' % (
         '' if picture else ' textonly', picture, what, e(note_time(x['name'])), chips, e(x['text']), replies)
 
@@ -840,17 +1000,17 @@ COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 def design_files(design):
     """The files the design reads that sit beside it or under it (its own includes, uses and imports,
     nested ones too, each once); a library on OpenSCAD's own path isn't found here and isn't one."""
+    top = os.path.realpath(os.path.dirname(os.path.abspath(design)))
     seen, out, todo = {os.path.abspath(design)}, [], [os.path.abspath(design)]
     while todo:
         f = todo.pop()
-        try:
-            with open(f, encoding='utf-8', errors='replace') as fh:
-                text = COMMENTS.sub('', fh.read())
-        except OSError:
+        data = read_capped(f)
+        if data is None:
             continue
+        text = COMMENTS.sub('', data.decode('utf-8', 'replace'))
         for m in DEPENDS.finditer(text):
             g = os.path.abspath(os.path.join(os.path.dirname(f), m.group(1) or m.group(2)))
-            if g not in seen and os.path.isfile(g):
+            if g not in seen and plain(g) and os.path.realpath(g).startswith(top + os.sep):
                 seen.add(g)
                 out.append(g)
                 if g.lower().endswith('.scad'):
@@ -863,11 +1023,10 @@ def pose_hash(design, values):
     reads and the values; None when the design can't be read. A fix to the design changes it, so a
     match drawn from the old build is stale (D8)."""
     h = hashlib.sha256()
-    try:
-        with open(design, 'rb') as f:
-            h.update(f.read())
-    except OSError:
+    data = read_capped(design)
+    if data is None:
         return None
+    h.update(data)
     here = os.path.dirname(os.path.abspath(design))
     for g in design_files(design):
         h.update(('\n%s %s' % (os.path.relpath(g, here), stl_stamp(g))).encode('utf-8'))
@@ -878,8 +1037,13 @@ def pose_hash(design, values):
 def design_of(project):
     """The project's design file, as view.json's Customizer names it; None when it names none."""
     view = read_json(os.path.join(project, 'view.json')) or {}
-    name = (view.get('customize') or {}).get('openscad')
-    return os.path.join(project, name) if isinstance(name, str) and name else None
+    name = (view.get('customize') or {}).get('openscad') if isinstance(view.get('customize'), dict) else None
+    if not isinstance(name, str) or not name:
+        return None
+    f = os.path.join(project, name)
+    top = os.path.realpath(project)
+    # A view.json from elsewhere could name /dev/zero or a file outside the project: neither is the design.
+    return f if plain(f) and os.path.realpath(f).startswith(top + os.sep) else None
 
 
 def match_of(folder, f, cam):
@@ -895,6 +1059,8 @@ def match_of(folder, f, cam):
     if os.path.islink(os.path.join(folder, 'renders')) or not plain(base + '.png'):
         return None
     data = read_json(base + '.json') or {}
+    if data.get('photo') not in (None, os.path.basename(f)):
+        return None                 # another photo's match, of the same name but for the extension
     project = os.path.join(folder, '..')
     stls = data.get('stls')
     why = []
@@ -902,7 +1068,7 @@ def match_of(folder, f, cam):
             or any(os.path.isabs(k) or '..' in k.replace('\\', '/').split('/')
                    or stl_stamp(os.path.join(project, k)) != v for k, v in stls.items())):
         why.append('model')
-    if data.get('camera') != {k: cam[k] for k in CAMERA_KEYS if k in cam}:
+    if not isinstance(data.get('camera'), dict) or match_camera(data['camera']) != match_camera(cam):
         why.append('camera')
     if normal_pose(project, data.get('pose')) != normal_pose(project, cam.get('pose')):
         why.append('pose')
@@ -913,6 +1079,15 @@ def match_of(folder, f, cam):
             why.append('model')
     return {'png': 'renders/match/%s.png' % stem, 'data': data, 'stale': bool(why), 'why': why,
             'checked': plain(base + '.checked.png'), 'drawn_ns': os.stat(base + '.png').st_mtime_ns}
+
+
+def match_camera(cam):
+    """The keys of a camera a match is drawn from (CAMERA_KEYS), less the fit's time and seconds: a fit
+    again that found the same camera is the same camera."""
+    out = {k: cam[k] for k in CAMERA_KEYS if k in cam}
+    if isinstance(out.get('fit'), dict):
+        out['fit'] = {k: v for k, v in out['fit'].items() if k not in ('time', 'seconds')}
+    return out
 
 
 def normal_pose(project, pose):
@@ -1018,7 +1193,7 @@ def check_of(cam, match, frames, fusion, no_openscad):
     diffs = [d for d in check.get('differences') or [] if isinstance(d, dict)]
     still = [d for d in diffs if d.get('open')]
     new = [d for d in diffs if not d.get('open') and not d.get('fixed') and not d.get('settled')]
-    if still or (new and check['result'] != 'passed'):
+    if still or new:                # a difference not fixed or settled: never shown as passed
         said = []
         if new:
             said.append('%s found, not fixed yet: %s.' % (plural(len(new), 'difference'), '; '.join(
@@ -1073,7 +1248,8 @@ def photo_state(f, cam, match, check):
                 'from': cam.get('pose_from') or None, 'line': pose_line(cam)}
     return {'file': f.replace(os.sep, '/'), 'method': (cam or {}).get('method'), 'pose': pose,
             'match': {'png': match['png'], 'time': match['data'].get('time'), 'stale': match['stale'],
-                      'why': match['why'], 'checked': match['checked']} if match else None,
+                      'why': match['why'], 'checked': match['checked'],
+                      'drawn_ns': match['drawn_ns']} if match else None,
             'check': {'state': check['state'], 'stale': check['state'] == 'old', 'line': check['line'],
                       'counted': check['counted'], 'passed': check['passed'], 'open': check['open'],
                       'record': rec if isinstance(rec, dict) else None,
@@ -1086,7 +1262,7 @@ def lines_of(folder, f):
     stale when the .svg changed since the picture was drawn."""
     stem = os.path.splitext(os.path.basename(f))[0]
     png = os.path.join(folder, 'renders', 'lines', stem + '.png')
-    if os.path.islink(os.path.join(folder, 'renders')) or not plain(png):
+    if not viewer_sends(folder, 'renders/lines/%s.png' % stem) or not plain(png):
         return None
     ns = os.stat(png).st_mtime_ns
     svg = os.path.join(folder, 'lines', stem + '.svg')
@@ -1127,7 +1303,8 @@ def view_stls(view, wanted=None):
     out = []
 
     def walk(parts, prefix, inside):
-        own, taken = {p.get('name') for p in parts}, set()
+        parts = named_parts(parts)
+        own, taken = {p['name'] for p in parts}, set()
         for p in parts:
             name = twin_name(p.get('name'), own, taken)
             path = '%s / %s' % (prefix, name) if prefix else name
@@ -1194,6 +1371,46 @@ def run(left, right):
     return '<div class="po run"><span>%s</span><span>%s</span></div>' % (e(left), e(right))
 
 
+# A marking's words under its name (step 8 of the research skill), each left out when spec.md doesn't give it.
+MARKING = (('colors', 'Colors'), ('size_mm', 'Size'), ('station', 'Station'), ('side', 'Side'), ('photos', 'Photos'))
+
+
+def marking_words(x):
+    """A marking's colors, size, station, side and photos as short plain text."""
+    out = []
+    for key, label in MARKING:
+        v = x.get(key)
+        if not v:
+            continue
+        text = (' × ' if key == 'size_mm' else ', ').join(as_list(v))
+        if key == 'size_mm' and not text.endswith('mm'):
+            text += ' mm'
+        out.append('<span><b>%s:</b> %s</span>' % (label, e(text)))
+    return ' · '.join(out)
+
+
+def marking_image(folder, x):
+    """(where the picture is, relative to the project or to research/, or None; a problem or None) for a
+    marking's image: an SVG or PNG in decals/ (sent as the viewer sends a decal), or a picture the
+    research has (viewer_sends())."""
+    rel = x.get('image')
+    if not rel:
+        return None, None
+    if not isinstance(rel, str):
+        return None, 'feature %s: image is one file, not a list' % x['id']
+    project = os.path.join(folder, '..')
+    if viewer_sends_decal(project, rel):
+        if os.path.isfile(os.path.join(project, rel)):
+            return ('decal', rel.replace(os.sep, '/')), None
+    elif viewer_sends(folder, rel):
+        if os.path.isfile(os.path.join(folder, rel)):
+            return ('research', rel.replace(os.sep, '/')), None
+    else:
+        return None, ("feature %s: image %s isn't one the page can show (an SVG or PNG in the project's decals/, "
+                      "such as decals/%s)" % (x['id'], rel, os.path.basename(rel)))
+    return None, 'feature %s: image %s not found' % (x['id'], rel)
+
+
 def build(folder, served=False, notes_dir=None):
     """-> (html, problems, counts): page_and_data() without its data."""
     return page_and_data(folder, served, notes_dir)[:3]
@@ -1212,6 +1429,8 @@ def page_and_data(folder, served=False, notes_dir=None):
         text = f.read()
     spec, intro = parse(text), intro_of(text)
     bad = problems_in(sources, spec, folder)
+    tracing = [(f, trace_state(folder, f)) for f in photos_of(sources, spec)]
+    todo = [f for f, t in tracing if not t['done']]
     head = spec[0]
     src = sources[1]['']['entries']
     sec = lambda n: spec[1].get(n, {'entries': [], 'lines': []})
@@ -1230,7 +1449,17 @@ def page_and_data(folder, served=False, notes_dir=None):
                 if not owner_of(f, by_id, owner):
                     bad.append('%s: picture %s comes from no source (list it in a source\'s files)' % (x['id'], f))
     part_ids = {p['id'] for p in parts}
-    renders, loose_renders = renders_of(folder, part_ids)
+    renders, loose_renders, skipped = renders_of(folder, part_ids)
+    bad += [LEFT_OUT % f for f in skipped]
+    # Only the pictures the viewer sends (viewer_sends(), as serve.py's research_file), in the file version
+    # too, so the two show the same; one the research names that it doesn't send is a problem, not left off quietly.
+    named = sorted({f for x in src + parts + feats for k in ('files', 'refs', 'closeup') for f in as_list(x.get(k))
+                    if f.lower().endswith(IMAGES)})
+    bad += [LEFT_OUT % f for f in named if os.path.isfile(os.path.join(folder, f)) and not can_show(folder, f)]
+    # Two photos with the same name but for the extension would share one lines picture: neither gets one.
+    clashes = stem_clashes(folder, named)
+    bad += [CLASH % ' and '.join(c) for c in clashes]
+    clashed = {stem_key(f) for c in clashes for f in c}
     docs, figures, doc_bad = documents_of(folder)
     bad += doc_bad
     bad += ['%s: an SVG picture isn\'t shown; save it as a PNG' % f for f in svgs_in(folder)]
@@ -1244,7 +1473,8 @@ def page_and_data(folder, served=False, notes_dir=None):
     except ValueError:
         cams = {}                       # problems_in() said why
     view = read_json(os.path.join(folder, '..', 'view.json'))
-    fusion = isinstance(((view or {}).get('customize') or {}).get('fusion'), str)
+    custom = (view or {}).get('customize')
+    fusion = isinstance(custom, dict) and isinstance(custom.get('fusion'), str)
     frames = airframes(spec)
     no_openscad = plain(os.path.join(folder, 'renders', 'match', 'no-openscad.json'))
     notes = notes_of(folder, notes_dir)
@@ -1268,6 +1498,25 @@ def page_and_data(folder, served=False, notes_dir=None):
         return '; '.join(x['id'] if x in parts else '%s %s' % (x['id'], x.get('name', '')) for x in parts + feats
                          if f in as_list(x.get('refs')) + as_list(x.get('closeup')))
     more_n = [0]
+    # A marking's picture (step 8 of the research skill): a decal from decals/, or a picture the research has.
+    marks = {}
+    for x in feats:
+        if x.get('kind') == 'marking':
+            marks[x['id']], why = marking_image(folder, x)
+            if why:
+                bad.append(why)
+
+    def marking_html(x):
+        thumb = ''
+        if marks.get(x['id']):
+            kind, rel = marks[x['id']]
+            href = (('/project/' if served else '../') if kind == 'decal' else root) + rel
+            # An SVG is shown only as a picture (<img>), never put in the page or opened as one: a script
+            # in it doesn't run that way.
+            thumb = '<div class="mini">%s</div>' % pic(href, 'the marking %s, from %s' % (e(x['id']), e(rel)), boxes,
+                                                       'pic decal', title=rel, open_link=not rel.lower().endswith('.svg'))
+        words = marking_words(x)
+        return '<div class="params">%s%s</div>' % (thumb, words) if thumb or words else ''
 
     def feat_html(x):
         more_n[0] += 1
@@ -1276,6 +1525,8 @@ def page_and_data(folder, served=False, notes_dir=None):
             params = '<div class="params">%s%s</div>' % (
                 ''.join('<code>%s</code>' % e(s) for s in as_list(x.get('slider'))),
                 '' if x.get('range') else '<span class="chip warn">range unknown</span>')
+        elif x.get('kind') == 'marking':
+            params = marking_html(x)
         return ('<div class="feat" id="%s"><span class="fid">%s</span><b>%s</b><span class="meta">'
                 '<span class="chip kind-%s">%s</span><span class="chip">level %s</span></span>%s'
                 '<input type="checkbox" class="more" id="more-%d"><label class="says" for="more-%d">%s</label></div>' % (
@@ -1303,7 +1554,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         for k, items in (('refs', [p]), ('closeup', [p]), ('refs', own)):
             for x in items:
                 for f in as_list(x.get(k)):
-                    if f.lower().endswith(IMAGES) and f not in files:
+                    if f.lower().endswith(IMAGES) and f not in files and can_show(folder, f):
                         files.append(f)
                         if k == 'closeup':
                             closeups.add(f)
@@ -1311,7 +1562,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         for f in files:
             cam = cams.get(os.path.basename(f))
             match = match_of(folder, f, cam) if cam is not None and cam.get('method') != 'none' else None
-            traced = lines_of(folder, f)
+            traced = lines_of(folder, f) if stem_key(f) not in clashed else None
             c = check_of(cam, match, frames, fusion, no_openscad)
             line, cls, counts_, ok, open_now = c['line'], c['cls'], c['counted'], c['passed'], c['open']
             states.append(photo_state(f, cam, match, c))
@@ -1407,7 +1658,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         rows.append('<a class="row" href="#%s"><span class="dot %s"></span><span class="id">%s</span><span class="name">%s</span>%s</a>' % (
             e(pid), dot, e(pid), e(p.get('name', '')), '<span class="count">%d</span>' % waiting if waiting
             else '<span class="when">%d</span>' % len(mine) if mine else ''))
-    loose = [x for x in feats if x.get('part') not in part_ids]
+    loose = [x for x in feats if not isinstance(x.get('part'), str) or x['part'] not in part_ids]
     if loose:
         blocks.append('<section class="block card" id="loose"><div class="bhead"><h2>Features with no known part</h2></div>'
                       '<div class="feats">%s</div></section>' % ''.join(feat_html(x) for x in loose))
@@ -1418,7 +1669,7 @@ def page_and_data(folder, served=False, notes_dir=None):
                 title=rel), e(words or os.path.basename(rel)))
         # Served, the document itself isn't sent (the server sends pictures only), so its title is no link.
         out = ['<div class="doc"><h3>%s <span class="when">%s</span></h3>%s</div>' % (
-            e(title) if served else '<a href="%s">%s</a>' % (e(name), e(title)), e(name),
+            e(title) if served else '<a href="%s">%s</a>' % (e(quote(name)), e(title)), e(name),
             '<div class="strip">%s</div>' % ''.join(fig(r, w, name) for r, w in ps) if ps else '') for name, title, ps in docs]
         if figures:
             out.append('<div class="doc"><h3>Figures <span class="when">%d</span></h3><div class="strip">%s</div></div>'
@@ -1464,6 +1715,16 @@ def page_and_data(folder, served=False, notes_dir=None):
     if bad:
         o.append('<details class="fold problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
                  % (len(bad), ''.join('<li>%s</li>' % e(x) for x in bad)))
+    if tracing:
+        o.append('<details class="fold problems"%s><summary>Pictures traced: %d of %d</summary><p>Every picture gets '
+                 'its lines, every long edge traced or skipped with why; making sense of the object isn\'t done '
+                 'until <code>tools/curves.py check</code> passes (rule DESIGN-33).</p><table><tr><th>Picture</th>'
+                 '<th>Long edges</th><th>Traced</th><th>Skipped</th><th>State</th></tr>%s</table></details>' % (
+                     ' open' if todo else '', len(tracing) - len(todo), len(tracing), ''.join(
+                         '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+                             e(f), e(t['long'] if t['long'] is not None else ''),
+                             e(t['traced'] if t['traced'] is not None else ''),
+                             e(t['skipped'] if t['skipped'] is not None else ''), e(t['line'])) for f, t in tracing)))
     o.append('</section>')
 
     tail = ['<section class="block card" id="gaps">%s<div class="bhead"><h2>What no source shows</h2></div>'
@@ -1477,7 +1738,7 @@ def page_and_data(folder, served=False, notes_dir=None):
                          e(s['id']), e(s['id']), t or 5, e(s.get('trust', '')),
                          link(s.get('link'), s.get('title') or s.get('link') or s['id']),
                          ' at %s' % e(s['time']) if s.get('time') else '', e(s.get('kind', '')), e(s.get('read', '')),
-                         e(s.get('gives', '')), mini(s.get('files'), by_id, owner, boxes, root)))
+                         e(s.get('gives', '')), mini(s.get('files'), by_id, owner, boxes, root, folder)))
     tail.append('<section class="block card" id="sources"><div class="bhead"><h2>Sources</h2></div><div class="scroll"><table>'
                 '<tr><th>Id</th><th>Trust</th><th>Source</th><th>Gives</th><th>Pictures</th></tr>%s</table></div></section>'
                 % ''.join(srows))
@@ -1510,7 +1771,7 @@ def page_and_data(folder, served=False, notes_dir=None):
     counts = {'sources': len(src), 'parts': len(parts), 'features': len(feats), 'sizes': len(sizes),
               'gaps': len(gaps), 'pictures': len({f for x in src + parts + feats for k in ('files', 'refs', 'closeup')
                                                   for f in as_list(x.get(k))}),
-              'renders': sum(len(v) for v in renders.values())}
+              'renders': sum(len(v) for v in renders.values()), 'no_lines': todo}
     return page, bad, counts, state_json
 
 
@@ -1558,6 +1819,8 @@ def main(argv=None):
         f.write(page)
     for b in bad:
         print('problem: ' + b)
+    if c.get('no_lines'):
+        print('not traced yet (tools/curves.py check, rule DESIGN-33): ' + ', '.join(c['no_lines']))
     print('wrote %s' % path)
     print('%d sources, %d pictures, %d parts, %d renders, %d features, %d sizes, %d gaps, %d problems' % (
         c['sources'], c['pictures'], c['parts'], c['renders'], c['features'], c['sizes'], c['gaps'], len(bad)))

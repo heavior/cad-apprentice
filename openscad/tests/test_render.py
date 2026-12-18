@@ -7,7 +7,7 @@ import hashlib, json, math, os, re, subprocess, sys, time, unittest
 from unittest import mock
 from pathlib import Path
 
-from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS
+from helpers import read_json, read_text, Folder, design, needs_openscad, needs_bosl2, needs_pillow, TOOLS, rgb, size_of
 import scad, scad_parts, scad_bundle, scad_hinges, scad_trials, project_doc, mesh, stl_check
 
 TOP = '''/* [Size] */
@@ -33,7 +33,7 @@ class Pictures(Folder):
         png = os.path.join(self.dir, 'front.png')
         r, mmpx = scad_pictures.shoot(p, png, 'front')
         self.assertTrue(r.ok, r.why())
-        im = Image.open(png).convert('RGB')
+        im = rgb(png)
         row = [x for x in range(im.width) if im.getpixel((x, im.height // 2)) != (255, 255, 255)]
         self.assertGreater(len(row), 600, 'the end of the bar fills the frame')
         self.assertAlmostEqual((max(row) - min(row) + 1) * mmpx, 40, delta=0.5)
@@ -51,7 +51,7 @@ class Pictures(Folder):
             png = os.path.join(self.dir, 'side%d.png' % length)
             r, mmpx = scad_pictures.shoot(p, png, 'side')
             self.assertTrue(r.ok, r.why())
-            im = Image.open(png).convert('RGB')
+            im = rgb(png)
             red = [y for y in range(im.height) for x in range(0, im.width, 8)
                    if im.getpixel((x, y))[0] > 150 and im.getpixel((x, y))[1] < 100]
             self.assertGreater(min(red), 5, 'cut off at the top at %d mm' % length)
@@ -349,6 +349,21 @@ class Joints(Folder):
         view = read_json(os.path.join(d, 'view.json'))
         self.assertEqual({n: x['rebuild'] for n, x in view['drivers'].items()},
                          {'lid_angle': False, 'knob_angle': True, 'drawer_slide': False, 'flap_angle': False})
+
+    def test_a_part_that_changes_shape_into_another_clashes(self):
+        # The knob sinks into the lid as it turns. Its view STLs moved don't reach the lid, so the clash check
+        # draws it where it sits at knob_angle = 90 and finds the clash: never "no clash" for a part it rebuilds.
+        line = 'translate([-knob_l / 2, -depth / 4 - arm_t / 2, height + lid_t]) cube([knob_l, arm_t, knob_h]);'
+        text = read_text(self.BOX)
+        self.assertEqual(text.count(line), 1)
+        text = text.replace(line, 'translate([-knob_l / 2, -depth / 4 - arm_t / 2, height + lid_t - knob_angle / 60]) '
+                                  'cube([knob_l, arm_t, knob_h + knob_angle / 60]);')
+        for n in range(2):      # the second round, from the cache, must find it too
+            d, r, log = self.round('_sink', text=text)
+            self.assertEqual(r.returncode, 1, log)
+            self.assertIn('REBUILD: knob at knob_angle = 90', log)
+            self.assertIn('at knob_angle = 90: knob and lid', self.failures(d))
+            self.assertIn('parts knob and lid share 36.00 mm³', log)
 
     def test_hinge_test_of_a_round_its_cache_and_hinges(self):
         # The box passes: its FIT holds at the file's pose, the drawer out with the doors shut is skipped
@@ -839,8 +854,14 @@ class Round(Folder):
         stub = self.write('stub.py', """#!%s
 import os, subprocess, sys
 r = subprocess.run([os.environ['STUB_REAL']] + sys.argv[1:])
-if any(a.endswith('.stl') for a in sys.argv) and not os.path.exists(os.environ['STUB_MARK']):
-    open(os.environ['STUB_MARK'], 'w').close()
+def first():
+    # Only the run that makes the mark edits: STLs are exported side by side, so a look-then-make would let two in.
+    try:
+        os.close(os.open(os.environ['STUB_MARK'], os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:
+        return False
+if any(a.endswith('.stl') for a in sys.argv) and first():
     with open(os.environ['STUB_DESIGN'], encoding='utf8') as f:
         t = f.read()
     with open(os.environ['STUB_DESIGN'], 'w', encoding='utf8') as f:
@@ -1477,7 +1498,7 @@ class Shots(Folder):
                 png = os.path.join(self.dir, name + '.png')
                 r, mmpx = scad_pictures.shoot(p, png, note=cam, size=(800, 600))
                 self.assertTrue(r.ok, r.why())
-                im = Image.open(png).convert('RGB')
+                im = rgb(png)
                 self.assertEqual(im.width, 800)
                 spots = self.found(im, 600)
                 self.assertEqual(sorted(spots), sorted(seen.split()), name)
@@ -1500,7 +1521,7 @@ class Shots(Folder):
         r, mmpx = scad_pictures.shoot(p, png, note=cam, size=(800, 600))
         self.assertTrue(r.ok, r.why())
         self.assertAlmostEqual(mmpx, 100 / 600)
-        im = Image.open(png).convert('RGB')
+        im = rgb(png)
         self.assertEqual(im.size, (800, 660), 'the whole frame, and the bar under it')
         row = [x for x in range(im.width) if im.getpixel((x, 300))[0] > 100 and im.getpixel((x, 300))[1] < 100]
         self.assertAlmostEqual(len(row), 240, delta=240 * 0.02)
@@ -1518,7 +1539,7 @@ class Shots(Folder):
         self.assertLess(float(scad_pictures.note_args(cam)[0].split(',')[-1]), 11)
         r, _ = scad_pictures.shoot(p, png, note=cam, size=(400, 300))
         self.assertTrue(r.ok, r.why())
-        c = Image.open(png).convert('RGB').getpixel((200, 150))
+        c = rgb(png).getpixel((200, 150))
         self.assertTrue(c[0] > 100 and c[2] < 60, c)
 
     def mini(self):
@@ -1544,7 +1565,7 @@ class Shots(Folder):
         for name, extra in (('plain', {}), ('see', {'see_through': ['front']}), ('hide', {'hide': ['front']})):
             png, r, _ = scad_pictures.take(dict(extra, name=name, camera=cam, size=[400, 300]), where, out)
             self.assertTrue(r.ok, r.why())
-            im = Image.open(png).convert('RGB')
+            im = rgb(png)
             middle[name] = im.getpixel((200, 150))
             if name == 'hide':
                 self.assertFalse([1 for x in range(0, 400, 2) for y in range(0, 300, 2)
@@ -1583,12 +1604,12 @@ class Shots(Folder):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(len(r.stdout.splitlines()), 3, r.stdout)
         pics = os.path.join(self.dir, 'pictures', 'list')
-        front = Image.open(os.path.join(pics, 'front.png')).convert('RGB')
+        front = rgb(os.path.join(pics, 'front.png'))
         self.assertLessEqual(front.size, (800, 660))
         strip = [front.getpixel((x, y)) for x in range(front.width) for y in range(front.height - 30, front.height)]
         self.assertIn((0, 0, 0), strip, 'the scale bar')
-        self.assertEqual(Image.open(os.path.join(pics, 'close.png')).size, (400, 300))
-        self.assertEqual(Image.open(os.path.join(pics, 'note.png')).size, (400, 320))
+        self.assertEqual(size_of(os.path.join(pics, 'close.png')), (400, 300))
+        self.assertEqual(size_of(os.path.join(pics, 'note.png')), (400, 320))
 
 
 if __name__ == '__main__':

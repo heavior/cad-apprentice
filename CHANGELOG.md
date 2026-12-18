@@ -9,19 +9,23 @@ the git history.
 - **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
   research, then making sense of the object as a pass of its own (its parts and small parts, what
   each does, and every photo traced), then the build one task at a time, each tested as it lands,
-  and a full test of every photo at the end. A curved surface is read off the photos as lines,
-  each with how sure it is and why: `tools/curves.py` finds the photo's edges, soft ones too,
-  fits the lines you write in `research/lines/<photo>.svg`, and marks a line held at another
-  photo's angle, lowered or false; a false line stays, grey, so no one draws it again. On the
-  research page each photo then stands as three pictures: the photo, the photo with its lines, and
-  the model from its camera, with the time it was drawn; under them, whether they match, how sure
-  the check is (`trace.py verdict --confidence 0.6 "why"`) and what differs. The viewer's 2D view
-  shows a photo with its lines too. `trace.py match --part P09` matches only that part's photos
-  while it is built; `match` alone is the full test. A render that changed keeps the one its last
-  check was made on, `renders/match/<photo>.before.png`, to judge the new one against: better,
-  worse or only different. The rules on copying a real object were put in the order the work runs.
+  and a full test of every photo at the end. A curved surface is read off the photos as lines, each
+  with how sure it is and why: `tools/curves.py` finds the photo's edges, soft ones too, fits the
+  lines you write in `research/lines/<photo>.svg`, and marks a line held at another photo's angle,
+  lowered or false; a false line stays, grey, so no one draws it again. Every picture is traced,
+  close-ups, the inside and renders too, and every long edge it shows: `fit` counts each one traced
+  or left, an edge that isn't the object's (the background, a person) is skipped with why, and
+  `curves.py check research/` fails until every picture is done. The research page shows each
+  picture's counts, skipped ones too, so a picture traced in passing stands out. On the research
+  page each photo then stands as three pictures: the photo, the photo with its lines, and the model
+  from its camera, with the time it was drawn; under them, whether they match, how sure the check is
+  (`trace.py verdict --confidence 0.6 "why"`) and what differs. The viewer's 2D view shows a photo
+  with its lines too. `trace.py match --part P09` matches only that part's photos while it is built;
+  `match` alone is the full test. A render that changed keeps the one its last check was made on,
+  `renders/match/<photo>.before.png`, to judge the new one against: better, worse or only different.
+  The rules on copying a real object were put in the order the work runs.
 
-- **A research viewer with notes (R20, DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
+- **A research viewer with notes (DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
   viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
   beside each photo, its sketches, its renders and what the sources say. A click on a photo, a
   render or a sketch opens it in a 2D viewer with the 3D viewer's pens, and a word or a drawing goes
@@ -39,12 +43,11 @@ the git history.
   beside the spec show under Research notes. A traced outline has a notch only where the background
   shows through it, never along a shadow inside the body. A traced edge is a straight line where the
   part is straight and otherwise a smooth spline through the points; an arc only on a part made
-  round, such as a hole or a dome. Under each pair the page shows every
-  difference still to fix or to ask you about, with its part. A picture whose name has a `#`, `?`
-  or `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
-  without a word.
+  round, such as a hole or a dome. Under each pair the page shows every difference still to fix or
+  to ask you about, with its part. A picture whose name has a `#`, `?` or `%` opens too, and an SVG
+  picture or one no source lists is named as a problem, not left off without a word.
 
-- **Saved shots for OpenSCAD pictures (R21):** `scad_pictures.py --save-shot` keeps each picture's
+- **Saved shots for OpenSCAD pictures:** `scad_pictures.py --save-shot` keeps each picture's
   camera and size in `pictures/shots.json`, and `--shots pictures/shots.json` takes them all
   again after a change, or the ones named. `--shot-from-note` turns the view in a viewer note (its
   camera, crop, hidden and see-through parts and values) into a saved shot, drawn by OpenSCAD with
@@ -52,7 +55,7 @@ the git history.
   close-up keeps the camera's whole frame, and `-D` or `--part` on a scene file is refused instead
   of doing nothing. A note keeps the values you changed apart from the rest, so a shot taken
   from it follows later changes to the design's other values.
-- **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
+- **A viewer that always answers:** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
   for the viewer's own rebuild after a Save. A round keeps `stl/view` until its new parts all
   rendered and passed their checks, then moves them in all at once and writes `out/shown.scad` and
@@ -68,13 +71,45 @@ the git history.
   their sliders, so two parts that only meet when open fail the round. In the viewer the slider or
   the Move tool (M) moves the parts at once, with no build.
 
-- **Decals (DESIGN-38):** paint, stickers, numbers, stripes and logos are pictures laid on a
-  part's skin, not thin colored bodies, which flicker in the view and print as slivers. The viewer
+- **Decals (DESIGN-38):** paint, stickers, numbers, stripes, logos, printed text, flat screens and
+  instrument faces are pictures laid on a part's skin, not thin colored bodies, which flicker in the
+  view and print as slivers. A seam, a panel line or a rivet is part of how the object is built:
+  geometry, or left out, never a decal. On a copy of a real object the markings are found, sized
+  and drawn while making sense of it, before the model; only their place waits for the model. The viewer
   draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
   each, and redraws one when its picture changes. The agent finds where a decal goes on a part with
   the kit's placing tool.
 - **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-38
   row; ask the agent to turn them into decals.
+- **A project with research and no model yet** opens the viewer on its research page, with the 3D
+  model switch greyed, instead of an empty scene.
+- **Audit fixes:**
+  - **Research page:**
+    - A marking shows its picture, colours, size, station, side and photos.
+    - An answer the agent did not write on this computer is not labelled "Your agent".
+    - Only pictures the viewer will send are shown, and a file that is not a picture is shown as its
+      name.
+    - An open 2D viewer takes the new pictures when the research changes, and keeps the note being
+      typed.
+    - Each pen opens its picture as the page shows it.
+    - The decal rows remember their state across a reload.
+  - **`trace.py` and `curves.py`:**
+    - Photos are read upright from their EXIF.
+    - Saves to `cameras.json` are atomic and locked, so two runs at once lose nothing.
+    - A name with a folder in it, two photos that differ only by extension, and an option the
+      command doesn't read are each refused.
+    - A refused line is not drawn.
+    - `--fixed N model` needs the model itself to have changed.
+  - **OpenSCAD:**
+    - A part that changes shape as it moves is checked for clashes as drawn at each pose.
+    - Values OpenSCAD can't read back are refused before a run.
+    - A note's saved shot follows its list's design.
+    - `--jobs 0` is one run per processor in every tool.
+    - A scene in a subfolder still shows and saves its part's parameters, but a file it includes
+      from outside the project is never read or written.
+  - **Printing:** `settings_3mf.py --filament N` never changes the other filaments' values.
+  - **Fusion:** a fit of NaN or infinity is refused.
+  - **Videos:** `research_frames.py` takes only http(s) links and passes them to yt-dlp as links.
 
 - **Research page: a picture opens large in the Claude app's file pane too:** a click on a
   thumbnail opens it through a hidden checkbox, not a `#pic` link, which does nothing on a page

@@ -7,7 +7,7 @@ Run from the kit folder: python3 -m unittest discover openscad/tests
 import contextlib, io, json, math, os, subprocess, sys, unittest
 from unittest import mock
 
-from helpers import Folder, read_json, read_text, needs_pillow, TOOLS
+from helpers import Folder, read_json, read_text, needs_pillow, TOOLS, rgb, size_of
 import scad
 import scad_pictures as sp
 
@@ -23,6 +23,7 @@ FRONT = {'position': [0, -1000, 0], 'target': [0, 0, 0], 'up': [0, 0, 1], 'view_
 
 def said(e):
     return str(e.exception)
+
 
 
 class Project(Folder):
@@ -104,6 +105,26 @@ class TheList(Project):
                 self.stops(text, "can't be read as JSON")
         far = {'position': [1e308, 0, 0], 'target': [-1e308, 0, 0], 'up': [0, 0, 1], 'view_height_mm': 10}
         self.stops({'shots': [{'name': 'a', 'camera': far}]}, '"a"', 'too big to draw')
+
+    def test_a_whole_number_too_big_for_a_float_stops_in_plain_words(self):
+        # JSON reads 1 followed by 400 zeros as a whole number, not a float: never a traceback.
+        big = '1' + '0' * 400
+        for shot in ('{"name": "a", "camera": {"eye": [%s, 0, 0], "target": [0, 0, 0]}}' % big,
+                     '{"name": "a", "camera": {"position": [0, -10, 0], "target": [0, 0, 0], "up": [0, 0, 1], '
+                     '"view_height_mm": %s}}' % big,
+                     '{"name": "a", "view": "iso", "crop": [0, 0, %s, 1]}' % big):
+            with self.subTest(shot[:60]):
+                self.stops('{"shots": [%s]}' % shot, '"a"')
+        self.stops('{"shots": [{"name": "a", "view": "iso", "values": {"wall": [1, %s]}}]}' % big,
+                   '"a"', 'values wall', "can't read this number")
+
+    def test_a_picture_and_a_folder_of_one_name_stop(self):
+        # Shot "x" is x.png, and shot "x.png/y" needs x.png as a folder: one of them could never be written.
+        self.stops({'shots': [{'name': 'g/x', 'view': 'iso'}, {'name': 'G/X.png/y', 'view': 'top'}]},
+                   '"g/x"', '"G/X.png/y"', 'as a folder')
+        self.stops({'shots': [{'name': 'x.png/y', 'view': 'top'}, {'name': 'x', 'view': 'iso'}]}, 'as a folder')
+        self.assertTrue(sp.read_shots(self.shots({'shots': [{'name': 'x', 'view': 'iso'},
+                                                             {'name': 'x/y', 'view': 'top'}]})))
 
     def test_names_that_are_one_file_on_a_mac_stop(self):
         # "café" with one accented letter and with e plus a combining accent: one file on a Mac.
@@ -353,19 +374,19 @@ class Drawing(Project):
             self.assertEqual(len(self.drawn), 1)
             self.assertFalse(any(x in a for a in self.drawn[0]['extra'] for x in ('--viewall', '--autocenter')))
             self.assertEqual(mmpx, 600 / 300, 'looks along an axis: a scale bar')
-            self.assertEqual(Image.open(png).size, (400, 300 + 60), 'the whole frame, and the bar under it')
+            self.assertEqual(size_of(png), (400, 300 + 60), 'the whole frame, and the bar under it')
             # Off an axis: no bar, the frame exactly.
             sp.shoot(self.scene, png, note=dict(FRONT, position=[300, -1000, 200]), size=(400, 300))
-            self.assertEqual(Image.open(png).size, (400, 300))
+            self.assertEqual(size_of(png), (400, 300))
 
     def test_an_eye_shot_keeps_the_whole_frame_too(self):
         from PIL import Image
         png = os.path.join(self.dir, 'e.png')
         with mock.patch.object(sp, 'draw', self.fake_draw):
             sp.shoot(self.scene, png, camera='100,-100,100,0,0,0', size=(400, 300), whole=True)
-            self.assertEqual(Image.open(png).size, (400, 300))
+            self.assertEqual(size_of(png), (400, 300))
             sp.shoot(self.scene, png, camera='100,-100,100,0,0,0', size=(400, 300))
-        self.assertLess(Image.open(png).size, (400, 300), 'without whole, cropped to the model as before')
+        self.assertLess(size_of(png), (400, 300), 'without whole, cropped to the model as before')
         self.assertEqual(len(self.drawn), 2)
 
     def test_a_named_view_still_fits_and_crops(self):
@@ -373,7 +394,7 @@ class Drawing(Project):
         png = os.path.join(self.dir, 'v.png')
         with mock.patch.object(sp, 'draw', self.fake_draw):
             sp.shoot(self.scene, png, 'iso', size=(400, 300))
-        self.assertLess(Image.open(png).size, (400, 300))
+        self.assertLess(size_of(png), (400, 300))
 
     def test_a_crop_lands_on_its_pixels(self):
         # A 400 x 300 picture, white with a red block at x 100 to 199, y 60 to 149: the crop
@@ -384,7 +405,7 @@ class Drawing(Project):
         im.paste((255, 0, 0), (100, 60, 200, 150))
         im.save(png)
         sp.finish(png, None, (400, 300), crop=[0.25, 0.2, 0.25, 0.3])
-        out = Image.open(png).convert('RGB')
+        out = rgb(png)
         self.assertEqual(out.size, (100, 90))
         self.assertEqual(out.getcolors(), [(100 * 90, (255, 0, 0))])
 
@@ -455,6 +476,39 @@ class WhichFile(Project):
         where = sp.Project(self.scene)
         self.assertEqual(os.path.realpath(where.project), os.path.realpath(self.dir))
         self.assertEqual(os.path.realpath(sp.Project(self.design).project), os.path.realpath(self.dir))
+
+    def test_a_design_kept_in_a_folder_called_out_is_its_own_project(self):
+        # As scad_run takes it: only a round's scene in out/ belongs to the folder above.
+        d = self.write('out/d.scad', 'cube(3);\n')
+        self.assertEqual(os.path.realpath(sp.Project(d).project), os.path.realpath(os.path.join(self.dir, 'out')))
+        self.assertEqual(os.path.realpath(sp.Project(self.scene).project), os.path.realpath(self.dir))
+
+    @unittest.skipUnless(hasattr(os, 'symlink'), 'no links here')
+    def test_a_design_through_a_linked_folder_is_refused(self):
+        away = self.dir + '-away'
+        os.makedirs(away)
+        self.addCleanup(lambda: __import__('shutil').rmtree(away, ignore_errors=True))
+        with open(os.path.join(away, 'd.scad'), 'w') as f:
+            f.write('cube(10);\n')
+        os.symlink(away, os.path.join(self.dir, 'sub'))
+        for where in (sp.Project(self.scene, 'sub/d.scad'), sp.Project(self.scene)):
+            if not where.listed:
+                self.write('out/shown.json', json.dumps({'design': 'sub/d.scad'}))
+            with self.subTest(listed=where.listed):
+                with self.assertRaises(SystemExit) as e:
+                    where.design()
+                self.assertIn('link', said(e))
+
+    def test_only_a_scene_line_is_a_scene_line(self):
+        # A design whose one line runs from one import to another is no scene: its path stops at its own quote,
+        # its color and its move at their own brackets.
+        for text in ('import("a.stl"); cube(1); import("b.stl");\n',
+                     'color("red") cube(1); color("x") import("a.stl");\n',
+                     'multmatrix([[1,0,0,0]]) cube(1); multmatrix([[1,0,0,0]]) import("a.stl");\n'):
+            with self.subTest(text):
+                self.assertFalse(sp.is_scene(self.write('d.scad', text)))
+        self.assertTrue(sp.is_scene(self.write('d.scad', 'color("red", 0.3) multmatrix([[1,0,0,0],[0,1,0,0]]) '
+                                                        'import("../stl/a) b \\"c\\".stl");\n')))
 
 
 @needs_pillow
@@ -600,6 +654,63 @@ class Command(Project):
         self.assertIn('no 3D camera', said(e))
         self.assertFalse(os.path.exists(os.path.join(self.pictures, 'shots.json')))
 
+    def test_a_value_openscad_cant_read_is_never_drawn_or_saved(self):
+        for value in ('nan', 'inf', '1e999'):
+            with self.subTest(value):
+                code, out = self.main(self.design, '--views', 'iso', '-D', 'wall=' + value, '--save-shot')
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.drawn, [])
+                self.assertFalse(os.path.exists(os.path.join(self.pictures, 'shots.json')))
+
+    def test_a_list_from_another_project_is_not_retaken_here(self):
+        # Its pictures would land beside it, drawn from this project's design.
+        os.makedirs(os.path.join(self.dir, 'elsewhere'))
+        lst = os.path.join(self.dir, 'elsewhere', 'shots.json')
+        with open(lst, 'w') as f:
+            json.dump({'shots': [{'name': 'a', 'view': 'iso'}]}, f)
+        with self.assertRaises(SystemExit) as e:
+            with mock.patch.object(sys, 'argv', ['x', self.scene, '--shots', lst]):
+                sp.main()
+        self.assertIn("isn't in the project's pictures/", said(e))
+        self.assertEqual(self.drawn, [])
+
+    def note(self, name='v.json'):
+        # A note that changed the wall: its shot draws the design.
+        self.write('notes/' + name, json.dumps({'image': {'width': 800, 'height': 600}, 'crop': None,
+                                                'camera': dict(FRONT), 'customizer_changed': {'wall': 3}}))
+        return os.path.join(self.dir, 'notes', name)
+
+    def test_a_note_shot_of_another_design_names_it_and_says_its_cost(self):
+        other = self.write('other.scad', 'cube(5);\n')
+        code, out = self.main(other, '--shot-from-note', self.note(), '--name', 'n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('1 of these shots draws the design itself', out.splitlines()[0])
+        data = read_json(os.path.join(self.pictures, 'shots.json'))
+        self.assertEqual(data['design'], 'other.scad')
+        self.assertEqual(data['shots'][0]['values'], {'wall': 3})
+        self.assertEqual(os.path.realpath(self.drawn[0]['path']), os.path.realpath(other))
+        # The list's retake draws that design again, not the round's.
+        self.drawn.clear()
+        self.assertEqual(self.main(self.scene, '--shots', os.path.join(self.pictures, 'shots.json'))[0], 0)
+        self.assertEqual(os.path.realpath(self.drawn[0]['path']), os.path.realpath(other))
+
+    def test_a_note_shot_follows_the_lists_design(self):
+        other = self.write('other.scad', 'cube(5);\n')
+        self.shots({'design': 'other.scad', 'shots': [{'name': 'a', 'view': 'iso'}]})
+        # From the scene: drawn from the list's design, as --shots draws it.
+        code, out = self.main(self.scene, '--shot-from-note', self.note(), '--name', 'n')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(os.path.realpath(self.drawn[0]['path']), os.path.realpath(other))
+        # From the round's design: the list draws another, so it stops before drawing.
+        self.drawn.clear()
+        with self.assertRaises(SystemExit) as e:
+            with mock.patch.object(sp, 'draw', self.fake_draw), mock.patch.object(scad, 'manifold', return_value=True), \
+                    mock.patch.object(sys, 'argv', ['x', self.design, '--shot-from-note', self.note(), '--name', 'm']):
+                sp.main()
+        self.assertIn('Keep one design to a list', said(e))
+        self.assertEqual(self.drawn, [])
+        self.assertEqual([s['name'] for s in read_json(os.path.join(self.pictures, 'shots.json'))['shots']], ['a', 'n'])
+
 
 class DesignOutside(Project):
     def test_a_linked_design_outside_the_project_isnt_written_to_the_list(self):
@@ -609,11 +720,13 @@ class DesignOutside(Project):
         with open(os.path.join(other, 'd.scad'), 'w') as f:
             f.write('cube(10);\n')
         os.symlink(os.path.join(other, 'd.scad'), os.path.join(self.dir, 'linked.scad'))
-        where = mock.Mock(scene=False, file=os.path.join(self.dir, 'linked.scad'), project=self.dir)
+        where = mock.Mock(scene=False, file=os.path.join(self.dir, 'linked.scad'), project=self.dir,
+                          pictures=self.pictures)
         with self.assertRaises(SystemExit) as e:
             sp.file_design(where, 'lid', None)
         self.assertIn('outside the project', said(e))
-        self.assertIsNone(sp.file_design(mock.Mock(scene=False, file=self.design, project=self.dir), 'lid', None))
+        self.assertIsNone(sp.file_design(mock.Mock(scene=False, file=self.design, project=self.dir,
+                                                   pictures=self.pictures), 'lid', None))
 
 
 class Safety(Project):

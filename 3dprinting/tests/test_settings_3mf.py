@@ -54,6 +54,23 @@ class Settings(Case):
         self.assertTrue(all('nozzle_temperature' in m[n] for n in range(1, count + 1)))
         self.assertTrue(all(v == '230' for v in cfg['nozzle_temperature']))
 
+    def test_one_filament_never_changes_the_others(self):
+        # --filament N with a setting the project doesn't hold, or holds in another shape, would write every
+        # filament's value and mark only N's; a list given whole too. Each is refused, the settings untouched.
+        cfg = self.cfg()
+        count = len(cfg['filament_settings_id'])
+        cfg['nozzle_temperature'] = ['220'] * (count + 1)        # not a whole number of entries a filament
+        cfg.pop('hot_plate_temp_initial_layer', None)
+        before = json.dumps(cfg, sort_keys=True)
+        for values, words in (([('hot_plate_temp_initial_layer', '60')], 'not there'),
+                              ([('nozzle_temperature', '230')], 'no list of each filament'),
+                              ([('hot_plate_temp', ['60'] * count)], 'a list sets every filament')):
+            with self.subTest(values[0][0]):
+                with self.assertRaises(SystemExit) as e:
+                    S.set_settings(cfg, values, filament=1)
+                self.assertIn(words, str(e.exception))
+                self.assertEqual(json.dumps(cfg, sort_keys=True), before)
+
     def test_check_finds_a_value_left_unmarked(self):
         cfg = self.cfg()
         cfg['brim_width'] = '8'      # what a script that edits only the value does

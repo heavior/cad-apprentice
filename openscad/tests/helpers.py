@@ -30,6 +30,19 @@ def read_text(path):
         return f.read()
 
 
+def rgb(png):
+    """A picture's pixels, its file closed."""
+    from PIL import Image
+    with Image.open(png) as im:
+        return im.convert('RGB')
+
+
+def size_of(png):
+    from PIL import Image
+    with Image.open(png) as im:
+        return im.size
+
+
 def read_json(path):
     with open(path, encoding='utf8') as f:
         return json.load(f)

@@ -152,9 +152,10 @@ def new_context(**kw):
     ctx.route(DRIVER, lambda r: r.abort())
     ctx.route(JSDELIVR, from_cache)
     ctx.add_init_script(CSP_THROWS)
-    # Each new page starts with nothing remembered from the last test; a reload keeps it.
-    ctx.add_init_script("if (!sessionStorage.fresh) { for (const k of Object.keys(localStorage)) if (k.startsWith('view:')) "
-                        "localStorage.removeItem(k); sessionStorage.fresh = 1; }")
+    # Each new page starts with nothing remembered from the last test; a reload keeps it. A sandboxed
+    # page (a picture opened on its own) has no storage to clear, and reading it there throws.
+    ctx.add_init_script("try { if (!sessionStorage.fresh) { for (const k of Object.keys(localStorage)) if (k.startsWith('view:')) "
+                        "localStorage.removeItem(k); sessionStorage.fresh = 1; } } catch (e) {}")
     return ctx
 
 

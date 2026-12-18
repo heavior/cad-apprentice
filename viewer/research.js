@@ -42,7 +42,9 @@ const partOf = (id) => (data.parts ?? []).find((p) => p.id === id) ?? null;
 function inject() {
   const top = $('#top');
   $('.ttl', top).insertAdjacentHTML('afterend',
-    '<div class="seg" title="One server shows both"><a href="/">3D model</a><a class="on" href="/research">Research</a></div>');
+    '<div class="seg" title="One server shows both">' + ('noModel' in document.body.dataset
+      ? '<a aria-disabled="true" class="off" title="No model yet: your agent builds it after the research">3D model</a>'
+      : '<a href="/">3D model</a>') + '<a class="on" href="/research">Research</a></div>');
   top.insertAdjacentHTML('beforeend', `<button class="plain" id="printbtn" title="Print, or save as a PDF (⌘P)">${svgi(ICON.print)}<span class="print-label">Print</span></button>`);
   const toc = $('#toc');
   if (toc) toc.insertAdjacentHTML('afterbegin', `<div class="filters">${Object.keys(FILTERS).map((f) =>
@@ -58,9 +60,10 @@ function inject() {
     const real = $('.po.real', sec);
     if (real) real.insertAdjacentHTML('beforebegin', compose); else sec.insertAdjacentHTML('beforeend', compose);
     if (!p) continue;
-    // A pen on each photo, each model beside one and each render, in the order the data lists them.
+    // A pen on each photo, its lines, the model beside it and each render, in the order the data lists them.
     $$('.pp', sec).forEach((pp, i) => {
-      for (const pic of $$('.pair > .pic:not(.none)', pp)) addPen(pic, id, i, pic.classList.contains('model') ? 'render' : 'photo');
+      for (const pic of $$('.pair > .pic:not(.none)', pp))
+        addPen(pic, id, i, pic.classList.contains('traced') ? 'lines' : pic.classList.contains('model') ? 'model' : 'photo');
     });
     $$('.pic.render', sec).forEach((pic, i) => addPen(pic, id, p.photos.length + i, 'render'));
   }
@@ -81,10 +84,20 @@ function inject() {
   applyFilter();
 }
 
+// Each picture opens the 2D viewer as it looks on the page: the lines over the photo in "Photo with its
+// lines", a photo or its model side by side, a render alone.
+const PENS = {
+  photo: ['side', 'Draw on this photo'],
+  lines: ['lines', 'Draw on the photo with its lines'],
+  model: ['side', 'Draw on the photo and the model, side by side'],
+  render: ['', 'Draw on this render'],
+};
 function addPen(pic, part, i, kind) {
+  const [mode, title] = PENS[kind];
   pic.dataset.part = part;
   pic.dataset.i = i;
-  pic.insertAdjacentHTML('beforeend', `<button class="pen" title="${kind === 'photo' ? 'Draw on this photo' : 'Draw on this render'}">${svgi(ICON.pen)}</button>`);
+  if (mode) pic.dataset.mode = mode;
+  pic.insertAdjacentHTML('beforeend', `<button class="pen" title="${title}">${svgi(ICON.pen)}</button>`);
 }
 
 function applyFilter() {
@@ -155,6 +168,8 @@ async function refresh() {
   $('#research-data').textContent = $('#research-data', fresh).textContent;
   data = read();
   inject();
+  // The open 2D viewer takes its part's new pictures too, or closes when they are gone.
+  if (viewer?.isOpen && viewer.part) viewer.update(partOf(viewer.part.id));
   for (const c of $$('.compose')) if (kept.has(c.dataset.part)) $('textarea', c).value = kept.get(c.dataset.part);
   for (const i of $$('input.more')) i.checked = more.has(i.id);
   for (const d of $$('details.fold')) if (folds.has(d.className)) d.open = folds.get(d.className);
@@ -186,7 +201,7 @@ async function look() {
 async function open2d() {
   if (!viewer) {
     const { Viewer2D } = await import('./photo2d.js');
-    viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); } });
+    viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); }, gone: (said) => toast(said) });
     window.research.viewer = viewer;
   }
   return viewer;
@@ -207,11 +222,17 @@ document.addEventListener('click', async (e) => {
       text: `Problems in the research (${list.length}):\n${list.map((x) => `- ${x}`).join('\n')}` });
     return;
   }
+  // A part is looked up when it is used: the page may have fetched itself again meanwhile, without it.
   const sk = t.closest('[data-sketch]');
-  if (sk) { (await open2d()).sketch(partOf(sk.dataset.sketch)); return; }
+  if (sk) {
+    const v = await open2d(), id = sk.dataset.sketch, p = id ? partOf(id) : null;
+    if (!id || p) v.sketch(p);
+    return;
+  }
   const ok = t.closest('[data-confirm]');
   if (ok) {
     const p = partOf(ok.dataset.confirm);
+    if (!p) return;
     const box = $(`.compose[data-part="${CSS.escape(p.id)}"] textarea`);
     const body = { research: { part: p.id }, confirm: true, text: box ? box.value.trim() : '' };
     if (p.checks && p.checks.of > 0) body.checks = p.checks;
@@ -229,8 +250,8 @@ document.addEventListener('click', async (e) => {
   const pic = t.closest('.pic[data-i]');
   if (pic) {
     e.preventDefault();               // not the large view: the viewer is the large view here
-    const p = partOf(pic.dataset.part), i = +pic.dataset.i;
-    (await open2d()).show(p, i, 'side');
+    const v = await open2d(), p = partOf(pic.dataset.part);
+    if (p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side');
     return;
   }
   // Every other picture opens large too (his rule: every image can be enlarged), one the page's own

@@ -72,38 +72,39 @@ When the person is there, these come first:
 outlines and sections traced from the photos by a script, before any modelling (the
 cad-apprentice-research skill, § Trace the shape). No spec yet: trace first. The first build is the
 final one, as accurate as the spec allows: one smooth lofted body through the traced sections,
-airfoils with rounded tips, each detail from the picture that shows it. No low-fidelity round.
-After each change to a part, its render goes beside its photos on the research page, with the time
-(the research skill, § The model beside the photos), so the person confirms the parts one by one.
-Each photo's render is from that photo's camera, in the pose the photo shows, a cockpit photo from
-inside with the canopy open (rule DESIGN-40): after each change to a part, `tools/trace.py match
---part P09` draws that part's photos, and you compare each pair, fix every inconsistency in the
-model, and check again; a render that changed is judged against the one checked before it,
-better, worse or only different. The part isn't done until its photos pass, and the model isn't
-ready until `match` with no `--part`, the full test, has checked every photo (rule DESIGN-41). A
-curved region is built from the lines read off its photos, weighed by their confidence and
-challenged at the other photos' angles (rule DESIGN-33). A pose uses the joints' drivers (§ Parts that move) when the
-model has them, otherwise a build at the photo's values.
-Before a part counts as done, look at it with an engineer's common sense and ask whether it makes
-sense as a piece of the real object: what it does, how it was made, what holds it, how it meets
-what's around it (rule DESIGN-31). "Does a broken line make sense here? Is the piece solid? Should
-it be connected?" are examples of that look, not a list to tick off. Whatever wouldn't make sense
-on the real object is fixed, or asked about, never left.
-A new detail the build finds, or a person's note, goes back into the research with what shows
-it, however small (rule DESIGN-42): the research is what each later render is checked against.
-Check each region in side, top, rear and one 3/4 view with fast close-up renders (the model cut
-to a box, a few fixed cameras), and after any cut or decal a close-up of its face; the full
-export is last. Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved
-before time goes into a cockpit, gear or other small parts. An agent that hands the build to
-another agent or a long run reads the first overlay itself and sends back a bad one at once
+airfoils with rounded tips on wings and fins, each detail from the picture that shows it. No
+low-fidelity round. After each change to a part, its render goes beside its photos on the research
+page, with the time (the research skill, § The model beside the photos), so the person confirms the
+parts one by one. Each photo's render is from that photo's camera, in the pose the photo shows, a
+cockpit photo from inside with the canopy open (rule DESIGN-40): after each change to a part,
+`tools/trace.py match research/ --project . --part P09` draws that part's photos, and you compare
+each pair, fix every inconsistency in the model, and check again; a render that changed is judged
+against the one checked before it, better, worse or only different. The part isn't done until its
+photos pass, and the model isn't ready until `match` with no `--part`, the full test, has checked
+every photo (rule DESIGN-41). A curved region is built from the lines read off its photos, weighed
+by their confidence and challenged at the other photos' angles (rule DESIGN-33). A pose uses the
+joints' drivers (§ Parts that move) when the model has them, otherwise a build at the photo's
+values. Before a part counts as done, look at it with an engineer's common sense and ask whether it
+makes sense as a piece of the real object: what it does, how it was made, what holds it, how it
+meets what's around it (rule DESIGN-31). "Does a broken line make sense here? Is the piece solid?
+Should it be connected?" are examples of that look, not a list to tick off. Whatever wouldn't make
+sense on the real object is fixed, or asked about, never left. A new detail the build finds, or a
+person's note, goes back into the research with what shows it, however small (rule DESIGN-42): the
+research is what each later render is checked against. Check each region in the views that would
+show it wrong (side, top, rear, a 3/4 view) with fast close-up renders (the model cut to a box, a
+few fixed cameras), and after any cut or decal a close-up of its face; the full export is last.
+Every round shows overlays of the model on the square-on photos (`tools/trace.py model research/
+design.scad` draws the side and top ones and scores them), and the shape is approved before time
+goes into a cockpit, gear or other small parts. An agent that hands the build to another agent or a
+long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-37, DESIGN-40, DESIGN-41).
 
-**Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos and
-drawn panel lines are SVG files (or PNG) in `decals/`, text as paths, placed in `decals.json`
-(`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's `at`, `normal` and `up`
-with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z --dir DX,DY,DZ`. Raised
-or engraved marks are geometry; when the person asks for the object in colored pieces, those pieces
-are parts.
+**Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos,
+printed text, flat screens and instrument faces are SVG files (or PNG) in `decals/`, text as paths,
+placed in `decals.json` (`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's
+`at`, `normal` and `up` with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z
+--dir DX,DY,DZ`. Raised or engraved marks, seams, panel lines and rivets are geometry; when the
+person asks for the object in colored pieces, those pieces are parts.
 
 ## Parts that move
 

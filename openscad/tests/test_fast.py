@@ -3,10 +3,10 @@ helpers, mesh checks and the project document's helpers.
 
 Run from the kit folder: python3 -m unittest discover openscad/tests
 """
-import math, os, shutil, tempfile, unittest
+import math, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
-from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow
+from helpers import read_json, read_text, Folder, design, cube_triangles, write_stl, TEMPLATE, TOOLS, needs_pillow, rgb, size_of
 from pathlib import Path
 import json
 import scad, scad_hinges, scad_lint, scad_params, scad_parts, scad_trials, scad_bundle, scad_run, mesh, project_doc, thin
@@ -700,6 +700,39 @@ class Hinges(unittest.TestCase):
         # A part on no joint never moves: two of those are never paired.
         self.assertEqual(pairs(), [])
 
+    def test_a_part_drawn_at_its_pose_is_checked_by_its_drawing(self):
+        # A part that changes shape with a driver is drawn where it sits: it counts as moved whatever its
+        # relative pose, and its drawing's box stands in for its moved view box.
+        t = self.box_table()
+        vals = dict(scad_hinges.file_values(t), knob_angle=90)
+        pairs = lambda drawn: [(a, b) for a, b, _, _ in scad_hinges.to_check(t, self.BOXES, vals, drawn)]
+        self.assertEqual(pairs(None), [('knob', 'lid')])
+        # Grown down through the lid and the box: the box is now near enough to try too.
+        self.assertEqual(pairs({'knob': ([-6, -11, 20], [6, -9, 35])}), [('box', 'knob'), ('knob', 'lid')])
+        # Drawn far away: nothing to try.
+        self.assertEqual(pairs({'knob': ([500, 500, 500], [501, 501, 501])}), [])
+        # A driver a part changes shape with is paired with every other: its swept box can't tell what it reaches.
+        swept = scad_hinges.swept_boxes(t, self.BOXES)
+        self.assertEqual(scad_hinges.driver_pairs(t, swept, {'knob_angle'}),
+                         [('lid_angle', 'knob_angle'), ('knob_angle', 'drawer_slide'), ('knob_angle', 'flap_angle'),
+                          ('drawer_slide', 'flap_angle')])
+
+    def test_the_still_check_reads_the_rounds_text(self):
+        # The design's colors come from the text the round drew, never from the file saved since.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        stl = os.path.join(d, 'a.stl')
+        write_stl(stl, cube_triangles())
+        ok = scad.Result()
+        ok.ok = True
+        view = [dict(part='a', result=ok, stl=stl, defines=[('$part_only', 'a')])]
+        path = os.path.join(d, 'gone.scad')        # no such file: reading it fails
+        text = 'parts = ["a"];\ncolors = [["a", ["red"]]];\ncube(1);\n'
+        test = scad_hinges.Test(path, view, {'joints': [], 'moving': {}, 'drivers': {}, 'not_together': []}, d,
+                                text=text)
+        test.still_check(d)
+        self.assertEqual(test.still_tried, 0)
+
     def test_the_files_a_run_read(self):
         # OpenSCAD's depfile: Make's form, a space in a path written as "\\ ", the design as it was named.
         d = tempfile.mkdtemp()
@@ -767,6 +800,32 @@ class Included(Folder):
         got = [(p['name'], os.path.basename(p['file']), p['value']) for p in scad_params.read_all(scene)]
         self.assertEqual(got, [('arm_t', 'scene.scad', 1.2)])
 
+    def test_a_file_outside_the_project_is_never_its_own(self):
+        # Save writes into the included files: one by ../ or an absolute path could be the person's.
+        outside = self.write('victim.scad', '/* [Grip] */\nwidth = 5; // [1:1:99]\n')
+        scene = self.write('design/main.scad', 'include <../victim.scad>\ninclude <%s>\n'
+                                               '/* [Main] */\nh = 2; // [1:1:9]\n' % outside)
+        project = os.path.join(self.dir, 'design')
+        self.assertEqual(scad_params.includes(scene, top=project), [])
+        self.assertEqual([p['name'] for p in scad_params.read_all(scene, top=project)], ['h'])
+        # With no project named, the design's folder is the limit when this runs elsewhere.
+        self.assertEqual(scad_params.includes(scene), [])
+
+    def test_a_scene_in_a_subfolder_includes_its_projects_part(self):
+        # A fit scene in fit/ that includes ../part.scad is the project's own; a file above the project isn't.
+        project = os.path.join(self.dir, 'project')
+        part = self.write('project/part.scad', '/* [Grip] */\narm_t = 1.4; // [0.8:0.2:1.6]\n')
+        self.write('victim.scad', 'width = 5; // [1:1:99]\n')
+        scene = self.write('project/fit/fit.scad', 'include <../part.scad>\ninclude <../../victim.scad>\n')
+        self.assertEqual(scad_params.includes(scene, top=project), [Path(part).resolve()])
+        self.assertEqual([p['name'] for p in scad_params.read_all(scene, top=project)], ['arm_t'])
+        here = os.getcwd()
+        try:
+            os.chdir(project)          # the viewer runs its worker in the project
+            self.assertEqual(scad_params.includes(scene), [Path(part).resolve()])
+        finally:
+            os.chdir(here)
+
 
 class TopLevel(unittest.TestCase):
     def test_list_over_several_lines(self):
@@ -794,6 +853,55 @@ class Values(unittest.TestCase):
         self.assertEqual(scad.parse_value('["a", 2]'), ['a', 2])
         self.assertEqual(scad.parse_value('[["box", ["white", "red"]]]'), [['box', ['white', 'red']]])
         self.assertIs(scad.parse_value('true'), True)
+
+    def test_a_number_openscad_cant_read_back_stops_at_d(self):
+        # NaN, infinity and a number too big for a float would reach OpenSCAD as text it can't read
+        # (-D w=nan is an unknown name there), and a saved shot with one breaks its list.
+        for text in ('NaN', 'Infinity', '-Infinity', '1e999', '1' + '0' * 400, '[1, NaN]'):
+            with self.subTest(text):
+                with self.assertRaises(SystemExit) as e:
+                    scad.parse_defines(['w=' + text])
+                self.assertIn('can\'t read this number', str(e.exception))
+        for name in ('a;b', '1x', 'x y', 'cube(1)'):
+            with self.subTest(name):
+                with self.assertRaises(SystemExit) as e:
+                    scad.parse_defines([name + '=1'])
+                self.assertIn('not a name OpenSCAD reads', str(e.exception))
+        self.assertEqual(scad.parse_defines(['$fn=32', 'w=[1, 2.5]', 't="x"', 'b=true', 'u=undef']),
+                         [('$fn', 32), ('w', [1, 2.5]), ('t', 'x'), ('b', True), ('u', None)])
+
+    def test_run_never_passes_a_bad_define(self):
+        # Every tool's -D goes through scad.run: one it can't pass is a failed run, and OpenSCAD isn't started.
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, 'x.stl')
+        with mock.patch.object(scad, 'call') as call:
+            for defines in ([('w', float('nan'))], [('w', [1, float('inf')])], [('w', 10 ** 400)], [('a;b', 1)],
+                            [('w', {'a': 1})]):
+                with self.subTest(defines):
+                    r = scad.run(os.path.join(d, 'x.scad'), out, defines=defines)
+                    self.assertFalse(r.ok)
+                    self.assertIn('OpenSCAD was not run', r.why())
+            call.assert_not_called()
+
+    def test_timeout_and_jobs_take_plain_numbers(self):
+        import argparse
+        for bad in ('nan', 'inf', '0', '-1', 'x'):
+            with self.subTest(bad), self.assertRaises(argparse.ArgumentTypeError):
+                scad.seconds(bad)
+        self.assertEqual(scad.seconds('2.5'), 2.5)
+        for bad in ('-1', 'x', '1.5'):
+            with self.subTest(bad), self.assertRaises(argparse.ArgumentTypeError):
+                scad.jobs(bad)
+        self.assertEqual((scad.jobs('0'), scad.jobs('3')), (0, 3))
+        for tool in ('scad_run.py', 'scad_trials.py', 'scad_pictures.py', 'project_doc.py'):
+            for flag in (['--jobs', '-1'], ['--timeout', 'nan']):
+                with self.subTest(tool=tool, flag=flag):
+                    r = subprocess.run([sys.executable, os.path.join(TOOLS, tool), 'none.scad'] + flag,
+                                       capture_output=True, text=True, timeout=60)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertNotIn('Traceback', r.stderr)
+                    self.assertIn(flag[0], r.stderr)
 
 
 class TestedVersions(unittest.TestCase):
@@ -1213,7 +1321,7 @@ class Pictures(Folder):
         p = os.path.join(self.dir, 'p.png')
         im.save(p)
         scad_pictures.finish(p, None, (100, 100))
-        out = Image.open(p).convert('RGB')
+        out = rgb(p)
         self.assertNotIn(scad_pictures.BACKGROUND, [c for n, c in out.getcolors(10000)])
         self.assertIn((200, 0, 0), [c for n, c in out.getcolors(10000)])
 
@@ -1228,7 +1336,7 @@ class Pictures(Folder):
         p = os.path.join(self.dir, 'p.png')
         im.save(p)
         scad_pictures.finish(p, None, (100, 100))
-        out = Image.open(p).convert('RGB')
+        out = rgb(p)
         self.assertLessEqual(max(out.size), 100)
         colors = [c for n, c in out.getcolors(10000)]
         self.assertTrue(any(c not in ((255, 255, 255), (200, 0, 0)) for c in colors), 'a blended edge')

@@ -1340,7 +1340,7 @@ class Snapshot(unittest.TestCase):
         # starts. view.json is still the round's to write while it runs (D3).
         real = customize.save_values.write
 
-        def write(kind, f, values, expect=None):
+        def write(kind, f, values, expect=None, top=None):
             real(kind, f, {k: v for k, v in values.items() if k != 'height'}, {k: v for k, v in expect.items() if k != 'height'})
             return {'height': 'it is set by an expression'}
         view = (self.p / 'view.json').read_bytes()

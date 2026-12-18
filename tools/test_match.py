@@ -476,6 +476,25 @@ class Files(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(tmp)), ['p'])
 
 
+@need()
+class Stamp(unittest.TestCase):
+    """A match's time names the picture a check was made on, so two draws never share one (audit 4)."""
+
+    def test_two_draws_in_a_row_have_two_times(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            research, _ = research_with(tmp, {'side.png': SIDE})
+            times = []
+            for _ in range(2):
+                code, out, err = run('match', research, 'side.png')
+                self.assertEqual(code, 0, out + err)
+                with open(os.path.join(research, 'renders', 'match', 'side.json')) as f:
+                    times.append(json.load(f)['time'])
+            self.assertRegex(times[0], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}$')     # to the microsecond
+            self.assertNotEqual(times[0], times[1])
+            code, out, err = run('verdict', research, 'side.png')
+            self.assertIn('Match drawn %s.' % times[1][:19].replace('T', ' '), out)    # shown to the second
+
+
 @unittest.skipIf(np is None, 'needs numpy, pillow and scipy')
 class PoseDefaults(unittest.TestCase):
     """D22: a pose key written at its default is the key left out, so it builds and draws nothing new."""

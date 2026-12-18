@@ -418,8 +418,8 @@ def main():
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--no-pictures', action='store_true')
     ap.add_argument('--view', default='iso', choices=sorted(scad_pictures.VIEWS))
-    ap.add_argument('--jobs', type=int)
-    ap.add_argument('--timeout', type=float, default=scad.TIMEOUT)
+    ap.add_argument('--jobs', type=scad.jobs)
+    ap.add_argument('--timeout', type=scad.seconds, default=scad.TIMEOUT)
     a = ap.parse_args()
     # A project from elsewhere can ship a link where the document writes or deletes: stop before any.
     project = os.path.dirname(os.path.abspath(a.scad))

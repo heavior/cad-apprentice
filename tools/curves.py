@@ -18,19 +18,35 @@ skill's "Read the surface".
         research/renders/lines/<photo>.png, the lines alone the photo's size, which the research page lays over
         the photo beside its match.
   mark RESEARCH_DIR PHOTO LINE (--held PHOTO2 | --false WHY | --confidence N WHY)
-        records what a later check found: the line held when the model was matched to another photo, it was
-        a false line (it stays in the file, drawn grey), or the line's confidence changed and why; the
-        page's picture of the lines is drawn again.
+        records what a later check found, one of: the line held when the model was matched to another photo,
+        it was a false line (it stays in the file, drawn grey), or the line's confidence changed and why (on a
+        false line this opens it again); the page's picture of the lines is drawn again.
+
+  check RESEARCH_DIR
+        every picture the research uses (its sources' files, its parts' and features' refs and close-ups), one
+        line each: done, or what is left (no edges, no lines, not fitted since the file changed, or the long
+        edges neither traced nor skipped). Exit 1 while any is left: making sense of the object isn't done.
+
+Every long edge of a photo (a chain at least 5% of the crop's diagonal) is traced, when half of it lies within
+4 photo pixels of a fitted line, a false one included, or skipped: listed in a <g data-skip="12 14 20"
+data-why="the hangar wall behind"/> in the lines file, with why. fit counts them and writes on the <svg>
+data-long, data-traced, data-skipped and data-left (the chains neither traced nor skipped). A crop that leaves
+the background out (edges --crop) leaves its edges out too.
+
+PHOTO is a picture's name in research/references/ (S01-01-top.jpg, or references/S01-01-top.jpg). Its lines
+and pictures are named after it without its extension, so two pictures there that have the same name but for
+the extension (a.jpg and a.png, or A.jpg and a.png: the Mac's disk counts those as one name) are refused:
+rename one.
 
 research/lines/<photo>.svg is the record. Each line is a <path> you write with:
-  id                 L01, L02 ...
+  id                 L01, L02 ..., each used once
   data-part          the spec's part id (P04); a line with no part needs data-why
   data-name          what it is on that part: "intake duct top edge"
   data-kind          outline, crease, blend, inflection, panel, paint, highlight or shadow; a "?" after it
                      when unsure ("crease?")
   data-side          left, right, centre or one (a part that has no twin)
-  data-twin          the id of the same edge on the other side, when it has one
-  data-confidence    0 to 1, how sure you are the line is real shape where it is drawn, and data-why
+  data-twin          the id of the same edge on the other side, when it has one (not with side "one")
+  data-confidence    0 to 1, how sure you are the line is real shape where it is drawn, and data-why, always
   and where it comes from, one of:
   data-chains        the chain numbers from edges, "12 14 20"; "20@860,100,1000,118" takes only the chain's
                      points inside that box (photo pixels). With data-along (x or y: the line is fitted as a
@@ -42,30 +58,42 @@ research/lines/<photo>.svg is the record. Each line is a <path> you write with:
                      hides (needs edges --mirror). Its confidence is a guess's
 fit writes d, data-support (the share of the line with an edge of the photo under it), data-miss (the fit's
 largest miss from its points, photo pixels) and, after --mirror, data-mirror (the share whose mirror place
-has an edge). mark writes data-status (open, held or false) and data-held (the photos it held in).
-Exit 0 done, 2 a Python library is missing, a file is wrong, or a line has no confidence.
+has an edge). A line fit refuses loses them and is left out of the pictures; a false line keeps its d. mark
+writes data-status (open, held or false) and data-held (the photos it held in, a space between them, a space
+inside a name written %20).
+Exit 0 done, 1 check found a picture not traced yet, 2 a Python library is missing, a file is wrong, or a line
+is wrong.
 """
-import argparse, colorsys, json, os, re, sys
+import argparse, colorsys, json, math, os, re, sys
 import xml.etree.ElementTree as ET
+from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
 LIBS = 'uv run --with numpy --with pillow --with scipy python3'
 try:
     import numpy as np
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
     from scipy import ndimage
     from scipy.interpolate import UnivariateSpline
 except ImportError as e:
-    sys.exit('curves.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]))
+    print('curves.py needs numpy, pillow and scipy (%s). Run it as:\n  %s %s ...' % (e, LIBS, sys.argv[0]),
+          file=sys.stderr)
+    sys.exit(2)
 
 TRACE, LINES = 'trace', 'lines'
 SVG = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG)
+SIDES = ('left', 'right', 'centre', 'one')
+PICTURES = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
+FIT_KEYS = ('d', 'data-support', 'data-miss', 'data-mirror')    # what fit writes on a line
+BIG = 1e6              # photo pixels: no line's point is this far out
 KINDS = ('outline', 'crease', 'blend', 'inflection', 'panel', 'paint', 'highlight', 'shadow')
 COLOURS = {'outline': (0, 150, 230), 'crease': (225, 120, 0), 'blend': (185, 0, 185), 'inflection': (0, 60, 210),
            'panel': (0, 135, 0), 'paint': (0, 135, 0), 'highlight': (110, 110, 110), 'shadow': (110, 110, 110)}
 WORK = 1400            # the long side of the crop, in work pixels, the edges are found at
 MIN_CHAIN = 30         # work pixels: a shorter edge is a speck
+LONG = 0.05            # a chain this long (its extent, a share of the crop's diagonal) is traced or skipped
+NEAR = 4               # photo pixels: a chain point this near a line is on it; a chain half on lines is traced
 
 
 class Problem(Exception):
@@ -86,6 +114,46 @@ def stem(photo):
     return os.path.splitext(os.path.basename(photo))[0]
 
 
+def stem_key(name):
+    """A picture's name without its extension, compared as the Mac's disk compares names (case, and accents
+    written two ways, count as the same), as photo_match.py compares them."""
+    import unicodedata
+    return unicodedata.normalize('NFC', stem(name)).casefold()
+
+
+def photo_name(research, photo, what='PHOTO', clash=True):
+    """PHOTO as the name of a picture in references/: "a.jpg" or "references/a.jpg" -> "a.jpg". Refused when
+    it names another folder, or when another picture in references/ has the same name but for the extension,
+    since the lines and pictures made from it are named that way."""
+    name = photo[len('references/'):] if photo.replace(os.sep, '/').startswith('references/') else photo
+    if not name or name in ('.', '..') or os.path.basename(name) != name or '/' in name:
+        raise Problem('%s "%s": name a picture in references/, such as S01-01-top.jpg' % (what, photo))
+    refs = os.path.join(research, 'references')
+    same = []
+    for top, dirs, files in os.walk(refs) if clash else ():
+        dirs.sort()
+        for f in sorted(files):
+            rel = os.path.relpath(os.path.join(top, f), refs).replace(os.sep, '/')
+            if rel != name and stem_key(f) == stem_key(name) and f.lower().endswith(PICTURES):
+                same.append('references/' + rel)
+    if same:
+        raise Problem('references/%s and %s have the same name but for the extension, so their lines would be the '
+                      'same files: rename one of the photos' % (name, ', '.join(same)))
+    return name
+
+
+def photo_size(research, photo):
+    """The photo's width and height as it is shown, turned by its EXIF orientation."""
+    path = os.path.join(research, 'references', photo)
+    try:
+        with Image.open(path) as im:
+            w, h = im.size
+            turned = im.getexif().get(0x0112) in (5, 6, 7, 8)
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
+        raise Problem('%s: %s' % (path, e))
+    return (h, w) if turned else (w, h)
+
+
 def font(size):
     try:
         return ImageFont.load_default(size=size)
@@ -97,9 +165,9 @@ def font(size):
 
 def work_picture(research, photo, crop):
     path = os.path.join(research, 'references', photo)
-    try:
-        im = Image.open(path).convert('RGB')
-    except OSError as e:
+    try:    # turned as its EXIF says, so it stands as the page shows it
+        im = ImageOps.exif_transpose(Image.open(path)).convert('RGB')
+    except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise Problem('%s: %s' % (path, e))
     w, h = im.size
     x0, y0, x1, y1 = crop or (0, 0, w, h)
@@ -182,6 +250,7 @@ def mirror_work(axis, x, y):
 
 
 def command_edges(research, photo, crop, mirror):
+    photo = photo_name(research, photo)
     im, big, crop, s = work_picture(research, photo, crop)
     plain, soft = find_edges(big, s)
     edges = plain | soft
@@ -315,8 +384,8 @@ def lines_path(research, photo):
 
 def load_svg(research, photo):
     path = lines_path(research, photo)
-    try:
-        tree = ET.parse(path)
+    try:    # comments kept: a person's note in the file stays
+        tree = ET.parse(path, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
     except (OSError, ET.ParseError) as e:
         raise Problem('%s: %s' % (path, e))
     return path, tree
@@ -326,12 +395,23 @@ def paths_of(root):
     return [p for p in root.iter('{%s}path' % SVG)]
 
 
+def setting(p, key, default, lid):
+    """A line's data-gap or data-smooth: a number above 0."""
+    try:
+        v = float(p.get(key, default))
+    except ValueError:
+        v = -1
+    if not 0 < v < BIG:
+        raise Problem('%s: %s is a number above 0, not "%s"' % (lid, key, p.get(key)))
+    return v
+
+
 def numbers(text, n, what):
     try:
         v = [float(t) for t in text.replace(',', ' ').split()]
     except ValueError:
         v = []
-    if len(v) != n:
+    if len(v) != n or not all(abs(t) < BIG for t in v):
         raise Problem('%s needs %d numbers, not "%s"' % (what, n, text))
     return v
 
@@ -393,6 +473,8 @@ def fit_round(rec, lid, centre, radius):
     x0, y0 = rec['crop'][:2]
     s = rec['scale']
     lum = rec['lum']
+    if not 0 <= radius[0] < radius[1] <= max(lum.shape) / s:
+        raise Problem('%s: data-radius "r0,r1" needs 0 <= r0 < r1, r1 no bigger than the crop' % lid)
     cx, cy = (centre[0] - x0) * s, (centre[1] - y0) * s
     R = np.arange(radius[0] * s, radius[1] * s, 0.5)
     th = np.linspace(0, 2 * np.pi, 180, endpoint=False)
@@ -449,23 +531,86 @@ def path_d(runs):
 
 
 def runs_of(d):
+    """The runs of a path fit wrote: "M x y L x y L x y M x y ...". A Problem for any other path."""
+    bad = Problem('its d is not a path fit writes ("M x y L x y ...", in photo pixels)')
+    words = d.replace(',', ' ').split()
     runs = []
-    for part in d.split('M')[1:]:
-        v = [float(t) for t in part.replace('L', ' ').split()]
-        runs.append(np.array(v).reshape(-1, 2))
-    return runs
+    for k in range(0, len(words), 3):
+        cmd, xy = words[k], words[k + 1:k + 3]
+        if cmd not in ('M', 'L') or (cmd == 'L' and not runs) or len(xy) != 2:
+            raise bad
+        try:
+            x, y = float(xy[0]), float(xy[1])
+        except ValueError:
+            raise bad
+        if not (abs(x) < BIG and abs(y) < BIG):    # also not nan or inf
+            raise bad
+        if cmd == 'M':
+            runs.append([])
+        runs[-1].append((x, y))
+    if not runs:
+        raise bad
+    return [np.array(r) for r in runs]
+
+
+def confidence_of(p):
+    """The line's confidence as a number from 0 to 1, or None."""
+    try:
+        c = float(p.get('data-confidence'))
+    except (TypeError, ValueError):
+        return None
+    return c if 0 <= c <= 1 else None
+
+
+def line_problem(p, count):
+    """What is wrong with a line's own fields, or None. count: how many lines in the file have each id."""
+    lid = p.get('id') or '?'
+    if not re.fullmatch(r'L\d+', lid):
+        return 'a line needs an id L01, L02 ..., not "%s"' % lid
+    if count.get(lid, 0) > 1:
+        return '%s: %d lines have this id; give each its own' % (lid, count[lid])
+    kind = p.get('data-kind', '')
+    if kind.rstrip('?') not in KINDS:
+        return '%s: data-kind "%s" is none of %s' % (lid, kind, ', '.join(KINDS))
+    why = (p.get('data-why') or '').strip()
+    if not p.get('data-part') and not why:
+        return '%s: no data-part; a line that belongs to no part needs data-why' % lid
+    side = p.get('data-side')
+    if side not in SIDES:
+        return '%s: data-side is left, right, centre or one, not "%s"' % (lid, side or '')
+    twin = p.get('data-twin')
+    if twin is not None:
+        if side == 'one':
+            return '%s: data-side "one" is a part with no twin, but data-twin names %s' % (lid, twin)
+        if twin == lid or twin not in count:
+            return '%s: data-twin names %s, no other line in this file' % (lid, twin)
+    conf = p.get('data-confidence')
+    if conf is None:
+        return '%s: no data-confidence (0 to 1) with data-why: how sure you are it is real shape' % lid
+    if confidence_of(p) is None:
+        return '%s: data-confidence is a number from 0 to 1, not "%s"' % (lid, conf)
+    if not why:
+        return '%s: data-confidence %s needs data-why: what makes you that sure' % (lid, conf)
+    return None
+
+
+def id_count(paths):
+    count = {}
+    for p in paths:
+        count[p.get('id')] = count.get(p.get('id'), 0) + 1
+    return count
 
 
 def style(p):
     kind = p.get('data-kind', '').rstrip('?')
-    conf = p.get('data-confidence')
+    conf = confidence_of(p)
     false = p.get('data-status') == 'false'
     col = (150, 150, 150) if false else COLOURS.get(kind, (0, 0, 0))
     p.set('fill', 'none')
     p.set('stroke', '#%02x%02x%02x' % col)
     p.set('stroke-width', '2')
     p.set('vector-effect', 'non-scaling-stroke')
-    dashed = false or kind in ('highlight', 'shadow') or (conf is not None and float(conf) < 0.5)
+    dashed = false or kind in ('highlight', 'shadow') or (conf is not None and conf < 0.5)
     if dashed:
         p.set('stroke-dasharray', '6 5')
     elif 'stroke-dasharray' in p.attrib:
@@ -473,7 +618,68 @@ def style(p):
     return col, dashed
 
 
+def long_chains(rec):
+    """{chain number: its points, photo pixels} for the chains long enough that each is traced or skipped."""
+    x0, y0, x1, y1 = rec['crop']
+    least = LONG * math.hypot(x1 - x0, y1 - y0)
+    out = {}
+    for k, c in rec['chains'].items():
+        P = np.asarray(c['pts'], float).reshape(-1, 2)
+        if len(P) and math.hypot(*np.ptp(P, axis=0)) >= least:
+            out[k] = P
+    return out
+
+
+def skips_of(root, rec, errors):
+    """{chain number: why} from the file's <g data-skip="12 14" data-why="..."> elements: long edges that are
+    not the object's (the background, a person, a reflection on the ground), each with why."""
+    out = {}
+    for g in root.iter('{%s}g' % SVG):
+        if g.get('data-skip') is None:
+            continue
+        why = (g.get('data-why') or '').strip()
+        nums = g.get('data-skip').split()
+        if not why:
+            errors.append('a data-skip group (%s) needs data-why: what those edges are' % ' '.join(nums[:6]))
+            continue
+        for n in nums:
+            if n not in rec['chains']:
+                errors.append('data-skip: %s is not a chain number of this photo\'s edges' % n)
+            else:
+                out[n] = why
+    return out
+
+
+def account(rec, done, skips, scale):
+    """How the photo's long chains are accounted for: (long, traced, skipped, left), the last three lists of
+    chain numbers. A chain is traced when half its points lie within NEAR photo pixels of a fitted line (a
+    false one too: it was looked at)."""
+    from scipy.spatial import cKDTree
+    chains = long_chains(rec)
+    near = max(NEAR, 2.0 / scale)
+    samples = []
+    for runs in done.values():
+        for r in runs:
+            r = np.asarray(r, float)
+            for a, b in zip(r[:-1], r[1:]):
+                n = max(2, int(math.hypot(*(b - a))) + 1)
+                samples.append(a + (b - a) * np.linspace(0, 1, n)[:, None])
+            if len(r) == 1:
+                samples.append(r)
+    tree = cKDTree(np.vstack(samples)) if samples else None
+    traced, skipped, left = [], [], []
+    for k in sorted(chains, key=int):
+        if tree is not None and (tree.query(chains[k])[0] <= near).mean() >= 0.5:
+            traced.append(k)
+        elif k in skips:
+            skipped.append(k)
+        else:
+            left.append(k)
+    return len(chains), traced, skipped, left
+
+
 def command_fit(research, photo):
+    photo = photo_name(research, photo)
     rec = load_edges(research, photo)
     path, tree = load_svg(research, photo)
     root = tree.getroot()
@@ -487,45 +693,48 @@ def command_fit(research, photo):
     w, h = im.size
     root.set('width', str(w)), root.set('height', str(h)), root.set('viewBox', '0 0 %d %d' % (w, h))
     root.set('data-photo', photo)
-    if root.find('{%s}image' % SVG) is None:    # the photo under the lines when the file is opened on its own
-        img = ET.Element('{%s}image' % SVG, {'href': '../references/' + photo, 'width': str(w), 'height': str(h)})
+    img = root.find('{%s}image' % SVG)
+    if img is None:    # the photo under the lines when the file is opened on its own
+        img = ET.Element('{%s}image' % SVG, {'href': '../references/' + quote(photo)})
         root.insert(0, img)
+    img.set('width', str(w)), img.set('height', str(h))
     paths = paths_of(root)
-    by_id = {p.get('id'): p for p in paths}
+    count = id_count(paths)
     errors, done = [], {}
     order = sorted(paths, key=lambda p: p.get('data-mirror-of') is not None)    # a mirror after its line
     for p in order:
         lid = p.get('id') or '?'
+        false = p.get('data-status') == 'false'
         try:
-            if not re.fullmatch(r'L\d+', lid):
-                raise Problem('a line needs an id L01, L02 ..., not "%s"' % lid)
-            kind = p.get('data-kind', '')
-            if kind.rstrip('?') not in KINDS:
-                raise Problem('%s: data-kind "%s" is none of %s' % (lid, kind, ', '.join(KINDS)))
-            if not p.get('data-part') and not p.get('data-why'):
-                raise Problem('%s: no data-part; a line that belongs to no part needs data-why' % lid)
-            if p.get('data-status') == 'false':
-                runs = runs_of(p.get('d', '')) if p.get('d') else []
+            problem = line_problem(p, count)
+            if problem:
+                raise Problem(problem)
+            got = {}    # what fit writes, set on the line only once every check passed
+            if false:
+                try:
+                    runs = runs_of(p.get('d', '')) if p.get('d') else []
+                except Problem as e:
+                    raise Problem('%s: %s' % (lid, e))
             elif p.get('data-round'):
                 run, miss, seen = fit_round(rec, lid, numbers(p.get('data-round'), 2, lid + ': data-round'),
                                             numbers(p.get('data-radius', ''), 2, lid + ': data-radius'))
                 runs = [run]
-                p.set('data-miss', '%.1f' % miss)
+                got['data-miss'] = '%.1f' % miss
             elif p.get('data-chains'):
                 pts = chain_points(rec, p.get('data-chains'), lid)
                 along = p.get('data-along') or ('x' if np.ptp(pts[:, 0]) >= np.ptp(pts[:, 1]) else 'y')
                 if along not in ('x', 'y'):
                     raise Problem('%s: data-along is x or y' % lid)
-                gap = float(p.get('data-gap', 15)) * rec['scale']
+                gap = setting(p, 'data-gap', 15, lid) * rec['scale']
                 work = (pts - rec['crop'][:2]) * rec['scale']
                 try:
-                    wr, miss = fit_chains(work, along, float(p.get('data-smooth', 1)), gap,
+                    wr, miss = fit_chains(work, along, setting(p, 'data-smooth', 1, lid), gap,
                                           fold_at=3 * rec['scale'], step=rec['scale'],
                                           origin=rec['crop'][0 if along == 'x' else 1], scale=rec['scale'])
                 except Problem as e:
                     raise Problem('%s: %s' % (lid, e))
                 runs = [r / rec['scale'] + rec['crop'][:2] for r in wr]
-                p.set('data-miss', '%.1f' % (miss / rec['scale']))
+                got['data-miss'] = '%.1f' % (miss / rec['scale'])
             elif p.get('data-mirror-of'):
                 src = p.get('data-mirror-of')
                 if not rec.get('axis'):
@@ -536,25 +745,28 @@ def command_fit(research, photo):
             else:
                 raise Problem('%s: say where it comes from: data-chains, data-round or data-mirror-of' % lid)
             if runs:
-                p.set('d', path_d(runs))
-                for k, v in evidence(rec, runs, p.get('data-chains') or p.get('data-round')).items():
-                    p.set(k, v)
+                got['d'] = path_d(runs)
+                got.update(evidence(rec, runs, p.get('data-chains') or p.get('data-round')))
+            for k in FIT_KEYS:
+                if k in p.attrib and not (false and k == 'd' and 'd' not in got):
+                    del p.attrib[k]
+            for k, v in got.items():
+                p.set(k, v)
             done[lid] = runs
-            conf = p.get('data-confidence')
-            if conf is None:
-                raise Problem('%s: no data-confidence (0 to 1) with data-why: how sure you are it is real shape' % lid)
-            if not 0 <= float(conf) <= 1:
-                raise Problem('%s: data-confidence is 0 to 1' % lid)
-            if float(conf) >= 0.7 and float(p.get('data-support', 1)) < 0.5 and not p.get('data-why'):
-                raise Problem('%s: confidence %s but the photo shows an edge under only %s of it: say why in data-why, '
-                              'or lower it' % (lid, conf, p.get('data-support')))
             style(p)
         except (Problem, ValueError) as e:
             errors.append(str(e))
+            for k in FIT_KEYS:    # a line refused is left out of the pictures; a false one keeps its d
+                if k in p.attrib and not (false and k == 'd'):
+                    del p.attrib[k]
+    skips = skips_of(root, rec, errors)
+    n, traced, skipped, left = account(rec, done, skips, rec['scale'])
+    root.set('data-long', str(n)), root.set('data-traced', str(len(traced)))
+    root.set('data-skipped', str(len(skipped))), root.set('data-left', ' '.join(left))
     ET.indent(tree) if hasattr(ET, 'indent') else None
     tree.write(path, encoding='unicode', xml_declaration=False)
     picture = draw_lines(research, photo, im, rec, paths, done)
-    overlay(research, photo, root)
+    overlay(research, photo, root, im.size)
     print('%d lines fitted into %s; the picture: %s' % (len(done), path, picture))
     for p in paths:
         if p.get('id') in done:
@@ -563,8 +775,33 @@ def command_fit(research, photo):
                 p.get('data-support', '-'), p.get('data-miss', '-'),
                 ' mirror %s' % p.get('data-mirror') if p.get('data-mirror') else '',
                 ' [%s]' % p.get('data-status') if p.get('data-status', 'open') != 'open' else ''))
+    print('%d long edges: %d traced, %d skipped%s' % (
+        n, len(traced), len(skipped), '; neither traced nor skipped: %s (the close-ups in trace/edges_%s_*.png)'
+        % (' '.join(left), stem(photo)) if left else '; every one is accounted for'))
     if errors:
         raise Problem('\n'.join(errors))
+
+
+def command_check(research):
+    """Exit 1 unless every picture the research uses is traced: its edges found, its lines fitted since the file
+    last changed, and every long edge traced or skipped (rule DESIGN-33)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import research_page as rp
+    try:
+        with open(os.path.join(research, 'sources.md'), encoding='utf-8') as f:
+            sources = rp.parse(f.read())
+        with open(os.path.join(research, 'spec.md'), encoding='utf-8') as f:
+            spec = rp.parse(f.read())
+    except OSError as e:
+        raise Problem('%s: %s' % (research, e))
+    photos = rp.photos_of(sources, spec)
+    states = [(f, rp.trace_state(research, f)) for f in photos]
+    for f, t in states:
+        print('%-40s %s' % (f, t['line']))
+    todo = [f for f, t in states if not t['done']]
+    print('%d of %d pictures traced%s' % (len(photos) - len(todo), len(photos),
+                                         '' if todo else ': making sense of the surface can end'))
+    return 1 if todo else 0
 
 
 def draw_lines(research, photo, im, rec, paths, done):
@@ -596,25 +833,33 @@ def draw_lines(research, photo, im, rec, paths, done):
     return name
 
 
-def overlay(research, photo, root):
+def overlay(research, photo, root, size):
     """renders/lines/<photo>.png: the lines alone on a clear picture the photo's size, for the research page to
     lay over the photo (rule DESIGN-40). It holds none of the photo, so it can be kept with the research; the
-    page can't show the .svg itself (the viewer sends no SVG, which could carry a script)."""
-    try:
-        w, h = int(float(root.get('width'))), int(float(root.get('height')))
-    except (TypeError, ValueError):
-        return None
+    page can't show the .svg itself (the viewer sends no SVG, which could carry a script). Only a line with
+    every field right is drawn. -> what kept the others out."""
+    w, h = size
     pic = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     g = ImageDraw.Draw(pic)
     width = max(2, round(max(w, h) / 450))
     f = font(max(12, max(w, h) // 70))
-    for p in paths_of(root):
+    paths = paths_of(root)
+    count = id_count(paths)
+    left_out = []
+    for p in paths:
         if not p.get('d'):
             continue
-        col, dashed = style(p)
-        runs = [r for r in runs_of(p.get('d')) if len(r) > 1]
+        problem = line_problem(p, count)
+        try:
+            if problem:
+                raise Problem(problem)
+            runs = [r for r in runs_of(p.get('d')) if len(r) > 1]
+        except Problem as e:
+            left_out.append('%s' % e if problem else '%s: %s' % (p.get('id'), e))
+            continue
         if not runs:
             continue
+        col, dashed = style(p)
         for run in runs:
             q = [tuple(v) for v in run.tolist()]
             if dashed:
@@ -629,60 +874,96 @@ def overlay(research, photo, root):
                fill=col + (255,), font=f, stroke_width=3, stroke_fill=(255, 255, 255, 255))
     folder = os.path.join(research, 'renders', LINES)
     os.makedirs(folder, exist_ok=True)
-    name = os.path.join(folder, stem(photo) + '.png')
-    pic.save(name)
-    return name
+    pic.save(os.path.join(folder, stem(photo) + '.png'))
+    return left_out
+
+
+def held_names(p):
+    return [unquote(n) for n in (p.get('data-held') or '').split()]
 
 
 def command_mark(research, photo, line, held, false, confidence):
+    photo = photo_name(research, photo)
+    given = [x for x in (held, false, confidence) if x is not None]
+    if len(given) != 1:
+        raise Problem('mark takes one of --held PHOTO, --false WHY or --confidence N WHY')
+    if held is not None:
+        held = photo_name(research, held, '--held', clash=False)
+        if not os.path.isfile(os.path.join(research, 'references', held)):
+            raise Problem('--held %s: no such picture in references/' % held)
+    if false is not None and not false.strip():
+        raise Problem('--false needs a why: what the line really is')
+    if confidence is not None:
+        n, why = confidence
+        try:
+            n = float(n)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 1:
+            raise Problem('--confidence is a number from 0 to 1, not "%s"' % confidence[0])
+        if not why.strip():
+            raise Problem('--confidence needs a why after the number')
+    size = photo_size(research, photo)
     path, tree = load_svg(research, photo)
-    p = next((q for q in paths_of(tree.getroot()) if q.get('id') == line), None)
-    if p is None:
+    paths = paths_of(tree.getroot())
+    same = [q for q in paths if q.get('id') == line]
+    if not same:
         raise Problem('%s has no line %s' % (path, line))
-    if held:
-        have = (p.get('data-held') or '').split()
-        p.set('data-held', ' '.join(have + [held] if held not in have else have))
+    if len(same) > 1:
+        raise Problem('%s has %d lines %s; give each its own id' % (path, len(same), line))
+    p = same[0]
+    if held is not None:
+        have = held_names(p)
+        p.set('data-held', ' '.join(quote(n, safe='') for n in (have if held in have else have + [held])))
         if p.get('data-status') != 'false':
             p.set('data-status', 'held')
-    if false:
+    if false is not None:
         p.set('data-status', 'false')
         p.set('data-confidence', '0')
         p.set('data-why', 'false: %s' % false)
-    if confidence:
-        n, why = confidence
-        if not 0 <= float(n) <= 1:
-            raise Problem('--confidence is 0 to 1')
-        p.set('data-confidence', '%g' % float(n))
+    if confidence is not None:
+        if p.get('data-status') == 'false':    # a new confidence opens a false line again
+            p.set('data-status', 'held' if p.get('data-held') else 'open')
+        p.set('data-confidence', '%g' % n)
         p.set('data-why', why)
     style(p)
     tree.write(path, encoding='unicode', xml_declaration=False)
-    overlay(research, photo, tree.getroot())
+    left_out = overlay(research, photo, tree.getroot(), size)
     print('%s %s: status %s, confidence %s%s' % (photo, line, p.get('data-status', 'open'), p.get('data-confidence'),
-                                                ', held in ' + p.get('data-held') if p.get('data-held') else ''))
+                                                ', held in ' + ', '.join(held_names(p)) if p.get('data-held') else ''))
+    if left_out:
+        raise Problem('Saved, but these lines are left out of the picture until fit takes them:\n' + '\n'.join(left_out))
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('command', choices=('edges', 'fit', 'mark'))
+    ap.add_argument('command', choices=('edges', 'fit', 'mark', 'check'))
     ap.add_argument('research')
-    ap.add_argument('photo')
+    ap.add_argument('photo', nargs='?')
     ap.add_argument('line', nargs='?')
     ap.add_argument('--crop', nargs=4, type=int)
     ap.add_argument('--mirror', action='store_true')
-    ap.add_argument('--held')
-    ap.add_argument('--false')
-    ap.add_argument('--confidence', nargs=2)
-    a = ap.parse_args()
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument('--held')
+    one.add_argument('--false')
+    one.add_argument('--confidence', nargs=2)
+    a = ap.parse_args(argv)
     try:
+        if a.command == 'check':
+            if a.photo or a.line or a.crop or a.mirror or (a.held, a.false, a.confidence) != (None, None, None):
+                raise Problem('check takes the research folder only: it checks every picture')
+            sys.exit(command_check(a.research))
+        if not a.photo:
+            raise Problem('%s needs PHOTO' % a.command)
         if a.command == 'edges':
             command_edges(a.research, a.photo, a.crop, a.mirror)
         elif a.command == 'fit':
             command_fit(a.research, a.photo)
         else:
-            if not a.line or not (a.held or a.false or a.confidence):
+            if not a.line or (a.held, a.false, a.confidence) == (None, None, None):
                 raise Problem('mark needs a line id and --held PHOTO, --false WHY or --confidence N WHY')
             command_mark(a.research, a.photo, a.line, a.held, a.false, a.confidence)
-    except Problem as e:
+    except (Problem, ValueError) as e:
         print(e, file=sys.stderr)
         sys.exit(2)
 

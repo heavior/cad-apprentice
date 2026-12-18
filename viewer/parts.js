@@ -233,17 +233,18 @@ export class Parts {
     this.kept = new Map();             // path → state from before a reload, for a part not back yet (recall)
   }
 
-  // What a reload should bring back: each part's state, the folded groups and the groups seen.
+  // What a reload should bring back: each part's and decal's state, the folded groups and the groups seen.
   // Only paths still in the list, and those inside a STEP file not read yet: its parts come later.
   memory() {
     const groups = new Map(), unread = [];
     const walk = (nodes) => { for (const n of nodes) if (n.children) { groups.set(n.path, n); walk(n.children); } };
     walk(this.tree);
     for (const l of this.leaves.values()) if (l.step) unread.push(`${l.path} / `);
-    const here = (path) => groups.has(path) || this.leaves.has(path) || unread.some((u) => path.startsWith(u));
+    const here = (path) => groups.has(path) || this.leaves.has(path) || this.decals.has(path) || unread.some((u) => path.startsWith(u));
     const states = {};
     for (const [path, state] of this.kept) if (here(path)) states[path] = state;
     for (const l of this.leaves.values()) states[l.path] = l.state;
+    for (const d of this.decals.values()) states[d.path] = d.state;
     // A STEP file read: hidden if all its parts are, so it isn't read again; else shown, so it's
     // read, whatever the project says, and its parts take their own states.
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
@@ -353,7 +354,7 @@ export class Parts {
       for (let k = 2; top.has(name); k++) name = `${DECALS} (${k})`;
       const kids = list.map(({ v, error, ...entry }) => {
         const path = `${name} / ${entry.name}`;
-        const d = old.get(path) ?? { path, name: entry.name, decal: true, state: 'shown', obj: null };
+        const d = old.get(path) ?? { path, name: entry.name, decal: true, state: this.first(path, 'shown'), obj: null };
         Object.assign(d, { entry, part: entry.part, image: entry.image, v, given: error ?? null });
         this.decals.set(path, d);
         return d;
