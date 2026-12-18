@@ -7,9 +7,10 @@ middle in hinges), must be its zero-pose mesh (the view STLs) moved by the joint
 changes shape with the driver, or its joint's pivot or axis isn't the geometry's; that driver is marked
 "rebuild" in view.json, so the viewer builds a preview for it.
 
-The still check: each other part, drawn as its view STL was but with the driver at those values, must be that
-STL. A part that changes with a driver that doesn't move it (a box that grows as the lid opens) marks the
-driver "rebuild" too.
+The still check: the parts a driver doesn't move, drawn as their view STLs were but with the driver at those
+values, must keep their shape. One drawing of every part per value is compared with the same drawing at the
+file's values; only when they differ is each part drawn alone. A part that changes with a driver that doesn't
+move it (a box that grows as the lid opens) marks the driver "rebuild" too.
 
 The clash check: each driver at its min and at its max, the others at the file's values; and each pair of
 drivers whose swept boxes meet (their parts can reach each other) at its four end combinations. hinges adds 9
@@ -395,70 +396,104 @@ class Test:
     # The still check: the parts a driver doesn't move must keep their shape as it moves.
 
     def still_check(self, work):
-        """Each part a driver doesn't move, drawn as its view STL was (the zero pose, its color) but with the
-        driver at its min and max (hinges: and its middle), must be that STL: the page poses the driver without
-        a build, so a part that grows with it would show wrong. A drawing the same to the byte needs no
-        comparison."""
+        """The parts a driver doesn't move, drawn as their view STLs were (the zero pose) but with the driver at
+        its min and max (hinges: and its middle), must keep their shape: the page poses the driver without a
+        build, so a part that grows with it would show wrong. One drawing of every part per value, against the
+        same drawing at the file's values (the same to the byte needs no comparison); only when it differs is
+        each part the driver doesn't move drawn alone, whole, against its view STLs, to name the ones that
+        changed. A whole part takes in a color that is empty at the file's values."""
         table = self.table
         base = file_values(table)
-        todo = []
+        withs = [t for p in sorted(self.files) for t in self.files[p] if 'defines' in t]
         self.still_tried = 0
+        if not withs:
+            return
+        # The view runs' defines, but for the part and the color: they draw every part, as "all" does.
+        common = [(n, y) for n, y in withs[0]['defines'] if n not in ('$part_only', '$color_only')]
+        stls = [self.sha(t['stl']) for t in withs]
+        todo = []
         for d, x in table['drivers'].items():
-            off = [p for p in self.files if d not in (part_drivers(table, p) if p in table['moving'] else [])]
+            off = [p for p in sorted(self.files) if d not in (part_drivers(table, p) if p in table['moving'] else [])]
+            if not off:
+                continue
             for v in self.ends(x):
                 if v == base[d]:
                     continue                             # the view STLs are drawn at the file's values
-                for p in off:
-                    for t in self.files[p]:
-                        if 'defines' not in t:
-                            continue
-                        self.still_tried += 1
-                        what = '%s at %s = %s' % (p, d, scad.literal(v))
-                        defines = [(n, y) for n, y in t['defines'] if n != d] + [(d, v)]
-                        k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], self.sha(t['stl']))
-                        if self.hit(k, what):
-                            self.cached['still'] += 1
-                            continue
-                        todo.append(dict(d=d, v=v, p=p, t=t, what=what, k=k, defines=defines))
+                self.still_tried += 1
+                what = '%s = %s' % (d, scad.literal(v))
+                defines = [(n, y) for n, y in common if n != d] + [(d, v)]
+                k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], stls)
+                if self.hit(k, what):
+                    self.cached['still'] += 1
+                    continue
+                todo.append(dict(d=d, v=v, off=off, what=what, k=k, defines=defines))
+        if not todo:
+            return
+        ref, r = self.draw(dict(defines=common), work)
+        self.runs['still'] += 1
+        ref = ref if r.ok else None
+        everything = 'union() { %s }' % ' '.join('import(%s);' % json.dumps(os.path.abspath(t['stl'])) for t in withs)
+
+        def at_value(job):
+            """Whether every part drawn at the job's value is as at the file's: (job, kept, OpenSCAD runs)."""
+            real, r = self.draw(job, work)
+            if not r.ok:
+                return job, False, 1                     # each part alone says why, or that it is gone
+            if ref and open(real, 'rb').read() == open(ref, 'rb').read():
+                return job, True, 1
+            dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)),
+                                  'import(%s);' % json.dumps(os.path.abspath(ref)) if ref else everything, work)
+            return job, dv is not None and dv <= OVERLAP_MM3, 2
+
+        with ThreadPoolExecutor(self.jobs) as ex:
+            res = list(ex.map(at_value, todo))
+        parts = []
+        for job, kept, n in res:
+            self.runs['still'] += n
+            if kept:
+                self.keep(job)
+                continue
+            d, v = job['d'], job['v']
+            for p in job['off']:
+                self.still_tried += 1
+                what = '%s at %s = %s' % (p, d, scad.literal(v))
+                defines = [(n_, y) for n_, y in common if n_ != d] + [('$part_only', p), (d, v)]
+                k = key('still', self.version(), [[n_, scad.literal(y)] for n_, y in defines], self.stls(p))
+                if self.hit(k, what):
+                    self.cached['still'] += 1
+                    continue
+                parts.append(dict(d=d, v=v, p=p, what=what, k=k, defines=defines))
 
         def one(job):
-            t = job['t']
-            whole = t['mesh']['volume'] if t.get('mesh') else 0.0
+            p = job['p']
+            whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
             real, r = self.draw(job, work)
             if r.empty and not r.warnings and not r.timed_out:
-                return job, whole, '', 1
+                return job, whole, '', 1                # gone at this value: all of it differs
             if not r.ok:
                 return job, None, r.why(), 1
-            if open(real, 'rb').read() == open(t['stl'], 'rb').read():
+            if len(self.files[p]) == 1 and open(real, 'rb').read() == open(self.files[p][0]['stl'], 'rb').read():
                 return job, 0.0, '', 1
             dv, why = self.differ('import(%s);' % json.dumps(os.path.abspath(real)),
-                                  'import(%s);' % json.dumps(os.path.abspath(t['stl'])), work)
+                                  self.mesh_text(p, IDENTITY), work)
             return job, dv, why, 2
 
         with ThreadPoolExecutor(self.jobs) as ex:
-            res = list(ex.map(one, todo))
-        # A part's colors add up: it differs by the sum of theirs, against the whole part.
-        by = {}
+            res = list(ex.map(one, parts))
         for job, dv, why, n in res:
             self.runs['still'] += n
-            b = by.setdefault((job['d'], job['v'], job['p']), dict(jobs=[], dv=0.0, why=None, what=job['what']))
-            b['jobs'].append(job)
-            if dv is None:
-                b['why'] = b['why'] or why
-            else:
-                b['dv'] += dv
-        for (d, v, p), b in by.items():
+            p, d = job['p'], job['d']
             whole = sum(t['mesh']['volume'] for t in self.files[p] if t.get('mesh'))
-            if b['why'] is not None:
-                self.problems.append('the still check could not draw %s: %s (rule SCAD-34)' % (b['what'], b['why']))
-            elif b['dv'] > OVERLAP_MM3 + POSE_SHARE * whole:
+            if dv is None:
+                self.problems.append('the still check could not draw %s: %s (rule SCAD-34)' % (job['what'], why))
+            elif dv > OVERLAP_MM3 + POSE_SHARE * whole:
                 self.rebuild.append('%s: drawn at that value it differs from its mesh by %.2f mm³, though the joint '
-                                    'table doesn\'t move it with %s: its shape changes with the driver (rule SCAD-34). '
-                                    'The viewer rebuilds the design for %s' % (b['what'], b['dv'], d, d))
+                                    'table doesn\'t move it with %s: its shape changes with the driver; if it '
+                                    'shouldn\'t, find where the part\'s code reads %s (rule SCAD-34). The viewer '
+                                    'rebuilds the design for %s' % (job['what'], dv, d, d, d))
                 self.mark(d)
             else:
-                for job in b['jobs']:
-                    self.keep(job)
+                self.keep(job)
 
     # What both checks share.
 

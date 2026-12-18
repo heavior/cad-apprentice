@@ -338,8 +338,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
     and compares it with its zero-pose mesh moved by its joints. A part that differs gets a REBUILD
     line, and the viewer builds a preview for that driver instead of turning the parts. That is right
     only for a part whose shape changes with its driver; otherwise its pivot or axis is wrong. Its
-    still check draws every other part at each driver's ends and compares it with its own mesh: one
-    that differs, whose shape changes with that driver, gets a REBUILD line too.
+    still check draws each part a driver doesn't move at that driver's ends and compares it with its
+    own mesh; a part that differs gets a REBUILD line for that driver too.
   - **The design is assembled in "all":** each part sits where it is on the object at the
     file's driver values, not side by side (rule SCAD-5) or on one plate (rule SCAD-25), and its
     decisions say so. A part's print orientation goes inside its own module, for `part == "lid"`.
