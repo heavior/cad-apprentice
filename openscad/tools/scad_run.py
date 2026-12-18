@@ -26,9 +26,11 @@ The project folder is the one the .scad is in. It writes:
   stl/<part>.stl and stl/<part>_<color>.stl   pictures/<name>_<view>.png   view.json
   out/run.log (this run, the parameter test too)  out/last-run.json  out/last-test.json (the last
   check or night)  out/hinges.md and out/hinges-cache.json (the hinge test of a design with joints)
-  out/scene.scad (what the pictures show)  out/.versions/NNN.scad (each design that
+  out/scene.scad (what the pictures show)  out/shown.scad and out/shown.json (the design's text as
+  the parts in stl/view were built from, with its time, mode and SHA-1; the viewer's Customizer
+  previews it, and `behind` says the last run failed)  out/.versions/NNN.scad (each design that
   passed a round)  out/.last-built.scad (the last one)  out/running (its process id, while it runs; a second round of the design waits up
-  to 30 minutes for it, the viewer's Customizer as long as it takes). stl mode leaves the pictures,
+  to 30 minutes for it, the viewer's Customizer only when it has no out/shown.scad to preview). stl mode leaves the pictures,
   stl/view and view.json as they were.
 -D values are the base the parameter test steps around.
 --no-pictures skips the pictures (the round's old ones are still removed): for the fix loop, when
@@ -690,7 +692,7 @@ def main():
 
 
 OPEN_LOG = []   # the run's log once it is open, so an error anywhere still ends it with its last line
-RUNNING = []    # out/running while this round runs: the viewer's Customizer waits for it to go
+RUNNING = []    # out/running while this round runs: the viewer's Customizer waits for it to go when it has no out/shown.scad
 RUN_WAIT = 30 * 60   # seconds a round waits for another round of the same design to end
 FRESH = 5            # seconds an empty out/running counts as just made, not left behind
 
