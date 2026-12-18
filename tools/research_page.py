@@ -13,7 +13,8 @@ the model drawn from the same camera (renders/match/<photo>.png) or the reason t
 the pose and the photo's check under the pair; the part's sketches and latest renders
 (renders/<part id>-<view>.png, each with the time its file was written); what the sources say; and
 the person's notes from ../notes/ with the agent's answers. Then what no source shows, and the
-sources. A part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the model
+sources. A part's `does:` and `made:` show under its name (rule DESIGN-38), or that spec.md doesn't say yet. A
+part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the model
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
 """
@@ -276,6 +277,7 @@ h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft
 .pic .marked{position:absolute;right:4px;top:4px;background:#ffd43b;color:#1b2a4a;font-size:11px;font-weight:700;padding:0 6px;border-radius:4px}
 .t1,.t2{background:#2f9e44}.t3{background:#f08c00}.t4,.t5{background:#adb5bd}
 .when{color:var(--soft);font-size:12px;font-weight:400;text-transform:none;letter-spacing:0}
+.when.warn{color:#8a5a00}.sense{font-size:13px;color:#495057;margin:2px 0 8px;max-width:80ch}.sense div{margin-top:2px}.sense b{font-weight:600;color:var(--ink)}
 p.when{margin:4px 0}
 .feats{margin-top:14px;display:flex;flex-direction:column;gap:2px}
 .feat{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 10px;padding:8px 6px;border-top:1px solid #eef1f4}
@@ -1165,6 +1167,15 @@ def page_and_data(folder, served=False, notes_dir=None):
              '<div class="desc">%s</div></div><div class="acts">%s</div></div>' % (
                  e(pid), run('%s · Research' % head.get('object', ''), pid), e(pid), e(p.get('name', '')),
                  e(p.get('color', '')), acts)]
+        # What the part does and how it is made (rule DESIGN-38): the agent's reading of the part, shown
+        # where the person confirms it, so a wrong reading is caught before anything is traced or built.
+        sense = ''.join('<div><b>%s</b> %s</div>' % (k, e(str(p[key]))) for key, k in (
+            ('does', 'Does:'), ('made', 'Made:')) if p.get(key))
+        if sense:
+            b.append('<div class="sense">%s</div>' % sense)
+        else:
+            b.append('<p class="when warn">spec.md doesn\'t say yet what %s does or how it\'s made '
+                     '(<code>does:</code> and <code>made:</code>, rule DESIGN-38).</p>' % e(pid))
         if not p.get('model'):
             b.append('<p class="when">spec.md names no model parts for %s, so any change to the model counts.</p>' % e(pid))
         sketches = [x for x in reversed(mine) if x['on'] == 'paper' and x['picture']]

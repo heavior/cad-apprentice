@@ -581,7 +581,8 @@ class Blocks(unittest.TestCase):
         today = datetime.date.today().isoformat()
         # P01 confirmed long ago: its model changed since. P02 confirmed today with a difference open.
         with open(os.path.join(folder, 'spec.md'), encoding='utf-8') as f:
-            spec = f.read().replace('  model: [Airframe]\n', '  model: [Airframe]\n  confirmed: 2020-01-01\n')
+            spec = f.read().replace('  model: [Airframe]\n', '  model: [Airframe]\n  confirmed: 2020-01-01\n'
+                                    '  does: carries the <wing>\n  made: two moulded halves, bonded\n')
         with open(os.path.join(folder, 'spec.md'), 'w', encoding='utf-8') as f:
             f.write(spec)
         self.note(folder, today + '_100000', {'part': 'P02', 'on': 'paper'}, 'Confirmed P02 canopy',
@@ -602,6 +603,11 @@ class Blocks(unittest.TestCase):
         self.assertIn('confirmed %s, with 1 difference open' % today, p02)
         self.assertIn('not confirmed yet', p03)
         self.assertIn('spec.md names no model parts for P03, so any change to the model counts.', p03)
+        # What each part does and how it is made (rule DESIGN-38), or that spec.md doesn't say yet.
+        self.assertIn('<div class="sense"><div><b>Does:</b> carries the &lt;wing&gt;</div>'
+                      '<div><b>Made:</b> two moulded halves, bonded</div></div>', p01)
+        self.assertIn("spec.md doesn't say yet what P03 does or how it's made", p03)
+        self.assertNotIn("doesn't say yet", p01)
         # The overview.
         over = self.block(page, 'overview')
         self.assertIn('1 of 3 parts confirmed, 1 with a difference open', over)
