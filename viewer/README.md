@@ -422,7 +422,7 @@ runner writes it. Keep both in git with the design.
   only marks that decal's row with `!`.
 - A decal is a projection along `normal`, not a wrap: where the skin turns more than about 60° away
   from it, the picture stretches. A stripe all the way around a body is one decal per side.
-- Change the SVG or the entry and the view follows within 2 s, as it does for a part.
+- Change the SVG or the entry and the view follows within a few seconds (two polls), as it does for a part.
 
 ### STEP files
 

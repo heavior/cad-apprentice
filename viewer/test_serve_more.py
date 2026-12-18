@@ -1349,7 +1349,7 @@ BAD_DECALS = {
     'part_is_list': ([decal(part=['deck'])], 'decals.json: "Ten": "part" must be text'),
     'part_blank': ([decal(part=' ')], 'decals.json: "Ten": "part" is empty: name the part, its full path as the '
                    'parts list shows it'),
-    'image_blank': ([decal(image='')], 'decals.json: "Ten": "image" must be text'),
+    'image_blank': ([decal(image='')], 'decals.json: "Ten": "image" is empty: name the picture, such as "decals/roundel.svg"'),
     'at_two_numbers': ([decal(at=[0, 1])], 'decals.json: "Ten": "at" must be three numbers, such as [0, 0, 5]'),
     'normal_has_true': ([decal(normal=[0, True, 0])], 'decals.json: "Ten": "normal" must be three numbers, such as [0, 0, 5]'),
     'size_zero': ([decal(size=[20, 0])], 'decals.json: "Ten": "size" must be two numbers above 0, the width and '
@@ -1423,7 +1423,8 @@ class DecalsTest(Base):
         (self.project / 'decals').symlink_to(self.root / 'away')
         self.assertIsNone(serve.decal_file(self.project, 'decals/ten.svg'))
         self.decals([DECAL])
-        self.assertEqual(self.scene_error(), BAD_DECALS['image_outside_decals'][1])
+        self.assertEqual(self.scene_error(), 'decals.json: "Ten": decals/ links out of the project: the viewer reads '
+                                             'pictures only from a decals/ folder inside it')
 
     def test_decals_folder_linked_inside_the_project_is_served(self):
         (self.project / 'decals' / 'ten.svg').unlink()
@@ -1505,7 +1506,8 @@ class HttpDecalsTest(HttpBase):
             code, h, body = self.get(path)
             self.assertEqual((code, body), (200, SVG), path)
             self.assertEqual(h['content-security-policy'], serve.DECAL_POLICY, path)
-        # A missing picture and the page keep their own; a model after a picture on one connection too.
+        # A missing picture and the page keep their own; a model after a picture too
+        # (the server speaks HTTP/1.0: each request is its own connection).
         self.assertEqual(self.get('/project/decals/gone.svg')[1]['content-security-policy'], serve.POLICY)
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
         try:
@@ -1790,6 +1792,9 @@ class HttpServedPathsTest(HttpBase):
         (self.project / 'stl' / 'same.stl').symlink_to(self.project / 'stl' / 'deck.stl')
         (self.project / 'decals' / 'sub').mkdir(parents=True)
         for name in ('ten.svg', 'TEN.SVG', 'my roundel.svg', 'sub/photo.png'):
+            if name == 'TEN.SVG' and (self.project / 'decals' / 'ten.svg').exists() and \
+                    (self.project / 'decals' / 'TEN.SVG').exists():
+                continue                 # a case-insensitive filesystem: ten.svg is TEN.SVG
             (self.project / 'decals' / name).write_bytes(name.encode() + b'\n' + SVG)
 
     def test_vendor_js_type(self):

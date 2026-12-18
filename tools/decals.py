@@ -41,9 +41,9 @@ def unit(a):
     return scale(a, 1 / n)
 
 
-def hit(tris, origin, d):
-    """The nearest crossing of the ray with the triangles (Möller–Trumbore): (t, triangle) or None."""
-    best = None
+def crossings(tris, origin, d):
+    """Every crossing of the ray with the triangles (Möller–Trumbore), nearest first: [(t, triangle)]."""
+    found = []
     for a, b, c in tris:
         e1, e2 = sub(b, a), sub(c, a)
         p = cross(d, e2)
@@ -60,9 +60,15 @@ def hit(tris, origin, d):
         if v < 0 or u + v > 1:
             continue
         t = dot(e2, q) * inv
-        if t > EPS and (best is None or t < best[0]):
-            best = (t, (a, b, c))
-    return best
+        if t > EPS:
+            found.append((t, (a, b, c)))
+    return sorted(found, key=lambda f: f[0])
+
+
+def hit(tris, origin, d):
+    """The nearest crossing of the ray with the triangles: (t, triangle) or None."""
+    found = crossings(tris, origin, d)
+    return found[0] if found else None
 
 
 def flat(v, n):
@@ -71,24 +77,36 @@ def flat(v, n):
     return None if math.sqrt(dot(w, w)) < 1e-6 else unit(w)
 
 
-def outward(tris):
-    """1 when the triangles are wound so their normals point out (a positive volume), -1 when they are
-    wound the other way, 0 when they enclose no volume to tell by (an open surface)."""
-    vol = sum(dot(a, cross(b, c)) for a, b, c in tris) / 6
-    lo = [min(p[k] for t in tris for p in t) for k in range(3)]
-    hi = [max(p[k] for t in tris for p in t) for k in range(3)]
-    size = max(h - l for h, l in zip(hi, lo))
-    return 0 if abs(vol) <= 1e-9 * size ** 3 else 1 if vol > 0 else -1
+def closed(tris):
+    """True when every edge of the surface is shared by an even number of triangles: a surface with an
+    inside. A sheet or a cup with its top off has edges used once, and no inside."""
+    count = {}
+    key = lambda v: tuple(round(x, 5) + 0.0 for x in v)
+    for tri in tris:
+        for i in range(3):
+            p, q = key(tri[i]), key(tri[(i + 1) % 3])
+            if p != q:
+                e = (p, q) if p < q else (q, p)
+                count[e] = count.get(e, 0) + 1
+    return all(n % 2 == 0 for n in count.values())
+
+
+def starts_inside(tris, found):
+    """True when the ray starts inside a closed part: it crosses the skin an odd number of times, the
+    crossings met at one point (a shared edge) counted once."""
+    ts = [t for t, _ in found]
+    n = sum(1 for i, t in enumerate(ts) if i == 0 or t - ts[i - 1] > 1e-7 * (1 + t))
+    return n % 2 == 1 and closed(tris)
 
 
 def place(tris, origin, direction, up=None):
     d = unit(direction)
-    found = hit(tris, origin, d)
+    found = crossings(tris, origin, d)
     if not found:
         return None
-    t, (a, b, c) = found
+    t, (a, b, c) = found[0]
     n = unit(cross(sub(b, a), sub(c, a)))
-    if dot(n, d) * outward(tris) > 0:  # the skin's outside faces along the ray: it was met from within
+    if starts_inside(tris, found):
         at = tuple(o + k * t for o, k in zip(origin, d))
         raise ValueError('The ray starts inside the part: it meets the skin from within at %s. Start it '
                          'outside the part, on the side the picture faces' % ','.join('%g' % round(x, 3) for x in at))
@@ -128,9 +146,10 @@ def joined(argv):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], epilog=__doc__.split('\n\n')[-1].strip())
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], epilog=__doc__.split('\n\n')[-1].strip(),
+                                 allow_abbrev=False)
     sp = ap.add_subparsers(dest='cmd', required=True)
-    p = sp.add_parser('place', help='where a ray meets the part: at, normal and up for decals.json',
+    p = sp.add_parser('place', allow_abbrev=False, help='where a ray meets the part: at, normal and up for decals.json',
                       epilog=__doc__.split('\n\n')[-1].strip())
     p.add_argument('stl', help="the part's STL file")
     p.add_argument('--from', dest='origin', type=three, required=True, help='where the ray starts, mm: X,Y,Z')

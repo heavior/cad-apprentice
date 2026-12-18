@@ -2,8 +2,7 @@
 
 A model rocket in OpenSCAD, made from one file, `rocket.scad`, to show decals in the viewer.
 Its markings are pictures laid on the skin, not modelled (rule DESIGN-35 in the kit's
-`rules/design.md`). It is a model for looks,
-not a print.
+`rules/design.md`). It is a model for looks, not a print.
 
 ![The rocket in the viewer, its decals as rows of their own under Decals](pictures/viewer.png)
 

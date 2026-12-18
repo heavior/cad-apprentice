@@ -285,6 +285,8 @@ def read_decals(project):
         for k in ('image', 'part'):
             if k == 'part' and isinstance(d[k], str) and not d[k].strip():
                 raise BadInput('%s: "part" is empty: name the part, its full path as the parts list shows it' % at)
+            if k == 'image' and isinstance(d[k], str) and not d[k].strip():
+                raise BadInput('%s: "image" is empty: name the picture, such as "decals/roundel.svg"' % at)
             if not isinstance(d[k], str) or not d[k].strip():
                 raise BadInput('%s: "%s" must be text' % (at, k))
         for k in ('at', 'normal', 'up'):
@@ -302,6 +304,8 @@ def read_decals(project):
         cross = (u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0])
         if math.hypot(*cross) <= 1e-6 * math.hypot(*u) * math.hypot(*n):
             raise BadInput('%s: "up" must not be [0, 0, 0] or point along "normal"' % at)
+        if d['image'].startswith('decals/') and decal_file(project, d['image']) is None and not decals_inside(project):
+            raise BadInput('%s: decals/ links out of the project: the viewer reads pictures only from a decals/ folder inside it' % at)
         if not d['image'].startswith('decals/') or decal_file(project, d['image']) is None:
             raise BadInput('%s: "image" must be an .svg or .png in the decals/ folder, such as "decals/roundel.svg"' % at)
         d = dict(d)
@@ -428,6 +432,16 @@ def project_file(project, rel):
     except (ValueError, OSError, RuntimeError):      # a null byte in the name, a link loop (RuntimeError on 3.9)
         return None
     return f if f.suffix.lower() in MODELS and f.is_relative_to(project) else None
+
+
+def decals_inside(project):
+    """True when the project's decals/ leads to a folder inside the project (not the project itself)."""
+    try:
+        root = Path(project).resolve()
+        folder = (root / 'decals').resolve()
+    except (ValueError, OSError, RuntimeError):
+        return False
+    return folder.is_relative_to(root) and folder != root
 
 
 def decal_file(project, rel):

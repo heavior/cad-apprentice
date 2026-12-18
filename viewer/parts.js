@@ -293,10 +293,15 @@ export class Parts {
       return;
     }
     if (d.blocked) { d.blocked = false; d.error = null; this.drawSoon(); }
+    const moved = d.obj && d.obj.parent !== part.obj;
     // Its part changed (decals.json): it leaves the old one at once, even if the new one has no mesh yet.
-    if (d.obj && d.obj.parent !== part.obj) this.clearDecal(d);
+    if (moved) this.clearDecal(d);
     const mesh = part.obj?.children[0];
-    if (!mesh) { d.job = null; return; }     // laid when the part's mesh comes (decorate)
+    if (!mesh) {                       // the old part's error doesn't belong to the new one
+      d.job = null;
+      if (d.error) { d.error = null; this.drawSoon(); }
+      return;
+    }     // laid when the part's mesh comes (decorate)
     const key = JSON.stringify([d.entry, d.v]);
     if ((d.key === key && d.on === mesh) || (d.job && d.job.key === key && d.job.on === mesh)) return;
     const job = d.job = { key, on: mesh };
@@ -308,7 +313,7 @@ export class Parts {
       const geom = decalGeometry(mesh.geometry, d.entry);
       // In a Customizer preview the part has the preview's shape, and the decal is placed for the saved one.
       if (!geom) throw new Error(this.data?.preview
-        ? `No face of ${d.part} faces out inside the decal's box in the Customizer preview, which changed the part's shape. The decal is placed for the saved part: leave its "at" and "normal" for that part`
+        ? `No face of ${d.part} faces out inside the decal's box in the Customizer preview, which may have changed the part's shape. If the saved part shows the decal, leave its "at" and "normal"`
         : `No face of ${d.part} faces out inside the decal's box: check its "at" and "normal"`);
       this.clearDecal(d);
       d.obj = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ map: tex.texture, transparent: true, depthWrite: false,
@@ -343,7 +348,6 @@ export class Parts {
       pic = { key, users: 0, texture: null, stretch: null };
       pic.ready = this.paintPicture(d.image, d.v, w, h).then((made) => {
         Object.assign(pic, made);
-        if (!pic.users) pic.texture.dispose();     // every decal that wanted it left meanwhile
       }, (e) => { if (this.pictures.get(key) === pic) this.pictures.delete(key); throw e; });
       this.pictures.set(key, pic);
     }

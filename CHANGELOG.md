@@ -6,7 +6,7 @@ the git history.
 
 ## Unreleased
 
-- **Decals (DESIGN-35):** paint, stickers, numbers, stripes and logos are SVG pictures laid on a
+- **Decals (DESIGN-35):** paint, stickers, numbers, stripes and logos are pictures laid on a
   part's skin, not thin colored bodies, which flicker in the view and print as slivers. The viewer
   draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
   each, and redraws one when its picture changes. The agent finds where a decal goes on a part with

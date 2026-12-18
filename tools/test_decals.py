@@ -100,7 +100,16 @@ class PlaceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r'^The ray starts inside the part: it meets the skin from '
                                                     r'within at 0,0,4\. Start it outside the part'):
                 D.place(tris, (0, 0, 1), (0, 0, 1))
-        self.assertEqual(D.place(tilted(0), (0, 0, -5), (0, 0, 1))['normal'], [0.0, 0.0, -1.0], 'an open surface: no inside')
+
+    def test_an_open_or_oddly_wound_surface_has_no_inside_to_refuse(self):
+        sheet = [((-20, -20, 10), (20, -20, 10), (0, 20, 10))]      # off the origin, normal +z
+        self.assertEqual(D.place(sheet, (0, 0, -5), (0, 0, 1))['normal'], [0.0, 0.0, -1.0])
+        cup = [t for t in box((-10, -5, 0), (10, 5, 4)) if not all(v[2] == 4 for v in t)]     # the top off
+        self.assertEqual(D.place(cup, (3, 1, 30), (0, 0, -1))['at'], [3.0, 1.0, 0.0])
+        flipped = box((-10, -5, 0), (10, 5, 4))
+        a, b, c = flipped[0]
+        flipped[0] = (a, c, b)                                       # one face wound backwards
+        self.assertEqual(D.place(flipped, (3, -50, 2), (0, 1, 0))['normal'], [0.0, -1.0, 0.0])
 
     def test_a_miss(self):
         self.assertIsNone(D.place(box((-10, -5, 0), (10, 5, 4)), (50, -50, 2), (0, 1, 0)))

@@ -1405,6 +1405,17 @@ class DecalsChangesTest(DecalsBase):
                          'No face of Plate faces out inside the decal\'s box: check its "at" and "normal"')
         self.assertTrue(self.decal(PLATE_TEN)['shows'])
 
+    def test_a_decal_moved_to_a_part_not_loaded_yet_drops_the_old_error(self):
+        self.edit('decals.json', lambda data: data[0].__setitem__('at', [0, -60, 30]))     # misses the tube
+        self.edit('view.json', lambda v: v['parts'][1].__setitem__('hidden', True))
+        self.open()
+        self.assertIn('No face of Tube', self.at(TEN).locator('.bad').get_attribute('title'))
+        self.edit('decals.json', lambda data: data[0].__setitem__('part', 'Plate'))
+        self.until('(p) => viewer.parts.decals.get(p).part === "Plate"', TEN)
+        self.until(BUILT)
+        self.assertEqual(self.ev('(p) => viewer.parts.decals.get(p).error', TEN), None)
+        self.assertEqual(self.at(TEN).locator('.bad').count(), 0)
+
     def test_a_decal_that_meets_no_face_says_so(self):
         self.edit('decals.json', lambda data: data[0].__setitem__('at', [0, -60, 30]))     # 50 mm in front of the tube
         self.open()
@@ -1412,14 +1423,14 @@ class DecalsChangesTest(DecalsBase):
         self.assertEqual(marks, {'Ten · on Tube': 'No face of Tube faces out inside the decal\'s box: check its "at" and "normal"',
                                  'Ten (mirror) · on Tube': 'No face of Tube faces out inside the decal\'s box: check its "at" and "normal"'})
         self.assertTrue(self.decal(PLATE_TEN)['shows'])
-        # In a Customizer preview the part's shape changed, so the row says so instead.
+        # In a Customizer preview the part's shape may have changed, so the row says so instead.
         self.ev("""() => { const data = structuredClone(viewer.parts.data); data.preview = true;
           data.decals = data.decals.map((e) => e.name === 'Plate ten' ? { ...e, at: [0, 0, 40] } : e); viewer.parts.apply(data); }""")
         self.until('(p) => viewer.parts.decals.get(p).error', PLATE_TEN)
         self.until(BUILT)
         self.assertEqual(self.at(PLATE_TEN).locator('.bad').get_attribute('title'),
-                         'No face of Plate faces out inside the decal\'s box in the Customizer preview, which changed the '
-                         'part\'s shape. The decal is placed for the saved part: leave its "at" and "normal" for that part. '
+                         'No face of Plate faces out inside the decal\'s box in the Customizer preview, which may have '
+                         'changed the part\'s shape. If the saved part shows the decal, leave its "at" and "normal". '
                          'Showing the last version.')
 
     def test_a_picture_the_browser_cant_read_marks_its_row(self):
