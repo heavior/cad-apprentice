@@ -1039,6 +1039,10 @@ class Stdin(Folder):
         self.assertIn('unknown variable "nothing_here" in file d.scad, line 2', r.log)
         self.assertNotIn('<stdin>', r.log)
         self.assertNotIn("Can't", r.log)
+        # With -D too: the name is still the design's.
+        r = scad.run(p, os.path.join(self.dir, 'd.stl'), defines=[('w', 6), ('$part_only', 'box')],
+                     text='include <sub/inc.scad>\necho(nothing_here);\ncube(w);\n')
+        self.assertIn('unknown variable "nothing_here" in file d.scad, line 2', r.log)
 
 
 class Preview(Folder):
@@ -1132,6 +1136,54 @@ no_range = 3;
         self.assertEqual(r.returncode, 1)
         self.assertFalse(res['ok'])
         self.assertTrue(res['error'])
+
+    @needs_openscad
+    def test_a_preview_renders_the_snapshot_while_the_design_does_not_read(self):
+        # --from: the worker renders the snapshot's text, from the design's folder (its include
+        # resolves), while the design file holds the agent's half-done edit (D4).
+        self.write('sub/h.scad', 'h = 7;\n')
+        snap = design(self.TOP + '// Depth of the box\ndepth = 10; // [5:5:30]\n',
+                      'include <sub/h.scad>\nin_part("box") paint("white") cube([width, depth, h]);')
+        p = self.write('d.scad', 'width = ;\n')
+        copy = self.write('out/preview/1/shown.scad', snap)
+        tool = os.path.join(TOOLS, 'scad_preview.py')
+        out = os.path.join(self.dir, 'v1')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', json.dumps({'width': 35}), '--from', copy],
+                           capture_output=True, text=True, timeout=300)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(res['ok'], res)
+        self.assertEqual([f['part'] for f in res['files']], ['box'])
+        self.assertAlmostEqual(mesh.volume(res['files'][0]['stl']), 35 * 10 * 7, delta=1)
+        # The parameters are the snapshot's too.
+        r = subprocess.run([sys.executable, tool, p, '--params', '--from', copy],
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        by_name = {q['name']: q for q in json.loads(r.stdout)['params']}
+        self.assertEqual((by_name['width']['value'], by_name['depth']['value']), (20, 10))
+        # Without --from it renders the file as it is now, as before.
+        out = os.path.join(self.dir, 'v2')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', json.dumps({'width': 35})],
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 1)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertEqual(res['short'], 'Design has an error')
+        # A snapshot that fails names the design, not <stdin>.
+        bad = self.write('out/preview/2/shown.scad', snap.replace('cube([width, depth, h]);', 'assert(width < 30, "too wide") cube(1);'))
+        out = os.path.join(self.dir, 'v4')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', json.dumps({'width': 35}), '--from', bad],
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 1)
+        res = read_json(os.path.join(out, 'result.json'))
+        self.assertIn('too wide', res['error'])
+        self.assertIn('d.scad', res['error'])
+        self.assertNotIn('<stdin>', res['error'])
+        # A crash with --from at the end still leaves its result.
+        out = os.path.join(self.dir, 'v3')
+        r = subprocess.run([sys.executable, tool, p, out, '--values', '{', '--from', copy],
+                           capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(read_json(os.path.join(out, 'result.json'))['short'], 'Preview crashed')
 
     # Every widget form OpenSCAD's Customizer reads (its manual, "Customizer"), as the panel gets it.
     EVERY = '''/* [All] */

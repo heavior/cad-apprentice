@@ -6,11 +6,15 @@
       names as the view STLs a round writes (scad_run.py), into OUTDIR, and writes OUTDIR/result.json:
       {"ok": true, "files": [{"stl", "part", "color"}], "seconds"} or {"ok": false, "short", "error",
       "you"}: short is the few words the panel shows, you is true when other values may fix it.
+  Either one with --from FILE at the end reads the design's text from FILE (a copy of out/shown.scad,
+  the design as the parts on screen were built from it) and renders it through stdin from the
+  design's folder, so its includes and imports resolve as the design's own.
 
 Stopped with SIGTERM (a newer change came in), it kills its OpenSCAD runs at once and exits.
 The values go in with -D only (rule SCAD-30). It checks nothing about them: the viewer does.
 """
 import json, os, re, signal, sys, threading, time
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scad, scad_params, scad_parts
@@ -48,15 +52,17 @@ def label(name):
     return words[:1].upper() + words[1:]
 
 
-def params(path):
+def params(path, text=None):
     """The Customizer's parameters (the visible tabs, as OpenSCAD reads them), then the hidden values
     with a range, in a last tab that starts folded. Each: name, label, help, tab, kind (number,
     choice, bool, text, vector, color, font), value, low, high, step, options [{value, label}],
     maxlength, unit, more (true for the hidden ones), problem; switch for a [yes, no] choice."""
     out = []
+    own = str(Path(path).resolve())
     # A scene that includes the part (a fit check) shows the part's parameters too.
-    for p in scad_params.read_all(path):
-        f = scad_params.customizer(p['file']).get(p['name'])
+    for p in (scad_params.read_all(path) if text is None else scad_params.read_all(path, text=text)):
+        f = (scad_params.customizer(p['file']) if text is None or p['file'] != own
+             else scad_params.customizer(p['file'], text)).get(p['name'])
         q = dict(name=p['name'], label=label(p['name']), help=p['caption'] or '', tab=p['tab'] or 'Parameters',
                  kind='number', value=p['value'], low=p['low'], high=p['high'], step=p['step'], options=None,
                  maxlength=None, unit='', more=False, problem=p['problem'])
@@ -113,12 +119,12 @@ def whole(v, src):
     return v
 
 
-def render(path, outdir, values):
+def render(path, outdir, values, text=None):
     t0 = time.time()
-    lay = scad_parts.layout(path)
+    lay = scad_parts.layout(path) if text is None else scad_parts.layout(path, text)
     defines = sorted(values.items())
     try:
-        done = scad_parts.export_view(path, outdir, defines=defines, timeout=TIMEOUT, jobs=JOBS, lay=lay)
+        done = scad_parts.export_view(path, outdir, defines=defines, timeout=TIMEOUT, jobs=JOBS, lay=lay, text=text)
     except RuntimeError as e:              # stopped while it ran
         return {'ok': False, 'short': 'Stopped', 'you': True, 'error': str(e)}
     bad = [t for t in done if not t['result'].ok]
@@ -144,7 +150,7 @@ def render(path, outdir, values):
                 'error': '%s came out empty with these values: a round would stop on it' % ', '.join(gone)}
     res = {'ok': True, 'files': files, 'seconds': round(time.time() - t0, 1)}
     # A design with joints: the table from these runs, as a size value can move a pivot (rule SCAD-34).
-    ranges = scad_parts.joint_ranges(path, defines)
+    ranges = scad_parts.joint_ranges(path, defines) if text is None else scad_parts.joint_ranges(path, defines, text=text)
     if ranges is not None:
         # The values are the person's, not the file's: a driver inside a NOT_TOGETHER is only a pose.
         table, probs = scad_parts.view_table(done, ranges, lay['parts'], file_values=False)
@@ -161,8 +167,12 @@ def stop(*_):
 
 
 def main(argv):
+    text = None
+    if len(argv) in (5, 7) and argv[-2] == '--from':
+        text = scad.read_design(argv[-1])
+        argv = argv[:-2]
     if len(argv) == 3 and argv[2] == '--params':
-        print(json.dumps({'params': params(argv[1])}))
+        print(json.dumps({'params': params(argv[1], text)}))
         return 0
     if len(argv) != 5 or argv[3] != '--values':
         raise SystemExit(__doc__)
@@ -174,7 +184,7 @@ def main(argv):
     # The render runs in a thread so the main one is free to take SIGTERM at once.
     def work():
         try:
-            box['r'] = render(path, outdir, values)
+            box['r'] = render(path, outdir, values, text)
         except BaseException as e:         # SystemExit too: scad_parts.layout() stops on a design error with it
             box['r'] = {'ok': False, 'short': 'Design error', 'error': str(e) or type(e).__name__}
 
@@ -196,7 +206,7 @@ if __name__ == '__main__':
     except SystemExit:
         raise
     except BaseException as e:             # a design the reader can't read: say so, in the result
-        if len(sys.argv) == 5:
+        if len(sys.argv) > 4 and sys.argv[3] == '--values':
             os.makedirs(sys.argv[2], exist_ok=True)
             with open(os.path.join(sys.argv[2], 'result.json'), 'w', encoding='utf-8') as f:
                 json.dump({'ok': False, 'short': 'Preview crashed', 'error': '%s: %s' % (type(e).__name__, e)}, f)

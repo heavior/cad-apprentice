@@ -389,8 +389,8 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary, text=None,
         args += ['--summary', 'all', '--summary-file', summary]
     if out.endswith('.png') and render:
         args.append('--render')
-    for name, value in defines:
-        args += ['-D', '%s=%s' % (name, literal(value))]
+    for k, value in defines:
+        args += ['-D', '%s=%s' % (k, literal(value))]
     args += list(extra) + [scad if text is None else '-']
     t0 = time.time()
     try:
