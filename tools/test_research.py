@@ -882,13 +882,34 @@ class Rules(unittest.TestCase):
         self.assertLess(text.index('- DESIGN-37.'), text.index('- DESIGN-38.'))
 
     def test_the_index_the_audit_and_the_sources(self):
-        self.assertIn('making sense of the object and its parts | DESIGN-1–38 |', self.read('rules.md'))
+        self.assertIn('making sense of the object and its parts, the research keeping every detail | DESIGN-1–39 |',
+                      self.read('rules.md'))
         audit = self.read('rules', 'audit.md')
         self.assertLess(audit.index('| DESIGN-36 |'), audit.index('| DESIGN-37 |'))
         self.assertLess(audit.index('| DESIGN-37 |'), audit.index('| DESIGN-38 |'))
+        self.assertLess(audit.index('| DESIGN-38 |'), audit.index('| DESIGN-39 |'))
         self.assertIn('not by a fixed list', audit)
         self.assertIn("DESIGN-38: from the kit author's words of 2026-12-18 in the SR-10 audit; not verified against "
                       'an outside source', self.read('sources', 'design.md'))
+
+
+class KeepTheResearch(unittest.TestCase):
+    """DESIGN-39 (his words of 2026-12-18): every detail the model learns goes back into the research, and the
+    research and OpenSCAD skills say so."""
+
+    def read(self, *path):
+        with open(os.path.join(os.path.dirname(HERE), *path), encoding='utf-8') as f:
+            return ' '.join(f.read().split())
+
+    def test_the_rule_and_where_it_is_told(self):
+        text = self.read('rules', 'design.md')
+        self.assertLess(text.index('- DESIGN-38.'), text.index('- DESIGN-39.'))
+        self.assertIn('this is the only way you will have a reference to check if new renders broke old parts', text)
+        self.assertIn("DESIGN-39: from the kit author's words of 2026-12-18", self.read('sources', 'design.md'))
+        for skill in ('cad-apprentice-research', 'cad-apprentice-openscad'):
+            words = self.read('skills', skill, 'SKILL.md')
+            self.assertIn('(rule DESIGN-39)', words, skill)
+            self.assertIn('later render', words, skill)
 
 
 if __name__ == '__main__':

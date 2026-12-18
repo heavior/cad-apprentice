@@ -285,3 +285,14 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   edges, traced point by point, wobbled 20-30 mm on a wing with straight edges, and the same look
   found a strip between flap and aileron that doesn't exist, a step in the flap's edge and a
   bracket hanging in the air.
+- DESIGN-39. **The research keeps every detail the model learns.** For a model of a real
+  object, whenever the build finds a new detail or gets new feedback (a close-up that settles a
+  shape, a size read off another photo, a person's note, a part seen for the first time), the agent
+  goes back to the research and records it there: the part's entry in `spec.md`, the photo or a
+  close-up of it in `references/` and the part's `closeup`, its source, and the page rebuilt. Every
+  detail the model has, however small, is in the research with what shows it, and a new photo or
+  close-up gets its camera and its match like the others (rule DESIGN-37). The research is the
+  reference each later render is checked against: a detail that is only in the model can break in
+  a later change with nothing to show it. Why: on 2026-12-18 the kit author: "everything must be
+  documented in the research - every single small detail. this is the only way you will have a
+  reference to check if new renders broke old parts."

@@ -39,3 +39,5 @@ clash when both stand at 90°; not verified against an outside source.
 
 DESIGN-38: from the kit author's words of 2026-12-18 in the SR-10 audit; not verified against an outside
 source.
+
+DESIGN-39: from the kit author's words of 2026-12-18; not verified against an outside source.

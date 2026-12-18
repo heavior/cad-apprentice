@@ -181,6 +181,13 @@ the list; when it's the same session, run steps 3, 6 and 9 for just those items.
 answers go into `spec.md` and its pictures into `references/`, rerun the page tool, and the gaps
 list shrinks. A guess is still fine when a round finds nothing: the spec says so.
 
+**Keep the research up with the model** (rule DESIGN-39). Whenever the build finds a new detail
+or gets new feedback (a close-up that settles a shape, a size read off another photo, a person's
+note, a part seen for the first time), go back and record it in the research: the part's entry
+in `spec.md`, the photo or a close-up of it in `references/` and the part's `closeup`, its source,
+then rebuild the page. Every detail, however small: the research is what each later render is
+checked against, and a new photo or close-up gets its camera and match like the others.
+
 ## The model beside the photos
 
 Once the building starts, the research page is where the person confirms the model part by part:

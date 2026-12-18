@@ -85,6 +85,8 @@ sense as a piece of the real object: what it does, how it was made, what holds i
 what's around it (rule DESIGN-38). "Does a broken line make sense here? Is the piece solid? Should
 it be connected?" are examples of that look, not a list to tick off. Whatever wouldn't make sense
 on the real object is fixed, or asked about, never left.
+A new detail the build finds, or a person's note, goes back into the research with what shows
+it, however small (rule DESIGN-39): the research is what each later render is checked against.
 Check each region in side, top, rear and one 3/4 view with fast close-up renders (the model cut
 to a box, a few fixed cameras), and after any cut or decal a close-up of its face; the full
 export is last. Every round shows overlays of the model on the side, top and front photos (`tools/trace.py model research/ design.scad` draws the side and top ones and scores them), and the shape is approved

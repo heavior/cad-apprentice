@@ -6,7 +6,7 @@ the git history.
 
 ## Unreleased
 
-- **A research viewer with notes (R20, DESIGN-37, DESIGN-38):** the research page opens in the
+- **A research viewer with notes (R20, DESIGN-37 to DESIGN-39):** the research page opens in the
   viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
   beside each photo, its sketches, its renders and what the sources say. A click on a photo, a
   render or a sketch opens it in a 2D viewer with the 3D viewer's pens, and a word or a drawing goes
@@ -18,7 +18,8 @@ the git history.
   again; the page shows each pair with its check, so you can see what was checked and confirm the
   part. Before tracing or modelling, the agent first makes sense of the object, what each part does
   and how it is made, joined and held, and looks at each finished part with an engineer's common
-  sense.
+  sense. Each new detail the build finds or a note brings goes back into the research, with a
+  close-up of it, so later renders are checked against every detail.
 
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
   the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
