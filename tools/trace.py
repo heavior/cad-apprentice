@@ -35,7 +35,20 @@ RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the pho
                                 photos whose match is missing or stale; --all, every one; --part, that part's
                                 photos first. A pose the view STLs can't show is built into DIR/out/poses/.
                                 --crop writes trace/pair_<photo>_crop.png, the same box of the photo and its
-                                match, for a detail too small in the pair. Needs OpenSCAD.
+                                match, for a detail too small in the pair. Needs OpenSCAD. When a photo has a
+                                check, a redraw whose picture changed, or a new camera or pose, starts a new
+                                check that carries the differences not fixed; one whose picture didn't change
+                                keeps the check, carried over (D8).
+  verdict RESEARCH_DIR PHOTO --passed | --difference "WHAT" [--again N] | --fixed N model|camera|pose|decision
+          "HOW" | --settled N "WHY" | --open N "WHY"
+                                records what the agent saw in the photo's pair, in its "check" in cameras.json
+                                (earlier checks in "past"), and keeps the picture checked as
+                                renders/match/<photo>.checked.png. Refuses a record that says more than
+                                happened: a pass on a stale match or with a difference neither fixed nor
+                                settled, a fix to the model with no changed picture since, to the camera or the
+                                pose with none changed, a third fix of one that came back twice.
+  verdict RESEARCH_DIR --part P  says whether the part is done (every photo of it passed on this model), or
+                                what is left and why.
 
 trace/config.json (pixel numbers are the photo's; the side photo's nose and tail, the plan photo's nose and
 tail, and the real length between them are the scale):
@@ -70,9 +83,9 @@ tail, and the real length between them are the scale):
 For fit, "mask" at the top is the object's colour in every photo, and "photos" gives a photo its own:
   {"mask": {"hue": [236, 16], "min_sat": 70, "min_val": 18},
    "photos": {"S04-01-front34-red.jpg": {"clear": [[440, 305, 640, 427]]}}}
-Exit 0 done, 2 a Python library is missing, the config is wrong, or fit or match refused a photo.
+Exit 0 done, 2 a Python library is missing, the config is wrong, or fit, match or verdict refused a photo.
 """
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True
 LIBS = 'uv run --with numpy --with pillow --with scipy python3'
@@ -758,8 +771,12 @@ def command_match(research, names, project=None, part=None, every=False, crop=No
             print('%s: refused: %s' % (photo, e))
             refused += 1
             continue
-        print('%s: %s, %.1f s%s, drawn' % (photo, photo_match.words(d['pose']), d['seconds'],
-                                           ', the pose built in %.0f s' % d['built'] if d['built'] else ''))
+        did = follow(research, photo, entry, d)
+        if did:
+            save_cameras(research, cams)
+        print('%s: %s, %.1f s%s, drawn%s' % (photo, photo_match.words(d['pose']), d['seconds'],
+                                             ', the pose built in %.0f s' % d['built'] if d['built'] else '',
+                                             followed_words(did, entry)))
     if current:
         print('%d more photo%s with a match that is up to date' % (current, '' if current == 1 else 's'))
     clean_poses(project, cams)
@@ -785,17 +802,325 @@ def clean_poses(project, cams):
                                                                       os.path.join(project, photo_match.POSES)))
 
 
+# ---------------------------------------------------------------- the verdict (D25)
+
+CHECKED = '.checked.png'       # the match picture a check was made on, beside the match (D8)
+RESULTS = ('passed', 'differences', 'open')
+KINDS = ('model', 'camera', 'pose', 'decision')
+
+
+class Refused(Exception):
+    """A verdict the tool won't record, with the reason."""
+
+
+def now():
+    return datetime.datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
+
+
+def camera_hash(entry):
+    """12 hex digits for a photo's camera: the keys of cameras.json a match is drawn from (D5)."""
+    cam = {k: entry[k] for k in research_page.CAMERA_KEYS if k in entry}
+    return hashlib.sha1(json.dumps(cam, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def pose_of(entry):
+    return entry.get('pose') if isinstance(entry.get('pose'), dict) else {}
+
+
+def match_base(research, photo):
+    return os.path.join(research, 'renders', 'match', os.path.splitext(photo)[0])
+
+
+def carry(check):
+    """What a new check takes over from the one before (D25): every difference not fixed, with its number,
+    when it was found and how often it came back; a settled one still settled, an open one still open."""
+    return [{k: d[k] for k in ('n', 'what', 'found', 'again', 'settled', 'open') if k in d}
+            for d in check.get('differences') or [] if isinstance(d, dict) and not d.get('fixed')]
+
+
+def to_past(entry, check):
+    """Puts a check at the end of past, which keeps every check since the photo last passed, and that pass."""
+    past = [c for c in entry.get('past') or [] if isinstance(c, dict)] + [check]
+    last = max((i for i, c in enumerate(past) if c.get('result') == 'passed'), default=0)
+    entry['past'] = past[last:]
+
+
+def follow(research, photo, entry, data):
+    """D8, D25: brings a photo's check up to its match as drawn now (data, the match's .json). A redraw whose
+    picture changed, by change() against the picture the check was made on, or a new camera or pose, starts a
+    new check carrying the differences not fixed, and the old one goes to past; one whose picture didn't
+    change keeps the check, carried over. A check with no record yet stands for the new drawing. Returns
+    None (nothing to do), 'kept', 'new' or 'moved'."""
+    import photo_match
+    check, t = entry.get('check'), data.get('time')
+    if not isinstance(check, dict) or not t or t in (check.get('render'), check.get('carried')):
+        return None
+    drawn = {'camera': camera_hash(data.get('camera') or {}),
+             'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}}
+    base = match_base(research, photo)
+    if check.get('result') not in RESULTS:
+        check.update(render=t, **drawn)
+        check.pop('carried', None)
+        return 'moved'
+    if (check.get('camera') == drawn['camera'] and (check.get('pose') or {}) == drawn['pose']
+            and os.path.isfile(base + CHECKED) and not os.path.islink(base + CHECKED)
+            and photo_match.change(base + '.png', base + CHECKED) <= photo_match.TOLERANCE):
+        check['carried'] = t
+        return 'kept'
+    to_past(entry, check)
+    entry['check'] = dict(render=t, differences=carry(check), **drawn)
+    if os.path.lexists(base + CHECKED):
+        os.remove(base + CHECKED)
+    return 'new'
+
+
+def followed_words(did, entry):
+    """What match did to the check, after "drawn"."""
+    if did == 'kept':
+        return ", the picture didn't change: the check is carried over"
+    if did == 'new':
+        ns = [d['n'] for d in entry['check']['differences'] if not d.get('settled')]
+        return ', a new check%s' % (' carrying difference%s %s' % ('' if len(ns) == 1 else 's', ', '.join(map(str, ns)))
+                                    if ns else '')
+    return ''
+
+
+def other_airframe(photo, entry, frames):
+    """D25's reason a photo isn't checked against this model, or None."""
+    a = entry.get('airframe')
+    if frames is None or a is None:
+        return None
+    if a not in frames:
+        return "its airframe %s isn't in spec.md's ## Airframes" % a
+    name, differs = frames[a]
+    if differs in ('', 'paint'):
+        return None
+    name = name[0].lower() + name[1:] if name.startswith('The ') else name
+    return '%s shows %s, %s: not checked against this model' % (os.path.splitext(photo)[0], a, name)
+
+
+def numbered(checks, n):
+    """The checks, oldest first, that hold difference n."""
+    return [c for c in checks if any(isinstance(d, dict) and d.get('n') == n for d in c.get('differences') or [])]
+
+
+def find(check, n):
+    return next((d for d in check.get('differences') or [] if isinstance(d, dict) and d.get('n') == n), None)
+
+
+def number(text, what):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        raise Refused('%s takes the number of a difference, not "%s"' % (what, text))
+
+
+def record(research, photo, entry, m, a):
+    """Writes one verdict into the photo's check (D25), its match m (match_of()) followed already. Returns the
+    words to print, None for the check's line. Refused: the reason."""
+    import photo_match
+    data = m['data']
+    if not isinstance(entry.get('check'), dict):
+        entry['check'] = {'render': data['time'], 'camera': camera_hash(data.get('camera') or {}),
+                          'pose': data.get('pose') if isinstance(data.get('pose'), dict) else {}, 'differences': []}
+    check = entry['check']
+    check['differences'] = [d for d in check.get('differences') or [] if isinstance(d, dict)]
+    first = check.get('result') not in RESULTS
+    past = [c for c in entry.get('past') or [] if isinstance(c, dict)]
+    t = now()
+    if a.passed:
+        if m['stale']:
+            raise Refused('its match is stale (the %s changed since it was drawn): run trace.py match, then look '
+                          'again' % ' and the '.join(m.get('why') or ['model']))
+        left = [d for d in check['differences'] if not d.get('fixed') and not d.get('settled')]
+        if left:
+            raise Refused('it can\'t pass: %s neither fixed nor settled' % '; '.join(
+                'difference %s (%s) is' % (d.get('n'), d.get('what', '')) for d in left))
+        check['result'] = 'passed'
+        said = None
+    elif a.difference is not None:
+        if not a.difference.strip():
+            raise Refused('--difference needs what differs')
+        again = 0
+        if a.again is not None:
+            old = find(check, a.again) or next((find(c, a.again) for c in reversed(past) if find(c, a.again)), None)
+            if old is None:
+                raise Refused('no difference %d since it last passed' % a.again)
+            if not old.get('fixed'):
+                raise Refused('difference %d isn\'t fixed, so it can\'t have come back' % a.again)
+            again = (old.get('again') or 0) + 1
+        if check.get('result') == 'passed':
+            # it passed on this picture: the pass stays in past, and the new difference starts a check of its own
+            to_past(entry, check)
+            check = dict({k: check[k] for k in ('render', 'carried', 'camera', 'pose') if k in check},
+                         differences=carry(check))
+            entry['check'], past, first = check, entry['past'], False
+        d = {'n': 1 + max([x.get('n') for c in past + [check] for x in c.get('differences') or []
+                           if isinstance(x, dict) and isinstance(x.get('n'), int)] or [0]),
+             'what': a.difference.strip(), 'found': t, 'again': again}
+        check['differences'].append(d)
+        said = 'difference %d recorded%s' % (d['n'], ', again %d after difference %d was fixed' % (d['again'], a.again)
+                                             if a.again is not None else '')
+    else:
+        (opt, n, why) = (('fixed', a.fixed[0], a.fixed[2]) if a.fixed else
+                         ('settled', a.settled[0], a.settled[1]) if a.settled else ('open', a.open[0], a.open[1]))
+        n = number(n, '--' + opt)
+        if not why.strip():
+            raise Refused('--%s needs %s' % (opt, 'how it was fixed' if opt == 'fixed' else 'a why'))
+        d = find(check, n)
+        if d is None:
+            raise Refused('no difference %d in its current check' % n)
+        if d.get('fixed'):
+            raise Refused('difference %d is fixed already (%s)' % (n, d['fixed']))
+        if opt == 'fixed':
+            kind = a.fixed[1]
+            if kind not in KINDS:
+                raise Refused('--fixed takes model, camera, pose or decision, not "%s"' % kind)
+            if d.get('settled'):
+                raise Refused('difference %d is settled (%s): record what is left as a new --difference' % (n, d['settled']))
+            if (d.get('again') or 0) >= 2 and not (kind == 'decision' and d.get('open')):
+                # the cap: what comes back after two fixes goes to the person, and only his answer fixes it
+                raise Refused('it came back after two fixes: ask the person (--open %d)' % n)
+            where = (numbered(past, n) + [check])[0]        # the check it was found in
+            if kind == 'model' and not numbered(past, n):
+                raise Refused('the match wasn\'t drawn again with a changed picture since difference %d was found: '
+                              'change the model, run trace.py match, then look again' % n)
+            if kind == 'camera' and where.get('camera') == camera_hash(entry):
+                raise Refused('the camera hasn\'t changed since difference %d was found' % n)
+            if kind == 'pose' and (where.get('pose') or {}) == pose_of(entry):
+                raise Refused('the pose hasn\'t changed since difference %d was found' % n)
+            d.update(fixed=kind, how=why.strip(), fixed_at=t)
+            said = 'difference %d fixed (%s)' % (n, kind)
+        elif opt == 'settled':
+            d['settled'] = why.strip()
+            said = 'difference %d settled: %s' % (n, d['settled'])
+        else:
+            d.pop('settled', None)
+            d['open'] = why.strip()
+            said = 'difference %d open: %s; ask the person' % (n, d['open'])
+        if 'open' in d and opt != 'open':
+            d['asked'] = d.pop('open')
+    if any(d.get('open') for d in check['differences']):
+        check['result'] = 'open'
+    elif not a.passed and not (check.get('result') == 'passed' and a.settled):
+        check['result'] = 'differences'
+    check['time'] = t
+    base = match_base(research, photo)
+    if first or not os.path.isfile(base + CHECKED):
+        # the picture this check was made on, for D8's compare when the match is drawn again
+        photo_match.match_folder(research)        # refused when renders/match links out of the research
+        photo_match.write_atomic(base + CHECKED, lambda tmp: shutil.copyfile(base + '.png', tmp))
+    return said
+
+
+def command_verdict(research, photo, a):
+    """Records a verdict on a photo's pair (D25). Returns 0, or 2 when it was refused."""
+    photo = os.path.basename(photo)
+    cams = load_cameras(research)
+    _, frames = read_research(research)
+    entry, followed = cams.get(photo), None
+    try:
+        if entry is None:
+            raise Refused('no camera in cameras.json')
+        if entry.get('method') == 'none':
+            raise Refused('nothing of the model in it (%s), so nothing to check' % (entry.get('why') or 'no why given'))
+        why = other_airframe(photo, entry, frames)
+        if why:
+            raise Refused(why)
+        m = research_page.match_of(research, photo, entry)
+        if m is None:
+            raise Refused('no match yet: run trace.py match first')
+        if not m['data'].get('time'):
+            raise Refused('its match has no time: draw it again with trace.py match')
+        # a match drawn again some other way than trace.py match: the check follows it first
+        followed = follow(research, photo, entry, m['data'])
+        said = record(research, photo, entry, m, a)
+    except Refused as e:
+        if followed:
+            save_cameras(research, cams)
+        print('%s: refused: %s' % (photo, e))
+        return 2
+    save_cameras(research, cams)
+    if said is None:
+        said = research_page.check_line(entry, research_page.match_of(research, photo, entry), frames, False,
+                                        no_openscad(research))[0]
+    print('%s: %s' % (photo, said))
+    return 0
+
+
+def no_openscad(research):
+    import photo_match
+    return os.path.isfile(os.path.join(research, 'renders', 'match', photo_match.NO_OPENSCAD_FILE))
+
+
+def passed_now(entry, m):
+    """D25: the photo has a check that passed and isn't old (of the match as drawn now)."""
+    c = entry.get('check')
+    return (isinstance(c, dict) and c.get('result') == 'passed' and m is not None and not m['stale'] and m['checked']
+            and m['data'].get('time') in (c.get('render'), c.get('carried')))
+
+
+def command_part(research, pid):
+    """D25's done: a part is done when every photo of it that isn't `none` or another airframe has a check that
+    passed and isn't old. Prints that, or what is left and why."""
+    photos = part_photos(research, pid)
+    cams = load_cameras(research)
+    _, frames = read_research(research)
+    gone = no_openscad(research)
+    left, counted, passed, asked = [], 0, 0, 0
+    for photo in photos:
+        entry = cams.get(photo)
+        if entry is not None and (entry.get('method') == 'none' or other_airframe(photo, entry, frames)):
+            continue
+        counted += 1
+        if entry is None:
+            left.append((photo, 'no camera in cameras.json yet'))
+            continue
+        m = research_page.match_of(research, photo, entry)
+        if passed_now(entry, m):
+            passed += 1
+            continue
+        check = entry.get('check') if isinstance(entry.get('check'), dict) else {}
+        still = [d for d in check.get('differences') or [] if isinstance(d, dict) and d.get('open')]
+        asked += len(still)
+        if m is not None and m['stale']:
+            why = 'its match is stale (the %s changed): run trace.py match' % ' and the '.join(m.get('why') or ['model'])
+        else:
+            why = research_page.check_line(entry, m, frames, False, gone)[0]
+        left.append((photo, why))
+    if not counted:
+        print('%s: no photo of it to check against' % pid)
+    elif not left:
+        print('%s: done, every photo of it passed on this model (%d)' % (pid, counted))
+    else:
+        print('%s: %s%d of %d photos passed; left:' % (
+            pid, 'asked, %s open, waiting for the person; ' % research_page.plural(asked, 'difference') if asked else
+            'not done, ', passed, counted))
+        for photo, why in left:
+            print('  %s: %s' % (photo, why))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid', 'match'))
+    ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid', 'match', 'verdict'))
     ap.add_argument('research')
-    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit, match: photos; grid: a photo')
+    ap.add_argument('rest', nargs='*', help='tables: OUT.scad; check: tables file; model: DESIGN.scad; fit, match: photos; '
+                                            'grid, verdict: a photo')
     ap.add_argument('-D', action='append', default=[], metavar='name=value', help='model: passed to OpenSCAD')
     ap.add_argument('--project', help='fit, match: the folder with view.json, if not the research\'s parent')
-    ap.add_argument('--part', help='match: this part\'s photos first')
+    ap.add_argument('--part', help='match: this part\'s photos first; verdict: whether the part is done')
     ap.add_argument('--all', action='store_true', help='match: every photo, not only the stale ones')
     ap.add_argument('--crop', nargs=5, metavar=('PHOTO', 'X0', 'Y0', 'X1', 'Y1'),
                     help='match: the same box of the photo and its match, side by side')
+    v = ap.add_mutually_exclusive_group()
+    v.add_argument('--passed', action='store_true', help='verdict: the pair shows no difference left')
+    v.add_argument('--difference', metavar='WHAT', help='verdict: one inconsistency between the photo and the match')
+    v.add_argument('--fixed', nargs=3, metavar=('N', 'KIND', 'HOW'),
+                   help='verdict: difference N fixed in the model, camera, pose, or by his decision')
+    v.add_argument('--settled', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N isn\'t an inconsistency')
+    v.add_argument('--open', nargs=2, metavar=('N', 'WHY'), help='verdict: difference N goes to the person')
+    ap.add_argument('--again', type=int, metavar='N', help='verdict, with --difference: it came back after N was fixed')
     a = ap.parse_args()
     try:
         if a.command == 'trace':
@@ -808,6 +1133,16 @@ def main():
             return 2 if command_fit(a.research, a.rest, a.project) else 0
         elif a.command == 'match':
             return 2 if command_match(a.research, a.rest, a.project, a.part, a.all, a.crop) else 0
+        elif a.command == 'verdict':
+            if a.again is not None and a.difference is None:
+                ap.error('--again goes with --difference')
+            if not a.rest and a.part:
+                return command_part(a.research, a.part)
+            records = a.passed or any(x is not None for x in (a.difference, a.fixed, a.settled, a.open))
+            if len(a.rest) != 1 or not records:
+                ap.error('verdict needs a photo and one of --passed, --difference, --fixed, --settled, --open; '
+                         'or --part P')
+            return command_verdict(a.research, a.rest[0], a)
         elif a.command == 'grid':
             if len(a.rest) != 1:
                 ap.error('grid needs one photo, a file in RESEARCH_DIR/references')
