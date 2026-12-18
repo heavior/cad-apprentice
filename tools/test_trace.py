@@ -131,3 +131,36 @@ class Trace(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipIf(T is None, 'needs numpy, scipy and Pillow')
+class PhotoNames(unittest.TestCase):
+    """A photo named without its extension is the photo it can only mean; a wrong name says why."""
+
+    def setUp(self):
+        self.r = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.r, 'references'))
+        for f in ('S03-07.jpg', 'S03-13.jpg', 'S04.jpg', 'S04.png'):
+            open(os.path.join(self.r, 'references', f), 'w').close()
+
+    def tearDown(self):
+        shutil.rmtree(self.r)
+
+    def test_a_name_without_its_extension_or_with_a_folder(self):
+        self.assertEqual(T.photo_names(self.r, ['S03-07', 'references/S03-13', 'S03-13.jpg']),
+                         ['S03-07.jpg', 'S03-13.jpg', 'S03-13.jpg'])
+
+    def test_a_name_that_could_be_two_photos(self):
+        with self.assertRaisesRegex(T.ConfigError, 'S04 could be S04.jpg or S04.png'):
+            T.photo_names(self.r, ['S04'])
+
+    def test_a_typo_lists_the_photos(self):
+        with self.assertRaisesRegex(T.ConfigError, 'no photo called S03-7 .*the photos are S03-07.jpg'):
+            T.photo_names(self.r, ['S03-7'])
+
+    def test_match_says_so_instead_of_skipping(self):
+        p = subprocess.run([sys.executable, os.path.join(HERE, 'trace.py'), 'match', self.r, 'S03-7'],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn('no photo called S03-7', p.stderr)
+        self.assertNotIn('skipped', p.stdout)

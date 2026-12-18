@@ -1101,6 +1101,30 @@ def command_part(research, pid):
     return 0
 
 
+def photo_names(research, names):
+    """The photos the person named, as files in references/: a name without its extension, or with a
+    folder in front, is the one photo it can only mean. A name that fits none, or several, stops with
+    the photos there are, so a typo is never a silent "skipped"."""
+    ref = os.path.join(research, 'references')
+    have = sorted(f for f in os.listdir(ref) if not f.startswith('.')) if os.path.isdir(ref) else []
+    cams = set(load_cameras(research))
+    out = []
+    for name in names:
+        if name in have or name in cams:
+            out.append(name)
+            continue
+        base = os.path.basename(name)
+        hits = [f for f in have if f == base or os.path.splitext(f)[0] == base]
+        if len(hits) == 1:
+            out.append(hits[0])
+        elif hits:
+            raise ConfigError('%s could be %s: give the whole name' % (name, ' or '.join(hits)))
+        else:
+            raise ConfigError('no photo called %s in %s%s' % (
+                name, ref, (': the photos are ' + ', '.join(have[:12]) + (', …' if len(have) > 12 else '')) if have else ''))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('command', choices=('trace', 'tables', 'check', 'model', 'fit', 'grid', 'match', 'verdict'))
@@ -1130,9 +1154,10 @@ def main():
         elif a.command == 'check':
             command_check(a.research, *a.rest[:1])
         elif a.command == 'fit':
-            return 2 if command_fit(a.research, a.rest, a.project) else 0
+            return 2 if command_fit(a.research, photo_names(a.research, a.rest), a.project) else 0
         elif a.command == 'match':
-            return 2 if command_match(a.research, a.rest, a.project, a.part, a.all, a.crop) else 0
+            crop = [photo_names(a.research, a.crop[:1])[0]] + a.crop[1:] if a.crop else None
+            return 2 if command_match(a.research, photo_names(a.research, a.rest), a.project, a.part, a.all, crop) else 0
         elif a.command == 'verdict':
             if a.again is not None and a.difference is None:
                 ap.error('--again goes with --difference')
@@ -1142,11 +1167,11 @@ def main():
             if len(a.rest) != 1 or not records:
                 ap.error('verdict needs a photo and one of --passed, --difference, --fixed, --settled, --open; '
                          'or --part P')
-            return command_verdict(a.research, a.rest[0], a)
+            return command_verdict(a.research, photo_names(a.research, a.rest)[0], a)
         elif a.command == 'grid':
             if len(a.rest) != 1:
                 ap.error('grid needs one photo, a file in RESEARCH_DIR/references')
-            command_grid(a.research, a.rest[0])
+            command_grid(a.research, photo_names(a.research, a.rest)[0])
         else:
             if not a.rest:
                 ap.error('model needs the design file')
