@@ -101,6 +101,48 @@ class Settings(Case):
     def test_filament_colour_is_a_filament_setting(self):
         self.assertEqual(S.kind('filament_colour'), 'filament')
 
+    def test_a_filament_named_setting_of_one_value_stays_one_value(self):
+        # filament_map_mode holds one value for the whole project: a list of each filament's would be a
+        # shape the slicer doesn't read, and check() would compare it against the same wrong shape.
+        cfg = self.cfg()
+        cfg['filament_map_mode'] = 'Auto'
+        S.set_settings(cfg, [('filament_map_mode', 'Manual')])
+        self.assertEqual(cfg['filament_map_mode'], 'Manual')
+        self.assertIn('filament_map_mode', S.marks(cfg)[0])
+        self.assertEqual(S.check(cfg, [('filament_map_mode', 'Manual')], None), [])
+
+    def test_a_list_of_another_length_is_refused(self):
+        # An empty list would wipe the bed outline, a short one drop filaments' values; both read back as asked.
+        cfg = self.cfg()
+        count = len(cfg['filament_settings_id'])
+        before = json.dumps(cfg, sort_keys=True)
+        for key, value in (('printable_area', []), ('nozzle_temperature', ['230'] * (len(cfg['nozzle_temperature']) + 1)),
+                           ('brand_new_setting', [])):
+            with self.subTest(key):
+                with self.assertRaises(SystemExit) as e:
+                    S.set_settings(cfg, [(key, value)])
+                self.assertIn('Give one for each', str(e.exception))
+                self.assertEqual(json.dumps(cfg, sort_keys=True), before)
+        S.set_settings(cfg, [('nozzle_temperature', ['231'] * len(cfg['nozzle_temperature']))])
+        self.assertTrue(all(v == '231' for v in cfg['nozzle_temperature']), count)
+
+    def test_filament_with_no_filament_setting_is_refused(self):
+        with self.assertRaises(SystemExit) as e:
+            S.set_settings(self.cfg(), [('brim_width', '8')], filament=1)
+        self.assertIn('none of brim_width is a filament setting', str(e.exception))
+
+    def test_names_the_slicer_keeps_are_refused(self):
+        for item, words in (('print_settings_id=x', "slicer's to keep"), ('different_settings_to_system=x', "slicer's to keep"),
+                            ('a;b=1', 'no ";"'), ('brim width=1', 'no ";" or spaces')):
+            with self.subTest(item):
+                with self.assertRaises(SystemExit) as e:
+                    S.parse([item])
+                self.assertIn(words, str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            S.parse(['brim_width=5', 'brim_width=6'])
+        self.assertIn('given twice', str(e.exception))
+
+
     def test_saved_file_reads_back(self):
         d = workdir('settings-save')
         path = os.path.join(d, 'p.3mf')
@@ -113,6 +155,65 @@ class Settings(Case):
         back = json.loads(read_3mf(path)[1][S.SETTINGS])
         self.assertEqual(S.check(back, [('brim_type', 'outer_only')], None), [])
         self.assertEqual(len(back[S.MARKS]), len(back['filament_settings_id']) + 2)
+
+class CommandLine(Case):
+    """main(): the person's words, the slicer check, the backup, the read-back and what to expect."""
+
+    def setUp(self):
+        d = workdir('settings-cli')
+        self.path = os.path.join(d, 'p.3mf')
+        shutil.copy(Settings.base, self.path)
+        self.original = open(self.path, 'rb').read()
+
+    @classmethod
+    def setUpClass(cls):
+        if not hasattr(Settings, 'base'):
+            Settings.setUpClass()
+
+    def run_main(self, *args, open_slicer=False):
+        out = []
+        refuse = (lambda p: sys.exit('a slicer is open')) if open_slicer else (lambda p: None)
+        with mock.patch.object(sys, 'argv', ['settings_3mf.py', self.path] + list(args)), \
+                mock.patch.object(S, 'refuse_if_slicer_open', refuse), \
+                mock.patch('builtins.print', lambda *a, **k: out.append(' '.join(map(str, a)))):
+            try:
+                S.main()
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        return code, '\n'.join(out)
+
+    def test_a_change_is_saved_backed_up_read_back_and_listed(self):
+        code, out = self.run_main('--approved', 'Looks good', 'brim_width=7')
+        self.assertEqual(code, 0, out)
+        self.assertIn('approved: Looks good', out)
+        self.assertIn('every value and mark read back', out)
+        self.assertIn('brim_width = 7', out)
+        self.assertEqual(json.loads(read_3mf(self.path)[1][S.SETTINGS])['brim_width'], '7')
+        backups = os.listdir(os.path.join(os.path.dirname(self.path), '.backups'))
+        self.assertEqual(len(backups), 1)
+        code, listed = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn('brim_width = "7"', listed)
+
+    def test_without_the_persons_words_nothing_changes(self):
+        code, out = self.run_main('brim_width=7')
+        self.assertIn('no --approved', str(code))
+        self.assertEqual(open(self.path, 'rb').read(), self.original)
+
+    def test_with_a_slicer_open_nothing_changes(self):
+        code, out = self.run_main('--approved', 'ok', 'brim_width=7', open_slicer=True)
+        self.assertEqual(code, 'a slicer is open')
+        self.assertEqual(open(self.path, 'rb').read(), self.original)
+
+    def test_a_save_that_does_not_read_back_says_so(self):
+        # The file saved holds the old settings: the read-back must catch it and name the backup.
+        def save_old(path, order, files):
+            return save_3mf(path, order, dict(files, **{S.SETTINGS: read_3mf(path)[1][S.SETTINGS]}))
+        with mock.patch.object(S, 'save_3mf', save_old):
+            code, out = self.run_main('--approved', 'ok', 'brim_width=7')
+        self.assertIn('saved, but reading it back', str(code))
+        self.assertIn('.backups', str(code))
 
 
 if __name__ == '__main__':

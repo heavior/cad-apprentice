@@ -18,7 +18,7 @@ part's `confirmed: 2026-12-17` shows that it was confirmed, and says so when the
 changed since. The page is written even when there are problems. Exit 0 clean, 1 problems found, 2 a
 file is missing. Plain Python, standard library only.
 """
-import datetime, hashlib, html, json, math, os, pathlib, re, stat, sys, unicodedata
+import collections, datetime, hashlib, html, json, math, os, pathlib, re, stat, sys, unicodedata
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
@@ -288,17 +288,101 @@ def problems_in(sources, spec, folder):
                 for f in as_list(e.get(k)):
                     if not os.path.isfile(os.path.join(folder, f)):
                         bad.append('%s %s: %s %s does not exist' % (kind, e['id'], k, f))
+                    elif f.lower().endswith(IMAGES) and os.path.dirname(f.replace(os.sep, '/')) != 'references':
+                        bad.append('%s %s: %s %s: keep pictures in references/ itself, not in another folder; '
+                                   'their lines and camera are found by file name' % (kind, e['id'], k, f))
     return bad + camera_problems(sources, spec, folder)
+
+
+_EDGES_HASH = {}
+
+
+def trace_stamp(root, edges):
+    """What a fit's counts rest on, as a short hash: the edges file (its chains, crop and scale), and in the
+    lines file each line's fields but those fit and mark write (a confidence, a why, a name or a held-in
+    change no count; whether each is given still counts), a false line's d, and the skip groups.
+    tools/curves.py fit writes it on the lines file as data-stamp; a stamp that no longer matches means
+    the file or the edges changed since. None when the edges can't be read."""
+    try:
+        st = os.stat(edges)
+        key = (edges, st.st_mtime_ns, st.st_size)
+        if key not in _EDGES_HASH:
+            with open(edges, 'rb') as f:
+                _EDGES_HASH[key] = hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+    h = hashlib.sha256(_EDGES_HASH[key].encode())
+    for el in root.iter():
+        tag = el.tag.rsplit('}', 1)[-1] if isinstance(el.tag, str) else ''
+        if tag == 'path':
+            false = el.get('data-status') == 'false'
+            keep = sorted((k, v) for k, v in el.attrib.items() if k not in STAMP_FREE)
+            keep += [('false', false), ('d', el.get('d', '') if false else ''),
+                     ('confidence', el.get('data-confidence') is not None),
+                     ('why', bool((el.get('data-why') or '').strip()))]
+        elif tag == 'g' and el.get('data-skip') is not None:
+            keep = [('skip', el.get('data-skip')), ('why', bool((el.get('data-why') or '').strip()))]
+        else:
+            continue
+        h.update(json.dumps([tag, keep]).encode())
+    return h.hexdigest()[:16]
+
+
+STAMP_FREE = ('d', 'data-support', 'data-miss', 'data-mirror', 'data-status', 'data-held', 'data-confidence',
+              'data-why', 'data-name', 'fill', 'stroke', 'stroke-width', 'vector-effect', 'stroke-dasharray')
+
+
+def lines_fitted(folder, photo):
+    """True when lines/<photo>.svg and its edges are as they were when tools/curves.py fit last ran."""
+    st = os.path.splitext(os.path.basename(photo))[0]
+    try:
+        root = ET.parse(os.path.join(folder, 'lines', st + '.svg')).getroot()
+    except (OSError, ET.ParseError):
+        return False
+    stamp = root.get('data-stamp')
+    return bool(stamp) and stamp == trace_stamp(root, os.path.join(folder, 'trace', 'edges_%s.json' % st))
+
+
+HEDGED = re.compile(r'\bor\b|\?', re.I)
+PIECE = re.compile(r'[\s,(-]*\b(?:piece|part|segment|bit)\s*\d+\)?\s*$|[\s,(-]*\d+\)?\s*$', re.I)
+
+
+def look_again(root):
+    """Signs that a picture's lines were copied off its edges, not read from the object (rule DESIGN-33):
+    many lines with one name, names that hedge, every line with one confidence. Each is a question for the
+    agent, not a verdict: fix the lines, or say on the <svg> in data-looked why they stand. -> [note]."""
+    lines = [p for p in root.iter() if isinstance(p.tag, str) and p.tag.rsplit('}', 1)[-1] == 'path'
+             and p.get('data-status') != 'false']
+    notes = []
+    names = collections.Counter((PIECE.sub('', (p.get('data-name') or '').strip().lower()), p.get('data-side'))
+                                for p in lines if (p.get('data-name') or '').strip())
+    alike = {k: n for k, n in names.items() if n >= 3}
+    if alike:
+        (name, _), n = max(alike.items(), key=lambda kv: kv[1])
+        notes.append('%d lines share %d name%s (%d are "%s"): name each for the edge it is on its part'
+                     % (sum(alike.values()), len(alike), '' if len(alike) == 1 else 's', n, name))
+    hedged = sum(1 for p in lines if HEDGED.search(p.get('data-name') or ''))
+    if hedged >= 3 and hedged >= 0.2 * len(lines):
+        notes.append('%d of %d names hedge ("this or that"): name what it most likely is, the doubt goes in its '
+                     'confidence' % (hedged, len(lines)))
+    confs = collections.Counter((p.get('data-confidence') or '').strip() for p in lines)
+    confs.pop('', None)
+    if len(lines) >= 10 and confs:
+        value, n = confs.most_common(1)[0]
+        if n >= 0.8 * len(lines):
+            notes.append('%d of %d lines have confidence %s: weigh each line on its own' % (n, len(lines), value))
+    return notes
 
 
 def trace_state(folder, photo):
     """How far a picture's tracing is (rule DESIGN-33), from the files tools/curves.py writes: {'done', 'line',
-    'long', 'traced', 'skipped', 'left'}. Done when its lines were fitted since lines/<photo>.svg and its
-    edges last changed and every long edge is traced or skipped. tools/curves.py check prints the same."""
+    'long', 'traced', 'skipped', 'left'}. Done when lines/<photo>.svg and its edges are as they were when fit
+    last ran (its data-stamp), fit refused nothing, every long edge is traced or skipped, and any sign that
+    the lines were copied, not read (look_again), is fixed or answered in data-looked.
+    tools/curves.py check prints the same."""
     st = os.path.splitext(os.path.basename(photo))[0]
     edges = os.path.join(folder, 'trace', 'edges_%s.json' % st)
     svg = os.path.join(folder, 'lines', st + '.svg')
-    png = os.path.join(folder, 'renders', 'lines', st + '.png')
     out = {'done': False, 'long': None, 'traced': None, 'skipped': None, 'left': None}
     if not plain(edges):
         return dict(out, line='no edges yet: curves.py edges')
@@ -314,13 +398,38 @@ def trace_state(folder, photo):
         return dict(out, line='not fitted with this kit\'s fit yet: curves.py fit')
     left = (root.get('data-left') or '').split()
     out.update(long=n, traced=traced, skipped=skipped, left=left)
-    fitted = os.stat(png).st_mtime_ns if plain(png) else -1
-    if fitted < max(os.stat(svg).st_mtime_ns, os.stat(edges).st_mtime_ns):
+    if not root.get('data-stamp') or root.get('data-stamp') != trace_stamp(root, edges):
         return dict(out, line='changed since it was fitted: curves.py fit')
-    counts = '%d long edges: %d traced, %d skipped' % (n, traced, skipped)
+    refused = root.get('data-refused')
+    if refused:
+        return dict(out, line='fit refused %s: curves.py fit says why' % refused)
+    crop = root.get('data-crop')
+    counts = '%d long edges: %d traced, %d skipped%s' % (
+        n, traced, skipped, ' (edges found in %s only, not the whole picture)' % crop if crop else '')
     if left:
         return dict(out, line='%s, %d neither: %s' % (counts, len(left), ' '.join(left)))
-    return dict(out, done=True, line='done, ' + counts)
+    notes, looked = look_again(root), (root.get('data-looked') or '').strip()
+    if notes and not looked:
+        return dict(out, line='%s, but look again: %s. Fix the lines, or say why they stand in data-looked on '
+                    'the <svg>' % (counts, '; '.join(notes)))
+    return dict(out, done=True, line='done, %s%s' % (counts, ' (looked again: %s)' % looked if notes else ''))
+
+
+def tracing_of(folder, sources, spec):
+    """[(picture, trace_state)] for each picture the research uses, the list tools/curves.py check prints and
+    the page's "Pictures traced" table. A picture with another's name but for the extension isn't done:
+    the two would share one lines file."""
+    named = [f for x in sources[1]['']['entries'] + [e for n in ('Parts', 'Features')
+                                                    for e in spec[1].get(n, {}).get('entries', [])]
+             for k in ('files', 'refs', 'closeup') for f in as_list(x.get(k)) if f.lower().endswith(IMAGES)]
+    clashed = {stem_key(f) for c in stem_clashes(folder, sorted(set(named))) for f in c}
+    out = []
+    for f in photos_of(sources, spec):
+        t = trace_state(folder, f)
+        if stem_key(f) in clashed:
+            t = dict(t, done=False, line='another picture has its name but for the extension: rename one')
+        out.append((f, t))
+    return out
 
 
 # The viewer's look (viewer/index.html), copied: the file version can't load the viewer's files (D2).
@@ -1259,14 +1368,15 @@ def photo_state(f, cam, match, check):
 def lines_of(folder, f):
     """The photo's lines as the page lays them over it (rules DESIGN-33 and DESIGN-40): renders/lines/<photo>.png,
     which tools/curves.py draws from lines/<photo>.svg. {'png', 'ns', 'stale'}, or None when there is none;
-    stale when the .svg changed since the picture was drawn."""
+    stale when the .svg changed since fit last ran, as trace_state says."""
     stem = os.path.splitext(os.path.basename(f))[0]
     png = os.path.join(folder, 'renders', 'lines', stem + '.png')
     if not viewer_sends(folder, 'renders/lines/%s.png' % stem) or not plain(png):
         return None
     ns = os.stat(png).st_mtime_ns
     svg = os.path.join(folder, 'lines', stem + '.svg')
-    return {'png': 'renders/lines/%s.png' % stem, 'ns': ns, 'stale': plain(svg) and os.stat(svg).st_mtime_ns > ns}
+    return {'png': 'renders/lines/%s.png' % stem, 'ns': ns,
+            'stale': plain(svg) and not lines_fitted(folder, f)}
 
 
 def traced_pic(f, lines, boxes, root):
@@ -1429,7 +1539,7 @@ def page_and_data(folder, served=False, notes_dir=None):
         text = f.read()
     spec, intro = parse(text), intro_of(text)
     bad = problems_in(sources, spec, folder)
-    tracing = [(f, trace_state(folder, f)) for f in photos_of(sources, spec)]
+    tracing = tracing_of(folder, sources, spec)
     todo = [f for f, t in tracing if not t['done']]
     head = spec[0]
     src = sources[1]['']['entries']
@@ -1716,11 +1826,11 @@ def page_and_data(folder, served=False, notes_dir=None):
         o.append('<details class="fold problems" open><summary>Problems in the research (%d)</summary><ul>%s</ul></details>'
                  % (len(bad), ''.join('<li>%s</li>' % e(x) for x in bad)))
     if tracing:
-        o.append('<details class="fold problems"%s><summary>Pictures traced: %d of %d</summary><p>Every picture gets '
+        o.append('<details class="fold%s"%s><summary>Pictures traced: %d of %d</summary><p>Every picture gets '
                  'its lines, every long edge traced or skipped with why; making sense of the object isn\'t done '
                  'until <code>tools/curves.py check</code> passes (rule DESIGN-33).</p><table><tr><th>Picture</th>'
                  '<th>Long edges</th><th>Traced</th><th>Skipped</th><th>State</th></tr>%s</table></details>' % (
-                     ' open' if todo else '', len(tracing) - len(todo), len(tracing), ''.join(
+                     ' problems' if todo else '', ' open' if todo else '', len(tracing) - len(todo), len(tracing), ''.join(
                          '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
                              e(f), e(t['long'] if t['long'] is not None else ''),
                              e(t['traced'] if t['traced'] is not None else ''),

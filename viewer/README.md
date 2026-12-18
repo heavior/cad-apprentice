@@ -731,7 +731,7 @@ To go back to jsDelivr, delete the copies.
 
 | File | What it does |
 | --- | --- |
-| `serve.py` | The server: page, parts list, part files, notes |
+| `serve.py` | The server: page, parts list, part files, notes, the research page and its pictures, `--answer` |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
@@ -741,6 +741,8 @@ To go back to jsDelivr, delete the copies.
 | `testkey.py` | Imported by the viewer's tests: the notes key goes in a temporary home, so a test run never makes or reads yours |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
+| `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
+| `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |
 | `index.html` | The page and its styles |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
@@ -749,6 +751,9 @@ To go back to jsDelivr, delete the copies.
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |
 | `annotate.js` | The drawing tools |
+| `research.js` | The research page as the server sends it: the switch to the 3D page, the filters, a pen on each picture, the note boxes |
+| `photo2d.js` | The research page's 2D viewer: a photo, a render or paper with the comment bar over it |
+| `unseen.js` | The notes badge on both pages: notes no agent has taken yet |
 | `spacemouse.js` | The 3D mouse |
 | `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |
 | `pins.js` | The two files the page gets from jsDelivr, each with its version and hash, and how it gets them: the offline copy first, then jsDelivr |

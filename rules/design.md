@@ -244,7 +244,10 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   it shows, an underside's panels, doors and fairings as much as its outline. Making sense of the
   object (rule DESIGN-31) isn't done while a picture has none, or while an edge of the object it
   shows is left: each long edge is traced, or set aside with why when it isn't the object's (the
-  background, a person, the ground). A soft, low-contrast edge counts as much as a sharp one. A
+  background, a person, the ground). A soft, low-contrast edge counts as much as a sharp one. Each
+  line is read from the object, not copied off its edges: named for the edge it is on its part, with
+  a confidence weighed on its own. One edge has one name, and so one colour, in every picture that
+  shows it, so the same edge seen from two angles reads as one, to the builder and the person. A
   mirrored part is evidence of the shape, but each side is traced on its own edges: a photo is
   seldom square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside how
   much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of another
@@ -289,6 +292,7 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   overlay itself, as soon as it exists, against the photos and the shape spec. A model that is
   low-poly, off the traced outline, or missing the spec's details is sent back at once, with what
   is wrong, before the builder goes on. Waiting for the end to look is how a night is lost.
+
 ## Markings
 
 - DESIGN-38. **Markings are decals, not bodies.** A marking is decorative or informative: paint, a
@@ -331,26 +335,27 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   shows (a cockpit photo with the canopy open gets a render with the canopy open; a flight photo,
   the gear up), not the defaults when the photo shows otherwise. Then the agent puts each photo
   beside its render and checks them one at a time: the outline, the proportions, each modelled
-  part's place and size, the moving parts' positions, the colours by name and the markings. Shades
-  and light in a flat render, people, stands and the rest the research skill lists aren't
-  inconsistencies; the agent settles them and says so. Every inconsistency is fixed, in the model,
-  or in the camera or the pose when they are what is wrong, and the photo is matched and checked
-  again. One the agent can't fix (the sources disagree, the photo is unclear, a trusted size would
-  change, it came back after two fixes) is written down and asked about, and the part waits. A part
-  is done only when every photo of it that shows the airframe the model builds has passed on the
-  current model; a change that shows in a photo makes its check old. Each check's result, with each
-  inconsistency and what fixed or settled it, is kept beside the photo's camera in
-  `research/cameras.json`, and the research page shows it under the pair. A photo with nothing of
-  the model in it (a test rig, a hangar, the real object's inside structure) has no render either,
-  and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the research skill, § The
-  model beside the photos). On the research page each photo then stands as three pictures: the
-  photo, the photo with its lines (rule DESIGN-33), and the render from its camera, stamped with the
-  time it was drawn; and under them the check: whether they match, how sure the check is, and what
-  is missing or different. Each part also keeps its latest render, stamped with its time, beside its
-  reference photos, so the person goes down the spec and confirms the parts one by one. Why: the kit
-  author, on 2026-12-18: "after implementation, the researcher has original reference photo, traced
-  reference photo, and render at the same angle that matches. And the summary of the match, right?
-  Does it match? What's the confidence level? What's missing?"
+  part's place and size, the moving parts' positions, the colours by name and the markings. A
+  difference only in this photo or this render, not in the object (shades and light in a flat
+  render, a person, a stand), isn't an inconsistency; the agent settles it and says so. Every
+  inconsistency is fixed, in the model, or in the camera or the pose when they are what is wrong,
+  and the photo is matched and checked again. One the agent can't fix (say, the sources disagree,
+  the photo is unclear, a trusted size would change, or it came back after two fixes) is written
+  down and asked about, and the part waits. A part is done only when every photo of it that shows
+  the airframe the model builds has passed on the current model; a change that shows in a photo
+  makes its check old. Each check's result, with each inconsistency and what fixed or settled it, is
+  kept beside the photo's camera in `research/cameras.json`, and the research page shows it under
+  the pair. A photo with nothing of the model in it (a test rig, a hangar, the real object's inside
+  structure) has no render either, and says why. The tools are `tools/trace.py fit`, `match` and
+  `verdict` (the research skill, § The model beside the photos). On the research page each photo
+  then stands as three pictures: the photo, the photo with its lines (rule DESIGN-33), and the
+  render from its camera, stamped with the time it was drawn; and under them the check: whether they
+  match, how sure the check is, and what is missing or different. Each part also keeps its latest
+  render, stamped with its time, beside its reference photos, so the person goes down the spec and
+  confirms the parts one by one. Why: the kit author, on 2026-12-18: "after implementation, the
+  researcher has original reference photo, traced reference photo, and render at the same angle that
+  matches. And the summary of the match, right? Does it match? What's the confidence level? What's
+  missing?"
 - DESIGN-41. **Test as software is tested: the feature's checks while working on it, the full test
   when the work is done.** While a part or a region is being built or fixed, only its photos are
   matched and checked, after each change, so each step is tested as it lands. When all the work and

@@ -25,13 +25,20 @@ skill's "Read the surface".
   check RESEARCH_DIR
         every picture the research uses (its sources' files, its parts' and features' refs and close-ups), one
         line each: done, or what is left (no edges, no lines, not fitted since the file changed, or the long
-        edges neither traced nor skipped). Exit 1 while any is left: making sense of the object isn't done.
+        edges neither traced nor skipped, or lines that look copied off the edges, not read). Exit 1 while any
+        is left: making sense of the object isn't done.
 
 Every long edge of a photo (a chain at least 5% of the crop's diagonal) is traced, when half of it lies within
 4 photo pixels of a fitted line, a false one included, or skipped: listed in a <g data-skip="12 14 20"
 data-why="the hangar wall behind"/> in the lines file, with why. fit counts them and writes on the <svg>
 data-long, data-traced, data-skipped and data-left (the chains neither traced nor skipped). A crop that leaves
 the background out (edges --crop) leaves its edges out too.
+
+The counts can be met by lines copied off the chains instead of read from the object, so fit and check also
+ask of a picture's lines (the false ones aside) whether they were read: three or more lines on one side with
+one name (a trailing "piece 2" or number aside), a fifth of the names hedging ("this or that"), or four in five
+lines with one confidence. Such a picture isn't done until its lines are fixed, or the <svg> says why they
+stand in data-looked="..."; the research page shows that why to the person.
 
 PHOTO is a picture's name in research/references/ (S01-01-top.jpg, or references/S01-01-top.jpg). Its lines
 and pictures are named after it without its extension, so two pictures there that have the same name but for
@@ -41,7 +48,9 @@ rename one.
 research/lines/<photo>.svg is the record. Each line is a <path> you write with:
   id                 L01, L02 ..., each used once
   data-part          the spec's part id (P04); a line with no part needs data-why
-  data-name          what it is on that part: "intake duct top edge"
+  data-name          what it is on that part: "intake duct top edge". The same edge in another picture gets
+                     the same part, name and side, and so the same colour: the edge seen from two angles
+                     reads as one. A false line is grey
   data-kind          outline, crease, blend, inflection, panel, paint, highlight or shadow; a "?" after it
                      when unsure ("crease?")
   data-side          left, right, centre or one (a part that has no twin)
@@ -64,7 +73,7 @@ inside a name written %20).
 Exit 0 done, 1 check found a picture not traced yet, 2 a Python library is missing, a file is wrong, or a line
 is wrong.
 """
-import argparse, colorsys, json, math, os, re, sys
+import argparse, colorsys, hashlib, json, math, os, re, sys
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
@@ -80,6 +89,9 @@ except ImportError as e:
           file=sys.stderr)
     sys.exit(2)
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo_match as pm, research_page as rp    # the standard library only, at import
+
 TRACE, LINES = 'trace', 'lines'
 SVG = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', SVG)
@@ -88,8 +100,6 @@ PICTURES = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
 FIT_KEYS = ('d', 'data-support', 'data-miss', 'data-mirror')    # what fit writes on a line
 BIG = 1e6              # photo pixels: no line's point is this far out
 KINDS = ('outline', 'crease', 'blend', 'inflection', 'panel', 'paint', 'highlight', 'shadow')
-COLOURS = {'outline': (0, 150, 230), 'crease': (225, 120, 0), 'blend': (185, 0, 185), 'inflection': (0, 60, 210),
-           'panel': (0, 135, 0), 'paint': (0, 135, 0), 'highlight': (110, 110, 110), 'shadow': (110, 110, 110)}
 WORK = 1400            # the long side of the crop, in work pixels, the edges are found at
 MIN_CHAIN = 30         # work pixels: a shorter edge is a speck
 LONG = 0.05            # a chain this long (its extent, a share of the crop's diagonal) is traced or skipped
@@ -101,13 +111,36 @@ class Problem(Exception):
 
 
 def out_path(research, name):
-    folder = os.path.join(research, TRACE)
-    os.makedirs(folder, exist_ok=True)
-    ignore = os.path.join(folder, '.gitignore')
-    if not os.path.exists(ignore):    # the pictures hold the photos (other people's work)
-        with open(ignore, 'w') as f:
-            f.write('*.png\n')
-    return os.path.join(folder, name)
+    """research/trace/<name>, with the .gitignore that keeps its pictures (they hold the photos) out of git;
+    refused when trace/ links out of the research folder."""
+    try:
+        return pm.trace_path(research, name)
+    except pm.MatchError as e:
+        raise Problem(str(e))
+
+
+def folder_in(research, *names):
+    """research/<names...>, made when missing; refused when a folder on the way is a link or leads out of the
+    research folder, so nothing is written anywhere else."""
+    top, p = os.path.realpath(research), research
+    for n in names:
+        p = os.path.join(p, n)
+        if os.path.islink(p) or (os.path.exists(p) and not os.path.realpath(p).startswith(top + os.sep)):
+            raise Problem('%s links out of the research folder, so nothing is written there'
+                          % os.path.relpath(p, research))
+    os.makedirs(p, exist_ok=True)
+    return p
+
+
+def save(path, write):
+    """write(a temporary file beside path), then renamed over path: nothing half-written stays, and a link
+    left at path is replaced, not followed."""
+    pm.write_atomic(path, write)
+
+
+def save_svg(research, path, tree):
+    folder_in(research, LINES)
+    save(path, lambda t: tree.write(t, encoding='utf-8', xml_declaration=False))
 
 
 def stem(photo):
@@ -129,6 +162,8 @@ def photo_name(research, photo, what='PHOTO', clash=True):
     if not name or name in ('.', '..') or os.path.basename(name) != name or '/' in name:
         raise Problem('%s "%s": name a picture in references/, such as S01-01-top.jpg' % (what, photo))
     refs = os.path.join(research, 'references')
+    if not os.path.isfile(os.path.join(refs, name)):
+        raise Problem('%s "%s": no such picture in references/' % (what, photo))
     same = []
     for top, dirs, files in os.walk(refs) if clash else ():
         dirs.sort()
@@ -282,9 +317,12 @@ def command_edges(research, photo, crop, mirror):
         B = (y0 - k * x0 + b / s) if way == 'h' else (x0 - k * y0 + b / s)
         rec['axis'] = {'way': way, 'k': round(k, 5), 'b': round(B, 2), 'work_b': b, 'twins': round(sc, 3)}
     st = stem(photo)
-    with open(out_path(research, 'edges_%s.json' % st), 'w') as f:
-        json.dump(rec, f)
-    np.savez_compressed(out_path(research, 'edges_%s.npz' % st), edges=np.packbits(edges), shape=edges.shape)
+    def write_json(t):
+        with open(t, 'w', encoding='utf-8') as f:
+            json.dump(rec, f)
+    save(out_path(research, 'edges_%s.json' % st), write_json)
+    save(out_path(research, 'edges_%s.npz' % st),
+         lambda t: np.savez_compressed(t, edges=np.packbits(edges), shape=edges.shape))
     tiles = draw_chains(research, st, big, chains, crop, s, rec.get('axis'))
     print('%d chains (%d from the low-contrast pass) in %s, crop %s at %.2fx; close-ups: %s'
           % (len(chains), sum(c['soft'] for c in chains.values()), photo, crop, s, ', '.join(tiles)))
@@ -343,7 +381,7 @@ def draw_chains(research, st, big, chains, crop, s, axis):
         for Y in range(int((y0 + by0 / s) // 50 + 1) * 50, int(y0 + by1 / s) + 1, 50):
             g.text((2, (Y - y0) * s * z - by0 * z), str(Y), fill=(0, 0, 0), font=f)
         name = 'edges_%s_%d.png' % (st, t)
-        im.save(out_path(research, name))
+        save(out_path(research, name), im.save)
         names.append(name)
     ov = faded.copy()
     g = ImageDraw.Draw(ov)
@@ -358,15 +396,19 @@ def draw_chains(research, st, big, chains, crop, s, axis):
             g.line([(0, a['work_b']), (W, a['k'] * W + a['work_b'])], fill=(0, 120, 255))
         else:
             g.line([(a['work_b'], 0), (a['k'] * H + a['work_b'], H)], fill=(0, 120, 255))
-    ov.save(out_path(research, 'edges_%s.png' % st))
+    save(out_path(research, 'edges_%s.png' % st), ov.save)
     return names
 
 
 # ---- the lines --------------------------------------------------------------------------------------------
 
+def edges_file(research, photo):
+    return os.path.join(research, TRACE, 'edges_%s.json' % stem(photo))
+
+
 def load_edges(research, photo):
     st = stem(photo)
-    path = os.path.join(research, TRACE, 'edges_%s.json' % st)
+    path = edges_file(research, photo)
     try:
         with open(path, encoding='utf-8') as f:
             rec = json.load(f)
@@ -420,6 +462,8 @@ def chain_points(rec, spec, lid):
     out = []
     for item in spec.split():
         m = re.fullmatch(r'(\d+)(?:@([\d.,\s-]+))?', item)
+        if not m and re.fullmatch(r'\d+@.*', item):
+            raise Problem('%s: data-chains has "%s": after @ give a box, x0,y0,x1,y1 in photo pixels' % (lid, item))
         if not m or m.group(1) not in rec['chains']:
             raise Problem('%s: data-chains has "%s", no chain of the edges run' % (lid, item))
         p = np.array(rec['chains'][m.group(1)]['pts'], float)
@@ -601,11 +645,26 @@ def id_count(paths):
     return count
 
 
+def edge_key(p):
+    """Which edge of the object a line is: its part, its name on the part (case and spacing aside) and its
+    side. The same edge seen in another picture has the same key, and so the same colour."""
+    name = ' '.join((p.get('data-name') or '').lower().split())
+    return '%s|%s|%s' % ((p.get('data-part') or '').strip(), name, (p.get('data-side') or '').strip())
+
+
+def edge_colour(p):
+    """A line's colour, from its edge_key: one edge has one colour in every picture of it, so the edge seen
+    from two angles reads as one. Strong colours only: grey is a false line's."""
+    h = int(hashlib.sha256(edge_key(p).encode()).hexdigest()[:8], 16)
+    hue, shade = (h % 3600) / 3600, (h // 3600) % 3
+    return tuple(int(v * 255) for v in colorsys.hsv_to_rgb(hue, (0.95, 0.75, 1.0)[shade], (0.85, 0.65, 0.5)[shade]))
+
+
 def style(p):
     kind = p.get('data-kind', '').rstrip('?')
     conf = confidence_of(p)
     false = p.get('data-status') == 'false'
-    col = (150, 150, 150) if false else COLOURS.get(kind, (0, 0, 0))
+    col = (150, 150, 150) if false else edge_colour(p)
     p.set('fill', 'none')
     p.set('stroke', '#%02x%02x%02x' % col)
     p.set('stroke-width', '2')
@@ -763,8 +822,15 @@ def command_fit(research, photo):
     n, traced, skipped, left = account(rec, done, skips, rec['scale'])
     root.set('data-long', str(n)), root.set('data-traced', str(len(traced)))
     root.set('data-skipped', str(len(skipped))), root.set('data-left', ' '.join(left))
+    for key, value in (('data-refused', str(len(errors)) if errors else None),
+                       ('data-crop', None if list(rec['crop']) == [0, 0, w, h] else ' '.join('%g' % v for v in rec['crop']))):
+        if value is None:
+            root.attrib.pop(key, None)
+        else:
+            root.set(key, value)
     ET.indent(tree) if hasattr(ET, 'indent') else None
-    tree.write(path, encoding='unicode', xml_declaration=False)
+    root.set('data-stamp', rp.trace_stamp(root, edges_file(research, photo)))
+    save_svg(research, path, tree)
     picture = draw_lines(research, photo, im, rec, paths, done)
     overlay(research, photo, root, im.size)
     print('%d lines fitted into %s; the picture: %s' % (len(done), path, picture))
@@ -778,6 +844,11 @@ def command_fit(research, photo):
     print('%d long edges: %d traced, %d skipped%s' % (
         n, len(traced), len(skipped), '; neither traced nor skipped: %s (the close-ups in trace/edges_%s_*.png)'
         % (' '.join(left), stem(photo)) if left else '; every one is accounted for'))
+    notes = rp.look_again(root)
+    if notes:
+        print('look again (were these lines read from the object, or copied off its edges?): %s.%s' % (
+            '; '.join(notes), ' data-looked says: ' + root.get('data-looked') if root.get('data-looked') else
+            ' Fix the lines, or say why they stand in data-looked on the <svg>.'))
     if errors:
         raise Problem('\n'.join(errors))
 
@@ -794,12 +865,11 @@ def command_check(research):
             spec = rp.parse(f.read())
     except OSError as e:
         raise Problem('%s: %s' % (research, e))
-    photos = rp.photos_of(sources, spec)
-    states = [(f, rp.trace_state(research, f)) for f in photos]
+    states = rp.tracing_of(research, sources, spec)
     for f, t in states:
         print('%-40s %s' % (f, t['line']))
     todo = [f for f, t in states if not t['done']]
-    print('%d of %d pictures traced%s' % (len(photos) - len(todo), len(photos),
+    print('%d of %d pictures traced%s' % (len(states) - len(todo), len(states),
                                          '' if todo else ': making sense of the surface can end'))
     return 1 if todo else 0
 
@@ -829,7 +899,7 @@ def draw_lines(research, photo, im, rec, paths, done):
                '%s %s' % (p.get('id'), p.get('data-confidence', '')), fill=col, font=f, stroke_width=3,
                stroke_fill=(255, 255, 255))
     name = 'lines_%s.png' % stem(photo)
-    pic.save(out_path(research, name))
+    save(out_path(research, name), pic.save)
     return name
 
 
@@ -872,9 +942,7 @@ def overlay(research, photo, root, size):
         a, b = run[len(run) // 2]
         g.text((a + 4, b - getattr(f, 'size', 11) - 4), '%s %s' % (p.get('id'), p.get('data-confidence', '')),
                fill=col + (255,), font=f, stroke_width=3, stroke_fill=(255, 255, 255, 255))
-    folder = os.path.join(research, 'renders', LINES)
-    os.makedirs(folder, exist_ok=True)
-    pic.save(os.path.join(folder, stem(photo) + '.png'))
+    save(os.path.join(folder_in(research, 'renders', LINES), stem(photo) + '.png'), pic.save)
     return left_out
 
 
@@ -889,8 +957,8 @@ def command_mark(research, photo, line, held, false, confidence):
         raise Problem('mark takes one of --held PHOTO, --false WHY or --confidence N WHY')
     if held is not None:
         held = photo_name(research, held, '--held', clash=False)
-        if not os.path.isfile(os.path.join(research, 'references', held)):
-            raise Problem('--held %s: no such picture in references/' % held)
+        if stem_key(held) == stem_key(photo):
+            raise Problem('--held names the photo the line is on; name another photo the line held in')
     if false is not None and not false.strip():
         raise Problem('--false needs a why: what the line really is')
     if confidence is not None:
@@ -912,6 +980,10 @@ def command_mark(research, photo, line, held, false, confidence):
     if len(same) > 1:
         raise Problem('%s has %d lines %s; give each its own id' % (path, len(same), line))
     p = same[0]
+    root = tree.getroot()
+    edges = edges_file(research, photo)
+    fitted = bool(root.get('data-stamp')) and root.get('data-stamp') == rp.trace_stamp(root, edges)
+    reopened = confidence is not None and p.get('data-status') == 'false'
     if held is not None:
         have = held_names(p)
         p.set('data-held', ' '.join(quote(n, safe='') for n in (have if held in have else have + [held])))
@@ -927,8 +999,10 @@ def command_mark(research, photo, line, held, false, confidence):
         p.set('data-confidence', '%g' % n)
         p.set('data-why', why)
     style(p)
-    tree.write(path, encoding='unicode', xml_declaration=False)
-    left_out = overlay(research, photo, tree.getroot(), size)
+    if fitted and not reopened:    # nothing a count rests on changed: still as fit left it
+        root.set('data-stamp', rp.trace_stamp(root, edges))
+    save_svg(research, path, tree)
+    left_out = overlay(research, photo, root, size)
     print('%s %s: status %s, confidence %s%s' % (photo, line, p.get('data-status', 'open'), p.get('data-confidence'),
                                                 ', held in ' + ', '.join(held_names(p)) if p.get('data-held') else ''))
     if left_out:

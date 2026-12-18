@@ -13,7 +13,8 @@ Usage:
   python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf --approved "<their words>" [--filament N] KEY=VALUE ...
 
 KEY=VALUE      one setting, by Bambu Studio's name for it (brim_width=5, sparse_infill_density=100%,
-               hot_plate_temp=65). A value that starts with "[" is a JSON list and replaces the whole list.
+               hot_plate_temp=65). A value that starts with "[" is a JSON list and replaces the whole list,
+               one of the same length.
 --filament N   a filament setting (a bed or nozzle temperature, a flow ratio) goes to filament N only
                (from 1); without it, to every filament.
 --approved     the person's words asking for these settings, as in build_3mf.py. Required for a change.
@@ -55,14 +56,21 @@ def printer_keys():
     return _PRINTER_KEYS
 
 
-def kind(key):
+def kind(key, cfg=None):
     if not profiles_found():
         sys.exit('Bambu Studio\'s profiles were not found, so which settings belong to a filament is '
                  'unknown; a mark in the wrong entry gets the preset\'s value back. Install Bambu Studio '
                  'or set the setting in the slicer.')
-    # filament_colour and a few more are per filament but not in the filament profiles.
-    if is_filament_key(key) or key.startswith('filament_'):
+    if is_filament_key(key):
         return 'filament'
+    # filament_colour and a few more are per filament but not in the filament profiles; others named
+    # filament_ hold one value for the project (filament_map_mode). The project's own shape tells:
+    # a list of each filament's value, or one value.
+    if key.startswith('filament_'):
+        old = (cfg or {}).get(key)
+        count = len((cfg or {}).get('filament_settings_id') or [1])
+        if old is None or (isinstance(old, list) and old and len(old) % count == 0):
+            return 'filament'
     return 'printer' if key in printer_keys() else 'process'
 
 
@@ -92,9 +100,17 @@ def set_settings(cfg, values, filament=None):
     if filament is not None and not 1 <= filament <= count:
         sys.exit('--filament %d: this project has %d filament%s' % (filament, count, '' if count == 1 else 's'))
     m, said = marks(cfg), []
+    if filament is not None and not any(kind(key, cfg) == 'filament' for key, _ in values):
+        sys.exit('--filament %d: none of %s is a filament setting; leave out --filament'
+                 % (filament, ', '.join(key for key, _ in values)))
     for key, value in values:
-        k = kind(key)
+        k = kind(key, cfg)
         old = cfg.get(key)
+        # A list given whole replaces one of the same length: a shorter or empty one would drop
+        # filaments' or nozzles' values, or the bed outline's corners, and still read back as asked.
+        if isinstance(value, list) and (not value or isinstance(old, list) and len(value) != len(old)):
+            sys.exit('%s: the list given has %d entries; the project holds %d (%s). Give one for each'
+                     % (key, len(value), len(old) if isinstance(old, list) else 0, json.dumps(old)))
         if k == 'filament':
             slots = [filament] if filament else list(range(1, count + 1))
             # One filament's value goes in its own place in a list of every filament's: a list given whole,
@@ -148,7 +164,7 @@ def check(cfg, values, filament):
     """Every value and mark as asked; the problems, or []."""
     m, count, bad = marks(cfg), len(cfg['filament_settings_id']), []
     for key, value in values:
-        v, k = cfg.get(key), kind(key)
+        v, k = cfg.get(key), kind(key, cfg)
         want = [str(x) for x in value] if isinstance(value, list) else str(value)
         if isinstance(value, list):
             ok = v == want
@@ -180,7 +196,7 @@ def expect(cfg, values, filament):
     pass on, so they can check each value without asking (rule BAMBU-8)."""
     count, out = len(cfg['filament_settings_id']), {}
     for key, _ in values:
-        k, v = kind(key), cfg.get(key)
+        k, v = kind(key, cfg), cfg.get(key)
         if k == 'filament':
             w = len(v) // count if isinstance(v, list) and v and len(v) % count == 0 else 0
             for n in ([filament] if filament else range(1, count + 1)):
@@ -196,12 +212,25 @@ def expect(cfg, values, filament):
         ['  %s: %s' % (w, ', '.join(s)) for w, s in out.items()]
 
 
+# Which presets the project uses and the list of changed settings: the slicer's own bookkeeping.
+OWN_KEYS = {'filament_settings_id', 'print_settings_id', 'printer_settings_id', MARKS, 'inherits',
+            'print_compatible_printers', 'version'}
+
+
 def parse(items):
-    out = []
+    out, seen = [], set()
     for it in items:
         key, sep, value = it.partition('=')
         if not sep or not key.strip():
             sys.exit('%s: write KEY=VALUE, like brim_width=5' % it)
+        if ';' in key or any(c.isspace() for c in key.strip()):
+            sys.exit('%s: a setting\'s name has no ";" or spaces' % it)
+        if key.strip() in OWN_KEYS:
+            sys.exit('%s: which presets the project uses and which settings are changed are the slicer\'s to '
+                     'keep; choose a preset in the slicer' % key.strip())
+        if key.strip() in seen:
+            sys.exit('%s is given twice: give it once' % key.strip())
+        seen.add(key.strip())
         value = value.strip()
         if value.startswith('['):
             try:

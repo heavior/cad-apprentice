@@ -191,6 +191,204 @@ class Curves(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn('check takes the research folder only', r.stderr)
 
+    def research(self, more_files=''):
+        with open(os.path.join(self.dir, 'sources.md'), 'w') as f:
+            f.write('# Sources: T\n\n- id: S01\n  pass: 1\n  kind: photo\n  trust: 3\n  title: t\n'
+                    '  link: https://example.com\n  read: 2026-12-18\n  gives: x\n'
+                    '  files: [references/below.png%s]\n' % more_files)
+        with open(os.path.join(self.dir, 'spec.md'), 'w') as f:
+            f.write('# Spec: T\n')
+
+    def state(self, name=PHOTO):
+        return C.rp.trace_state(self.dir, name)
+
+    def traced(self):
+        """below.png traced: the outline, every other long edge skipped."""
+        lines(self.dir, self.outline())
+        self.fit()
+        root, _ = read_lines(self.dir)
+        lines(self.dir, self.outline() + '<g data-skip="%s" data-why="later"/>' % root.get('data-left'))
+        self.fit()
+        self.assertTrue(self.state()['done'], self.state())
+
+    def test_a_change_by_hand_is_seen_whatever_runs_after_it(self):
+        # mark rewrites the file and its picture: a skip added by hand before it is still not counted.
+        self.traced()
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.8', 'checked again'))
+        self.assertTrue(self.state()['done'], 'a new confidence changes no count')
+        path = os.path.join(self.dir, 'lines', 'below.svg')
+        with open(path) as f:
+            text = f.read()
+        with open(path, 'w') as f:
+            f.write(text.replace('data-chains=', 'data-gap="20" data-chains='))
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.7', 'and again'))
+        self.assertEqual(self.state()['line'], 'changed since it was fitted: curves.py fit')
+        self.fit()
+        self.assertTrue(self.state()['done'])
+        with open(os.path.join(self.dir, 'trace', 'edges_below.json'), 'a') as f:
+            f.write(' ')    # the edges run again since the fit, whatever the file times say
+        self.assertEqual(self.state()['line'], 'changed since it was fitted: curves.py fit')
+
+    def test_a_reopened_false_line_needs_a_fit(self):
+        self.traced()
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, 'a reflection', None)
+        self.assertTrue(self.state()['done'], 'a false line was looked at: it still counts')
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, None, ('0.6', 'real after all'))
+        self.assertIn('changed since it was fitted', self.state()['line'])
+
+    def test_a_fit_that_refused_a_line_is_not_done(self):
+        self.traced()
+        root, _ = read_lines(self.dir)
+        lines(self.dir, self.outline() + self.outline('L02', more=' data-kind-x="1"').replace(
+            ' data-confidence="0.9"', '') + '<g data-skip="%s" data-why="later"/>' % root.get('data-left'))
+        with self.assertRaises(C.Problem):
+            self.fit()
+        t = self.state()
+        self.assertFalse(t['done'])
+        self.assertEqual(t['line'], 'fit refused 1: curves.py fit says why')
+
+    def test_edges_of_part_of_a_picture_say_so(self):
+        quiet(C.command_edges, self.dir, PHOTO, [100, 100, 500, 300], False)
+        lines(self.dir, '')
+        self.fit()
+        root, _ = read_lines(self.dir)
+        lines(self.dir, '<g data-skip="%s" data-why="a test">' % root.get('data-left') + '</g>')
+        self.fit()
+        self.assertEqual(self.state()['line'], 'done, %s long edges: 0 traced, %s skipped (edges found in 100 100 500 '
+                         '300 only, not the whole picture)' % (root.get('data-long'), root.get('data-long')))
+
+    def test_the_table_on_the_page(self):
+        self.research(', references/other.png')
+        shutil.copy(os.path.join(self.dir, 'references', PHOTO), os.path.join(self.dir, 'references', 'other.png'))
+        os.makedirs(os.path.join(self.dir, 'lines'), exist_ok=True)
+        with open(os.path.join(self.dir, 'trace', 'edges_other.json'), 'w') as f:
+            f.write('{}')
+        with open(os.path.join(self.dir, 'lines', 'other.svg'), 'w') as f:
+            f.write('<svg')
+        lines(self.dir, '')
+        self.assertEqual(self.state()['line'], "not fitted with this kit's fit yet: curves.py fit")
+        self.assertIn("lines/other.svg can't be read", self.state('other.png')['line'])
+        page = C.rp.build(self.dir)[0]
+        self.assertIn('<details class="fold problems" open><summary>Pictures traced: 0 of 2', page)
+        os.remove(os.path.join(self.dir, 'references', 'other.png'))
+        self.research()
+        self.traced()
+        page = C.rp.build(self.dir)[0]
+        self.assertIn('<details class="fold"><summary>Pictures traced: 1 of 1', page)
+
+    def test_two_pictures_with_one_name_are_not_done(self):
+        self.research(', references/below.jpg')
+        self.traced()
+        body_picture().save(os.path.join(self.dir, 'references', 'below.jpg'))
+        states = dict(C.rp.tracing_of(self.dir, *(C.rp.parse(open(os.path.join(self.dir, n)).read())
+                                                   for n in ('sources.md', 'spec.md'))))
+        self.assertFalse(states['below.png']['done'])
+        self.assertIn('another picture has its name', states['below.jpg']['line'])
+
+    def test_nothing_is_written_through_a_link(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        lines(self.dir, self.outline())
+        for folder in ('trace', 'lines', os.path.join('renders', 'lines')):
+            with self.subTest(folder):
+                where = os.path.join(self.dir, folder)
+                self.fit() if folder == 'trace' else None
+                kept = where + '.kept'
+                shutil.move(where, kept)
+                os.symlink(outside, where)
+                if folder == 'lines':    # the file read through the link is never written back there
+                    shutil.copy(os.path.join(kept, 'below.svg'), outside)
+                before = {n: open(os.path.join(outside, n), 'rb').read() for n in os.listdir(outside)}
+                try:
+                    with self.assertRaises(C.Problem) as e:
+                        self.fit() if folder != 'trace' else quiet(C.command_edges, self.dir, PHOTO, None, True)
+                    self.assertIn('links out of the research folder', str(e.exception))
+                    self.assertEqual({n: open(os.path.join(outside, n), 'rb').read() for n in os.listdir(outside)},
+                                     before)
+                finally:
+                    os.remove(where)
+                    shutil.move(kept, where)
+                    for n in os.listdir(outside):
+                        os.remove(os.path.join(outside, n))
+        # a link left at a file's own name is replaced, not followed
+        target = os.path.join(outside, 'x.png')
+        with open(target, 'w') as f:
+            f.write('keep')
+        png = os.path.join(self.dir, 'renders', 'lines', 'below.png')
+        os.remove(png)
+        os.symlink(target, png)
+        self.fit()
+        self.assertFalse(os.path.islink(png))
+        self.assertEqual(open(target).read(), 'keep')
+
+    def test_lines_copied_off_the_edges_are_asked_about(self):
+        self.traced()
+        root, _ = read_lines(self.dir)
+        skip = '<g data-skip="%s" data-why="later"/>' % root.find(NS + 'g').get('data-skip')
+        copied = ''.join(self.outline('L0%d' % i).replace('body outline', 'body outline (piece %d)' % i)
+                         for i in (1, 2, 3))
+        lines(self.dir, copied + skip)
+        out = self.fit()
+        self.assertIn('look again', out)
+        t = self.state()
+        self.assertFalse(t['done'])
+        self.assertIn('but look again: 3 lines share 1 name (3 are "body outline")', t['line'])
+        lines(self.dir, copied + skip, root=' data-looked="three passes over one edge, kept to compare"')
+        self.fit()
+        t = self.state()
+        self.assertTrue(t['done'])
+        self.assertIn('(looked again: three passes over one edge, kept to compare)', t['line'])
+        # the same name on each side of a mirrored part is two lines, not a copy
+        lines(self.dir, self.outline('L01', 'left') + self.outline('L02', 'right') + skip)
+        self.fit()
+        self.assertTrue(self.state()['done'])
+        self.assertNotIn('looked again', self.state()['line'])
+
+    def test_one_edge_has_one_colour_in_every_picture(self):
+        def colour(**a):
+            return C.edge_colour(ET.Element('path', {'data-' + k: v for k, v in a.items()}))
+        fin = colour(part='P04', name='fin leading edge', side='centre')
+        self.assertEqual(colour(part='P04', name='Fin  leading edge', side='centre'), fin, 'case and spacing aside')
+        self.assertNotEqual(colour(part='P04', name='fin trailing edge', side='centre'), fin)
+        self.assertNotEqual(colour(part='P04', name='fin leading edge', side='left'), fin)
+        self.assertNotEqual(colour(part='P05', name='fin leading edge', side='centre'), fin)
+        self.assertGreater(max(fin) - min(fin), 60, 'a strong colour: grey is a false line\'s')
+        lines(self.dir, self.outline())
+        self.fit()
+        _, got = read_lines(self.dir)
+        self.assertEqual(got['L01'].get('stroke'), '#%02x%02x%02x' % colour(part='P01', name='body outline',
+                                                                            side='centre'))
+        quiet(C.command_mark, self.dir, PHOTO, 'L01', None, 'a reflection', None)
+        self.assertEqual(read_lines(self.dir)[1]['L01'].get('stroke'), '#969696')
+
+    def test_what_counts_as_copied(self):
+        def notes(paths):
+            return C.rp.look_again(ET.fromstring('<svg xmlns="http://www.w3.org/2000/svg">%s</svg>' % ''.join(
+                '<path data-name="%s" data-confidence="%s"%s/>' % p for p in paths)))
+        named = [('edge %s' % c, '0.%d' % (i % 9 + 1), '') for i, c in enumerate('abcdefghijkl')]
+        self.assertEqual(notes(named), [])
+        hedged = [('wing or flap %s' % c, v, x) for c, v, x in named[:3]] + named[3:]
+        self.assertEqual(len(notes(hedged)), 1)
+        self.assertIn('3 of 12 names hedge', notes(hedged)[0])
+        self.assertEqual(notes(hedged[:2] + named[2:]), [], 'two hedged names of twelve are doubt, not a habit')
+        flat = [(n, '0.4', x) for n, _, x in named[:10]] + named[10:]
+        self.assertIn('10 of 12 lines have confidence 0.4', notes(flat)[0])
+        self.assertEqual(notes(flat[:5]), [], 'five lines with one confidence are too few to say')
+        false = [(n, '0.4', ' data-status="false"') for n, _, _ in named[:10]] + named[10:]
+        self.assertEqual(notes(false), [], 'false lines are left out')
+        self.assertIn('4 lines share 1 name', notes([('seam 1', '0.1', ''), ('Seam 2', '0.2', ''), ('seam, part 3', '0.3', ''),
+                                                    ('seam (piece 4)', '0.5', '')])[0])
+
+    def test_held_in_its_own_photo_and_a_box_with_no_numbers_are_refused(self):
+        self.traced()
+        with self.assertRaises(C.Problem) as e:
+            quiet(C.command_mark, self.dir, PHOTO, 'L01', 'references/below.png', None, None)
+        self.assertIn('--held names the photo the line is on', str(e.exception))
+        lines(self.dir, self.outline().replace('@150,100,450,160', '@'))
+        with self.assertRaises(C.Problem) as e:
+            self.fit()
+        self.assertIn('after @ give a box, x0,y0,x1,y1 in photo pixels', str(e.exception))
+
     def test_a_round_part_and_a_mirrored_line(self):
         lines(self.dir, '<path id="L01" data-part="P03" data-name="dome rim" data-kind="crease" data-side="left" '
                         'data-twin="L02" data-round="300,160" data-radius="8,30" data-confidence="0.7" '
@@ -404,7 +602,7 @@ class Curves(unittest.TestCase):
         self.assertIn('held in side.jpg, top view.jpg', said)
         with self.assertRaises(C.Problem) as e:
             C.command_mark(self.dir, PHOTO, 'L01', 'gone.jpg', None, None)
-        self.assertIn('--held gone.jpg: no such picture in references/', str(e.exception))
+        self.assertIn('--held "gone.jpg": no such picture in references/', str(e.exception))
 
     def test_mark_takes_one_finding_and_a_new_confidence_opens_a_false_line(self):
         lines(self.dir, self.outline())
@@ -465,7 +663,7 @@ class Curves(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'curves.py'), 'fit', self.dir, 'none.png'],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
-        self.assertIn('Run curves.py edges first', r.stderr)
+        self.assertIn('PHOTO "none.png": no such picture in references/', r.stderr)
 
     def test_a_missing_library_exits_2(self):
         run = ('import runpy, sys; sys.modules["scipy"] = None; sys.argv = ["curves.py", "fit", "x", "y"]; '

@@ -16,14 +16,19 @@ the git history.
   close-ups, the inside and renders too, and every long edge it shows: `fit` counts each one traced
   or left, an edge that isn't the object's (the background, a person) is skipped with why, and
   `curves.py check research/` fails until every picture is done. The research page shows each
-  picture's counts, skipped ones too, so a picture traced in passing stands out. On the research
-  page each photo then stands as three pictures: the photo, the photo with its lines, and the model
-  from its camera, with the time it was drawn; under them, whether they match, how sure the check is
-  (`trace.py verdict --confidence 0.6 "why"`) and what differs. The viewer's 2D view shows a photo
-  with its lines too. `trace.py match --part P09` matches only that part's photos while it is built;
-  `match` alone is the full test. A render that changed keeps the one its last check was made on,
-  `renders/match/<photo>.before.png`, to judge the new one against: better, worse or only different.
-  The rules on copying a real object were put in the order the work runs.
+  picture's counts, skipped ones too, so a picture traced in passing stands out. A line's colour
+  comes from its part, name and side, so one edge has one colour in every picture of it. A picture
+  whose lines look copied off its edges, not read (many lines with one name, names that hedge,
+  nearly every line with one confidence), isn't done until they are fixed or the lines file says why
+  they stand; neither is one where fit refused a line, or whose lines, skips or edges changed since
+  it was fitted, whatever the file times say. On the research page each photo then stands as three
+  pictures: the photo, the photo with its lines, and the model from its camera, with the time it was
+  drawn; under them, whether they match, how sure the check is (`trace.py verdict --confidence 0.6
+  "why"`) and what differs. The viewer's 2D view shows a photo with its lines too. `trace.py match
+  --part P09` matches only that part's photos while it is built; `match` alone is the full test. A
+  render that changed keeps the one its last check was made on, `renders/match/<photo>.before.png`,
+  to judge the new one against: better, worse or only different. The rules on copying a real object
+  were put in the order the work runs.
 
 - **A research viewer with notes (DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
   viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
@@ -109,7 +114,8 @@ the git history.
       from outside the project is never read or written.
   - **Printing:** `settings_3mf.py --filament N` never changes the other filaments' values.
   - **Fusion:** a fit of NaN or infinity is refused.
-  - **Videos:** `research_frames.py` takes only http(s) links and passes them to yt-dlp as links.
+  - **Videos:** `research_frames.py` takes a local file, or a link that starts with http:// or
+    https://, which it passes to yt-dlp as a link.
 
 - **Research page: a picture opens large in the Claude app's file pane too:** a click on a
   thumbnail opens it through a hidden checkbox, not a `#pic` link, which does nothing on a page

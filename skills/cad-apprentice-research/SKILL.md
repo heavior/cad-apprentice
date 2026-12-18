@@ -6,8 +6,9 @@ description: Research a real object before modelling it with cad-apprentice, off
 # Research an object before modelling it
 
 Find the kit as the cad-apprentice skill's [Find the kit](../cad-apprentice/SKILL.md#find-the-kit)
-says. This skill needs no CAD app: only the web, Python 3 with Pillow, and for videos `yt-dlp`
-and `ffmpeg`.
+says. This skill needs no CAD app: only the web, Python 3 with Pillow, `uv` for the tracing and
+lines tools (they run with numpy and scipy), for videos `yt-dlp` and `ffmpeg`, and OpenSCAD for
+the photo checks (`trace.py match`).
 
 What you write is **the technical spec**: the task a builder starts from. The person may look at
 the research page or not; nothing waits for them. Never make up a fact: a size, a color or a part
@@ -35,7 +36,7 @@ Everything goes in `<project>/research/`:
 | `spec.md` | what the object is, its parts, features, sizes and gaps (format below) |
 | `references/` | the pictures, named `S03-01-side.jpg` (source id, number, view), and video frames as the frame tool names them (`S07-f03-1m24s.jpg`) |
 | `shape.md` | the shape spec: traced profiles, sections and outlines, and the detail positions (§ Trace the shape) |
-| `trace/` | the tracing script, its tables (`trace.json`) and the overlays of the trace on each photo; the overlays hold the photo, so they are git-ignored like `references/` |
+| `trace/` | the tool's settings (`config.json`), the trace (`trace.json`), its tables (`shape.scad`), the edges `curves.py` finds and the overlays of the trace on each photo; the overlays hold the photo, so they are git-ignored like `references/` |
 | `lines/` | the lines read off each photo, with their confidence, `lines/S03-01-side.svg` (§ Read the surface) |
 | `renders/` | the latest renders of each part from the model, `P01-side.png` (part id, view), written by the builder (§ The model beside the photos); `renders/match/` holds the model drawn from each photo's camera, and `renders/lines/` each photo's lines alone, which the page lays over the photo |
 | `cameras.json` | each photo's airframe, camera, pose and checks (§ The model beside the photos) |
@@ -219,8 +220,13 @@ with why; the research page shows each picture's counts. Run
    the part, its kind (outline, crease, blend, inflection, panel, paint, highlight, shadow), its
    side and twin, the chains it comes from, and its confidence, 0 to 1, with why. Name the line
    from what the part is, not from the chain: a chain that crosses two parts is split, and two
-   chains of one edge are joined. Each side of a mirrored part gets its own lines from its own
-   edges; a side the photo hides gets a mirrored line, with a guess's confidence.
+   chains of one edge are joined. One edge keeps its part, name and side in every picture that
+   shows it: fit colours a line by them, so the same edge reads as one from every angle. Each side of a mirrored part gets its own lines from its own
+   edges; a side the photo hides gets a mirrored line, with a guess's confidence. Each line is
+   read, not copied off the chains: its own name (not "piece 2" of another), what it most likely
+   is (the doubt goes in its confidence), and a confidence weighed on its own. fit and check ask
+   about lines that share a name, hedge it, or nearly all carry one confidence: fix them, or say
+   why they stand in `data-looked` on the `<svg>`, which the person reads on the page.
 3. **Fit them:** `fit research/ PHOTO`. It fits each line (rule DESIGN-32's straight line or spline,
    an ellipse only for a part made round), writes how much of it the photo shows and its largest
    miss, and draws `trace/lines_<photo>.png` and `renders/lines/<photo>.png`. Look at the picture

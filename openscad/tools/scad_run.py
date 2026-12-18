@@ -643,7 +643,7 @@ def main():
         pics = os.path.join(project, 'pictures')
         try:
             scene = scad_parts.picture_scene(view, os.path.join(out, 'scene.scad'))
-            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=a.jobs or 4,
+            made = scad_pictures.shoot_all(scene, pics, VIEWS, None, (), prefix=stem, jobs=4 if a.jobs is None else a.jobs or os.cpu_count() or 4,
                                            timeout=a.timeout)
             log('pictures: %s' % ', '.join(os.path.relpath(m, project) for m, r in made if r.ok))
             for m, r in made:

@@ -3,6 +3,7 @@ python3 -m unittest discover tools
 """
 import contextlib, datetime, io, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 from contextlib import redirect_stdout
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -652,9 +653,13 @@ class Blocks(unittest.TestCase):
         folder = self.checked()
         os.makedirs(os.path.join(folder, 'lines'))
         svg = os.path.join(folder, 'lines', 'S01-01-passed.svg')
+        os.makedirs(os.path.join(folder, 'trace'))
+        edges = os.path.join(folder, 'trace', 'edges_S01-01-passed.json')
+        with open(edges, 'w') as f:
+            f.write('{"chains": {}}')
+        stamp = research_page.trace_stamp(ET.fromstring('<svg xmlns="http://www.w3.org/2000/svg"/>'), edges)
         with open(svg, 'w') as f:
-            f.write('<svg xmlns="http://www.w3.org/2000/svg"/>')
-        os.utime(svg, (1e9, 1e9))
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" data-stamp="%s"/>' % stamp)
         os.makedirs(os.path.join(folder, 'renders', 'lines'))
         tiny_png(os.path.join(folder, 'renders', 'lines', 'S01-01-passed.png'))
         pair = self.pair(self.block(self.page(folder), 'P01'), 'S01-01-passed.png')
@@ -665,7 +670,8 @@ class Blocks(unittest.TestCase):
                           'renders/match/S01-01-passed.png'])
         self.assertEqual(pics[1][1], 'background:url(&quot;references/S01-01-passed.png&quot;) center/cover no-repeat')
         self.assertIn('<span class="tag">lines</span>', pair)
-        os.utime(svg, None)                                         # the lines changed since their picture
+        with open(svg, 'w') as f:                                   # the lines changed since fit drew them
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" data-stamp="%s"><path id="L01"/></svg>' % stamp)
         pair = self.pair(self.block(self.page(folder), 'P01'), 'S01-01-passed.png')
         self.assertIn('<span class="tag stale">lines changed since this picture: run curves.py fit</span>', pair)
         other = self.pair(self.block(self.page(folder), 'P01'), 'S01-02-stale.png')
@@ -1305,7 +1311,11 @@ DESIGN_33 = (
     'and fairings as much as its outline. Making sense of the object (rule DESIGN-31) isn\'t done '
     'while a picture has none, or while an edge of the object it shows is left: each long edge is '
     'traced, or set aside with why when it isn\'t the object\'s (the background, a person, the '
-    'ground). A soft, low-contrast edge counts as much as a sharp one. A mirrored part is '
+    'ground). A soft, low-contrast edge counts as much as a sharp one. Each line is read from the '
+    'object, not copied off its edges: named for the edge it is on its part, with a confidence '
+    'weighed on its own. One edge has one name, and so one colour, in every picture that shows '
+    'it, so the same edge seen from two angles reads as one, to the builder and the person. A '
+    'mirrored part is '
     'evidence of the shape, but each side is traced on its own edges: a photo is seldom '
     'square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside how '
     'much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of '
@@ -1333,11 +1343,11 @@ DESIGN_40 = (
     'render with the canopy open; a flight photo, the gear up), not the defaults when the photo '
     'shows otherwise. Then the agent puts each photo beside its render and checks them one at a '
     "time: the outline, the proportions, each modelled part's place and size, the moving parts' "
-    'positions, the colours by name and the markings. Shades and light in a flat render, people, '
-    "stands and the rest the research skill lists aren't inconsistencies; the agent settles them "
-    'and says so. Every inconsistency is fixed, in the model, or in the camera or the pose when '
+    'positions, the colours by name and the markings. A difference only in this photo or this '
+    'render, not in the object (shades and light in a flat render, a person, a stand), '
+    "isn't an inconsistency; the agent settles it and says so. Every inconsistency is fixed, in the model, or in the camera or the pose when "
     "they are what is wrong, and the photo is matched and checked again. One the agent can't fix "
-    '(the sources disagree, the photo is unclear, a trusted size would change, it came back after'
+    '(say, the sources disagree, the photo is unclear, a trusted size would change, or it came back after'
     ' two fixes) is written down and asked about, and the part waits. A part is done only when '
     'every photo of it that shows the airframe the model builds has passed on the current model; '
     "a change that shows in a photo makes its check old. Each check's result, with each "
