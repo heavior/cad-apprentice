@@ -194,7 +194,7 @@ function apply(text) {
     className: 'preview-tag', textContent: 'preview',
     title: 'The view shows customized unsaved parameters' }) : '', b ? Object.assign(document.createElement('span'), {
     className: 'preview-tag older', textContent: 'older',
-    title: `Your agent's latest version doesn't render (${b.at.slice(11, 16)}): showing the one from ${b.shown.slice(11, 16)}. ${b.why}` }) : '');
+    title: `The latest version failed at ${b.at.slice(11, 16)}, so this is the version from ${b.shown.slice(11, 16)}. Why: ${b.why}` }) : '');
   $('title').title = title;
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values

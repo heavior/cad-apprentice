@@ -1093,7 +1093,10 @@ class ProjectChangesTest(Base):
         why = 'FAILED: plate: ERROR: Parser error in file plate.scad, line 3'
         late = {**info, 'behind': {'at': '2026-12-17T14:40:11', 'mode': 'live', 'why': why}}
         self.project.touch('out/shown.json', json.dumps(late))
-        time.sleep(1)
+        # A scene is taken on its second same read: three reads after the touch, the page has it.
+        for _ in range(3):
+            with self.page.expect_response(lambda r: r.url.split('?')[0].endswith('/scene.json'), timeout=10000):
+                pass
         self.assertEqual(self.page.locator('#title .older').count(), 0, 'view.json names no design yet')
         data = json.loads((d / 'view.json').read_text())
         self.project.touch('view.json', json.dumps({**data, 'customize': {'openscad': 'plate.scad'}}))
@@ -1102,7 +1105,7 @@ class ProjectChangesTest(Base):
         self.assertEqual(tag.inner_text(), 'older')
         self.assertEqual(tag.get_attribute('class'), 'preview-tag older')
         self.assertEqual(tag.get_attribute('title'),
-                         "Your agent's latest version doesn't render (14:40): showing the one from 14:32. " + why)
+                         'The latest version failed at 14:40, so this is the version from 14:32. Why: ' + why)
         self.assertEqual(len(self.rows()), 5, 'the parts stay')
         # Another design's snapshot says nothing of this one.
         self.project.touch('out/shown.json', json.dumps({**late, 'design': 'other.scad'}))

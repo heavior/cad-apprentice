@@ -16,7 +16,7 @@ const QUEUE_WARN = 15;       // seconds a Fusion preview may sit in the runner's
 const SLOW = 2000;           // ms between looks otherwise (the design file may change)
 const REBUILD_SHOWN = 600;   // seconds a failed rebuild after a Save stays in the status line
 // A Save's rebuild waits for the agent's round (D10).
-const SAVED_WAITING = 'Saved. The parts rebuild once your agent\'s round ends';
+const SAVED_WAITING = 'Saved. The parts rebuild once your agent\'s build ends';
 const WIDE = matchMedia('(min-width: 700px)');
 const MORE = 'More';
 // A group whose name says "optional" ("Towers (optional)") starts folded, like More (D25).
@@ -685,7 +685,8 @@ export class Customize {
     const into = (a.into?.length ? a.into : [a.design]).flatMap((f, i) => [i ? ' and ' : '', el('strong', { textContent: f })]);
     g.file.replaceChildren('Pick the parameters to save to ', ...into, '.');
     const warn = [news,
-      a.busy ? 'Your agent is building right now. Saving changes the file mid-build.' : '',
+      // With a snapshot, the agent's round renders the text it read at its start (D2); the rebuild waits for it (D10).
+      a.busy ? `Your agent is building right now. ${a.snapshot ? 'Its build won\'t use your save; the parts rebuild after it ends.' : 'Saving changes the file mid-build.'}` : '',
       a.rebuilding ? 'The parts are rebuilding from your last save. Saving now builds them once more after.' : '',
       a.unbuilt ? 'The view is not updated with new parameters yet.' : ''].filter(Boolean);
     g.warn.replaceChildren(...warn.map((w) => el('p', { textContent: w })));
@@ -731,7 +732,7 @@ export class Customize {
       this.take(a);
       const n = a.saved.length, k = a.agent.length;
       // With values left for the agent, its round builds the parts; else the viewer rebuilds them now.
-      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.into?.length ? a.into.join(' and ') : (a.design ?? 'the design file')}. ${a.rebuilding ? 'Rebuilding the parts…' : 'Your agent rebuilds the parts next.'}` : '',
+      this.toast([n ? `Saved ${n} parameter${n === 1 ? '' : 's'} to ${a.into?.length ? a.into.join(' and ') : (a.design ?? 'the design file')}. ${a.rebuilding ? (a.rebuild?.state === 'waiting' ? 'The parts rebuild when your agent\'s build ends.' : 'Rebuilding the parts…') : 'Your agent rebuilds the parts next.'}` : '',
         k ? `${k} parameter${k === 1 ? '' : 's'} went to your agent to change.` : ''].filter(Boolean).join(' '));
       this.setOpen(false);
     } catch (e) {
@@ -1037,7 +1038,7 @@ export class Customize {
       short = s.short || 'Customizer can\'t start';
     } else if (s.state === 'busy' && s.rebuild?.state === 'waiting') {
       chip = SAVED_WAITING; tone = 'busy';
-      words.push('Your new values wait for the parts to rebuild from the saved ones. Then the preview starts.');
+      words.push('Your new values wait until your agent\'s build ends and the parts rebuild from the saved values. Then the preview starts.');
     } else if (s.state === 'busy' && s.rebuild?.state === 'running') {
       chip = `Rebuilding the parts… ${s.rebuild.seconds} s`; tone = 'busy';
       words.push('Your new values wait for the parts to rebuild from the saved ones. Then the preview starts.');
@@ -1115,7 +1116,7 @@ export class Customize {
     // The design file changed since the parts on screen were built: previews use it as it was then (D8).
     const foot = s.design ? `${s.kind === 'fusion' ? 'Fusion' : 'OpenSCAD'} · ${s.design}${s.built_at ? ` as built at ${s.built_at.slice(11, 16)}` : ''}` : '';
     if (this.design.textContent !== foot) this.design.textContent = foot;
-    this.design.title = s.built_at ? 'Your agent changed the design since; previews use it as it was when the parts on screen were built, until its next round or live run.' : '';
+    this.design.title = s.built_at ? 'The design file changed after the parts on screen were built. Previews use the design as it was then, until the parts are built again.' : '';
     this.chip.title = detail ? `${detail[0].toUpperCase()}${detail.slice(1)}` : '';
     // The tool shows the state with the panel closed too (D34): a dot while values differ from the
     // design file's, a spinner while a preview builds, a red dot on a problem.

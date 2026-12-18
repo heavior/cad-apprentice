@@ -7,13 +7,15 @@ the git history.
 ## Unreleased
 
 - **A viewer that always answers (R18):** the Customizer's preview builds the design as it was when
-  the parts on screen were built, so it never waits for the agent's round or for the viewer's own
-  rebuild after a Save. A round keeps `stl/view` until its new parts all rendered, then moves them in
-  whole and writes `out/shown.scad` and `out/shown.json`, the design's text and its time. Each run
-  reads the design once, so an edit saved during a round goes into none of it. When the agent's
-  latest version doesn't render, the title gets an amber "older" tag that says when and why, and the
-  panel's foot says "as built at 14:32" when the file has changed since. What still waits says what
-  for and since when, and a Save during the agent's round says its rebuild starts once that ends.
+  the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
+  for the viewer's own rebuild after a Save. A round keeps `stl/view` until its new parts all
+  rendered and passed their checks, then moves them in all at once and writes `out/shown.scad` and
+  `out/shown.json`: the built copy of the design, with its time, run mode and SHA-1. For a one-part
+  design, whose view is `stl/all*.stl`, `stl` mode does the same. Each run reads the design once, so
+  an edit saved during a round goes into none of it. When the agent's latest version fails, the
+  title gets an amber "older" tag that says when and why, and the line at the bottom of the panel
+  says "as built at 14:32" when the file has changed since. A preview that waits for your agent's
+  build says since when, and a Save during the agent's round says its rebuild starts once that ends.
 
 - **Moving parts (DESIGN-36, SCAD-34):** a lid, a door, a drawer or landing gear moves in an
   OpenSCAD design on one slider for each mechanism, and each round tries the parts at the ends of

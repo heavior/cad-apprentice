@@ -1370,9 +1370,12 @@ class Panel(unittest.TestCase):
                 os.utime(running, (since, since))
                 self.set_number('width', '44')
                 self.chip_is('Waiting')
-                # It says what for and since when (D9).
-                self.assertIn("Waiting for your agent's build to finish, since %s (3 min). Then the preview starts."
-                              % time.strftime('%H:%M', time.localtime(since)), self.says())
+                # It says what for and since when (D9), on the page's own clock, whatever its time zone.
+                clock = pg.evaluate('(s) => { const t = new Date(s * 1000); return String(t.getHours()).padStart(2, "0")'
+                                    ' + ":" + String(t.getMinutes()).padStart(2, "0"); }', since)
+                says = self.says()
+                self.assertTrue(any("Waiting for your agent's build to finish, since %s (%d min). Then the preview starts."
+                                    % (clock, m) in says for m in (3, 4)), says)
                 self.assertTrue(pg.is_visible('#cz-status button:text-is("Stop")'))
                 running.unlink()
                 self.chip_is('Preview', 10000)
@@ -1406,8 +1409,8 @@ class Panel(unittest.TestCase):
                 scad.write_text(keep[0] + '// the agent changed it\n')
                 pg.wait_for_function(foot + ' === "OpenSCAD · box.scad as built at 14:32"')
                 self.assertEqual(pg.get_attribute('#cz .cz-design', 'title'),
-                                 'Your agent changed the design since; previews use it as it was when the parts on '
-                                 'screen were built, until its next round or live run.')
+                                 'The design file changed after the parts on screen were built. Previews use the '
+                                 'design as it was then, until the parts are built again.')
                 self.set_number('width', '44')
                 self.chip_is('Preview')
                 self.wait_body(44)
@@ -1416,7 +1419,8 @@ class Panel(unittest.TestCase):
 
     def test_a_save_during_the_agents_round_says_when_the_parts_rebuild(self):
         """D10: a Save while the agent's round runs goes ahead; its rebuild waits for the round, and the
-        chip says so in place of "Rebuilding the parts… N s"."""
+        chip says so in place of "Rebuilding the parts… N s". With a snapshot, the dialog says the round
+        won't use the Save (D2)."""
         d = self.project.dir
         scad = d / 'box.scad'
         keep = scad.read_text()
@@ -1424,6 +1428,10 @@ class Panel(unittest.TestCase):
         running = d / 'out' / 'running'
         running.parent.mkdir(exist_ok=True)
         self.addCleanup(running.unlink, missing_ok=True)
+        for n in ('shown.scad', 'shown.json'):
+            self.addCleanup((d / 'out' / n).unlink, missing_ok=True)
+        view = d / 'view.json'
+        self.addCleanup(view.write_text, view.read_text())
         # A round that waits while out/running is there, as scad_run's mark_running does.
         waits = self.project.worker.parent / 'fake_waiting_round.py'
         waits.write_text("import os, time\nwhile os.path.exists(os.path.join('out', 'running')):\n"
@@ -1439,14 +1447,33 @@ class Panel(unittest.TestCase):
             running.write_text('%d\n' % os.getpid())       # the agent's round starts
             pg.click('#cz-head .exit button:text-is("Save")')
             pg.wait_for_selector('.cz-save-row')
+            # No snapshot: the round may read the file the Save writes.
             self.assertIn('Your agent is building right now. Saving changes the file mid-build.', pg.inner_text('.cz-save-warn'))
+            pg.keyboard.press('Escape')
+            pg.wait_for_selector('#cz-save', state='hidden')
+            (d / 'out' / 'shown.scad').write_text(keep)
+            (d / 'out' / 'shown.json').write_text(json.dumps({'design': 'box.scad', 'at': '2026-12-17T14:32:05',
+                                                              'mode': 'round', 'sha1': hashlib.sha1(keep.encode()).hexdigest()}))
+            view.write_text(json.dumps({**json.loads(view.read_text()), 'customize': {'openscad': 'box.scad'}}))
+            pg.click('#cz-head .exit button:text-is("Save")')
+            pg.wait_for_selector('.cz-save-row')
+            self.assertIn("Your agent is building right now. Its build won't use your save; the parts rebuild after it ends.",
+                          pg.inner_text('.cz-save-warn'))
             pg.click('.cz-save-foot .primary')
             pg.wait_for_selector('#cz', state='hidden')
             self.assertIn('width = 45;', scad.read_text(), 'the Save went ahead')
+            self.assertIn("Saved 1 parameter to box.scad. The parts rebuild when your agent's build ends.", pg.inner_text('#toast'))
             self.until(lambda: (self.project.c.status()['rebuild'] or {}).get('state') == 'waiting', 'the rebuild to wait')
-            pg.wait_for_function('() => document.querySelector("#t-custom").title.includes("Saved. The parts rebuild once your agent\'s round ends")')
+            pg.wait_for_function('() => document.querySelector("#t-custom").title.includes("Saved. The parts rebuild once your agent\'s build ends")')
             pg.click('#t-custom')
-            self.chip_is("Saved. The parts rebuild once your agent's round ends")
+            self.chip_is("Saved. The parts rebuild once your agent's build ends")
+            # Without a snapshot a new value's preview waits for the rebuild too (D6), and the panel says so.
+            for n in ('shown.scad', 'shown.json'):
+                (d / 'out' / n).unlink()
+            self.set_number('width', '46')
+            self.until(lambda: "Your new values wait until your agent's build ends and the parts rebuild from the "
+                       "saved values. Then the preview starts." in self.says(), 'the panel to say what the values wait for')
+            self.chip_is("Saved. The parts rebuild once your agent's build ends")
             running.unlink()                              # the round ends: the rebuild goes
             self.until(lambda: not self.project.c.rebuilding, 'the rebuild to end')
 
@@ -1671,10 +1698,14 @@ class Joints(Near, unittest.TestCase):
         self.page.fill('#czp-depth', '50')
         self.page.press('#czp-depth', 'Enter')
         end = time.time() + 5
-        while self.c.asked == asked:
+        while True:                               # asked goes up before the worker could wait: look till it's done
+            s = self.c.status()
+            self.assertNotEqual(s['state'], 'busy', 'the size waited for the agent')
+            if self.c.asked > asked and self.c.handled == self.c.asked and s['state'] == 'idle':
+                break
             self.assertLess(time.time(), end, 'the size never built a preview')
-            self.assertNotEqual(self.c.status()['state'], 'busy', 'the size waited for the agent')
             time.sleep(0.05)
+        self.assertTrue(s['last']['ok'], s['last'])
 
     def test_the_driver_value_stays_and_is_saved(self):
         customize.NOTE_AFTER, old = 1, customize.NOTE_AFTER

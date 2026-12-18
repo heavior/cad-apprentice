@@ -49,7 +49,8 @@ The rules are in [rules.md](rules.md) (SCAD-1 to SCAD-34), for looking up; the s
   pictures/        written by each round
   stl/             one binary STL per part, one per color of a part with more than one, and stl/view/ for the viewer
   view.json        the viewer's parts list
-  out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad, shown.scad and shown.json (the design the parts on screen were built from), the passed versions
+  out/             run.log (the parameter test too), last-run.json, last-test.json, scene.scad,
+                   shown.scad and shown.json (the built copy of the design), the passed versions
   publish/         the one-file copy for a Customize site (scad_bundle.py)
 ```
 

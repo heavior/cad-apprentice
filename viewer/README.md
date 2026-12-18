@@ -224,14 +224,14 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   OpenSCAD and off for Fusion, where each build takes seconds and holds Fusion; with it off, nothing
   builds until **Update**, F5 or Enter in a box. The person's choice is kept per project, like the folded
   groups (every project is served on the same port, so the browser store is shared).
-- **What a preview builds from.** OpenSCAD: the design as it was when the parts on screen were built,
-  `out/shown.scad` (its `out/shown.json` names the design and says when). The panel's values are that
-  copy's, so every one moves something the preview can build, and a preview never waits for the
-  agent's round or the viewer's own rebuild. When the design file has changed since, the panel's foot
-  reads "OpenSCAD · rocket.scad as built at 14:32". When the agent's latest version doesn't render,
-  the title gets an amber **older** tag, whose tooltip says when it failed, which version is on
-  screen and why. A project with no copy yet (built earlier, or no round or `live` run yet) builds
-  from the design file and waits for the agent's round, as below.
+- **What a preview builds from.** An OpenSCAD preview builds from the built copy of the design
+  (`out/shown.scad`), the design as it was when the parts on screen were built (`out/shown.json`
+  names it and gives the time). The panel's values are that copy's, so every one moves something the
+  preview can build, and a preview never waits for your agent's build or the viewer's own rebuild.
+  When the design file has changed since, the line at the bottom of the panel reads "OpenSCAD ·
+  rocket.scad as built at 14:32". When the agent's latest version fails, the title gets an amber
+  **older** tag, whose tooltip says when it failed, which version is on screen and why. A project
+  with no built copy builds from the design file and waits for your agent's build, as below.
 - **Moving parts.** A design with parts that move has a first group, Moving parts, with one slider
   per mechanism: a lid's angle, a drawer's travel. Moving one builds nothing; the page turns or
   slides the parts at once, and the Move tool's drags move the same slider. Their values still count
@@ -262,19 +262,19 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   the panel closes and the viewer builds the saved parts again on its own, so they match the file:
   for OpenSCAD the round (`scad_run.py … round --quiet`), for Fusion a run in saved mode and then
   `collect`, waiting while the agent's own run of the design holds it. The chip says
-  **Rebuilding the parts… 12 s** (**Saved. The parts rebuild once your agent's round ends** while it
-  waits for the agent's round), then **Parts rebuilt · 12 s** for a few seconds; a failed rebuild
-  shows its error. With no copy of the design as built, previews wait for the rebuild. If the design file changed while it ran
-  (a second Save, or the agent), the viewer builds once more. If the viewer stops mid-rebuild, a
-  `rebuild` note with `interrupted` tells the agent to run a round. A `customizer` note
-  with `saved` (and `not_written`) tells the agent what was saved, and a `rebuild` note says how the
+  **Rebuilding the parts… 12 s** (for OpenSCAD, **Saved. The parts rebuild once your agent's build
+  ends** while it waits for your agent's build), then **Parts rebuilt · 12 s** for a few seconds; a
+  failed rebuild shows its error. Fusion's chip says **Rebuilding the parts…** also while its
+  rebuild waits for your agent's build. With no built copy of the design, previews wait for the
+  rebuild. If the design file changed while it ran (a second Save, or the agent), the viewer builds
+  once more. If the viewer stops mid-rebuild, a `rebuild` note with `interrupted` tells the agent to
+  run a round. A `customizer` note with `saved` (and `not_written`) tells the agent what was saved, and a `rebuild` note says how the
   rebuild went (its log's last lines when it failed). When a value wasn't written, nothing builds:
   the agent changes that value and runs a round.
 - **The state** is a chip in the head: **Saved design**, **Not updated yet**, **Rendering… 4 s** (with
-  a bar), **Waiting** (the agent's own round holds the design, or an OpenSCAD design has no copy as built yet;
-  it starts when that ends),
-  **Preview · 2.7 s** (your values, and how long they took), an error or **Stopped**. **Viewer stopped** when its
-  server is gone. An error's chip
+  a bar), **Waiting** (your agent's build holds the design; the preview starts when it ends. An
+  OpenSCAD design with no built copy yet waits the same way), **Preview · 2.7 s** (your values, and
+  how long they took), an error or **Stopped**. **Viewer stopped** when its server is gone. An error's chip
   says what to do in a few words; hovering it shows the whole message. The model stays at the last
   values that built. When the person can fix it (other values, open Fusion, try again), the box
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
@@ -289,7 +289,7 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   Fusion is open with the CadApprenticeRunner add-in running. If the runner drops the request
   without an answer, the chip says so at once instead of waiting out the 10 minutes. While the
   agent's own run holds Fusion, the box says "Waiting for your agent's build to finish, since 14:32
-  (3 min). Then the preview starts." and that warning stays off.
+  (3 min). Then the preview starts." and the warning that asks whether Fusion is open stays off.
 - **While commenting,** the values are locked. A note saved over a preview says so and lists the
   values (`customizer_values` in its `.json`).
 - **The agent hears of it.** 30 s after a preview builds and the values rest, the viewer writes a
