@@ -53,33 +53,42 @@ SLOW_PART_S = 10   # a part slower than this may time out on a Customize site (r
 SLOW_TEST_S = 2    # a part slower than this makes the parameter test slow: it renders each part once a set
 
 
-def versions(out, path):
-    """(changed lines since the last round that passed, that file or None)."""
+def versions(out, path, text=None):
+    """(changed lines since the last round that passed, that file or None). text: the design's text as
+    the run read it, in place of the file's."""
     last = os.path.join(out, '.last-built.scad')
     if not os.path.exists(last):
         return None, None
     a = Path(last).read_text(encoding='utf8').splitlines()
-    b = Path(path).read_text(encoding='utf8').splitlines()
+    b = (Path(path).read_text(encoding='utf8') if text is None else text).splitlines()
     # An edited line counts once, not as one line out and one in.
     n = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes() if op != 'equal')
     return n, last
 
 
-def keep(out, path):
+def keep(out, path, text=None):
     # Saves the design that passed: out/.last-built.scad and out/.versions/NNN.scad when it changed.
+    # text: the design as the run read it and rendered it, so an edit saved during the run isn't kept.
     d = os.path.join(out, '.versions')
     os.makedirs(d, exist_ok=True)
     # By number, not by name: 1000.scad comes after 999.scad. Other files there are left alone.
     old = sorted((int(f[:-5]), f) for f in os.listdir(d) if re.fullmatch(r'\d+\.scad', f))
-    text = Path(path).read_text(encoding='utf8')
+    if text is None:
+        text = scad.read_design(path)
     # Every copy keeps every old name and comment, so git leaves the folder out (rule SCAD-26).
     ignore = os.path.join(d, '.gitignore')
     if not os.path.exists(ignore):
         Path(ignore).write_text('# Old copies of the design, with every name and comment it ever had: never share them.\n*\n',
                                 encoding='utf8')
-    if not old or Path(os.path.join(d, old[-1][1])).read_text(encoding='utf8') != text:
-        shutil.copy(path, os.path.join(d, '%03d.scad' % (old[-1][0] + 1 if old else 1)))
-    shutil.copy(path, os.path.join(out, '.last-built.scad'))
+    if not old or Path(os.path.join(d, old[-1][1])).read_bytes() != text.encode('utf8'):
+        write_text(os.path.join(d, '%03d.scad' % (old[-1][0] + 1 if old else 1)), text)
+    write_text(os.path.join(out, '.last-built.scad'), text)
+
+
+def write_text(path, text):
+    # The text as it is, its line ends kept, like the copy of a file it was read from.
+    with open(path, 'w', encoding='utf8', newline='') as f:
+        f.write(text)
 
 
 def view_json(project, title, view, lay, params, scad_file, defines, table=None):
@@ -118,11 +127,12 @@ def write_view_json(project, data):
         f.write('\n')
 
 
-def favorites(path, defines):
-    """The favorite parameters and their values, the -D values over them, for view.json."""
+def favorites(path, defines, text=None):
+    """The favorite parameters and their values, the -D values over them, for view.json. text: the
+    design's text as the run read it."""
     params = {}
     try:
-        for p in scad_params.read(path):
+        for p in scad_params.read(path, text):
             if p['favorite']:
                 params[p['name']] = p['value']
     except SystemExit:
@@ -153,8 +163,10 @@ def listed_stls(project):
 def live(path, project, out, stem, mode, defines, a):
     """live and live:a,b: the viewer's STLs and (plain live) view.json, nothing else, so the person
     watches the work as it goes. Each STL is rendered aside and moved into stl/view when it is whole,
-    so the viewer never loads half a file, and a part that fails keeps its last good one."""
-    lay = scad_parts.layout(path)
+    so the viewer never loads half a file, and a part that fails keeps its last good one. The design's
+    text is read once, here: every render of the run is of that text."""
+    text = scad.read_design(path)
+    lay = scad_parts.layout(path, text)
     only = None
     if mode.startswith('live:'):
         only = [n.strip() for n in mode[5:].split(',') if n.strip()]
@@ -175,7 +187,7 @@ def live(path, project, out, stem, mode, defines, a):
     OPEN_LOG.append(log)
     t0 = time.time()
     log('%s %s, %s' % (stem, mode, time.strftime('%Y-%m-%d %H:%M:%S')))
-    for lvl, no, msg in scad_lint.lint(path):
+    for lvl, no, msg in scad_lint.lint(path, text=text):
         if lvl == 'ERROR':
             log('ERROR%s: %s' % (' line %d' % no if no else '', msg))
             log('the fail-fast check found errors, so nothing was rendered')
@@ -186,11 +198,11 @@ def live(path, project, out, stem, mode, defines, a):
     aside = os.path.join(out, 'live')
     shutil.rmtree(aside, ignore_errors=True)
     os.makedirs(view_dir, exist_ok=True)
-    view = scad_parts.export_view(path, aside, defines, a.timeout, a.jobs, lay, only=only)
+    view = scad_parts.export_view(path, aside, defines, a.timeout, a.jobs, lay, only=only, text=text)
     failed = []
     # A design with joints: the table from these runs' echoes, the parts not drawn from view.json's. Which
     # drivers need a rebuild only a round's hinge test finds, so those flags stay the last view.json's.
-    ranges = scad_parts.joint_ranges(path, defines)
+    ranges = scad_parts.joint_ranges(path, defines, text=text)
     table, old, probs, no_table = None, {}, [], False
     if ranges is not None and all(t['result'].ok for t in view):
         try:
@@ -225,7 +237,7 @@ def live(path, project, out, stem, mode, defines, a):
         for f in os.listdir(view_dir):
             if f.endswith('.stl') and f not in keep_files:
                 os.remove(os.path.join(view_dir, f))
-        view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines), path, defines, table)
+        view_json(project, stem.replace('_', ' '), view, lay, favorites(path, defines, text), path, defines, table)
         log('view.json: %d part%s' % (len(lay['parts']), '' if len(lay['parts']) == 1 else 's'))
     elif table and not failed and old:
         old.update({k: table[k] for k in scad_parts.TABLE_KEYS})
@@ -243,10 +255,10 @@ def live(path, project, out, stem, mode, defines, a):
     sys.exit(1 if failed or probs else 0)
 
 
-def record(out, path, mode, defines, done, test, trials, failed, seconds, stopped=False):
+def record(out, path, mode, defines, done, test, trials, failed, seconds, stopped=False, text=None):
     """out/last-run.json: what the last run checked and how it went, for the project document (rule DOC-5).
     A check or night run is also kept as out/last-test.json, so a later round doesn't hide the last test."""
-    rec = {'date': time.strftime('%Y-%m-%d %H:%M'), 'mode': mode, 'script': scad.sha12(path),
+    rec = {'date': time.strftime('%Y-%m-%d %H:%M'), 'mode': mode, 'script': scad.sha12(path, text),
            'openscad': scad.version(), 'bosl2': scad.bosl2_version(), 'values': {k: v for k, v in defines},
            'seconds': round(seconds, 1), 'passed': not failed and not stopped, 'stopped': stopped,
            'failed': failed,
@@ -343,6 +355,9 @@ def main():
     # Before the log opens: a round already running (the agent's, or the viewer's rebuild after a
     # Save) is waited for, so its log and files aren't wiped under it.
     mark_running(out)
+    # The design's text, read once: every render of the round is of it, so an edit saved meanwhile
+    # goes into none of it (nor into the copy kept as passed).
+    text = scad.read_design(path)
     log = scad.Log(os.path.join(out, 'run.log'), quiet=a.quiet)
     OPEN_LOG.append(log)
     if replay is not None:
@@ -359,7 +374,7 @@ def main():
                                            time.strftime('%Y-%m-%d %H:%M:%S')))
     if defines:
         log('values: %s' % ', '.join('%s = %s' % (k, scad.literal(v)) for k, v in defines))
-    n, _ = versions(out, path)
+    n, _ = versions(out, path, text)
     if n is not None:
         log('changed since the last round that passed: %d lines (scad_run.py %s changed)' % (n, os.path.basename(a.scad)))
 
@@ -373,7 +388,7 @@ def main():
 
     # 1. The fail-fast check.
     s = time.time()
-    for lvl, no, msg in scad_lint.lint(path):
+    for lvl, no, msg in scad_lint.lint(path, text=text):
         if lvl != 'NOTE' or mode != 'stl':
             log('%s%s: %s' % (lvl, ' line %d' % no if no else '', msg))
         if lvl == 'ERROR':
@@ -389,7 +404,7 @@ def main():
 
     # 2. Every part and color to STL, with the mesh and overlap checks.
     s = time.time()
-    lay = scad_parts.layout(path)
+    lay = scad_parts.layout(path, text)
     stl = os.path.join(project, 'stl')
     for d in (stl,) + ((os.path.join(stl, 'view'),) if mode != 'stl' else ()):
         for f in os.listdir(d) if os.path.isdir(d) else []:
@@ -400,7 +415,8 @@ def main():
     fine = [(k, v) for k, v in PRINT_DETAIL if mode == 'stl' and k not in given]
     if fine:
         log('print detail: %s' % ', '.join('%s = %s' % (k, scad.literal(v)) for k, v in fine))
-    done = scad_parts.export(path, stl, defines + fine, timeout=a.timeout * (4 if fine else 1), jobs=a.jobs, lay=lay)
+    done = scad_parts.export(path, stl, defines + fine, timeout=a.timeout * (4 if fine else 1), jobs=a.jobs, lay=lay,
+                             text=text)
     for r in done:
         what = r['part'] + (' in %s' % r['color'] if r['color'] else '')
         if r.get('empty'):
@@ -469,23 +485,24 @@ def main():
 
     # 3. Each part where it sits in "all", for the pictures and the viewer.
     view, table = [], None
-    if mode != 'stl' and not failed and scad_parts.has_joints(path):
+    if mode != 'stl' and not failed and scad_parts.has_joints(path, text):
         # The joint table (rule SCAD-34), for the viewer and the poses.
         s = time.time()
-        table, probs = scad_parts.joints(path, defines, a.timeout, lay)
+        table, probs = scad_parts.joints(path, defines, a.timeout, lay, text=text)
         for p in probs:
             log('PROBLEM: ' + p)
             failed.append(p)
         step('joints', s)
     if mode != 'stl' and not failed:
         s = time.time()
-        view = scad_parts.export_view(path, os.path.join(stl, 'view'), defines, a.timeout, a.jobs, lay, done)
+        view = scad_parts.export_view(path, os.path.join(stl, 'view'), defines, a.timeout, a.jobs, lay, done, text=text)
         for t in view:
             if not t['result'].ok:
                 log('PROBLEM: the "all" view of %s: %s' % (t['part'], t['result'].why()))
                 failed.append('the "all" view of %s: %s' % (t['part'], t['result'].why()))
         fit_notes = []
-        for p in scad_parts.part_overlaps(view, out, timeout=a.timeout, jobs=a.jobs, notes=fit_notes, lay=lay):
+        for p in scad_parts.part_overlaps(view, out, timeout=a.timeout, jobs=a.jobs, notes=fit_notes, lay=lay,
+                                          text=text):
             log('PROBLEM: ' + p)
             failed.append(p)
         for n in fit_notes:
@@ -499,7 +516,7 @@ def main():
     if mode != 'stl' and not failed and table:
         s = time.time()
         hinges = scad_hinges.Test(path, view, table, out, defines, a.timeout, a.jobs, sweep=mode == 'hinges',
-                                  pictures=not a.no_pictures, mode=mode).run()
+                                  pictures=not a.no_pictures, mode=mode, text=text).run()
         for p in hinges.rebuild:
             log('REBUILD: ' + p)
         for p in hinges.problems:
@@ -527,7 +544,7 @@ def main():
             # The pictures are for the person, not a check: the round still passes and says why.
             log('pictures: not drawn: %s' % e)
         step('pictures', s)
-    params = favorites(path, defines)
+    params = favorites(path, defines, text)
     if not failed and mode != 'stl':
         view_json(project, stem.replace('_', ' '), view, lay, params, path, defines, table)
         # No path in the log: a full path holds the account name, and the folder gets shared.
@@ -539,7 +556,7 @@ def main():
     test = None
     if trials and not failed:
         s = time.time()
-        test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'), base=defines)
+        test = scad_trials.Test(path, log, a.jobs, a.timeout, os.path.join(out, 'stop'), base=defines, text=text)
         try:
             test.run(trials['only'], trials['tests'], trials['runs'], trials['seed'], budget=trials['budget'])
         except SystemExit as e:
@@ -558,8 +575,8 @@ def main():
         log('stl/: %d part and color file%s as binary STL' % (n, '' if n == 1 else 's'))
     stopped = bool(test and test.stopped)
     if not failed and not stopped:
-        keep(out, path)
-    record(out, path, mode, defines, done, test, trials, failed, time.time() - t0, stopped)
+        keep(out, path, text)
+    record(out, path, mode, defines, done, test, trials, failed, time.time() - t0, stopped, text)
     if mode == 'stl' and not failed:
         log('to build the .3mf print project: %s' % print_cmd)
     if scad.CRASHES:

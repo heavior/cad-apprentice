@@ -374,9 +374,12 @@ def joint_lint(text, bare, params, add):
                     '(rule SCAD-34)' % x.group(1))
 
 
-def lint(path, publish=False):
-    """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file."""
-    text = Path(path).read_text(encoding='utf8')
+def lint(path, publish=False, text=None):
+    """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file.
+    text: the design's text as the run read it, in place of the file's."""
+    given = text
+    if text is None:
+        text = Path(path).read_text(encoding='utf8')
     found = []
     add = lambda lvl, no, msg: found.append((lvl, no, msg))
     lines = code_lines(text)
@@ -397,7 +400,7 @@ def lint(path, publish=False):
     if not re.search(r'^\s*module\s+paint\s*\(', text, re.M):
         add('ERROR', 0, 'no paint() module: every color goes through paint("name") so it can be exported alone (rule SCAD-6)')
     try:
-        lay = scad_parts.layout(path)
+        lay = scad_parts.layout(path, given)
     except SystemExit as e:
         add('ERROR', 0, str(e))
         lay = None
@@ -471,7 +474,7 @@ def lint(path, publish=False):
 
     # Parameters (rules SCAD-1, SCAD-3).
     try:
-        params = scad_params.read(path)
+        params = scad_params.read(path, given)
     except SystemExit as e:
         # Keep going: the checks below (debug marks, includes ...) often name why OpenSCAD failed.
         add('ERROR', 0, str(e))

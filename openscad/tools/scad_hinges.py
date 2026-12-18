@@ -252,8 +252,12 @@ class Test:
     (clashes and checks that couldn't run), lines for the log, and writes out/hinges.md."""
 
     def __init__(self, path, view, table, out, defines=(), timeout=scad.TIMEOUT, jobs=None, sweep=False,
-                 pictures=True, mode='round'):
+                 pictures=True, mode='round', text=None):
         self.path, self.view, self.table, self.out = path, view, table, out
+        # The round's text, drawn through stdin. Its depfile then names only the files the design reads,
+        # so a drawing's key holds the text's SHA-1: an edit to the design still misses the cache.
+        self.text = text
+        self.text_sha = None if text is None else hashlib.sha1(text.encode('utf8')).hexdigest()
         self.defines, self.timeout, self.jobs = list(defines), timeout, jobs or os.cpu_count() or 4
         self.sweep, self.pictures, self.mode = sweep, pictures, mode
         self.files = {}
@@ -296,7 +300,7 @@ class Test:
             return False
         if isinstance(old, dict):
             reads = old.get('reads')
-            if not isinstance(reads, dict) or not reads or any(self.sha(f) != s for f, s in reads.items()):
+            if not isinstance(reads, dict) or any(self.sha(f) != s for f, s in reads.items()):
                 return False
         self.used[k] = old
         return True
@@ -358,7 +362,8 @@ class Test:
                     what = '%s at %s = %s' % (p, d, scad.literal(v))
                     defines = [(n, y) for n, y in given if n != d] + [(d, v), ('$unposed', False), ('$drivers', ranges),
                                                                        ('$part_only', p)]
-                    k = key('pose', self.version(), [[n, scad.literal(y)] for n, y in defines], self.stls(p))
+                    k = key('pose', self.version(), [[n, scad.literal(y)] for n, y in defines], self.stls(p),
+                            self.text_sha)
                     if self.hit(k, what):
                         self.cached['pose'] += 1
                         continue
@@ -415,7 +420,8 @@ class Test:
                         self.still_tried += 1
                         what = '%s at %s = %s' % (p, d, scad.literal(v))
                         defines = [(n, y) for n, y in t['defines'] if n != d] + [(d, v)]
-                        k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], self.sha(t['stl']))
+                        k = key('still', self.version(), [[n, scad.literal(y)] for n, y in defines], self.sha(t['stl']),
+                                self.text_sha)
                         if self.hit(k, what):
                             self.cached['still'] += 1
                             continue
@@ -478,10 +484,12 @@ class Test:
         fd, real = tempfile.mkstemp(suffix='.stl', dir=work)
         os.close(fd)
         dep = real[:-4] + '.d'
-        r = scad.run(self.path, real, defines=job['defines'], timeout=self.timeout, extra=['-d', dep])
-        files = scad.read_depfile(dep)
-        reads = {f: self.sha(f) for f in files} if files else None
-        job['reads'] = reads if reads and None not in reads.values() else None
+        r = scad.run(self.path, real, defines=job['defines'], timeout=self.timeout, extra=['-d', dep], text=self.text)
+        files = scad.read_depfile(dep, None if self.text is None else os.path.dirname(os.path.abspath(self.path)))
+        if files is None and self.text is not None and r.ok and os.path.exists(dep):
+            files = []      # a text that reads no other file: the key holds the text itself
+        reads = {f: self.sha(f) for f in files} if files is not None else None
+        job['reads'] = reads if reads is not None and None not in reads.values() else None
         return real, r
 
     def differ(self, a, b, work):
@@ -500,7 +508,7 @@ class Test:
 
     def keep(self, job):
         """A drawing that passed goes in the cache with the files it read, when the depfile named them all."""
-        if job.get('reads'):
+        if job.get('reads') is not None:
             self.used[job['k']] = {'what': job['what'], 'reads': job['reads']}
 
     def mark(self, d):

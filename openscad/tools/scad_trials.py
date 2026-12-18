@@ -76,11 +76,12 @@ class Stop(Exception):
 
 
 class Test:
-    def __init__(self, path, log, jobs=None, timeout=scad.TIMEOUT, stop=None, parts=None, base=()):
+    def __init__(self, path, log, jobs=None, timeout=scad.TIMEOUT, stop=None, parts=None, base=(), text=None):
         self.path, self.log, self.timeout, self.stop = path, log, timeout, stop
+        self.text = text         # the round's text, rendered through stdin (None: the file)
         self.base = list(base)   # -D values of the run: the trials step around these
         self.jobs = jobs or os.cpu_count() or 4
-        self.lay = scad_parts.layout(path)
+        self.lay = scad_parts.layout(path) if text is None else scad_parts.layout(path, text)
         if parts:
             self.lay['parts'] = [p for p in self.lay['parts'] if p in parts]
         self.lock = threading.Lock()
@@ -125,7 +126,7 @@ class Test:
             names = {k for k, _ in changes}
             defs = [(k, v) for k, v in self.base if k not in names] + list(changes) + ([('part', p)] if p != 'all' else [])
             stl = os.path.join(d, scad_parts.safe(p) + '.stl')
-            r = scad.run(self.path, stl, defines=defs, timeout=self.timeout)
+            r = scad.run(self.path, stl, defines=defs, timeout=self.timeout, text=self.text)
             took += r.seconds
             where = '' if p == 'all' else '%s: ' % p
             if not r.ok:
@@ -141,7 +142,7 @@ class Test:
         if label in ('all low', 'all high') and self.lay['parts'] != ['all']:
             # The whole model too, as `all` draws it, once at each end: code that runs only for `all`
             # gets tried there. No mesh check: parts that sit on each other share faces in `all`.
-            r = scad.run(self.path, os.path.join(d, 'all.stl'), timeout=self.timeout,
+            r = scad.run(self.path, os.path.join(d, 'all.stl'), timeout=self.timeout, text=self.text,
                          defines=[(k, v) for k, v in self.base if k not in {c for c, _ in changes}] + list(changes))
             took += r.seconds
             if not r.ok:
@@ -204,9 +205,9 @@ class Test:
         ranges = scad.ranges
         params, no_range, formulas, others, fixed = [], [], [], [], []
         base = dict(self.base)
-        read = scad_params.read(self.path)
+        read = scad_params.read(self.path) if self.text is None else scad_params.read(self.path, self.text)
         # A joint's driver stays at its file value: it moves parts, the hinge test moves them (rule SCAD-34).
-        drivers = set(scad_parts.joint_ranges(self.path, params=read) or ())
+        drivers = set(scad_parts.joint_ranges(self.path, params=read, text=self.text) or ())
         for p in read:
             if p['name'] in base:
                 p = dict(p, value=base[p['name']])

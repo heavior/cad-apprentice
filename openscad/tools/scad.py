@@ -107,8 +107,9 @@ def stop_all():
             pass
 
 
-def call(args, timeout=None, cwd=None):
-    """Run OpenSCAD (args[0] is binary()) and capture what it prints, like subprocess.run.
+def call(args, timeout=None, cwd=None, input=None):
+    """Run OpenSCAD (args[0] is binary()) and capture what it prints, like subprocess.run. input: text
+    for its stdin (a design read with "-"), or None for no stdin.
 
     On a Mac it runs inside nocrash.py (under wrapper_python(), never Apple's own python3), so a crash
     never puts up macOS's "quit unexpectedly" box; the return code is still minus the signal, as
@@ -120,11 +121,12 @@ def call(args, timeout=None, cwd=None):
     with _live_lock:
         if _STOPPED:
             raise RuntimeError('stopped')
-        p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
-                             start_new_session=True)
+        p = subprocess.Popen(full, stdin=None if input is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, encoding=None if input is None else 'utf8',
+                             cwd=cwd, start_new_session=True)
         _LIVE.add(p.pid)
     try:
-        out, err = p.communicate(timeout=timeout)
+        out, err = p.communicate(input=input, timeout=timeout)
     except BaseException as e:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -352,12 +354,15 @@ CRASHES = []
 _crash_lock = threading.Lock()
 
 
-def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
+def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None, text=None, name=None):
     """Run OpenSCAD once on scad, writing out (.stl, .png, .echo, .param, .ast, .3mf ...).
 
     defines: (name, python value) pairs, passed with -D only (never -p/-P, which win over -D).
     render: for a .png, a full render instead of the preview (no colors without Manifold).
     timeout: seconds (TIMEOUT when None); the call is stopped and fails when it runs longer.
+    text: the design's text, read through stdin in place of the file scad, from scad's folder (cwd when
+    None), so its includes and imports resolve as for the file. The log names it name (scad's file
+    name when None), never <stdin>.
     """
     r = Result()
     if os.path.exists(out):
@@ -367,7 +372,10 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
     with _live_lock:
         _SUMMARIES.add(summary)
     try:
-        return _run(r, scad, out, defines, extra, TIMEOUT if timeout is None else timeout, cwd, render, summary)
+        if text is not None and cwd is None:
+            cwd = os.path.dirname(os.path.abspath(scad))
+        return _run(r, scad, out, defines, extra, TIMEOUT if timeout is None else timeout, cwd, render, summary,
+                    text, name or os.path.basename(scad))
     finally:   # even on Ctrl-C, so no empty summary files pile up in the temp folder
         with _live_lock:
             _SUMMARIES.discard(summary)
@@ -375,7 +383,7 @@ def run(scad, out, defines=(), render=True, timeout=None, extra=(), cwd=None):
             os.remove(summary)
 
 
-def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
+def _run(r, scad, out, defines, extra, timeout, cwd, render, summary, text=None, name=None):
     args = [binary(), '--hardwarnings', '-o', out] + (['--backend=manifold'] if manifold() else [])
     if out.endswith(('.stl', '.png', '.3mf', '.off')):
         args += ['--summary', 'all', '--summary-file', summary]
@@ -383,17 +391,17 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
         args.append('--render')
     for name, value in defines:
         args += ['-D', '%s=%s' % (name, literal(value))]
-    args += list(extra) + [scad]
+    args += list(extra) + [scad if text is None else '-']
     t0 = time.time()
     try:
-        p = call(args, timeout=timeout, cwd=cwd)
+        p = call(args, timeout=timeout, cwd=cwd, input=text)
         if p.returncode < 0:
             # Killed by a signal (a segfault is -11): OpenSCAD itself crashed. In tests it happened once
             # in about 300 trials (each renders every part) and the same call then passed six times out
             # of six; 1250 more runs of those calls, alone and ten at a time, never crashed. Rare and not
             # tied to running in parallel, so try once more before calling it a failure, and keep a note.
             first = p.returncode
-            p = call(args, timeout=timeout, cwd=cwd)
+            p = call(args, timeout=timeout, cwd=cwd, input=text)
             if p.returncode >= 0:
                 with _crash_lock:
                     CRASHES.append('%s%s: signal %d' % (os.path.basename(scad), ''.join(
@@ -406,6 +414,8 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
         r.log = ((e.stdout or b'').decode('utf8', 'replace') if isinstance(e.stdout, bytes) else (e.stdout or '')) + \
                 ((e.stderr or b'').decode('utf8', 'replace') if isinstance(e.stderr, bytes) else (e.stderr or ''))
     r.seconds = time.time() - t0
+    if text is not None:
+        r.log = r.log.replace('<stdin>', name)
     for line in r.log.splitlines():
         m = ECHO.match(line)
         if m:
@@ -418,7 +428,10 @@ def _run(r, scad, out, defines, extra, timeout, cwd, render, summary):
         # An .echo export writes the echo lines to the file, not the log. Each one already read from
         # the log is matched off once, so the same echo three times stays three times.
         from_log = list(r.echoes)
-        for line in Path(out).read_text(encoding='utf8', errors='replace').splitlines():
+        lines = Path(out).read_text(encoding='utf8', errors='replace')
+        if text is not None:
+            lines = lines.replace('<stdin>', name)
+        for line in lines.splitlines():
             m = ECHO.match(line.strip())
             if m:
                 e = read_echo(m.group(1))
@@ -500,9 +513,17 @@ class Log:
         self.f.close()
 
 
-def sha12(path):
+def read_design(path):
+    """A design's text as a run reads it once, at its start, and renders throughout: UTF-8, its line ends
+    as in the file, so sha12() of the text is sha12() of the file."""
+    return Path(path).read_bytes().decode('utf8', 'replace')
+
+
+def sha12(path, text=None):
+    # The record's stamp of a design: of its text when given (what the run rendered), else of the file.
     import hashlib
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    data = Path(path).read_bytes() if text is None else text.encode('utf8')
+    return hashlib.sha256(data).hexdigest()[:12]
 
 
 if __name__ == '__main__':

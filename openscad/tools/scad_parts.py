@@ -32,10 +32,11 @@ TOUCH_MM = 0.05     # two parts may touch: shared space less deep than this on a
 ADD_UP_SHARE = 1e-4
 
 
-def layout(path):
-    """{'parts': [...], 'colors': {part: [...]}, 'pieces': {part: n}} from the design's Hidden tab."""
+def layout(path, text=None):
+    """{'parts': [...], 'colors': {part: [...]}, 'pieces': {part: n}} from the design's Hidden tab.
+    text: the design's text as the run read it, in place of the file's."""
     vals = {}
-    for a in scad_params.top_level(Path(path).read_text(encoding='utf8')):
+    for a in scad_params.top_level(Path(path).read_text(encoding='utf8') if text is None else text):
         if a['name'] in ('parts', 'colors', 'pieces'):
             try:
                 vals[a['name']] = scad.parse_value(a['expr'])
@@ -77,10 +78,11 @@ def blank(t):
     return bool(t['color']) and r.empty and not r.timed_out and not r.warnings  # OpenSCAD exits 1 on empty
 
 
-def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=True, lay=None):
+def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=True, lay=None, text=None):
     """Renders every part, and every color of a part with more than one. Returns a list of dicts:
-    part, color (None for the whole part), stl, result (scad.Result), mesh (mesh.check or None)."""
-    lay = lay or layout(path)
+    part, color (None for the whole part), stl, result (scad.Result), mesh (mesh.check or None).
+    text: the design's text to render through stdin, in place of the file's."""
+    lay = lay or layout(path, text)
     os.makedirs(outdir, exist_ok=True)
     todo = []
     for p in lay['parts']:
@@ -93,7 +95,7 @@ def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=Tru
                                  defines=d + [('$color_only', c)]))
 
     def one(t):
-        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout)
+        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout, text=text)
         t['mesh'] = None
         t['empty'] = blank(t)
         if t['result'].ok:
@@ -110,7 +112,7 @@ def export(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, colors=Tru
         # (rule SCAD-6): painted another color or left unpainted, the volumes differ.
         stl = t['stl'][:-4] + '.paint-check.stl'
         try:
-            r = scad.run(path, stl, defines=t['defines'] + [('$color_only', c)], timeout=timeout)
+            r = scad.run(path, stl, defines=t['defines'] + [('$color_only', c)], timeout=timeout, text=text)
             if r.empty:
                 return 'nothing in it is painted "%s", its color in colors (rule SCAD-6)' % c
             if not r.ok:
@@ -139,20 +141,21 @@ def view_files(lay, only=None):
     return files
 
 
-def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None, only=None):
+def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=None, done=None, only=None,
+                text=None):
     """Each part where it sits in the "all" view, one STL per color, for the viewer and the pictures:
     part=all with $part_only and $color_only. Returns dicts: part, color, stl, result, mesh (and pose, for
     a design with joints). A one-part design without joints reuses the print STLs from done (the same
-    render). only: just these parts."""
-    lay = lay or layout(path)
+    render). only: just these parts. text: the design's text to render through stdin."""
+    lay = lay or layout(path, text)
     # A design with joints draws its moving parts at the zero pose (rule SCAD-34): each entry gets the
     # pose of the run's driver values as 'pose', for the pictures and the parts check.
-    ranges = joint_ranges(path, defines)
+    ranges = joint_ranges(path, defines, text=text)
     extra = [] if ranges is None else [('$unposed', True), ('$drivers', [[n, d['min'], d['max']]
                                                                          for n, d in ranges.items()])]
     if lay['parts'] == ['all'] and done and ranges is None:
         cols = [t for t in done if t['color'] and not t.get('empty')]
-        return paint(path, cols or [t for t in done if t['color'] is None])
+        return paint(path, cols or [t for t in done if t['color'] is None], text=text)
     os.makedirs(outdir, exist_ok=True)
     todo = []
     for p, c, name in view_files(lay, only):
@@ -161,14 +164,14 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
                          defines=base + ([('$color_only', c)] if c else [])))
 
     def one(t):
-        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout)
+        t['result'] = scad.run(path, t['stl'], defines=t['defines'], timeout=timeout, text=text)
         t['mesh'] = mesh.check(t['stl'], None) if t['result'].ok else None
         t['empty'] = blank(t)
         return t
 
     # A color switched off is left out of the view.
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
-        view = paint(path, [t for t in ex.map(one, todo) if not t['empty']])
+        view = paint(path, [t for t in ex.map(one, todo) if not t['empty']], text=text)
     if ranges is not None:
         table = view_table(view, ranges, lay['parts'])[0]
         for t in view:
@@ -213,9 +216,11 @@ def keep_dark(project):
     return {p for p, s in style.items() if isinstance(s, dict) and s.get('lighten') is False}
 
 
-def paint(path, view):
+def paint(path, view, text=None):
     """Gives each view entry its view_color, by its path in the viewer's list: the part's name (the
-    design's title for "all"), and the part's name / the color when the part has more than one."""
+    design's title for "all"), and the part's name / the color when the part has more than one.
+    text: taken so every step of a run gets the run's text; the colors come from the file's name and
+    view-style.json, never from the design's text."""
     keep = keep_dark(os.path.dirname(os.path.abspath(path)))
     title = os.path.splitext(os.path.basename(path))[0].replace('_', ' ')
     for t in view:
@@ -374,14 +379,15 @@ def shared(a, b, workdir, timeout=scad.TIMEOUT):
                 os.remove(f)
 
 
-def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, notes=None, lay=None):
+def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, notes=None, lay=None, text=None):
     """Every pair of parts where they sit in the "all" view, intersected: problem lines for each pair
     sharing over OVERLAP_MM3 and more than TOUCH_MM deep, or one the check couldn't run (rule SCAD-7).
     Parts printed apart that share space in "all" don't fit together. A moving part is checked at the pose
     of the view's driver values (its entries' 'pose', from export_view).
     A declared fit (declared_fits; fits overrides) is the other way round: its two parts must press into
     each other, no deeper than FIT_DEEP times its depth. A fit lost is a problem, so clearing the overlap
-    never fixes it. notes, a list, gets a line for each fit that holds."""
+    never fixes it. notes, a list, gets a line for each fit that holds. text: taken so every step of a
+    run gets the run's text; the check reads the view's STLs and their echoes, never the design."""
     by = {}
     for t in view:
         if t['result'].ok and t['part'] != 'all':
@@ -634,18 +640,18 @@ def not_together_box(e):
     return box
 
 
-def joints(path, defines=(), timeout=scad.TIMEOUT, lay=None, params=None):
+def joints(path, defines=(), timeout=scad.TIMEOUT, lay=None, params=None, text=None):
     """The design's joint table (rule SCAD-34) from one echo-only run, with $drivers from the ranges of
     its /* [Moving parts] */ tab: (table, [problem lines]); see joint_table(). defines: -D values for the
-    run (a driver's value among them sets its value in the table)."""
-    lay = lay or layout(path)
-    ranges = driver_ranges(params if params is not None else scad_params.read(path), defines)
+    run (a driver's value among them sets its value in the table). text: the design's text to render."""
+    lay = lay or layout(path, text)
+    ranges = driver_ranges(params if params is not None else scad_params.read(path, text), defines)
     fd, out = tempfile.mkstemp(suffix='.echo', prefix='scad-joints-')
     os.close(fd)
     try:
         r = scad.run(path, out, defines=list(defines) + [('$drivers', [[n, d['min'], d['max']]
                                                                         for n, d in ranges.items()])],
-                     timeout=timeout)
+                     timeout=timeout, text=text)
     finally:
         if os.path.exists(out):
             os.remove(out)
@@ -655,19 +661,19 @@ def joints(path, defines=(), timeout=scad.TIMEOUT, lay=None, params=None):
     return joint_table(r.echoes, ranges, lay['parts'])
 
 
-def has_joints(path):
-    """True when the design calls hinge() or slide() (rule SCAD-34)."""
+def has_joints(path, text=None):
+    """True when the design calls hinge() or slide() (rule SCAD-34). text: the design's text, when given."""
     import scad_lint   # here, not at the top: scad_lint imports this module
-    bare = scad_lint.no_comments(Path(path).read_text(encoding='utf8'))
+    bare = scad_lint.no_comments(Path(path).read_text(encoding='utf8') if text is None else text)
     return any(c['name'] in scad_lint.JOINT_ARGS for c in scad_lint.statements(bare))
 
 
-def joint_ranges(path, defines=(), params=None):
+def joint_ranges(path, defines=(), params=None, text=None):
     """driver_ranges() of a design with joints, or None for a design without: a view run of one with joints
-    gets $unposed=true and $drivers from these (rule SCAD-34)."""
-    if not has_joints(path):
+    gets $unposed=true and $drivers from these (rule SCAD-34). text: the design's text, when given."""
+    if not has_joints(path, text):
         return None
-    return driver_ranges(params if params is not None else scad_params.read(path), defines)
+    return driver_ranges(params if params is not None else scad_params.read(path, text), defines)
 
 
 def view_table(view, ranges, parts, moving=None, file_values=True):

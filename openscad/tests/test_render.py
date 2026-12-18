@@ -733,6 +733,49 @@ class Round(Folder):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('live did nothing', r.stdout)
 
+    def test_an_edit_saved_during_a_round_goes_into_none_of_it(self):
+        # One text per run: a stub OpenSCAD saves an edit to the design after the round's first part
+        # STL; every STL of the round is still the old text's, and the copy kept as passed is too.
+        old = os.path.join(self.dir, 'old')
+        os.makedirs(old)
+        ref = self.template('old/design.scad')
+        run = lambda p, *a, **kw: subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_run.py'), p] + list(a),
+                                                 capture_output=True, text=True, timeout=900, **kw)
+        r = run(ref, 'round', '--no-pictures', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        p = self.template()
+        text = read_text(p)
+        stub = self.write('stub.py', """#!%s
+import os, subprocess, sys
+r = subprocess.run([os.environ['STUB_REAL']] + sys.argv[1:])
+if any(a.endswith('.stl') and os.sep + 'stl' + os.sep in a for a in sys.argv) and not os.path.exists(os.environ['STUB_MARK']):
+    open(os.environ['STUB_MARK'], 'w').close()
+    with open(os.environ['STUB_DESIGN'], encoding='utf8') as f:
+        t = f.read()
+    with open(os.environ['STUB_DESIGN'], 'w', encoding='utf8') as f:
+        f.write(t.replace('width = 60;', 'width = 70;'))
+sys.exit(r.returncode)
+""" % sys.executable)
+        os.chmod(stub, 0o755)
+        mark = os.path.join(self.dir, 'edited')
+        env = dict(os.environ, OPENSCAD=stub, STUB_REAL=scad.binary(), STUB_MARK=mark, STUB_DESIGN=p)
+        r = run(p, 'round', '--no-pictures', '--quiet', env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(mark), 'the stub saved its edit')
+        self.assertIn('width = 70;', read_text(p))
+        tri = lambda f: sorted(tuple(map(tuple, t)) for t in stl_check.read(f))
+        for sub in ('stl', os.path.join('stl', 'view')):
+            names = sorted(f for f in os.listdir(os.path.join(old, sub)) if f.endswith('.stl'))
+            self.assertTrue(names)
+            self.assertEqual(sorted(f for f in os.listdir(os.path.join(self.dir, sub)) if f.endswith('.stl')), names)
+            for f in names:
+                self.assertEqual(tri(os.path.join(self.dir, sub, f)), tri(os.path.join(old, sub, f)), f)
+        self.assertEqual(read_text(os.path.join(self.dir, 'out', '.last-built.scad')), text)
+        self.assertNotIn('<stdin>', read_text(os.path.join(self.dir, 'out', 'run.log')))
+        r = run(p, 'live', '--quiet')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('<stdin>', read_text(os.path.join(self.dir, 'out', 'live.log')))
+
     def test_stop_file_ends_stopped(self):
         p = self.template()
         os.makedirs(os.path.join(self.dir, 'out'), exist_ok=True)
@@ -861,6 +904,15 @@ class Stdin(Folder):
         # From elsewhere the include and the import fail.
         r = run(os.path.join(self.dir, 'lost.stl'), '-', input=text, cwd='/')
         self.assertIn("Can't", r.stdout + r.stderr)
+
+    def test_a_run_of_a_text_names_the_design_in_its_log(self):
+        # scad.run(text=) renders the text through stdin from the design's folder; the log names the design.
+        self.write('sub/inc.scad', 'w = 5;\n')
+        p = self.write('d.scad', 'include <sub/inc.scad>\necho(nothing_here);\ncube(1);\n')
+        r = scad.run(p, os.path.join(self.dir, 'd.stl'), text='include <sub/inc.scad>\necho(nothing_here);\ncube(w);\n')
+        self.assertIn('unknown variable "nothing_here" in file d.scad, line 2', r.log)
+        self.assertNotIn('<stdin>', r.log)
+        self.assertNotIn("Can't", r.log)
 
 
 class Preview(Folder):

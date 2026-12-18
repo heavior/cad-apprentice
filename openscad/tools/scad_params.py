@@ -8,7 +8,7 @@
 
 Usage: scad_params.py design.scad           prints one JSON line per parameter
 """
-import json, os, re, sys, tempfile
+import hashlib, json, os, re, sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,12 +20,15 @@ RANGE = re.compile(r'\brange\s+(-?[0-9.]+)\s*:\s*(-?[0-9.]+)\s*:\s*(-?[0-9.]+)')
 INCLUDE = re.compile(r'^\s*include\s*<([^>]+)>')
 
 
-def own_includes(path):
+def own_includes(path, text=None):
     """[(line, file)] for each `include <x>` of the file that names a file of the design's own, found
     beside the file (a fit scene that pulls in the part, say). A library (BOSL2 and the like, found on
-    OpenSCAD's library path) isn't one: its values are never the person's to set."""
+    OpenSCAD's library path) isn't one: its values are never the person's to set. text: the file's
+    text as the run read it, when given."""
     out, block = [], False
-    for n, line in enumerate(Path(path).read_text(encoding='utf8').splitlines(), 1):
+    if text is None:
+        text = Path(path).read_text(encoding='utf8')
+    for n, line in enumerate(text.splitlines(), 1):
         if block:
             block = '*/' not in line
             continue
@@ -39,31 +42,33 @@ def own_includes(path):
     return out
 
 
-def includes(path):
-    """Every file of the design's own that path includes, nested ones too, each once."""
+def includes(path, text=None):
+    """Every file of the design's own that path includes, nested ones too, each once. text: path's own
+    text, when given."""
     seen, out = {Path(path).resolve()}, []
-    def walk(f):
-        for _, g in own_includes(f):
+    def walk(f, text=None):
+        for _, g in own_includes(f, text):
             if g not in seen:
                 seen.add(g)
                 out.append(g)
                 walk(g)
-    walk(path)
+    walk(path, text)
     return out
 
 
-def read_all(path, _seen=None):
+def read_all(path, _seen=None, text=None):
     """read(), with the parameters of the files of the design's own that it includes, each in its
     place: a scene that includes the part shows the part's parameters too. OpenSCAD's own Customizer
     leaves an included file's out. Each has 'file', the file it's set in. A name set again after the
-    include (or twice) keeps only the last one, the value OpenSCAD uses."""
+    include (or twice) keeps only the last one, the value OpenSCAD uses. text: path's own text, when
+    given (its includes are read from their files); 'file' still names path."""
     path = Path(path).resolve()
     seen = _seen if _seen is not None else set()
     seen.add(path)
-    own = read(path)
+    own = read(path, text)
     for p in own:
         p['file'] = str(path)
-    merged, incs = [], own_includes(path)
+    merged, incs = [], own_includes(path, text)
     for p in own:
         while incs and incs[0][0] < p['line']:
             f = incs.pop(0)[1]
@@ -202,24 +207,28 @@ def literal(expr):
 
 
 NO_PART = '__kit_params__'   # a part no design has: OpenSCAD reads the parameters and builds nothing
-_seen = {}                    # (path, size, mtime) -> the parameters, so one run reads each file once
+_seen = {}                    # (path, size, mtime) or (path, text's sha1) -> the parameters, so one run reads each once
 
 
-def customizer(path):
+def customizer(path, text=None):
     """OpenSCAD's own Customizer export: the favorites, as it sees them.
     The parameters come from the file's text, so the read sets part to a name no design has and
     nothing is built: in a test, 0.2 s instead of 10.6 s for a clip built with BOSL2's region
-    functions. A design that stops on an unknown part (an assert) is read the slow way."""
-    st = os.stat(path)
-    key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    functions. A design that stops on an unknown part (an assert) is read the slow way.
+    text: the design's text, read through stdin from path's folder in place of the file."""
+    if text is None:
+        st = os.stat(path)
+        key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    else:
+        key = (os.path.abspath(path), hashlib.sha1(text.encode('utf8')).hexdigest())
     if key in _seen:
         return dict(_seen[key])
     fd, out = tempfile.mkstemp(suffix='.param', prefix='scad-')
     os.close(fd)
     try:
-        r = scad.run(path, out, defines=[('part', NO_PART)])
+        r = scad.run(path, out, defines=[('part', NO_PART)], text=text)
         if not r.out:
-            r = scad.run(path, out)
+            r = scad.run(path, out, text=text)
         if not r.out:
             why = r.why()
             if 'was assigned on line' in why:   # OpenSCAD's own words for a name set twice in one scope
@@ -233,12 +242,15 @@ def customizer(path):
             os.remove(out)
 
 
-def read(path):
+def read(path, text=None):
     """All parameters of the design, in file order. Each is a dict:
     name, value, expr, tab, favorite, caption, line, low, high, step (None when no range),
-    options (dropdown values or None), wall (tagged as a wall), problem (text or None)."""
-    text = Path(path).read_text(encoding='utf8')
-    fav = customizer(path)
+    options (dropdown values or None), wall (tagged as a wall), problem (text or None).
+    text: the design's text as the run read it, in place of the file's."""
+    fav = customizer(path, text) if text is not None else None
+    if text is None:
+        text = Path(path).read_text(encoding='utf8')
+        fav = customizer(path)
     params = []
     for a in top_level(text):
         if a['name'] in scad.SELECTORS or a['name'].startswith('$'):
