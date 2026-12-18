@@ -124,6 +124,7 @@ export class Measure {
     document.body.classList.toggle('measuring', on);
     // Off drops everything; on starts empty (D17).
     this.picks = []; this.turn = 0; this.result = null; this.hover = null; this.note = ''; this.lit = null; this.seenAt = null;
+    this.waiting = null;
     this.paint();
     this.ctx.clearRect(0, 0, this.layer.width, this.layer.height);
     this.need = true;
@@ -200,10 +201,14 @@ export class Measure {
 
   pickAt(x, y) {
     const t = this.target(x, y);
-    if (!t) return;
+    if (t) this.add(t);
+  }
+
+  // Takes a target (see target()) as the next pick. false when its part is scaled.
+  add(t) {
     const matrix = t.leaf.obj.matrix.clone(), e = matrix.elements;
     // The viewer's "at" and "turn" only move and turn. A scaled part would show wrong sizes: no pick.
-    if ([0, 4, 8].some((i) => Math.abs(Math.hypot(e[i], e[i + 1], e[i + 2]) - 1) > 1e-6)) { this.note = 'This part is scaled: it can\'t be measured.'; this.show(); return; }
+    if ([0, 4, 8].some((i) => Math.abs(Math.hypot(e[i], e[i + 1], e[i + 2]) - 1) > 1e-6)) { this.note = 'This part is scaled: it can\'t be measured.'; this.show(); return false; }
     const mesh = t.leaf.obj.children.find((o) => o.userData.solid);
     const p = { leaf: t.leaf, path: t.leaf.path, kind: t.kind, id: t.id, point: t.point, model: t.model, geometry: mesh.geometry, matrix,
       info: placed(pick(t.model, t.kind, t.id), e) };
@@ -212,6 +217,44 @@ export class Measure {
     this.picked = (this.picked || 0) + 1;    // each new pick may need more rows, even the third and later
     this.note = '';
     this.changed();
+    return true;
+  }
+
+  // What a reload should bring back: on or off, and the picks, each with its part's file version.
+  memory() {
+    if (this.waiting) return { on: this.on, ...this.waiting };     // still waiting for their parts
+    return { on: this.on, turn: this.turn, picks: this.picks.map((p) => ({ path: p.path, kind: p.kind, id: p.id, point: p.point, v: p.leaf.v })) };
+  }
+
+  // After a reload: on as it was, and the picks once their parts have loaded (frame() takes them).
+  recall(m) {
+    if (!m?.on) return;
+    this.setOn(true);
+    const ok = (p) => p && typeof p.path === 'string' && ['face', 'edge', 'corner'].includes(p.kind) && Number.isInteger(p.id) && p.id >= 0
+      && Array.isArray(p.point) && p.point.length === 3 && p.point.every(Number.isFinite);
+    const picks = Array.isArray(m.picks) ? m.picks.slice(0, 2) : [];
+    if (picks.length && picks.every(ok)) this.waiting = { picks, turn: m.turn === 1 ? 1 : 0 };
+  }
+
+  // The kept picks, once each part is here and loaded. A part gone, hidden, see-through or with another
+  // file since drops them all, as a change on the live page does (D2).
+  takeKept() {
+    const w = this.waiting;
+    if (!this.parts.data) return;                 // the parts aren't here yet
+    const targets = [];
+    for (const k of w.picks) {
+      const leaf = this.parts.leaves.get(k.path);
+      if (leaf && leaf.state === 'shown' && leaf.v === k.v && (leaf.loading || !leaf.obj) && !leaf.error) return;   // still loading
+      // A part inside a STEP file comes once the file is read.
+      if (!leaf && [...this.parts.leaves.values()].some((l) => l.step && !l.error && k.path.startsWith(`${l.path} / `))) return;
+      const m = leaf?.obj && leaf.state === 'shown' && leaf.v === k.v && leaf.meshV === k.v ? this.model(leaf) : null;
+      const n = !m ? 0 : k.kind === 'face' ? m.faces.length : k.kind === 'edge' ? m.edges.length : m.corners.length;
+      if (k.id >= n || (k.kind === 'face' && m.faces[k.id].kind === 'empty')) { this.waiting = null; this.clear(NOTE.changed); return; }
+      targets.push({ leaf, model: m, kind: k.kind, id: k.id, point: k.point });
+    }
+    this.waiting = null;
+    for (const t of targets) if (!this.add(t)) { this.clear(NOTE.changed); return; }
+    this.turn = w.turn;
   }
 
   clear(why = '') {
@@ -239,6 +282,7 @@ export class Measure {
   // Once per tick, right after the view's frame. drew: the view drew this frame.
   frame(drew) {
     if (!this.on) return;
+    if (this.waiting) this.takeKept();
     // Still good? A part rebuilt, moved, hidden, made see-through or gone loses the picks (D2).
     for (const p of this.picks) {
       const obj = p.leaf.obj, mesh = obj?.children.find((o) => o.userData.solid);

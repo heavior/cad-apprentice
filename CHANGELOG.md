@@ -6,6 +6,12 @@ the git history.
 
 ## Unreleased
 
+- **The viewer remembers its state across a reload:** the parts list (folded, each group's fold, its
+  scroll) and each part's shown, see-through or hidden state, the camera and Keep Z up, Measure and
+  its picks, commenting with its tools and the marks not saved yet, and the Customizer's values not
+  sent yet. Kept in the browser per project; marks land on the same spots of the model in a window of
+  another size.
+
 - **The model beside the photos (DESIGN-33, research skill):** the research page shows each part's
   latest renders from `research/renders/` beside its reference photos, each stamped with the time it
   was made, and a part's `confirmed:` date. It also says when the model changed after that date. The

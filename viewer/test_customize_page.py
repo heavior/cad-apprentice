@@ -826,6 +826,30 @@ class Panel(unittest.TestCase):
                 self.wait_body(74)
                 self.assertTrue(pg.is_hidden('.cz-liverow button:text-is("Update")'))
 
+    def test_unsent_values_survive_a_reload(self):
+        # With Update live off, values changed and not sent yet come back after a reload, still unsent.
+        pg = self.open('wide')
+        pg.click('.cz-liverow label')
+        self.set_number('width', '70', enter=False)
+        pg.locator('#czp-width').blur()
+        self.chip_is('Not updated yet')
+        before = len(self.project.renders())
+        pg.wait_for_timeout(700)
+        pg.reload()
+        pg.wait_for_function(LOADED, timeout=30000)
+        self.chip_is('Not updated yet')
+        self.assertEqual(pg.input_value('#czp-width'), '70')
+        self.assertEqual(len(self.project.renders()), before, 'sent on its own after the reload')
+        pg.click('.cz-liverow button:text-is("Update")')
+        self.chip_is('Preview')
+        self.wait_body(70)
+        # Once sent, a reload shows the server's values: nothing waits any more.
+        pg.wait_for_timeout(700)
+        pg.reload()
+        pg.wait_for_function(LOADED, timeout=30000)
+        self.chip_is('Preview')
+        self.assertEqual(pg.input_value('#czp-width'), '70')
+
     def test_update_live_starts_by_engine_and_is_kept_per_project(self):
         # On for OpenSCAD, off for Fusion (each build holds Fusion for seconds); the person's choice is
         # kept per project, since every project is served on the same port and shares the store.
