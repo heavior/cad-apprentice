@@ -1,21 +1,22 @@
-// The Move tool (D14 of the joints plan): drag a part that moves to turn or slide it on its joints, as
-// Fusion's Move does. Grabbing a part moves its grip driver, the driver of the outermost joint in its
-// chain, and every part that moves with that driver follows. Option-drag (Alt on a PC) does the same
-// with no tool on. A drag anywhere else turns the view as always.
+// The Move tool (README § What the person can do, Move parts): drag a part that moves to turn or slide
+// it on its joints, as Fusion's Move does. Grabbing a part moves its grip driver, the driver of the
+// outermost joint in its chain, and every part that moves with that driver follows. Option-drag (Alt on
+// a PC) does the same with no tool on. A drag anywhere else turns the view as always.
 //
 // One method for every joint: the point grabbed stays in the part's own frame, and each move of the
 // mouse looks for the driver value that puts that point, posed (the part's place · pose), closest to
 // the mouse on screen. Where the point hardly moves on screen as the value changes (a hinge seen
 // edge-on, a slide seen end-on), the value changes by one step per 4 px of mouse travel instead.
-// The page hands over drive(driver, value, end), which moves the driver as its slider does and gives
-// back the value as shown; about(driver), the panel's parameter for it; tip(text, x, y), null text
-// hiding it; and free(), whether Option-drag may move a part (not while Measure or Comment is on).
+// The page hands over drive(driver, value, end, exact), which moves the driver as its slider does and
+// gives back the value as shown (exact: put it back at that value, not rounded to the slider's step);
+// about(driver), the panel's parameter for it; tip(text, x, y), null text hiding it; and free(),
+// whether Option-drag may move a part (not while Measure or Comment is on).
 import * as THREE from 'three';
 import { poseOf } from './parts.js';
 
 const EDGE_ON = 0.3;        // px the grabbed point moves on screen per step, under which the drag goes by travel
 const PX_PER_STEP = 4;      // px of mouse travel per step when it does
-const REFINE = 30;          // rounds narrowing in between the best step's neighbours
+const REFINE = 30;          // rounds narrowing in between the best step's neighbors
 const LIGHT = 0x1c3f66;     // the glow of the mechanism under the mouse
 
 export class Move {
@@ -31,6 +32,8 @@ export class Move {
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => this.drag(e));
     c.addEventListener('pointerup', () => this.letGo());
+    // A lost pointer (the browser took it, a touch turned into a scroll) ends the drag where it is: each
+    // step already went out as a slider move, and only Esc undoes one.
     c.addEventListener('pointercancel', () => this.letGo());
     c.addEventListener('pointerleave', () => { if (!this.grab) this.hover(null); });
     // Esc during a drag puts the value back. Heard before anything else, and marked taken, so the same
@@ -48,15 +51,23 @@ export class Move {
 
   setOn(on) {
     this.on = on && this.available();
-    this.button.classList.toggle('on', this.on);
-    this.button.setAttribute('aria-pressed', String(this.on));
+    this.paint();
     if (!this.on) this.hover(null);
     this.onToggle?.(this.on);
   }
 
+  // While commenting the tool stays on underneath, but its button looks off: it moves nothing then.
+  paint() {
+    const lit = this.on && !this.paused;
+    this.button.classList.toggle('on', lit);
+    this.button.setAttribute('aria-pressed', String(lit));
+  }
+
+  // Commenting: a drag in progress goes back to where it began.
   pause(paused) {
     this.paused = paused;
     if (paused) { this.cancel(); this.hover(null); }
+    this.paint();
   }
 
   // The joint table changed (a new scene): the tool shows when the design has drivers.
@@ -102,7 +113,7 @@ export class Move {
   label(driver) { return this.about(driver)?.label || driver; }
   say(driver, v) {
     const p = this.about(driver);
-    return `${String(+(+v).toPrecision(12))}${p?.unit ? ` ${p.unit}` : ''}`;
+    return `${String(+(+v).toPrecision(12))}${p?.unit ? `\u00a0${p.unit}` : ''}`;     // the unit never wraps away from its number
   }
 
   light(driver) {
@@ -177,7 +188,7 @@ export class Move {
       v = clamp(v0 + (travel / PX_PER_STEP) * step);
     } else {
       const off = (x) => { const [sx, sy] = this.screenAt(x); return Math.hypot(sx - at[0], sy - at[1]); };
-      // Step each way while the point comes nearer the mouse, then refine between the best's neighbours.
+      // Step each way while the point comes nearer the mouse, then refine between the best's neighbors.
       let best = v0, bestOff = off(v0);
       for (const sign of [1, -1]) {
         let x = v0, d = off(v0);
@@ -211,24 +222,22 @@ export class Move {
     this.tip(`${this.label(G.grip.name)}: ${this.say(G.grip.name, G.shown ?? G.value)}`, e.clientX, e.clientY);
   }
 
-  letGo() {
-    const G = this.grab;
-    if (!G) return;
-    this.grab = null;
-    if (G.shown !== undefined) this.drive(G.grip.name, G.value, true);     // a click alone moves nothing
-    this.view.canvas.style.cursor = this.on ? 'grab' : '';
-    if (!this.on) this.light(null);       // an Option-drag's glow goes with it
-    this.tip(null);
-  }
+  letGo() { this.end(false); }
 
-  // Esc, or the pointer lost: the value goes back to where the drag began.
-  cancel() {
+  // Esc, the tool paused for a comment, or the part gone: the value goes back to where the drag began,
+  // as it was then, not rounded to the slider's step.
+  cancel() { this.end(true); }
+
+  end(back) {
     const G = this.grab;
     if (!G) return;
     this.grab = null;
-    if (G.shown !== undefined) this.drive(G.grip.name, G.start, true);
-    this.view.canvas.style.cursor = '';
-    if (!this.on) this.light(null);
+    if (G.shown !== undefined) {         // a click alone moves nothing
+      if (back) this.drive(G.grip.name, G.start, true, true);
+      else this.drive(G.grip.name, G.value, true);
+    }
+    this.view.canvas.style.cursor = this.on && !this.paused ? 'grab' : '';
+    if (!this.on) this.light(null);       // an Option-drag's glow goes with it
     this.tip(null);
   }
 }

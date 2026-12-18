@@ -40,18 +40,18 @@ const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene
   pose: (values) => parts.pose(values) });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
 measure.onToggle = (on) => { custom.setDocked(on); if (on) move.setOn(false); };
-// Moving parts by dragging them (D14 of the joints plan): on with its tool or M, or Option-drag with no
-// tool on. Turning it on turns Measure off, and Measure it; Comment greys it out, as it does Measure.
+// Moving parts by dragging them (README § What the person can do, Move parts): on with its tool or M, or
+// Option-drag with no tool on. Turning it on turns Measure off, and Measure it; Comment grays it out, as
+// it does Measure.
 const move = new Move(view, parts, {
   button: $('t-move'),
-  drive: (name, v, end) => custom.slide(name, v, end) ?? (parts.pose({ ...parts.values, [name]: v }), v),
+  drive: (name, v, end, exact) => custom.slide(name, v, end, exact) ?? (parts.pose({ ...parts.values, [name]: v }), v),
   about: (name) => custom.rows.get(name)?.p,
   tip: (text, x, y) => {
     if (text == null) { hideTip(); return; }
     tip.hidden = false;
     tip.textContent = text;
-    tip.style.left = `${x + 14}px`;
-    tip.style.top = `${y + 14}px`;
+    placeTip(x, y);
   },
   free: () => !measure.on && !notes.isOpen,
 });
@@ -198,7 +198,7 @@ function apply(text) {
 }
 
 // The Customizer values of the scene the picture shows: the preview's, with the drivers at the values
-// the parts are posed at (D8 of the joints plan); null: the saved parts at the file's pose.
+// the parts are posed at (a driver moves the parts without a build); null: the saved parts at the file's pose.
 function sceneValues() {
   const base = custom.status?.baseline;
   const posed = Object.fromEntries(Object.keys(parts.table?.drivers ?? {})
@@ -279,8 +279,17 @@ function drawTip() {
   tip.hidden = false;
   parts.trace(h.leaf.path);
   tip.textContent = moving ?? h.leaf.path;
-  tip.style.left = `${e.clientX + 14}px`;
-  tip.style.top = `${e.clientY + 14}px`;
+  placeTip(e.clientX, e.clientY);
+}
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+// The tip goes below and right of the pointer, kept 8 px inside the window: on a narrow window it
+// slides left rather than wrap or go off the edge, and near the bottom it goes above the pointer.
+// A drag holds the pointer, so it may be outside the window; the tip stays inside.
+function placeTip(x, y) {
+  tip.style.left = tip.style.top = '0px';      // measured where nothing squeezes it
+  const { width: w, height: h } = tip.getBoundingClientRect();
+  tip.style.left = `${clamp(x + 14, 8, innerWidth - w - 8)}px`;
+  tip.style.top = `${clamp(y + 14 + h <= innerHeight - 8 ? y + 14 : y - 14 - h, 8, innerHeight - h - 8)}px`;
 }
 
 // ----- comments -----
