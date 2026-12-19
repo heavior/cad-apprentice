@@ -1037,6 +1037,61 @@ class ServerTest(unittest.TestCase):
         self.assertIn('2020-01-01_000000 is not a note in', r.stderr)
         self.assertEqual(sorted(os.listdir(self.project / 'notes')), before)
 
+    def test_no_answer_goes_through_a_linked_notes_folder(self):
+        # A project from elsewhere could aim notes/ at one of the person's folders, with a note in it.
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        away = Path(self.tmp.name).resolve() / 'theirs'
+        (self.project / 'notes').rename(away)
+        (self.project / 'notes').symlink_to(away, target_is_directory=True)
+        before = sorted(os.listdir(away))
+        r = self.answer(stem, 'hi')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('%s is not a note in' % stem, r.stderr)
+        self.assertEqual(sorted(os.listdir(away)), before)
+
+    def test_no_answer_to_a_note_that_is_a_link(self):
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        notes = self.project / 'notes'
+        theirs = Path(self.tmp.name).resolve() / 'theirs.json'
+        (notes / (stem + '.json')).rename(theirs)
+        (notes / (stem + '.json')).symlink_to(theirs)
+        kept, before = theirs.read_bytes(), sorted(os.listdir(notes))
+        r = self.answer(stem, 'hi')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('%s is not a note in' % stem, r.stderr)
+        self.assertEqual(sorted(os.listdir(notes)), before)
+        self.assertEqual(theirs.read_bytes(), kept)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no FIFOs here')
+    def test_no_answer_to_a_note_that_is_a_fifo(self):
+        serve.start_had(self.project)
+        notes = self.project / 'notes'
+        stem = '2026-12-18_101500'
+        os.mkfifo(notes / (stem + '.json'))
+        before = sorted(os.listdir(notes))
+        r = self.answer(stem, 'hi')                       # never blocks on the FIFO: timeout=30 would say so
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('%s is not a note in' % stem, r.stderr)
+        self.assertEqual(sorted(os.listdir(notes)), before)
+
+    def test_answer_with_empty_or_garbled_words(self):
+        serve.start_had(self.project)
+        stem = json.loads(self.post_note({'png': PNG, 'svg': '<svg/>'})[1])['saved'][len('notes/'):-len('.json')]
+        notes = self.project / 'notes'
+        here = Path(serve.__file__).resolve().parent
+        # An empty answer is saved as it came, with no words.
+        r = self.answer(stem, '')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads((notes / (stem + '.answer.json')).read_text(encoding='utf-8'))['text'], '')
+        # Bytes that aren't UTF-8 stop nothing: each bad one reads as U+FFFD.
+        r = subprocess.run([sys.executable, str(here / 'serve.py'), str(self.project), '--answer', stem],
+                           input=b'caf\xe9 \xff ok', capture_output=True, timeout=30, env=testkey.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads((notes / (stem + '.answer-2.json')).read_text(encoding='utf-8'))['text'],
+                         'caf� � ok')
+
     def test_answers_change_no_count(self):
         serve.start_had(self.project)
         self.post_note({'png': PNG, 'svg': '<svg/>'})

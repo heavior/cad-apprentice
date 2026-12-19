@@ -1258,6 +1258,7 @@ class HttpHostsTest(HttpBase):
         for ref in ('http://evil.example/page', 'http://127.0.0.1:%d/' % (self.port + 1)):
             self.assertEqual(self.post('/notes', GOOD_NOTE, {'Referer': ref})[0], 403, ref)
             self.assertEqual(self.get('/customize.json', headers={'Referer': ref})[0], 403, ref)
+            self.assertEqual(self.get('/driver-state', headers={'Referer': ref})[0], 403, ref)
         self.assertFalse(self.notes().exists())
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self.post('/notes', GOOD_NOTE, {'Referer': 'http://127.0.0.1:%d/' % self.port})[0], 200)
@@ -1274,6 +1275,8 @@ class HttpHostsTest(HttpBase):
             (self.post('/notes', GOOD_NOTE, {'Sec-Fetch-Site': 'cross-site'}),
              403, "only this viewer's own pages may do that"),
             (self.get('/customize.json', headers={'Sec-Fetch-Site': 'cross-site'}),
+             403, "only this viewer's own pages may do that"),
+            (self.get('/driver-state', headers={'Sec-Fetch-Site': 'cross-site'}),
              403, "only this viewer's own pages may do that"),
             (self.post('/notes', GOOD_NOTE, {'Content-Type': 'text/plain'}),
              415, 'the page sent the wrong kind of data'),

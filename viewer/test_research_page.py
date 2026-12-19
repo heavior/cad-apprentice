@@ -737,6 +737,63 @@ class Viewer(TwoD):
         self.assertEqual(self.save(2)[1]['research'], {'part': None, 'on': 'note', 'note': '2026-12-18_090000'})
         self.no_errors()
 
+    def refuse_notes(self):
+        """The server refuses every note, as it does one from another site or one too big."""
+        self.tab.route('**/notes', lambda r: r.fulfill(status=403, json={'error': 'refused for the test'})
+                       if r.request.method == 'POST' else r.continue_())
+
+    def test_a_refused_save_says_why_and_keeps_the_marks_and_words(self):
+        self.open()
+        self.refuse_notes()
+        self.click_pic('P01', 0)
+        self.tab.fill('#v2d .side textarea', 'the nose is longer')
+        self.mark()
+        self.tab.click('#v2d .exit .primary')
+        self.tab.wait_for_selector('#v2d .amsg.bad')
+        self.assertEqual(self.tab.inner_text('#v2d .amsg.bad'), 'Not saved: refused for the test')
+        # Still drawing, with the marks and the words, and Save works again.
+        self.assertTrue(self.tab.evaluate('window.research.viewer.ann.locked'))
+        self.assertFalse(self.tab.evaluate('document.querySelector("#v2d").classList.contains("viewing")'))
+        self.assertEqual(self.tab.input_value('#v2d .side textarea'), 'the nose is longer')
+        self.assertFalse(self.tab.is_disabled('#v2d .exit .primary'))
+        self.assertEqual(self.notes(), [])
+        # A word note in a block: the toast says why and the box keeps its words.
+        self.tab.keyboard.press('Escape')                       # marks: Esc asks, Discard goes back to looking
+        self.tab.click('dialog#ask button:text-is("Discard")')
+        self.tab.wait_for_selector('#v2d.viewing')
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#v2d', state='hidden')
+        box = '.compose[data-part="P02"] textarea'
+        self.tab.fill(box, 'the frame is thinner')
+        self.tab.click('.compose[data-part="P02"] .primary')
+        self.tab.wait_for_selector('#toast.bad:not([hidden])')
+        self.assertEqual(self.tab.inner_text('#toast'), 'Not saved: refused for the test')
+        self.assertEqual(self.tab.input_value(box), 'the frame is thinner')
+        self.assertEqual(self.notes(), [])
+
+    def test_a_decal_opens_in_the_viewer_and_takes_a_note(self):
+        os.makedirs(os.path.join(self.tmp, 'decals'))
+        with open(os.path.join(self.tmp, 'decals', 'roundel.svg'), 'w', encoding='utf-8') as f:
+            f.write('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="30" fill="red"/></svg>')
+        spec = os.path.join(self.folder, 'spec.md')
+        with open(spec, encoding='utf-8') as f:
+            text = f.read()
+        with open(spec, 'w', encoding='utf-8') as f:
+            f.write(text.replace('## Sizes', '- id: F09\n  part: P01\n  name: roundel\n  kind: marking\n  level: 2\n'
+                                 '  image: decals/roundel.svg\n  says: on the fin\n\n## Sizes', 1))
+        self.open()
+        self.tab.locator('#F09 label.pic.decal').click(position={'x': 10, 'y': 10})
+        self.painted()
+        self.assertTrue(self.tab.evaluate('document.querySelector("#v2d").classList.contains("viewing")'))
+        self.tab.click('#v2d .vtools .tb')
+        self.tab.fill('#v2d .side textarea', 'the ring is thicker')
+        self.mark()
+        note = self.save(1)[0]
+        self.assertEqual((note['text'], note['research']['part'], note['research']['on'], note['research']['file']),
+                         ('the ring is thicker', 'P01', 'decal', 'decals/roundel.svg'))
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, 'notes', note['picture'])))
+        self.no_errors()
+
     def test_a_big_photo_side_by_side_saves_under_the_limit(self):
         refs = os.path.join(self.folder, 'references')
         png(os.path.join(refs, 'S01-01-passed.png'), 4032, 3024)
@@ -1032,6 +1089,21 @@ class Design(TwoD):
         return self.tab.evaluate("""() => { const v = document.querySelector('#v2d'), shown = (s) => !!v.querySelector(s)?.offsetParent;
             return [v.hidden, v.classList.contains('viewing'), v.querySelector('.vtools .tb').getAttribute('aria-pressed'),
                     shown('.vclose'), shown('.exit'), shown('.abar .tool'), shown('.side textarea')]; }""")
+
+    def test_a_refused_save_on_the_design_page_keeps_the_marks(self):
+        self.open('/')
+        self.tab.route('**/notes', lambda r: r.fulfill(status=403, json={'error': 'refused for the test'})
+                       if r.request.method == 'POST' else r.continue_())
+        self.tab.click('#from-you .pic[data-i="0"]', position={'x': 20, 'y': 20})
+        self.painted()
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.tab.click('#v2d .exit .primary')
+        self.tab.wait_for_selector('#v2d .amsg.bad')
+        self.assertEqual(self.tab.inner_text('#v2d .amsg.bad'), 'Not saved: refused for the test')
+        self.assertTrue(self.tab.evaluate('window.research.viewer.ann.locked'))
+        self.assertFalse(self.tab.is_disabled('#v2d .exit .primary'))
+        self.assertEqual(self.notes(), [])
 
     def test_a_picture_opens_to_look_at_and_comment_draws_on_it(self):
         self.open('/')

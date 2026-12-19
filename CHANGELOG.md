@@ -8,253 +8,91 @@ the git history.
 
 ## 1.1.0 2026-12-18
 
-- **A part made from scratch has a design page (BASIC-2, BASIC-8):** no research and no tracing, just
-  what the design is: the pictures and sketches the person gave, then the agent's sketches with their
-  captions, then the person's notes, their words as they gave them first. `tools/design_page.py`
-  checks `design/` and writes the page; the viewer shows it at `/design`, with the switch reading 3D
-  model | Project, and the first build waits until the page passes and the person has seen it. It
-  replaces the research page's sketches page for a design from nothing. Each picture opens in the 2D
-  viewer, Sketch draws on paper, and a box takes words; each is a note on the `--watch` line, `(design,
-  …)`, answered with `--answer` like any other.
-- **The 2D viewer opens a picture to look at:** Comment, in a card like the 3D page's, brings the
-  pens, and Discard or Save goes back to looking, as on the 3D page; the pen on a picture still opens
-  it with the pens. Close, Esc or a click beside the picture closes it. The research page's large
-  views have a close button too, and Esc closes them.
-- **The project viewer:** the research page and the design page are the project viewer, and the
-  switch reads 3D model | Project on both and on the 3D page. With a model, **Open in 3D** beside
-  Print goes to the 3D viewer.
-- **Every picture opens the same way:** on the research and design pages, every picture opens in the
-  2D viewer and takes a note, the person's own sketches, a document's figures, the sources' pictures
-  and the decals included; a note on one names it on the `--watch` line, `(design, note NAME)` or
-  `(research, P01, decal roundel.svg)`. Discard leaves the pens at once, with no question; Esc still
-  asks first when there are marks.
-- **The 3D viewer's notes on the project viewer:** the notes the person left in the 3D viewer, a
-  drawing on the model or what they did in the Customizer, show on the design page among their
-  notes, and on the research page in a block of their own, From the 3D viewer, with the agent's
-  answers. Their pictures open in the 2D viewer and take a note. The viewer's own notes (a rebuild,
-  a driver that hangs) stay off.
-- **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
-  research, then making sense of the object as a pass of its own (its parts and small parts, what
-  each does, and every photo traced), then the build one task at a time, each tested as it lands,
-  and a full test of every photo at the end. A curved surface is read off the photos as lines, each
-  with how sure it is and why: `tools/curves.py` finds the photo's edges, soft ones too, fits the
-  lines you write in `research/lines/<photo>.svg`, and marks a line held at another photo's angle,
-  lowered or false; a false line stays, grey, so no one draws it again. Every picture is traced,
-  close-ups, the inside and renders too, and every long edge it shows: `fit` counts each one traced
-  or left, an edge that isn't the object's (the background, a person) is skipped with why, and
-  `curves.py check research/` fails until every picture is done. The research page shows each
-  picture's counts, skipped ones too, so a picture traced in passing stands out. A line's colour
-  comes from its part, name and side, so one edge has one colour in every picture of it. A picture
-  whose lines look copied off its edges, not read (many lines with one name, names that hedge,
-  nearly every line with one confidence), isn't done until they are fixed or the lines file says why
-  they stand; neither is one where fit refused a line, or whose lines, skips or edges changed since
-  it was fitted, whatever the file times say. On the research page each photo then stands as three
-  pictures: the photo, the photo with its lines, and the model from its camera, with the time it was
-  drawn; under them, whether they match, how sure the check is (`trace.py verdict --confidence 0.6
-  "why"`) and what differs. The viewer's 2D view shows a photo with its lines too. `trace.py match
-  --part P09` matches only that part's photos while it is built; `match` alone is the full test. A
-  render that changed keeps the one its last check was made on, `renders/match/<photo>.before.png`,
-  to judge the new one against: better, worse or only different. A line is labelled with its name
-  on its part, not its id. An edge no one way along can fit, one that turns back or a ring, is one
-  line in pieces (`data-chains="16@box | 16@box"`), which fit joins end to end; fit names the lines
-  that look like pieces of one edge (named as pieces, ends that meet and run on, or one line drawn
-  on another), and `curves.py join research/ PHOTO L04 L05` makes them one.
-  In the 2D view, the line under the pointer, or under its name, stands out with its name, kind
-  and confidence, and Hide names clears the names off the photo. The rules on copying a real
-  object were put in the order the work runs.
-
-- **A research viewer with notes (DESIGN-31, DESIGN-40, DESIGN-42):** the research page opens in the
-  viewer too, a Research switch beside 3D model: each part is a block with its photos, the model
-  beside each photo, its sketches, its renders and what the sources say. A click on a photo or a
-  render opens it in a 2D viewer with the 3D viewer's pens (a sketch you drew opens large), and a
-  word or a drawing goes to your agent as a note on that part; its answer shows under your note. A
-  sketch for a part goes on blank or squared paper, or over a faded render or photo. The Print
-  button lays the page out for paper. Opened as a file, the page still works, with no scripts. Every
-  photo gets the model drawn from that photo's own camera, in the configuration it shows (a canopy
-  open, the gear down), and the agent checks the two side by side, one photo at a time, fixes each
-  difference and checks again; the page shows each pair with its check, so you can see what was
-  checked and confirm the part. Before tracing or modelling, the agent first makes sense of the
-  object, what each part does and how it is made, joined and held, and looks at each finished part
-  with an engineer's common sense. Each new detail the build finds or a note brings goes back into
-  the research, with a close-up of it, so later renders are checked against every detail. Every
-  picture on the page opens full size on a click, a picture added by hand too: the agent's own
-  figures and research notes beside the spec show under Research notes. A traced outline has a notch
-  only where the background shows through it, never along a shadow inside the body. A traced edge is
-  a straight line where the part is straight and otherwise a smooth spline through the points; an
-  arc only on a part made round, such as a hole or a dome. Under each pair the page shows every
-  difference still to fix or to ask you about, with its part. A picture whose name has a `#`, `?` or
-  `%` opens too, and an SVG picture or one no source lists is named as a problem, not left off
-  without a word.
-
-- **Saved shots for OpenSCAD pictures:** `scad_pictures.py --save-shot` keeps each picture's
-  camera and size in `pictures/shots.json`, and `--shots pictures/shots.json` takes them all
-  again after a change, or the ones named. `--shot-from-note` turns the view in a viewer note (its
-  camera, crop, hidden and see-through parts and values) into a saved shot, drawn by OpenSCAD with
-  the note's framing and roll. A note's crop now records the whole picture's size. A `--camera`
-  close-up keeps the camera's whole frame, and `-D` or `--part` on a scene file is refused instead
-  of doing nothing. A note keeps the values you changed apart from the rest, so a shot taken
-  from it follows later changes to the design's other values.
-- **A viewer that always answers:** the Customizer's preview builds the design as it was when
-  the parts on screen were built, so for an OpenSCAD design it never waits for the agent's round or
-  for the viewer's own rebuild after a Save. A round keeps `stl/view` until its new parts all
-  rendered and passed their checks, then moves them in all at once and writes `out/shown.scad` and
-  `out/shown.json`: the built copy of the design, with its time, run mode and SHA-1. For a one-part
-  design, whose view is `stl/all*.stl`, `stl` mode does the same. Each run reads the design once, so
-  an edit saved during a round goes into none of it. When the agent's latest version fails, the
-  title gets an amber "older" tag that says when and why, and the line at the bottom of the panel
-  says "as built at 14:32" when the file has changed since. A preview that waits for your agent's
-  build says since when, and a Save during the agent's round says its rebuild starts once that ends.
-
-- **Moving parts (DESIGN-39, SCAD-34):** a lid, a door, a drawer or landing gear moves in an
-  OpenSCAD design on one slider for each mechanism, and each round tries the parts at the ends of
-  their sliders, so two parts that only meet when open fail the round. In the viewer the slider or
-  the Move tool (M) moves the parts at once, with no build.
-
-- **Decals (DESIGN-38):** paint, stickers, numbers, stripes, logos, printed text, flat screens and
-  instrument faces are pictures laid on a part's skin, not thin colored bodies, which flicker in the
-  view and print as slivers. A seam, a panel line or a rivet is part of how the object is built:
-  geometry, or left out, never a decal. On a copy of a real object the markings are found, sized
-  and drawn while making sense of it, before the model; only their place waits for the model. The viewer
-  draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
-  each, and redraws one when its picture changes. A marking that must show on the print, such as a
-  logo in another filament, stays a colored part. The agent finds where a decal goes on a part with
-  the kit's placing tool.
-- **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-38
-  row; ask the agent to turn them into decals.
-- **A project with research and no model yet** opens the viewer on its research page, with the 3D
-  model switch greyed, instead of an empty scene.
-- **Audit fixes:**
-  - **Research page:**
-    - A marking shows its picture, colours, size, station, side and photos.
-    - An answer the agent did not write on this computer is not labelled "Your agent".
-    - Only pictures the viewer will send are shown, and a file that is not a picture is shown as its
-      name.
-    - An open 2D viewer takes the new pictures when the research changes, and keeps the note being
-      typed.
-    - Each pen opens its picture as the page shows it.
-    - The decal rows remember their state across a reload.
-    - The page is never written through a link: a project from elsewhere can't use it to overwrite
-      one of your files. The design page works the same way. A spec that isn't UTF-8 text is named,
-      with no error trace.
-  - **`trace.py` and `curves.py`:**
-    - Photos are read upright from their EXIF.
-    - Saves to `cameras.json` are atomic and locked, so two runs at once lose nothing.
-    - A name with a folder in it, two photos that differ only by extension, and an option the
-      command doesn't read are each refused.
-    - A refused line is not drawn.
-    - `--fixed N model` needs the model itself to have changed.
-  - **OpenSCAD:**
-    - A part that changes shape as it moves is checked for clashes as drawn at each pose.
-    - Values OpenSCAD can't read back are refused before a run.
-    - A note's saved shot follows its list's design.
-    - `--jobs 0` is one run per processor in every tool.
-    - A scene in a subfolder still shows and saves its part's parameters, but a file it includes
-      from outside the project is never read or written.
-    - A design that isn't UTF-8 is refused with words, before anything renders.
-    - An `include` inside a `/* */` comment that opens mid-line is not read.
-    - A view asked for twice in `--views` is drawn once.
-    - A pair of parts given two different fit depths is a problem.
-  - **Viewer:** Save that writes into several files writes all of them or none.
-  - **Printing:** `settings_3mf.py --filament N` never changes the other filaments' values.
-  - **Fusion:** a fit of NaN or infinity is refused.
-  - **Videos:** `research_frames.py` takes a local file, or a link that starts with http:// or
-    https://, which it passes to yt-dlp as a link.
-
-- **Research page: a picture opens large in the Claude app's file pane too:** a click on a
-  thumbnail opens it through a hidden checkbox, not a `#pic` link, which does nothing on a page
-  the file pane shows from a `data:` URL. The page still has no scripts.
-
-- **The viewer remembers its state across a reload:** the parts list (folded, each group's fold, its
-  scroll) and each part's shown, see-through or hidden state, the camera and Keep Z up, Measure and
-  its picks, commenting with its tools and the marks not saved yet, and the Customizer's values not
-  sent yet. Kept in the browser per project; marks land on the same spots of the model in a window of
-  another size.
-
-- **The model beside the photos (DESIGN-40, research skill):** the research page shows each part's
-  latest renders from `research/renders/` beside its reference photos, each stamped with the time it
-  was made, and a part's `confirmed:` date. It also says when the model changed after that date. The
-  builder renders a part again after each change, so the person confirms the parts one by one.
-
-- **Watching the work live (rule BASIC-4):** after each improvement the agent sends the changed parts
-  to the viewer at once, in the background, not only when a round ends. OpenSCAD's runner has a
-  `live` mode for it: `live:box,lid` redraws only those parts' viewer STLs, with no checks or
-  pictures, and plain `live` redraws every part and `view.json`.
-
-- **Real-object rules (DESIGN-32, DESIGN-36) and skills:** from building a model of a real aircraft.
-  The scale is checked before tracing (camera distance, centreline anchors, two features agreeing
-  across views), photos are tagged by airframe, the trace ends at its last station, and a noted
-  disagreement blocks modelling. Each region is checked in rear and 3/4 views too, cuts and paint
-  against their face, details from two views, using fast per-region close-ups before the full
-  export.
-
-- **`tools/trace.py`:** the tracing for a real object (rules DESIGN-32, DESIGN-36) is a kit tool. A
-  small `trace/config.json` per project holds the photo scales; `trace` masks and traces the outlines
-  in mm, `tables` writes smooth section tables for the model, `check` lays them over the photos, and
-  `model` lays the rendered model over them and scores the match. The research and OpenSCAD skills
-  point to it.
-
-- **Research skill (`cad-apprentice-research`):** before modelling a real object, the agent
-  searches official sources first and then the rest, ranks each by trust and tags its kind, saves
-  pictures (git-ignored: they are other people's), estimates sizes from things of known size, and
-  writes a numbered list of parts and features (moving, lit, effects, textures, close-ups) as the
-  spec a builder starts from. `tools/research_frames.py` turns a video link into still frames and
-  captions and deletes the video; `tools/research_page.py` checks the research and writes a
-  research page, where every picture names its source and opens large on a click. Videos are
-  searched for the angles photos miss.
-- **Declared fits, both ways:** the squeeze is per side and at least 0.1 mm, and a fit drawn far
-  shallower than declared (under a third) fails like one drawn too deep. Fusion's fit check refuses
-  a body still named `Body1` or two bodies with one name (rule DESIGN-1).
-- **Viewer notes:** the agent settles every unread note before it starts or stops the viewer.
-- **DESIGN-1:** a color's name is fine where it names the color (`colors`, `paint()`, the per-color
-  STL).
-- **Review fixes:** Save writes a name two included files set into the later one, the value OpenSCAD
-  uses. `settings_3mf.py` refuses one value for a list of different values (a bed outline), a marks
-  list of an unknown shape (it used to start it fresh and drop every mark), and running without
-  Bambu Studio's profiles; `filament_colour` counts as a filament setting. Print-detail rounds give
-  the overlap check the longer timeout and skip the SLOW warnings, which are about fast renders.
-- **`settings_3mf.py` sets print settings Bambu Studio keeps:** it writes the value and marks the
-  setting changed from the preset (`different_settings_to_system`, in the process, filament or
-  printer entry), then reads both back. A value written without the mark goes back to the preset
-  when the file opens. Rule BAMBU-8 now says to use it.
-- **Print STLs at print detail:** `scad_run.py … stl`, the step before the `.3mf`, renders with
-  `$fa = 1; $fs = 0.1`, so a large circle gets 360 sides, not 60. Rounds and the viewer keep the
-  design's fast `$fa = 6; $fs = 0.4`. `-D '$fs=…'` sets your own.
+- **Research skill:** before modelling a real object, the agent searches official sources first and
+  then the rest, ranks each by trust, saves pictures and still frames from videos, and estimates
+  sizes from things of known size. It then writes a numbered list of the object's parts (moving,
+  lit, textures, close-ups) that the build starts from. A research page shows each picture with its
+  source. In Claude Code: `/cad-apprentice:research`.
+- **Project viewer:** each project has a page beside the 3D viewer, with a 3D model | Project switch
+  at the top. For a design made from scratch, it shows the pictures and sketches you gave, the
+  agent's sketches and your notes, and the agent shows it to you before the first build (BASIC-2,
+  BASIC-8). For a real object, it shows the research, part by part. With a model, Open in 3D goes to
+  the 3D viewer. Print lays the page out for paper.
+- **Notes on any picture:** a click on a picture in the project viewer opens it large, with the 3D
+  viewer's pens. A drawing or a few words on it reach your agent as a note, and its answer shows
+  under your note. Sketch draws on blank or squared paper, or over a faded photo. The notes you left
+  in the 3D viewer show in the project viewer too.
+- **Joints / moving parts (DESIGN-39, SCAD-34):** in an OpenSCAD design, a lid, a door, a drawer or
+  landing gear moves on one slider for each mechanism. In the viewer the slider or the Move tool (M)
+  moves the parts right away, with no new render. Each round tries the parts at the ends of their
+  sliders, so two parts that only meet when open fail the round.
+- **Decals (DESIGN-38):** paint, stickers, numbers, logos, flat screens and instrument faces are
+  pictures laid on a part's surface, flat or curved, not thin colored bodies, which flicker in the
+  view and print as slivers. The parts list shows them in a Decals group, each with an eye. A
+  marking that must show on the print, such as a logo in another filament, stays a colored part.
+- **Needs work:** a design with paint modelled as thin bodies fails the audit's DESIGN-38 row; ask
+  the agent to turn them into decals.
+- **Rules for copying a real object (DESIGN-30–37, DESIGN-40–42):** the agent works out what each
+  part does and how it is made before modelling. It traces the edges in every photo, with how sure
+  it is of each line, and checks the model against each photo from the same camera. The project
+  viewer shows each photo, its traced lines and the matching render, with what differs.
+- **The things a part works with are modelled too (DESIGN-27, DESIGN-28):** a bracket comes with the
+  two pieces it joins, a fender with the bike's fork, a holder with what it holds, as simple
+  see-through shapes kept out of every print. You see how they fit and where they clash. Their real
+  sizes are parameters that drive both the part and the objects, and the agent lists the sizes it
+  needs you to measure or confirm.
+- **Declared fits (DESIGN-29):** parts drawn pressing into each other on purpose (a press fit, arms
+  that bend round a post) no longer fail the overlap check and get "fixed" away. The agent declares
+  each one with how deep it presses in, at least 0.1 mm, and the check makes sure it still does. The
+  viewer marks each part's fit.
+- **The viewer is its own skill:** the agent opens the viewer when you ask to see the model, and
+  listens for the notes you leave there, in a print session too. In Claude Code:
+  `/cad-apprentice:viewer`.
+- **Watching the work live (BASIC-4):** after each change, the agent sends the changed parts to the
+  viewer right away, not only when a round ends.
+- **Saved shots:** the agent can keep a picture's camera and size and take the same pictures again
+  after a change. A view you saved as a note in the viewer can become one.
+- **The Customizer shows every part's parameters:** a design that includes files of its own shows
+  their parameters too, and Save writes each value into the file that sets it. Before, the agent
+  copied those parameters into the main file, two copies to keep the same.
+- **The Customizer's preview never waits:** in an OpenSCAD design, the preview builds from the design
+  as it was when the parts on screen were built, so it never waits for the agent's round. When the
+  agent's latest version fails, the title shows an amber "older" tag that says when and why.
+- **The viewer remembers its state across a reload:** the parts list, which parts are shown,
+  see-through or hidden, the camera, Measure, a comment not saved yet, and the Customizer's values
+  not sent yet.
 - **Measure shows a whole circle's diameter:** a round edge that closes, or the wall of a hole or a
-  post, leads with its diameter; an arc or a fillet keeps its radius. The other one is under Advanced.
-- **The Customizer shows every part's parameters:** a design that includes files of its own (a fit
-  scene that pulls in the part) shows their parameters too, and Save writes each value into the file
-  that sets it. Before, OpenSCAD's own Customizer dropped them, and agents copied the parameters
-  into the scene, two copies to keep the same.
-- **Declared fits:** parts drawn pressing into each other on purpose (a press fit, arms that bend
-  round a post) no longer fail the overlap check and get "fixed" away. Declare each with its squeeze,
-  `echo("FIT", "arms", "post", squeeze)` in OpenSCAD or `helpers.part_overlaps(bodies, fits=...)` in
-  Fusion: that pair must then overlap about that deep, and a fit that no longer presses in fails. The
-  viewer marks each part's fit (rule DESIGN-29).
-- **The agent marks viewer notes read itself:** `serve.py PROJECT --read NAME…`. Handed out by a listener isn't read any more: until the agent marks a note, every round's log and `--unread` list it again, and after 10 minutes the page's badge counts it. A `--next-note` started with `&` into a file had taken the person's note, and the agent never saw it. The viewer skill now also says: one listener, and only one you hear. Projects from before keep what they had as read.
-- **Names say what a part does, never its color:** "Lid band clip", not "Pink ring" (rule
-  DESIGN-1).
-
-- **Faster first rounds:** until you approve the shape, a round builds at the default sizes and
-  at most quick-checks the changed size across a narrow range, with no full parameter test, so the
-  pictures come back sooner. A part made for one thing you measured
-  gets a narrow range around your size instead of a wide one (rule TEST-4).
-
-- **The things a part works with are modelled too:** a bracket comes with the two pieces it joins,
-  a fender with the bike's fork, a holder with what it holds, as simple see-through shapes kept out
-  of every print. You see how they fit and where they clash. Their real sizes are parameters that
-  drive both the part and the objects, and the agent lists the sizes it needs you to measure or
-  confirm (rules DESIGN-27, DESIGN-28).
-
-- **The viewer is its own skill:** `cad-apprentice-viewer` opens the viewer for "show me", "a preview"
-  or "let me see it", and starts the command that hears the notes you leave there. The other skills
-  send your agent to it, so a print session listens for notes too. In Claude Code:
-  `/cad-apprentice:viewer`. The "send your agent this sentence" badge names it.
+  post, leads with its diameter; an arc or a fillet keeps its radius.
 - **Text notes can have several lines:** Shift+Enter in a text box breaks the line; Enter keeps it.
 - **A stuck 3D mouse driver is handled:** a 3Dconnexion driver that is running but not answering used
-  to hide the 3D mouse dot. The viewer now leaves your agent a note, and the dot turns amber. The
-  agent asks before restarting the driver (on a Mac, with no reboot). After 3 minutes with no fix, the
-  viewer tells you what to do: the command to paste in Terminal on a Mac, restart your computer
-  elsewhere.
+  to hide the 3D mouse dot. Now the dot turns amber and the viewer leaves your agent a note. The
+  agent asks before restarting the driver (on a Mac, with no reboot). After 3 minutes with no fix,
+  the viewer tells you what to do.
+- **No viewer note missed:** a note stays unread until the agent has dealt with it. Each round lists
+  it again, and after 10 minutes the viewer's badge counts it. The agent settles every unread note
+  before it starts or stops the viewer.
+- **Faster first rounds (TEST-4):** until you approve the shape, a round builds at the default sizes
+  with no full parameter test, so the pictures come back sooner. A part made for one thing you
+  measured gets a narrow range around your size instead of a wide one.
+- **Finer print files:** the parts made for printing are rendered finer, so a large circle gets 360
+  sides, not 60. Rounds and the viewer stay at the faster detail.
+- **Print settings that stay (BAMBU-8):** a setting the agent changes in the Bambu Studio project
+  stays changed when the file opens. Before, some went back to the preset.
+- **Part names (DESIGN-1):** a name says what the part does, never its color: "Lid band clip", not
+  "Pink ring". A color's name is fine where it names the color.
+- **Fixes:**
+  - The project viewer's pages are never written through a link, so a project from someone else
+    can't use them to overwrite one of your files.
+  - A file a design includes from outside the project is never read or written.
+  - A design or a spec that isn't UTF-8 text is refused with words, before anything renders.
+  - Save in the Customize panel writes into several files all at once or not at all, and a value two
+    files set goes into the one OpenSCAD uses.
+  - A part that changes shape as it moves is checked for clashes at each position.
+  - Values OpenSCAD can't read back are refused before a run.
+  - Changing one filament's settings in the print project never changes the others.
+  - Photos are read upright, and two tracing runs at once lose nothing.
+  - A research picture opens large in the Claude app's file pane too.
+  - A video for research must be a file on your computer or a web link.
 
 ## 1.0.0 2026-12-12
 

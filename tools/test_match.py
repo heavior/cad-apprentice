@@ -475,6 +475,51 @@ class Files(unittest.TestCase):
                           'there', out)
             self.assertEqual(sorted(os.listdir(tmp)), ['p'])
 
+    def test_a_match_picture_that_is_a_link_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            research, _ = research_with(os.path.join(tmp, 'p'), {'side.png': SIDE})
+            os.makedirs(os.path.join(research, 'renders', 'match'))
+            theirs = os.path.join(tmp, 'theirs.png')
+            with open(theirs, 'wb') as f:
+                f.write(b'their picture')
+            os.symlink(theirs, os.path.join(research, 'renders', 'match', 'side.png'))
+            code, out, _ = run('match', research)
+            self.assertEqual(code, 2)
+            self.assertIn("side.png: refused: renders/match/side.png isn't in the research folder, so nothing is "
+                          "written there", out)
+            with open(theirs, 'rb') as f:
+                self.assertEqual(f.read(), b'their picture')
+            self.assertTrue(os.path.islink(os.path.join(research, 'renders', 'match', 'side.png')))
+            self.assertEqual(sorted(os.listdir(tmp)), ['p', 'theirs.png'])
+
+
+@need()
+class PosesOutOfTheProject(unittest.TestCase):
+    """D22: out/poses/ or out/ as a link out of the project: no build is kept there."""
+
+    def test_poses_or_out_as_a_link_out_is_refused(self):
+        for link in ('out', os.path.join('out', 'poses')):
+            with tempfile.TemporaryDirectory() as tmp:
+                root, away = os.path.join(tmp, 'p'), os.path.join(tmp, 'away')
+                os.makedirs(os.path.join(root, 'out'))
+                os.makedirs(away)
+                design = os.path.join(root, 'hinged_box.scad')
+                shutil.copy(BOX, design)
+                if link == 'out':
+                    os.rmdir(os.path.join(root, 'out'))
+                os.symlink(away, os.path.join(root, link))
+                runs = []
+
+                def build(*a, **k):
+                    runs.append(a)
+                    return subprocess.CompletedProcess(a, 1, '', 'ERROR: no build here')
+                with mock.patch.object(M.subprocess, 'run', build):
+                    with self.assertRaisesRegex(M.MatchError, re.escape(
+                            '%s links out of the project, so no build is kept there' % M.POSES)):
+                        M.build_pose(root, design, {'lid_angle': 33}, log=lambda *a: None)
+                self.assertEqual(runs, [], link)
+                self.assertEqual(os.listdir(away), [], link)
+
 
 @need()
 class Stamp(unittest.TestCase):
