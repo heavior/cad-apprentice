@@ -6,6 +6,8 @@ the git history.
 
 ## Unreleased
 
+## 1.1.0 2026-12-18
+
 - **A part made from scratch has a design page (BASIC-2, BASIC-8):** no research and no tracing, just
   what the design is: the pictures and sketches the person gave, then the agent's sketches with their
   captions, then the person's notes, their words as they gave them first. `tools/design_page.py`

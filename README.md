@@ -45,15 +45,14 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
   Show, fade or hide each part or group in the parts list.
-- **Decals.** Paint, stickers, numbers, stripes and logos are pictures laid on a part's skin. The
-  viewer draws them on curved parts, moves them with their part and lists them in a Decals group
-  with an eye each.
+- **Decals.** Paint, stickers, numbers and logos show on the model as pictures on a part's surface,
+  flat or curved. Show or hide them in the parts list.
 - **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
   two of them, as in Fusion.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
   values you like into the design, and the viewer builds the parts from them.
-- **Move parts.** A lid, a door, a drawer or landing gear moves on its slider or with the Move tool
-  (M), at once, with no build.
+- **Move parts.** In an OpenSCAD design, open a lid, a door or a drawer with its slider or the Move
+  tool (M). It moves right away, with no new render.
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
@@ -66,8 +65,8 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   place and the design will get updated.
 - **Tests for parameters.** The agent tries each parameter across its range and checks that the
   design still builds, with no warnings ([Testing your design](#testing-your-design)).
-- **Tests for moving parts.** In OpenSCAD each round tries the parts that move at the ends of their
-  sliders, so two parts that only meet when open fail the round.
+- **Tests for moving parts.** In OpenSCAD the agent checks the moving parts at several points along
+  their sliders and flags parts that run into each other.
 - **Clean audit.** Before you publish a design or print many copies, a fresh agent that didn't
   design the part checks it against every rule in the kit and changes nothing.
 - **Fast checks before the slow work.** Scripts read the design in seconds and stop a run on a mistake
@@ -125,7 +124,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    [uv](https://docs.astral.sh/uv/) and `git`.
 
    ```bash
-   uvx --from git+https://github.com/heavior/cad-apprentice@v1.0.0 cad-apprentice install
+   uvx --from git+https://github.com/heavior/cad-apprentice@v1.1.0 cad-apprentice install
    ```
 
    It clones the kit's newest release into `~/cad-apprentice` and links its skills for each agent it
@@ -331,8 +330,7 @@ As designs are created fully parametric, and each parameter has a range, the age
 that the design renders correctly when parameters change. The test is built to fail fast: quick
 checks first, and it stops at the first one that fails. It checks:
 
-- edge cases for each parameter, except a slider that moves parts (OpenSCAD): the round tries
-  those at the ends of their ranges;
+- edge cases for each parameter (the sliders that move parts get their own check);
 - small changes for each parameter;
 - extremes for all parameters at once;
 - random sets of values, when you ask.
@@ -434,7 +432,7 @@ What the agent sets up, the commands it runs, where it writes and what happens w
    - The plugin in Claude Code: remove it in `/plugin`. If you added it from this repository,
      `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
-   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.0.0 cad-apprentice uninstall`
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.1.0 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
      (`~/cad-apprentice` unless you picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
