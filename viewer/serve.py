@@ -708,7 +708,7 @@ def research_json(project):
     """GET /research.json (D8, D14 and D25 of the research viewer's plan): cameras.json, and each part
     in spec.md with its status (confirmed when, the model changed since, differences open then), its
     checks, each photo's pose, match and check with which of them are stale, its renders and its
-    notes; and each picture's tracing (traced). The research page asks for it every few seconds and fetches itself again when it changes.
+    notes; each picture's tracing (traced); and the notes left in the 3D viewer. The research page asks for it every few seconds and fetches itself again when it changes.
     {"research": false} with no research."""
     folder = research_folder(project)
     if folder is None or not os.path.lexists(folder / 'spec.md'):
@@ -724,7 +724,10 @@ def research_json(project):
         parts, traced = research_page.page_and_data(str(folder), served=True, notes_dir=project / 'notes')[3:]
     except (OSError, UnicodeDecodeError):
         raise BadInput("research/spec.md or sources.md can't be read")
-    return {'research': True, 'cameras': cameras, 'parts': parts, 'traced': traced}
+    # The notes left in the 3D viewer show on the page too: a new one or a new answer fetches it again.
+    model = [{'name': x['name'], 'waiting': x['waiting'], 'answers': len(x['answers'])}
+             for x in research_page.notes_of(str(folder), project / 'notes', key='model')]
+    return {'research': True, 'cameras': cameras, 'parts': parts, 'traced': traced, 'model_notes': model}
 
 
 def research_parts(project):

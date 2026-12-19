@@ -190,6 +190,33 @@ class DesignPageTest(unittest.TestCase):
         self.assertIn('../notes/2026-12-18_100100.png', mine)
         self.assertIn('your sketch,', mine)
 
+    def test_the_notes_left_in_the_3d_viewer_show_in_their_place(self):
+        self.note('2026-12-18_100000', {'kind': 'design', 'text': 'first', 'design': {}})
+        self.note('2026-12-18_100100', {'text': 'the arm is <rounder>', 'marks': [{'type': 'pen'}]}, png=True)
+        self.note('2026-12-18_100200', {'kind': 'customizer', 'asked': True, 'design': 'hook.scad',
+                                        'values': {'width': 12, 'name': 'Ann'}})
+        self.note('2026-12-18_100300', {'kind': 'customizer', 'asked': False, 'design': 'hook.scad',
+                                        'values': {'width': 99}, 'text': 'set on its own'})
+        self.note('2026-12-18_100400', {'kind': 'rebuild', 'ok': True, 'text': 'The viewer rebuilt the parts'})
+        self.note('2026-12-18_100500', {'kind': 'customizer', 'asked': True, 'design': 'hook.scad',
+                                        'saved': {'width': {'from': 10, 'to': 12}}})
+        self.note('2026-12-18_100600', {'kind': 'customizer', 'asked': True, 'fix': 'a value has no default'})
+        self.note('2026-12-18_100700', {'kind': 'research', 'text': 'about P01', 'research': {'part': 'P01'},
+                                        'marks': []}, png=True)
+        page = design_page.build(self.project)[0]
+        every_picture_opens(page)
+        notes = page[page.index('id="notes"'):]
+        said = ['first', 'the arm is &lt;rounder&gt;', 'Customizer values: width = 12, name = &quot;Ann&quot;',
+                'Saved the Customizer values into hook.scad: width = 12',
+                'Asked your agent to fix the Customizer: a value has no default']
+        at = [notes.index(x) for x in said]
+        self.assertEqual(at, sorted(at), 'in time order')
+        self.assertIn('on the 3D model', notes)
+        self.assertIn('in the Customizer', notes)
+        self.assertIn('/notes/2026-12-18_100100.png', notes)
+        for gone in ('set on its own', 'width = 99', 'rebuilt the parts', 'about P01'):
+            self.assertNotIn(gone, page)
+
     def test_old_sketches_from_before_the_design_page_stay_the_person_s(self):
         # The page of a project with no research was the sketches page: its notes name no part.
         self.note('2026-12-17_090000', {'kind': 'research', 'text': 'my old sketch', 'marks': [],

@@ -301,7 +301,7 @@ _EDGES_HASH = {}
 
 # The research page's own element ids (here, in viewer/research.js and viewer/photo2d.js): a part, feature,
 # source or size id is an element id on the page too, so none may be one of these.
-PAGE_IDS = {'docs', 'filebar', 'gaps', 'loose', 'overview', 'research-data', 'served', 'sketches', 'sources', 'toc',
+PAGE_IDS = {'docs', 'filebar', 'gaps', 'loose', 'model-notes', 'overview', 'research-data', 'served', 'sketches', 'sources', 'toc',
             'top', 'wrap', 'printbtn', 'go3d', 'toast', 'unseen', 'big', 'v2d', 'ask'}
 PAGE_ID_STARTS = ('more-', 'see-', 'unseen-')
 
@@ -1016,7 +1016,8 @@ def notes_of(folder, notes_dir=None, key='research'):
     name, part, on, file, text, picture (its .png's name or ''), confirm, checks, here (made on this
     computer), had (the agent has had it), waiting, answers [(time, text, here)] (D4). Only plain files are
     read, and a notes folder that is a link is skipped, as the server skips it. key: the block that
-    files the note, "research", or "design" for the notes on a design page (tools/design_page.py)."""
+    files the note, "research", or "design" for the notes on a design page (tools/design_page.py), or
+    "model" for the notes the person left in the 3D viewer: those with neither block (model_words)."""
     d = str(notes_dir) if notes_dir is not None else os.path.join(folder, '..', 'notes')
     if os.path.islink(d) or not os.path.isdir(d):
         return []
@@ -1045,11 +1046,20 @@ def notes_of(folder, notes_dir=None, key='research'):
         if not m or not PLAIN_NAME.match(n) or ANSWER.search(n):
             continue
         note = read_json(os.path.join(d, n))
-        r = note.get(key) if note else None
-        if not isinstance(r, dict):
-            continue
+        if key == 'model':
+            if not note or isinstance(note.get('research'), dict) or isinstance(note.get('design'), dict):
+                continue
+            r, text = {'on': 'model'}, model_words(note)
+            if text is None:
+                continue
+        else:
+            r = note.get(key) if note else None
+            if not isinstance(r, dict):
+                continue
+            text = None
         stem = n[:-5]
-        text = note.get('text') if isinstance(note.get('text'), str) else ''
+        if text is None:
+            text = note.get('text') if isinstance(note.get('text'), str) else ''
         if not text.strip():
             text = next((k['text'] for k in note.get('marks') or [] if isinstance(k, dict) and k.get('type') == 'text'
                          and isinstance(k.get('text'), str)), '')
@@ -1075,6 +1085,30 @@ def notes_of(folder, notes_dir=None, key='research'):
     return out
 
 
+def model_words(note):
+    """What a note the person left in the 3D viewer says, in the person's terms; None for a note that
+    isn't theirs to see: the viewer's own (a rebuild, a driver that hangs) and the Customizer's values
+    noted on their own while the person tries them. A drawing on the model says its words, or ''."""
+    if note.get('picture'):
+        return note['text'] if isinstance(note.get('text'), str) else ''
+    if note.get('kind') != 'customizer' or note.get('asked') is not True:
+        return None
+    show = lambda v: json.dumps(v, ensure_ascii=False)
+    if isinstance(note.get('values'), dict):
+        v = note['values']
+        return 'Customizer values: %s' % (', '.join('%s = %s' % (k, show(x)) for k, x in v.items())
+                                          if v else "back to the design's own")
+    if isinstance(note.get('saved'), dict):
+        saved = note['saved']
+        return 'Saved the Customizer values into %s%s' % (
+            note['design'] if isinstance(note.get('design'), str) else 'the design',
+            ': ' + ', '.join('%s = %s' % (k, show(r.get('to'))) for k, r in saved.items() if isinstance(r, dict))
+            if saved else '')
+    if isinstance(note.get('fix'), str):
+        return 'Asked your agent to fix the Customizer: %s' % note['fix']
+    return None
+
+
 def _count(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
 
@@ -1087,6 +1121,8 @@ def note_html(x, boxes, notes_root):
         what = 'marks on your note of %s' % e(note_time(x['note']))
     elif x['on'] == 'paper' and x['picture']:
         what = 'a sketch'
+    elif x['on'] == 'model':
+        what = 'on the 3D model' if x['picture'] else 'in the Customizer'
     else:
         what = 'a comment'
     chips = ''
@@ -1810,6 +1846,15 @@ def page_and_data(folder, served=False, notes_dir=None):
         rows.append('<a class="row" href="#%s"><span class="dot %s"></span><span class="id">%s</span><span class="name">%s</span>%s</a>' % (
             e(pid), dot, e(pid), e(p.get('name', '')), '<span class="count">%d</span>' % waiting if waiting
             else '<span class="when">%d</span>' % len(mine) if mine else ''))
+    # The notes the person left in the 3D viewer: on no part of the research, so in a block of their own.
+    model_notes = notes_of(folder, notes_dir, key='model')
+    if model_notes:
+        blocks.append('<section class="block card" id="model-notes"><div class="bhead"><h2>From the 3D viewer</h2>'
+                      '<div class="desc">The notes you left on the model, with your agent\'s answers.</div></div>'
+                      '<div class="notes">%s</div></section>' % ''.join(note_html(x, boxes, notes_root) for x in model_notes))
+        rows.append('<a class="row sep" href="#model-notes"><span class="name">From the 3D viewer</span>%s</a>' % (
+            '<span class="count">%d</span>' % sum(x['waiting'] for x in model_notes)
+            if any(x['waiting'] for x in model_notes) else '<span class="when">%d</span>' % len(model_notes)))
     loose = [x for x in feats if not isinstance(x.get('part'), str) or x['part'] not in part_ids]
     if loose:
         blocks.append('<section class="block card" id="loose"><div class="bhead"><h2>Features with no known part</h2></div>'

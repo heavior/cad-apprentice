@@ -26,6 +26,11 @@ the git history.
   and the decals included; a note on one names it on the `--watch` line, `(design, note NAME)` or
   `(research, P01, decal roundel.svg)`. Discard leaves the pens at once, with no question; Esc still
   asks first when there are marks.
+- **The 3D viewer's notes on the project viewer:** the notes the person left in the 3D viewer, a
+  drawing on the model or what they did in the Customizer, show on the design page among their
+  notes, and on the research page in a block of their own, From the 3D viewer, with the agent's
+  answers. Their pictures open in the 2D viewer and take a note. The viewer's own notes (a rebuild,
+  a driver that hangs) stay off.
 - **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
   research, then making sense of the object as a pass of its own (its parts and small parts, what
   each does, and every photo traced), then the build one task at a time, each tested as it lands,

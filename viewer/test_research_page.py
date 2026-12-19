@@ -721,6 +721,22 @@ class Viewer(TwoD):
         self.assertIn('marks on your note of', self.tab.inner_text('#P01'))
         self.no_errors()
 
+    def test_a_note_from_the_3d_viewer_shows_and_its_picture_opens(self):
+        notes = os.path.join(self.tmp, 'notes')
+        os.makedirs(notes, exist_ok=True)
+        png(os.path.join(notes, '2026-12-18_090000.png'), 80, 60)
+        with open(os.path.join(notes, '2026-12-18_090000.json'), 'w') as f:
+            json.dump({'text': 'the canopy is lower', 'marks': [], 'picture': '2026-12-18_090000.png'}, f)
+        self.open()
+        self.assertIn('the canopy is lower', self.tab.inner_text('#model-notes'))
+        self.tab.locator('#model-notes .note label.pic').first.click()
+        self.painted()
+        self.assertTrue(self.where().startswith('your note, '), self.where())
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.assertEqual(self.save(2)[1]['research'], {'part': None, 'on': 'note', 'note': '2026-12-18_090000'})
+        self.no_errors()
+
     def test_a_big_photo_side_by_side_saves_under_the_limit(self):
         refs = os.path.join(self.folder, 'references')
         png(os.path.join(refs, 'S01-01-passed.png'), 4032, 3024)

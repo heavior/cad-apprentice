@@ -131,6 +131,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   `(design, paper blank)` for a sketch, `(design, note NAME)` on a sketch the person drew, `(design)` for words. Answer each the same way, with
   `--answer NAME`; the page shows it under the note. A note that changes a sketch means a new or
   redrawn sketch in `design/sketches/`, then `design_page.py` again.
+  The person's own notes from the 3D page (a drawing on the model, what they did in the Customizer)
+  show on the project viewer too, with your answers: answer them with `--answer NAME` as well.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.

@@ -2359,6 +2359,26 @@ class HttpResearchTest(HttpBase):
         self.assertEqual(code, 500)
         self.assertIn('cameras.json', json.loads(body)['error'])
 
+    def test_a_note_left_in_the_3d_viewer_shows_on_the_research_page(self):
+        # It names no part: a block of its own, and a new one or a new answer fetches the page again.
+        before = self.get('/research.json')[2]
+        self.assertEqual(json.loads(before)['model_notes'], [])
+        notes = self.project / 'notes'
+        notes.mkdir(exist_ok=True)
+        (notes / '2026-12-18_100000.json').write_text(json.dumps({'text': 'the <arm> is rounder', 'marks': [],
+                                                                         'picture': '2026-12-18_100000.png'}))
+        (notes / '2026-12-18_100000.png').write_bytes(base64.b64decode(PNG.split(',', 1)[1]))
+        (notes / '2026-12-18_100100.json').write_text(json.dumps({'kind': 'rebuild', 'text': 'rebuilt'}))
+        after = json.loads(self.get('/research.json')[2])['model_notes']
+        self.assertEqual([(x['name'], x['answers']) for x in after], [('2026-12-18_100000', 0)])
+        page = self.get('/research')[2].decode()
+        block = page[page.index('id="model-notes"'):]
+        self.assertIn('the &lt;arm&gt; is rounder', block[:block.index('</section>')])
+        self.assertIn('href="#model-notes"', page)
+        self.assertNotIn('rebuilt', page)
+        (notes / '2026-12-18_100000.answer.json').write_text(json.dumps({'text': 'Done'}))
+        self.assertEqual(json.loads(self.get('/research.json')[2])['model_notes'][0]['answers'], 1)
+
     def test_research_json_changes_when_a_trace_moves_on(self):
         # The "Pictures traced" table is on the page: a trace that moves on changes the data, so an open
         # page fetches itself again and the table is never older than the files.

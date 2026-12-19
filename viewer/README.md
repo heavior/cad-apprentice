@@ -652,6 +652,11 @@ python3 viewer/serve.py PROJECT_DIR --answer 2026-12-18_101500
 The answer is `notes/NAME.answer.json` (a second one `NAME.answer-2.json`, never written over), and
 the page shows it under the note. Then the agent marks the note read with `--read`, as above.
 
+The notes the person left in the 3D viewer show on the page too, in a block of their own, **From the
+3D viewer**, with the agent's answers: a drawing on the model, and what the person did in the
+Customizer (the values they set, saved into the design, or a fix they asked for). The viewer's own
+notes don't: a rebuild, a 3D mouse driver that hangs, the Customizer's values noted on their own.
+
 ## The project viewer: design
 
 A part made from scratch has a `design/` folder and a design page, at `/design`
@@ -661,6 +666,8 @@ the agent's sketches with their captions, then the person's notes. Each picture 
 viewer; **Sketch** draws on blank or grid paper or over a picture, and a box at the end takes words.
 On the `--watch` line a note's kind says what it is on: `(design, photo sketches/01-side.png)`,
 `(design, paper blank)`, `(design, note 2026-12-18_101500)` on a sketch the person drew, or `(design)` for words. The agent answers with `--answer NAME`, as above.
+The person's notes from the 3D viewer show among their notes, each in its place in time, as on the
+research page.
 
 ## The 3D mouse
 

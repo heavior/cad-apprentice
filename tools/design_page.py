@@ -151,12 +151,13 @@ def brief_of(project):
 def notes(project, notes_dir=None):
     """The notes left on the design page, oldest first (research_page.notes_of with the design block).
     A project with no research/ also shows its research notes that name no part: the page of a project
-    with no research was the sketches page before, and its sketches stay the person's."""
+    with no research was the sketches page before, and its sketches stay the person's. The notes left
+    in the 3D viewer show here too, each in its place in time."""
     d = notes_dir if notes_dir is not None else os.path.join(str(project), 'notes')
-    out = rp.notes_of('', d, key='design')
+    out = rp.notes_of('', d, key='design') + rp.notes_of('', d, key='model')
     if not os.path.lexists(os.path.join(str(project), 'research')):
         out += [x for x in rp.notes_of('', d) if x['part'] is None]
-        out.sort(key=lambda x: x['order'])
+    out.sort(key=lambda x: x['order'])
     return out
 
 
@@ -255,8 +256,8 @@ def build(project, served=False, notes_dir=None, model=None, research=False):
     main = (block('from-you', '1', 'Your pictures and sketches', 'What you gave your agent to go on.', one)
             + block('sketches', '2', 'Your agent\'s sketches', 'How your agent understands the part, before it builds it. '
                     'Draw on any of them to correct it.', two)
-            + block('notes', '3', 'Your notes', 'What you said, and the notes you leave on this page, with your '
-                    'agent\'s answers.', three))
+            + block('notes', '3', 'Your notes', 'What you said, and the notes you leave on this page and in the 3D '
+                    'viewer, with your agent\'s answers.', three))
     if bad:
         main += ('<details class="fold card" data-fold="problems"><summary>Problems (%d)</summary><ul>%s</ul></details>'
                  % (len(bad), ''.join('<li>%s</li>' % e(b) for b in bad)))
