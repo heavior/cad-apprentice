@@ -6,6 +6,10 @@
 // render opens it in the 2D viewer (photo2d.js), where the person draws. After each note the page
 // fetches itself again, so the block shows the note at once; and it looks at /research.json every
 // 2 s, so a match or a check the agent writes shows without a reload (D14).
+//
+// The design page of a part made from scratch (tools/design_page.py) runs on it too, with no tracing:
+// the switch, Print, Sketch, a pen on each picture, one note box under Your notes, and Tell my agent.
+// Its notes carry a "design" block, and it looks at /design.json.
 
 import { startUnseen } from './unseen.js';
 import { httpWhy } from './words.js';
@@ -31,6 +35,9 @@ const TOAST_FOR = 12000;               // ms, as on the 3D page
 const POLL = 2000;                     // ms between looks at /research.json, as the 3D page's at scene.json
 
 let data = read();
+const DESIGN = !!data.design;
+const BASE = DESIGN ? '/design' : '/research';   // the page, and its state at BASE + '.json'
+const KEY = DESIGN ? 'design' : 'research';      // the notes' block
 let filter = 'All';
 let viewer = null;                     // the 2D viewer, made on first use
 let seen = null;                       // /research.json as the page shows it
@@ -44,12 +51,13 @@ function inject() {
   $('.ttl', top).insertAdjacentHTML('afterend',
     '<div class="seg" title="One server shows both">' + ('noModel' in document.body.dataset
       ? '<a aria-disabled="true" class="off" title="No model yet: your agent builds it after the research">3D model</a>'
-      : '<a href="/">3D model</a>') + '<a class="on" href="/research">Research</a></div>');
+      : '<a href="/">3D model</a>') + `<a class="on" href="${BASE}">${DESIGN ? 'Design' : 'Research'}</a></div>`);
   top.insertAdjacentHTML('beforeend', `<button class="plain" id="printbtn" title="Print, or save as a PDF (⌘P)">${svgi(ICON.print)}<span class="print-label">Print</span></button>`);
   const toc = $('#toc');
   if (toc) toc.insertAdjacentHTML('afterbegin', `<div class="filters">${Object.keys(FILTERS).map((f) =>
     `<button class="chip${f === filter ? ' on' : ''}" data-filter="${esc(f)}">${esc(f)}</button>`).join('')}</div>`);
-  const blocks = data.research ? (data.parts ?? []).map((p) => [p, document.getElementById(p.id)]) : [[null, $('#sketches')]];
+  if (DESIGN) injectDesign();
+  const blocks = DESIGN ? [] : (data.parts ?? []).map((p) => [p, document.getElementById(p.id)]);
   for (const [p, sec] of blocks) {
     if (!sec) continue;
     const id = p ? p.id : '';
@@ -84,6 +92,15 @@ function inject() {
   applyFilter();
 }
 
+// The design page: Sketch on the person's block, a pen on each picture, the note box under the notes.
+function injectDesign() {
+  const acts = $('#from-you .bhead .acts');
+  if (acts) acts.insertAdjacentHTML('beforeend', `<button class="plain" data-sketch="" title="Draw the part on blank paper or over a picture">${svgi(ICON.sketch)}Sketch</button>`);
+  for (const pic of $$('.pic[data-i]')) addPen(pic, '', +pic.dataset.i, 'picture');
+  const notes = $('#notes');
+  if (notes) notes.insertAdjacentHTML('beforeend', '<div class="compose" data-part=""><textarea placeholder="A note for your agent"></textarea><button class="primary">Send</button></div>');
+}
+
 // Each picture opens the 2D viewer as it looks on the page: the lines over the photo in "Photo with its
 // lines", a photo or its model side by side, a render alone.
 const PENS = {
@@ -91,6 +108,7 @@ const PENS = {
   lines: ['lines', 'Draw on the photo with its lines'],
   model: ['side', 'Draw on the photo and the model, side by side'],
   render: ['', 'Draw on this render'],
+  picture: ['', 'Draw on this picture'],
 };
 function addPen(pic, part, i, kind) {
   const [mode, title] = PENS[kind];
@@ -148,9 +166,9 @@ async function words(body, done) {
 async function refresh() {
   let state, text;
   try {
-    const s = await fetch('/research.json', { cache: 'no-store' });
+    const s = await fetch(BASE + '.json', { cache: 'no-store' });
     if (s.ok) state = await s.text();
-    const res = await fetch('/research', { cache: 'no-store' });
+    const res = await fetch(BASE, { cache: 'no-store' });
     if (!res.ok) return;
     text = await res.text();
   } catch { return; }
@@ -187,7 +205,7 @@ async function refresh() {
 async function look() {
   try {
     if (!$('input.pick:checked') && !$('#big')) {
-      const res = await fetch('/research.json', { cache: 'no-store' });
+      const res = await fetch(BASE + '.json', { cache: 'no-store' });
       if (res.ok) {
         const text = await res.text();
         if (seen === null) seen = text;
@@ -201,7 +219,7 @@ async function look() {
 async function open2d() {
   if (!viewer) {
     const { Viewer2D } = await import('./photo2d.js');
-    viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); }, gone: (said) => toast(said) });
+    viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); }, gone: (said) => toast(said), key: KEY });
     window.research.viewer = viewer;
   }
   return viewer;
@@ -218,14 +236,14 @@ document.addEventListener('click', async (e) => {
   if (tell) {
     e.preventDefault();              // the summary would fold the list
     const list = data.problems ?? [];
-    words({ research: { part: data.problems_part ?? null },
-      text: `Problems in the research (${list.length}):\n${list.map((x) => `- ${x}`).join('\n')}` });
+    words({ ...(DESIGN ? { design: {} } : { research: { part: data.problems_part ?? null } }),
+      text: `Problems ${DESIGN ? 'on the design page' : 'in the research'} (${list.length}):\n${list.map((x) => `- ${x}`).join('\n')}` });
     return;
   }
   // A part is looked up when it is used: the page may have fetched itself again meanwhile, without it.
   const sk = t.closest('[data-sketch]');
   if (sk) {
-    const v = await open2d(), id = sk.dataset.sketch, p = id ? partOf(id) : null;
+    const v = await open2d(), id = sk.dataset.sketch, p = id || DESIGN ? partOf(id) : null;
     if (!id || p) v.sketch(p);
     return;
   }
@@ -243,15 +261,15 @@ document.addEventListener('click', async (e) => {
   if (send) {
     const c = send.closest('.compose'), box = $('textarea', c), text = box.value.trim();
     if (!text) return;
-    words({ research: { part: c.dataset.part || null }, text }, () => { box.value = ''; });
+    words({ ...(DESIGN ? { design: {} } : { research: { part: c.dataset.part || null } }), text }, () => { box.value = ''; });
     return;
   }
-  // A photo, the model beside it or a render opens in the 2D viewer; its pen too.
+  // A photo, the model beside it or a render opens in the 2D viewer to look at; its pen opens it to draw on.
   const pic = t.closest('.pic[data-i]');
   if (pic) {
     e.preventDefault();               // not the large view: the viewer is the large view here
     const v = await open2d(), p = partOf(pic.dataset.part);
-    if (p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side');
+    if (p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side', !!t.closest('.pen'));
     return;
   }
   // Every other picture opens large too (his rule: every image can be enlarged), one the page's own
@@ -275,7 +293,11 @@ function large(img) {
   box.append(p);
   document.body.append(box);
 }
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#big')?.remove(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  $('#big')?.remove();
+  for (const p of $$('input.pick:checked')) p.checked = false;     // the page's own large views
+});
 
 window.addEventListener('beforeprint', () => {
   // The cover says when it was printed, not when the server built the page (D12).

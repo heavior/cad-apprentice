@@ -633,8 +633,9 @@ drawn from each photo's camera, its sketches, its renders and what the sources s
 research and no model yet opens straight on the research, with the 3D model switch greyed. The
 cad-apprentice-research skill writes the research and says what the page shows.
 
-A click on a photo or a render opens it in a 2D viewer with the 3D viewer's pens (a sketch you drew
-opens large). A word or a drawing left there is a research note, filed by part, in `notes/` like any
+A click on a photo or a render opens it large in a 2D viewer, to look at; its **Comment** button, as
+on the 3D page, brings the pens, and the pen on a picture opens it with them (a sketch you drew opens
+large). Close, Esc or a click beside the picture closes it. A word or a drawing left there is a research note, filed by part, in `notes/` like any
 other. On the `--watch` line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for
 a note on a picture, `(research, P04)` for words on a part, `(research, P04, confirm)` for the
 Confirm button. The agent answers each in its part's thread, the answer on stdin:
@@ -645,6 +646,16 @@ python3 viewer/serve.py PROJECT_DIR --answer 2026-12-18_101500
 
 The answer is `notes/NAME.answer.json` (a second one `NAME.answer-2.json`, never written over), and
 the page shows it under the note. Then the agent marks the note read with `--read`, as above.
+
+## The Design side
+
+A part made from scratch has a `design/` folder and a design page, at `/design`
+(`tools/design_page.py`, rule BASIC-2); the switch reads **3D model | Design**, and a project with a
+design and no model yet opens straight on it. The page shows the person's pictures and sketches, then
+the agent's sketches with their captions, then the person's notes. Each picture opens in the same 2D
+viewer; **Sketch** draws on blank or grid paper or over a picture, and a box at the end takes words.
+On the `--watch` line a note's kind says what it is on: `(design, photo sketches/01-side.png)`,
+`(design, paper blank)`, or `(design)` for words. The agent answers with `--answer NAME`, as above.
 
 ## The 3D mouse
 
@@ -752,7 +763,7 @@ To go back to jsDelivr, delete the copies.
 | `cube.js` | The view cube |
 | `annotate.js` | The drawing tools |
 | `research.js` | The research page as the server sends it: the switch to the 3D page, the filters, a pen on each picture, the note boxes |
-| `photo2d.js` | The research page's 2D viewer: a photo, a render or paper with the comment bar over it |
+| `photo2d.js` | The 2D viewer of the research and design pages: a picture or paper to look at, and Comment for the pens |
 | `unseen.js` | The notes badge on both pages: notes no agent has taken yet |
 | `spacemouse.js` | The 3D mouse |
 | `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |

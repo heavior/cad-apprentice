@@ -108,12 +108,13 @@ import save_values                    # noqa: E402
 data_folder = customize.data_folder   # the viewer's own files on this computer
 
 
-def load_research_page():
-    """The kit's tools/research_page.py, which builds the research page. Loaded by its path: tools/ on
-    sys.path would let the kit's trace.py stand in for Python's own."""
-    spec = importlib.util.spec_from_file_location('research_page', customize.KIT / 'tools' / 'research_page.py')
+def load_tool(name):
+    """The kit's tools/<name>.py: research_page.py builds the research page, design_page.py the page of a
+    part made from scratch. Loaded by its path: tools/ on sys.path would let the kit's trace.py stand in
+    for Python's own."""
+    spec = importlib.util.spec_from_file_location(name, customize.KIT / 'tools' / (name + '.py'))
     module = importlib.util.module_from_spec(spec)
-    keep = sys.dont_write_bytecode           # research_page.py turns it on for itself
+    keep = sys.dont_write_bytecode           # the tools turn it on for themselves
     try:
         spec.loader.exec_module(module)
     finally:
@@ -121,7 +122,9 @@ def load_research_page():
     return module
 
 
-research_page = load_research_page()
+research_page = load_tool('research_page')
+design_page = load_tool('design_page')
+design_page.rp = research_page               # one copy of the research page's helpers
 
 
 # The offline copies of the STEP reader and the 3D mouse library, under jsDelivr's own paths.
@@ -226,13 +229,16 @@ def has_research(project):
 
 def scene(project):
     """The parts tree. Each part with a file gets "v", which changes when its file changes. A project
-    with research/spec.md and no model yet (no view.json, no STL or STEP files) gets no parts and
-    "model": false: the research comes before the model, and the viewer shows it on its own."""
+    with research/spec.md or design/ and no model yet (no view.json, no STL or STEP files) gets no parts
+    and "model": false: the research or the design page comes before the model, and the viewer shows it
+    on its own."""
     view = project / 'view.json'
-    if not os.path.lexists(view) and has_research(project):
+    if not os.path.lexists(view) and (has_research(project) or has_design(project)):
         folder = project / 'stl'
         if not folder.is_dir() or not folder_parts(folder, project, top=True):
-            return {'parts': [], 'title': project.name, 'research': True, 'model': False}
+            if has_research(project):
+                return {'parts': [], 'title': project.name, 'research': True, 'model': False}
+            return {'parts': [], 'title': project.name, 'design': True, 'model': False}
     if os.path.lexists(view):
         data = read_json(view)
         if not isinstance(data, dict) or not isinstance(data.get('parts'), list) or not data['parts']:
@@ -267,6 +273,8 @@ def scene(project):
         data['decals'] = decals
     if has_research(project):
         data['research'] = True        # the page offers the research beside the model
+    elif has_design(project):
+        data['design'] = True          # the page offers the design page beside the model
     return data
 
 
@@ -633,14 +641,14 @@ def note_picture(project, name):
 
 
 def research_html(project):
-    """GET /research: the research page, built now from <project>/research/; with no research yet, the
-    page of a design made from nothing (D19). BadInput says why it can't be built."""
+    """GET /research: the research page, built now from <project>/research/; None with no research yet
+    (the server sends the design page instead). BadInput says why it can't be built."""
     folder = research_folder(project)
     if os.path.lexists(project / 'research') and folder is None:
         raise BadInput("research/ leads out of the project, so the viewer doesn't serve it. "
                        "Move the research folder into the project")
     if folder is None or not os.path.lexists(folder / 'spec.md'):
-        return research_page.sketches_page(served=True, notes_dir=project / 'notes')
+        return None
     research_files(folder)
     page = research_page.build(str(folder), served=True, notes_dir=project / 'notes')[0]
     try:
@@ -649,6 +657,38 @@ def research_html(project):
         model = True             # the 3D page says what's wrong with it
     # No model yet: the page's switch shows "3D model" greyed, with why (research.js).
     return page if model else page.replace('<body', '<body data-no-model', 1)
+
+
+def design_file(project, rel):
+    """The picture at rel inside design/from-you/ or design/sketches/ (tools/design_page.py), or None for
+    anything else. As research_file, the check is on the file the name leads to, and each folder must
+    lead inside design/, and design/ inside the project."""
+    if not design_page.sends(project, rel):
+        return None
+    try:
+        return (Path(project) / 'design' / rel).resolve()
+    except (ValueError, OSError, RuntimeError):
+        return None
+
+
+def design_html(project):
+    """GET /design: the page of a part made from scratch (tools/design_page.py), built now from
+    <project>/design/, with the notes left on it. BadInput says why it can't be built."""
+    if os.path.lexists(project / 'design') and not design_page.inside(project):
+        raise BadInput("design/ leads out of the project, so the viewer doesn't serve it. "
+                       "Move the design folder into the project")
+    try:
+        model = scene(project).get('model', True)
+    except (BadInput, OSError):
+        model = not has_design(project)        # the 3D page says what's wrong with it
+    page = design_page.build(project, served=True, notes_dir=project / 'notes', model=model,
+                             research=has_research(project))[0]
+    return page
+
+
+def has_design(project):
+    """A design/ folder in the project: the page of a part made from scratch."""
+    return os.path.isdir(project / 'design') and not (project / 'design').is_symlink()
 
 
 def research_files(folder):
@@ -752,6 +792,35 @@ def research_note_file(project, rel):
     return f.relative_to(folder).as_posix()
 
 
+DESIGN_ON = ('photo', 'paper')                   # what a design page note was drawn on: a picture of the page, or paper
+DESIGN_PAPER = ('blank', 'grid', 'photo')
+
+
+def design_block(project, block, picture):
+    """A design page note's "design" block (tools/design_page.py), checked: what it was drawn on, from
+    its list, and the picture inside design/from-you/ or design/sketches/. A word note's is empty."""
+    if not isinstance(block, dict):
+        raise BadInput(BROKEN)
+    if not picture:
+        return {}
+    on = block.get('on')
+    if on not in DESIGN_ON:
+        raise BadInput(BROKEN)
+    out = {'on': on}
+    if on == 'paper':
+        if block.get('paper') not in DESIGN_PAPER:
+            raise BadInput(BROKEN)
+        out['paper'] = block['paper']
+    if 'file' in block or on != 'paper' or out.get('paper') == 'photo':
+        rel = block.get('file')
+        f = design_file(project, rel) if isinstance(rel, str) else None
+        if f is None or not f.is_file():
+            raise BadInput("the picture the note was drawn on isn't on the design page, so the note wasn't "
+                           "saved. Reload the page and try again.")
+        out['file'] = rel
+    return out
+
+
 def research_word_note(project, note):
     """A research note with no picture (D3): the block's words, Confirm, or Tell my agent. Written
     as /customize/tell writes its note, .json only."""
@@ -760,6 +829,13 @@ def research_word_note(project, note):
     checks = note.get('checks')
     if not isinstance(text, str) or not isinstance(confirm, bool):
         raise BadInput(BROKEN)
+    if 'design' in note:
+        if 'research' in note or confirm or checks is not None:
+            raise BadInput(BROKEN)
+        if not text.strip():
+            raise BadInput('the note has no words. Write some first.')
+        return customize.write_note(project, {'kind': 'design', 'text': text,
+                                              'design': design_block(project, note['design'], False)})
     block = note.get('research')
     parts = research_parts(project) if isinstance(block, dict) and block.get('part') is not None else {}
     research = research_block(project, block, False, parts)
@@ -796,7 +872,7 @@ def save_note(project, body, shown=None):
     from the research page carries a "research" block: with no PNG it is a word note, .json only."""
     try:
         note = strict_json(body)
-        words = isinstance(note, dict) and 'research' in note and 'png' not in note
+        words = isinstance(note, dict) and ('research' in note or 'design' in note) and 'png' not in note
         if not words:
             png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
                 if note.get('png', '').startswith(PNG_START) else None
@@ -809,6 +885,15 @@ def save_note(project, body, shown=None):
         raise BadInput('the picture was missing. Try again.')
     if not isinstance(svg, str) or not svg.lstrip().startswith('<svg'):
         raise BadInput('the marks were missing. Try again.')
+    if 'research' in note and 'design' in note:
+        raise BadInput(BROKEN)
+    if 'design' in note:
+        if not isinstance(note.get('text', ''), str):
+            raise BadInput(BROKEN)
+        note['design'] = design_block(project, note['design'], True)
+        note.pop('customizer_values', None)
+        note.pop('customizer_changed', None)
+        shown = None                 # drawn on a picture or paper: no Customizer preview in it
     if 'research' in note:
         if not isinstance(note.get('text', ''), str):
             raise BadInput(BROKEN)
@@ -1125,10 +1210,14 @@ def one_note_line(project, path):
     except (OSError, ValueError, RecursionError):
         note = None
     research = note.get('research') if isinstance(note, dict) else None
+    design = note.get('design') if isinstance(note, dict) else None
+    if isinstance(design, dict):
+        research = design                  # read as a research note's block, with its own kind
     if not isinstance(note, dict):
         kind, said = 'note', "can't be read; open the file"
     elif note.get('picture'):
-        kind = 'picture' if not isinstance(research, dict) else research_kind(research)
+        kind = ('picture' if not isinstance(research, dict) else
+                design_kind(design) if isinstance(design, dict) else research_kind(research))
         marks = note.get('marks')
         marks = [m for m in marks if isinstance(m, dict)] if isinstance(marks, list) else []
         words = next((str(m.get('text')) for m in marks if m.get('type') == 'text' and m.get('text')), '')
@@ -1137,6 +1226,8 @@ def one_note_line(project, path):
         types = sorted({str(m.get('type')) for m in marks})
         said = ('%d mark%s (%s)' % (len(marks), '' if len(marks) == 1 else 's', ', '.join(types)) if marks
                 else 'a picture with no marks') + (': "%s"' % words if words else '')
+    elif isinstance(design, dict):
+        kind, said = design_kind(design), str(note.get('text') or '')
     elif isinstance(research, dict):
         kind = research_kind(research) + (', confirm' if note.get('confirm') is True else '')
         said = str(note.get('text') or '')
@@ -1165,6 +1256,20 @@ def research_kind(research):
         what = [on] + ([research['paper']] if on == 'paper' and research.get('paper') in RESEARCH_PAPER else [])
         name = posixpath.basename(research['file']) if isinstance(research.get('file'), str) else ''
         if re.fullmatch(r'[\w .,+-]{1,80}', name):
+            what.append(name)
+        kind.append(' '.join(what))
+    return ', '.join(kind)
+
+
+def design_kind(design):
+    """A design page note's kind on its --watch line: "design, photo sketches/01-side.png" or
+    "design, paper blank". As research_kind, only names that can't fake the line show."""
+    kind = ['design']
+    on = design.get('on')
+    if on in DESIGN_ON:
+        what = [on] + ([design['paper']] if on == 'paper' and design.get('paper') in DESIGN_PAPER else [])
+        name = design['file'] if isinstance(design.get('file'), str) else ''
+        if re.fullmatch(r'(?:from-you|sketches)/[\w .,+-]{1,80}', name):
             what.append(name)
         kind.append(' '.join(what))
     return ', '.join(kind)
@@ -1707,16 +1812,20 @@ class Handler(SimpleHTTPRequestHandler):
                                         'oldest_s': None if oldest is None else round(time.time() - oldest, 1),
                                         'prompt': unread_prompt(self.project),
                                         'command': unread_command(self.project)})
-        if path == '/research':
-            if unquote(urlsplit(self.path).path) != '/research':
+        if path in ('/research', '/design'):
+            if unquote(urlsplit(self.path).path) != path:
                 return self.send_error(404)      # /research/ would load the import map's ./three/ from /research/three/
+            what = path[1:]
             try:
-                page = research_html(self.project).encode('utf-8')
+                page = research_html(self.project) if what == 'research' else design_html(self.project)
+                if page is None:                 # no research: a part made from scratch has the design page
+                    return self.redirect('/design')
+                page = page.encode('utf-8')
             except BadInput as e:
                 return self.send_error(500, None, str(e))
             except Exception as e:      # a spec the page's builder chokes on: the log has the rest
-                print("can't build the research page: %r" % e, file=sys.stderr, flush=True)
-                return self.send_error(500, None, "the research page can't be built (the viewer's log says why)")
+                print("can't build the %s page: %r" % (what, e), file=sys.stderr, flush=True)
+                return self.send_error(500, None, "the %s page can't be built (the viewer's log says why)" % what)
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(page)))
@@ -1731,10 +1840,18 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:      # as /research: the log has the rest
                 print("can't read the research: %r" % e, file=sys.stderr, flush=True)
                 return self.send_json(500, {'error': "the research page can't be built (the viewer's log says why)"})
-        if path.startswith('/research/') or path.startswith('/notes/'):
+        if path == '/design.json':
+            try:
+                return self.send_json(200, design_page.state(self.project, self.project / 'notes'))
+            except Exception as e:      # as /design: the log has the rest
+                print("can't read the design: %r" % e, file=sys.stderr, flush=True)
+                return self.send_json(500, {'error': "the design page can't be built (the viewer's log says why)"})
+        if path.startswith('/research/') or path.startswith('/notes/') or path.startswith('/design/'):
             if path.startswith('/research/'):
                 rel = path[len('/research/'):]
                 f = research_lines_data(self.project, rel) if rel.lower().endswith('.json') else research_file(self.project, rel)
+            elif path.startswith('/design/'):
+                f = design_file(self.project, path[len('/design/'):])
             else:
                 name = path[len('/notes/'):]
                 f = note_picture(self.project, name[:-4]) if name.endswith('.png') else None
@@ -1766,21 +1883,30 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_lib(path[len('/vendor/'):])
         if path not in PAGE:
             return self.send_error(404)
-        if PAGE[path] == 'index.html' and self.model_less():
-            # Research and no model yet: the 3D page would have nothing to show.
-            self.send_response(302)
-            self.send_header('Location', '/research')
-            self.send_header('Content-Length', '0')
-            self.end_headers()
-            return
+        if PAGE[path] == 'index.html':
+            # Research or a design page and no model yet: the 3D page would have nothing to show.
+            side = self.model_less()
+            if side:
+                return self.redirect(side)
         self.path = '/' + PAGE[path]
         super().do_GET()
 
+    def redirect(self, where):
+        self.send_response(302)
+        self.send_header('Location', where)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     def model_less(self):
+        """'/research' or '/design' when the project has that page and no model yet, else None."""
         try:
-            return scene(self.project).get('model') is False
+            data = scene(self.project)
         except (BadInput, OSError):
-            return False
+            return None
+        if data.get('model') is not False:
+            return None
+        return '/research' if data.get('research') else '/design'
+
 
     def tell_driver_hung(self):
         """Leaves the agent one note, once per run of this server, that the 3D mouse driver is not

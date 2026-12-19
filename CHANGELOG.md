@@ -6,6 +6,18 @@ the git history.
 
 ## Unreleased
 
+- **A part made from scratch has a design page (BASIC-2, BASIC-8):** no research and no tracing, just
+  what the design is: the pictures and sketches the person gave, then the agent's sketches with their
+  captions, then the person's notes, their words as they gave them first. `tools/design_page.py`
+  checks `design/` and writes the page; the viewer shows it at `/design`, with the switch reading 3D
+  model | Design, and the first build waits until the page passes and the person has seen it. It
+  replaces the research page's sketches page for a design from nothing. Each picture opens in the 2D
+  viewer, Sketch draws on paper, and a box takes words; each is a note on the `--watch` line, `(design,
+  …)`, answered with `--answer` like any other.
+- **The 2D viewer opens a picture to look at:** Comment, in a card like the 3D page's, brings the
+  pens, and Discard or Save goes back to looking, as on the 3D page; the pen on a picture still opens
+  it with the pens. Close, Esc or a click beside the picture closes it. The research page's large
+  views have a close button too, and Esc closes them.
 - **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
   research, then making sense of the object as a pass of its own (its parts and small parts, what
   each does, and every photo traced), then the build one task at a time, each tested as it lands,

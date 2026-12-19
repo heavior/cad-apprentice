@@ -32,8 +32,8 @@ def _checked(f):
     return built
 
 
-_BUILD, _SKETCHES = research_page.build, research_page.sketches_page
-research_page.build, research_page.sketches_page = _checked(_BUILD), _checked(_SKETCHES)
+_BUILD = research_page.build
+research_page.build = _checked(_BUILD)
 sys.path.pop(0)
 
 
@@ -246,8 +246,9 @@ class Page(unittest.TestCase):
             # A label, not a #hash link: a page shown from a data: URL (the Claude app's
             # file pane) sets no hash on a click, so .box:target never matched there.
             box = re.search(r'<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                            r'<label class="shut" for="see-%s" title="close"></label><p><img src="([^"]+)"'
-                            r'.*?</div>' % (n, n, n), page)
+                            r'<label class="shut" for="see-%s" title="close"></label>'
+                            r'<label class="x" for="see-%s" title="Close \(Esc\)">×</label><p><img src="([^"]+)"'
+                            r'.*?</div>' % (n, n, n, n), page)
             self.assertTrue(box, n)
             self.assertEqual(box.group(1), src)
             if src.startswith('references/'):
@@ -276,8 +277,9 @@ class Page(unittest.TestCase):
         self.assertIn('<figcaption>the curves across the body</figcaption>', docs)
         for n, _, src in shown:
             self.assertRegex(page, r'<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                                   r'<label class="shut" for="see-%s" title="close"></label><p><img src="%s"'
-                             % (n, n, n, re.escape(src)))
+                                   r'<label class="shut" for="see-%s" title="close"></label>'
+                                   r'<label class="x" for="see-%s" title="Close \(Esc\)">×</label><p><img src="%s"'
+                             % (n, n, n, n, re.escape(src)))
         # Every picture on the page, these too, is in a label that opens it large.
         self.assertEqual(len(re.findall(r'<label class="pic[^"]*" for="see-', page)),
                          page.count('<img ') - page.count('<div class="box"'))

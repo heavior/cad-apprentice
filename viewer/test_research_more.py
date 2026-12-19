@@ -110,7 +110,11 @@ class Research(unittest.TestCase):
         self.tab.wait_for_timeout(50)
 
     def close(self):
-        self.ev('window.research.viewer.ann.close()')
+        self.ev('window.research.viewer.leave()')
+
+    def comment(self):
+        self.tab.click('#v2d .vtools .tb')
+        self.tab.wait_for_selector('#v2d:not(.viewing)')
 
     def modes(self):
         """The mode buttons: [label, disabled, on]."""
@@ -176,6 +180,7 @@ class Research(unittest.TestCase):
         self.painted()
         self.assertEqual(self.mode_on(), ['Photo only'])
         self.assertTrue(self.modes()[0][1], 'Side by side waits for the match')
+        self.comment()
         self.tab.click('#v2d .side textarea')
         self.tab.keyboard.type('the fin is taller')
         self.ev('() => { const t = window.research.viewer.text; t.setSelectionRange(4, 7); }')
@@ -245,6 +250,7 @@ class Research(unittest.TestCase):
         self.open()
         self.tab.locator('#P02 .pp .pair > .pic:first-child').click(position={'x': 20, 'y': 20})
         self.painted()
+        self.comment()
         self.mark()
         msg = '() => { const m = document.querySelector("#v2d .amsg"); return m.classList.contains("gone") ? m.textContent : null; }'
         self.spec(trp.LIVE_SPEC.split('- id: P02')[0])

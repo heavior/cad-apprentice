@@ -8,6 +8,10 @@
 // model over it at half strength, with the lines read off it (tools/curves.py, rule DESIGN-33), or alone. A render shows alone. Paper is blank, grid, or a render or
 // photo faded under the pen. Save sends the picture with the marks, the note box's words and what it
 // was drawn on (the research block of D3) to the server, as the 3D viewer sends its notes.
+//
+// On the design page (tools/design_page.py, a part made from scratch) the pictures are the person's and
+// the agent's sketches: each shows alone, paper is blank, grid or a picture faded under the pen, and
+// the note carries a "design" block instead.
 
 import { Annotate } from './annotate.js';
 import { VIEW_LOCKED, httpWhy } from './words.js';
@@ -32,6 +36,13 @@ function usable(it, mode) {
 // What a photo opens in when the asked view isn't there: beside its model when it has one.
 function fallback(it) { return it.match ? 'side' : 'photo'; }
 const NO_UNDER = { render: 'No render to draw over yet', photo: 'No photo to draw over yet' };
+// The design page: no renders, and its pictures are drawings as much as photos.
+const DESIGN_PAPERS = [['blank', 'Blank'], ['grid', 'Grid'], ['photo', 'Over a picture']];
+const DESIGN_HINT = {
+  blank: 'Blank paper, the same pens as everywhere. It goes to your agent like any note.',
+  photo: 'The picture is faded under your pen so you can draw how the part should be. The sketch keeps which picture it was drawn over.',
+};
+const FROM = { you: 'From you', agent: "Your agent's sketches" };
 const HINT = {
   blank: 'A sketch of a part from nothing: blank or grid paper, the same pens as everywhere. It goes to your agent like any note, filed under the part.',
   grid: 'Grid squares are not millimetres: write the sizes you mean.',
@@ -104,9 +115,13 @@ function fit(w, h, most = MAX_SIDE) {
 export class Viewer2D {
   // saved(words): called after a save, with the words for the toast; the page reloads its blocks.
   // gone(words): the picture open went from the research, and the viewer closed; words for the toast.
-  constructor({ saved, gone }) {
+  // key: the note's block, 'research', or 'design' on the design page.
+  constructor({ saved, gone, key = 'research' }) {
     this.saved = saved;
     this.gone = gone;
+    this.key = key;
+    this.design = key === 'design';
+    this.page = this.design ? 'design' : 'research';
     this.box = el('div', { id: 'v2d', hidden: true });
     this.bar = el('div', { className: 'v2bar' });
     this.layer = el('div');
@@ -134,7 +149,7 @@ export class Viewer2D {
 
     const ann = this.ann = new Annotate(this.bar, this.layer, {
       save: (r, s) => this.send(r, s),
-      capture: () => ({ time: new Date().toISOString(), research: this.block(), text: this.text.value }),
+      capture: () => ({ time: new Date().toISOString(), [this.key]: this.block(), text: this.text.value }),
       nav: {         // until the first mark: the picture pans and zooms, as it does after it
         grab: (e) => { this.pan = { x: e.clientX, y: e.clientY }; },
         drag: (e) => {
@@ -150,7 +165,12 @@ export class Viewer2D {
         },
       },
       lock: (locked) => this.lock(locked),
-      closed: () => { this.box.hidden = true; this.token++; },
+      // Discard and Save end the comment and leave the picture open, as on the 3D page; paper has
+      // nothing to look at without the pens, so it closes.
+      closed: () => {
+        if (this.leaving || this.on === 'paper') { this.leaving = false; this.box.hidden = true; this.token++; }
+        else this.start(false);
+      },
       decorate: () => {},             // the saved picture is the painted one, nothing on top
     });
     // The bar as the mockup has it: where you are and the way out on top; the pens and what you draw on under it.
@@ -158,6 +178,27 @@ export class Viewer2D {
     row2.prepend(row1.firstElementChild);
     row1.prepend(this.where);
     row2.append(this.modes, this.lockNote);
+    // Until Comment: the picture alone, and an easy way out (Close, Esc, a click beside the picture).
+    this.closeButton = el('button', { className: 'plain vclose', textContent: 'Close', title: 'Close the picture (Esc)' });
+    this.closeButton.onclick = () => this.leave();
+    row1.append(this.closeButton);
+    // The tools as on the 3D page: a card with Comment, which turns the pens on and off.
+    this.commentButton = el('button', { className: 'tb', type: 'button', title: 'Draw and comment on the picture',
+      innerHTML: '<svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment' });
+    this.commentButton.setAttribute('aria-pressed', 'false');
+    this.commentButton.onclick = () => (this.commenting ? ann.cancel(true) : this.comment());
+    const tools = el('div', { className: 'vtools' }, this.commentButton);
+    tools.setAttribute('role', 'toolbar');
+    tools.setAttribute('aria-label', 'Tools');
+    this.stage.append(tools);
+    this.stage.addEventListener('pointerdown', (e) => {
+      this.beside = !this.commenting && e.button === 0 && (e.target === this.stage || e.target === this.layer) ? [e.clientX, e.clientY] : null;
+    });
+    this.stage.addEventListener('pointerup', (e) => {
+      const b = this.beside;
+      this.beside = null;
+      if (b && Math.hypot(e.clientX - b[0], e.clientY - b[1]) < 5) this.leave();
+    });
     // Discard asks first once there are marks, as Esc does.
     ann.exit.firstElementChild.onclick = () => ann.cancel(true);
     // The line under the pointer, drawn on a layer of its own over the picture: the saved picture never has it.
@@ -172,6 +213,7 @@ export class Viewer2D {
     window.addEventListener('keydown', (e) => {
       if (this.box.hidden || ann.locked || document.querySelector('dialog[open]')) return;
       if (e.target.closest?.('textarea, input') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape' && !this.commenting) { e.preventDefault(); this.leave(); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); this.step(e.key === 'ArrowLeft' ? -1 : 1); }
     });
   }
@@ -184,7 +226,8 @@ export class Viewer2D {
   }
 
   // Opens a photo (mode side, over, lines or photo) or a render; i is its place in items(part).
-  show(part, i, mode = 'side') {
+  // comment: with the pens on (its pen on the page); otherwise to look at, until Comment.
+  show(part, i, mode = 'side', comment = false) {
     const it = this.items(part)[i];
     if (!it) return;
     this.part = part;
@@ -192,7 +235,7 @@ export class Viewer2D {
     this.on = it.kind;
     this.mode = it.kind === 'photo' ? (usable(it, mode) ? mode : fallback(it)) : null;
     this.paper = null;
-    this.start();
+    this.start(comment);
   }
 
   // Opens paper for part (null: a sketch filed under no part): blank, grid, or over the picture i of items(part).
@@ -202,21 +245,53 @@ export class Viewer2D {
     this.mode = null;
     this.paper = paper;
     this.at = i;
-    this.start();
+    this.start(true);
   }
 
-  start() {
+  start(comment) {
     this.fresh = undefined;
     this.text.value = '';
     this.box.hidden = false;
     this.ann.open((x, y) => this.locate(x, y));
-    this.ann.setTool(this.on === 'paper' ? 'pen' : this.ann.tool);
+    this.setComment(comment);
+    if (comment) this.ann.setTool(this.on === 'paper' ? 'pen' : this.ann.tool);
     this.paint();
   }
 
-  // The research block of the note (D3).
+  get commenting() { return !this.ann.viewing; }
+
+  setComment(on) {
+    this.ann.viewing = !on;
+    this.box.classList.toggle('viewing', !on);
+    this.commentButton.classList.toggle('on', on);
+    this.commentButton.setAttribute('aria-pressed', String(on));
+    this.ann.stage.style.cursor = 'default';
+    // The pens' bar changes the stage's size: a picture shown whole stays whole.
+    if (this.ann.W && this.ann.fitButton.hidden) { this.ann.fitPaper(); this.ann.draw(); }
+  }
+
+  // Comment: the pens, Discard and Save, and the note box; the picture stays where it is.
+  comment() {
+    this.setComment(true);
+    this.ann.root.focus({ preventScroll: true });
+  }
+
+  // Closes the viewer, whatever is open in it.
+  leave() {
+    if (this.box.hidden) return;
+    this.leaving = true;
+    this.ann.close();
+  }
+
+  // The research block of the note (D3); on the design page, its design block: what it was drawn on.
   block() {
     const it = this.items(this.part)[this.at];
+    if (this.design) {
+      const out = { on: this.on };
+      if (this.on === 'paper') out.paper = this.paper;
+      if (it && (this.on !== 'paper' || this.paper === 'photo')) out.file = it.file;
+      return out;
+    }
     const out = { part: this.part ? this.part.id : null, on: this.on };
     if (this.on === 'paper') {
       out.paper = this.paper;
@@ -451,18 +526,21 @@ export class Viewer2D {
 
   paintBar() {
     const part = this.part, items = this.items(part), it = items[this.at];
-    const name = part ? `${esc(part.id)} ${esc(part.name)}` : '';
+    const name = part && part.id ? `${esc(part.id)} ${esc(part.name)}` : '';
     if (this.on === 'paper') {
       const what = this.paper === 'blank' ? 'on blank paper' : this.paper === 'grid' ? 'on grid paper'
         : it ? `over the ${this.paper} ${esc(it.kind === 'render' ? it.view : base(it.file).replace(/\.[^.]+$/, ''))}, faded` : '';
       this.where.innerHTML = `Sketch${name ? ` · ${name}` : ''} <span>· ${what}</span>`;
     } else {
       const same = items.filter((x) => x.kind === it.kind);
-      this.where.innerHTML = `${name} <span>· ${it.kind} ${same.indexOf(it) + 1} of ${same.length}</span>`;
+      if (this.design) {
+        const mine = items.filter((x) => x.from === it.from);
+        this.where.innerHTML = `${esc(FROM[it.from] ?? '')} <span>· ${mine.indexOf(it) + 1} of ${mine.length}</span>`;
+      } else this.where.innerHTML = `${name} <span>· ${it.kind} ${same.indexOf(it) + 1} of ${same.length}</span>`;
     }
     this.modes.replaceChildren();
     this.modes.title = 'What you draw on';
-    if (this.on === 'photo') {
+    if (this.on === 'photo' && !this.design) {
       for (const [id, label] of MODES) {
         const b = el('button', { textContent: label, className: id === this.mode ? 'on' : '' });
         b.dataset.mode = id;
@@ -471,11 +549,14 @@ export class Viewer2D {
         this.modes.append(b);
       }
     } else if (this.on === 'paper') {
-      for (const [id, label] of PAPERS) {
+      for (const [id, label] of this.design ? DESIGN_PAPERS : PAPERS) {
         const b = el('button', { textContent: label, className: id === this.paper ? 'on' : '' });
         b.dataset.paper = id;
         const under = items.filter((x) => x.kind === id);
-        if ((id === 'render' || id === 'photo') && !under.length) { b.disabled = true; b.title = NO_UNDER[id]; }
+        if ((id === 'render' || id === 'photo') && !under.length) {
+          b.disabled = true;
+          b.title = this.design ? 'No picture to draw over yet' : NO_UNDER[id];
+        }
         b.onclick = () => {
           if (this.paper === id) return;
           this.paper = id;
@@ -502,8 +583,9 @@ export class Viewer2D {
     this.film.replaceChildren();
     const under = this.on !== 'paper' || this.paper === 'render' || this.paper === 'photo';
     items.forEach((it, i) => {
-      if (!i || it.kind !== items[i - 1].kind)
-        this.film.append(el('span', { className: 'lbl', textContent: it.kind === 'photo' ? 'Photos' : 'Model' }));
+      if (this.design ? !i || it.from !== items[i - 1].from : !i || it.kind !== items[i - 1].kind)
+        this.film.append(el('span', { className: 'lbl', textContent: this.design ? FROM[it.from] ?? ''
+          : it.kind === 'photo' ? 'Photos' : 'Model' }));
       const img = el('img', { src: it.src, title: it.file, alt: '', className: under && i === this.at ? 'on' : '' });
       img.dataset.i = i;
       img.onclick = () => this.pick(i);
@@ -542,16 +624,21 @@ export class Viewer2D {
     s.replaceChildren();
     if (typing) queueMicrotask(() => { t.focus({ preventScroll: true }); t.setSelectionRange(typing[0], typing[1]); t.scrollTop = typing[2]; });
     const hint = (t) => el('div', { className: 'hint', textContent: t });
-    const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.on} with your marks and this note to your agent${
-      part ? `, filed under ${part.id}` : ''}. It shows on the block until your agent answers.`;
-    const note = el('div', {}, el('b', { textContent: 'Your note' }), this.text);
+    const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.design ? 'picture' : this.on} with your marks and this note to your agent${
+      part && part.id ? `, filed under ${part.id}` : ''}. It shows ${this.design ? 'under Your notes' : 'on the block'} until your agent answers.`;
+    const savehint = el('div', { className: 'hint savehint', textContent: save });
+    const note = el('div', { className: 'note' }, el('b', { textContent: 'Your note' }), this.text);
     if (this.on === 'paper') {
-      s.append(el('h4', { textContent: part ? `Sketch for ${part.id}` : 'Sketch' }), hint(HINT[this.paper]), note, hint(save));
+      s.append(el('h4', { textContent: part && part.id ? `Sketch for ${part.id}` : 'Sketch' }),
+        hint((this.design && DESIGN_HINT[this.paper]) || HINT[this.paper]), note, savehint);
       return;
     }
     const rows = [];
     const row = (k, v) => rows.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`);
-    if (it.kind === 'photo') {
+    if (this.design) {
+      row('From', esc(it.from === 'agent' ? 'your agent' : 'you'));
+      if (it.caption) row('Says', esc(it.caption));
+    } else if (it.kind === 'photo') {
       const src = it.source;
       if (src) {
         const title = /^https?:\/\//.test(src.link ?? '') ? `<a href="${esc(src.link)}" target="_blank" rel="noopener">${esc(src.title || src.link)}</a>` : esc(src.title);
@@ -570,7 +657,7 @@ export class Viewer2D {
       row('View', esc(it.view));
       row('Rendered', esc(it.time));
     }
-    s.append(el('h4', { textContent: base(it.file) }), el('dl', { innerHTML: rows.join('') }), note, hint(save));
+    s.append(el('h4', { textContent: base(it.file) }), el('dl', { innerHTML: rows.join('') }), note, savehint);
   }
 
   // The first mark keeps the picture: the modes, next and previous and the filmstrip wait for Save or
@@ -596,14 +683,14 @@ export class Viewer2D {
       this.fresh = part;
       if (what && (said || !msg.textContent)) {
         msg.className = 'amsg bad gone';
-        msg.textContent = `${what} is no longer in the research, so this note can't be saved.`;
+        msg.textContent = `${what} is no longer in the ${this.page}, so this note can't be saved.`;
       }
       return;
     }
     this.fresh = undefined;
     if (what && this.on !== 'paper' || !part) {
-      this.ann.close();
-      this.gone?.(`${what} is no longer in the research, so the 2D viewer closed.`);
+      this.leave();
+      this.gone?.(`${what} is no longer in the ${this.page}, so the 2D viewer closed.`);
       return;
     }
     if (JSON.stringify(part) === JSON.stringify(this.part)) { this.part = part; return; }
@@ -632,7 +719,7 @@ export class Viewer2D {
 
   async send(r, s) {
     const body = { time: s.time, image: { width: r.width, height: r.height }, crop: r.crop, marks: r.marks,
-      text: s.text, research: s.research, png: r.png, svg: r.svg };
+      text: s.text, [this.key]: s[this.key], png: r.png, svg: r.svg };
     const res = await fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const answer = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));

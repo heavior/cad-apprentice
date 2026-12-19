@@ -2579,22 +2579,174 @@ class HttpResearchStaleTest(HttpBase):
         self.assertEqual(self.get('/research/render')[0], 404)
 
 
+def make_design(project, brief='2026-12-18, the person: a hook for a bike helmet.\n'):
+    """design/ as tools/design_page.py reads it: a picture from the person, a sketch of the agent's with
+    its caption, and the person's words."""
+    d = project / 'design'
+    (d / 'from-you').mkdir(parents=True)
+    (d / 'sketches').mkdir()
+    (d / 'from-you' / 'napkin.png').write_bytes(PNG_BYTES)
+    (d / 'sketches' / '01-side.png').write_bytes(PNG_BYTES)
+    (d / 'sketches' / '01-side.txt').write_text('Side view: the hook bends 90 degrees.', encoding='utf-8')
+    if brief is not None:
+        (d / 'brief.md').write_text(brief, encoding='utf-8')
+    return d
+
+
 class HttpNoResearchTest(HttpBase):
-    def test_a_project_with_no_research_gets_the_sketches_page(self):
-        code, h, body = self.get('/research')
+    """No research: a part made from scratch, and its page is the design page."""
+
+    def test_a_project_with_no_research_gets_the_design_page(self):
+        code, h, _ = self.get('/research')
+        self.assertEqual((code, h['location']), (302, '/design'))
+        code, h, body = self.get('/design')
         self.assertEqual((code, h['content-type'], h['content-security-policy']),
                          (200, 'text/html; charset=utf-8', serve.POLICY))
         page = body.decode('utf-8')
-        self.assertIn('<h3>Sketches</h3>', page)
-        self.assertIn('None yet. Sketch opens blank paper.', page)
-        self.assertIn('<script type="module" src="/research.js"></script>', page)
-        self.assertEqual(page, serve.research_page.sketches_page(served=True, notes_dir=self.project / 'notes'))
+        for words in ('<h2>Your pictures and sketches</h2>', '<h2>Your agent&#x27;s sketches</h2>',
+                      '<h2>Your notes</h2>', '<script type="module" src="/research.js"></script>'):
+            self.assertIn(words, page)
+        self.assertEqual(page, serve.design_page.build(self.project, served=True, notes_dir=self.project / 'notes',
+                                                       model=True)[0])
         self.assertEqual(json.loads(self.get('/research.json')[2]), {'research': False})
-        self.assertNotIn('research', json.loads(self.get('/scene.json')[2]))
+        scene = json.loads(self.get('/scene.json')[2])
+        self.assertNotIn('research', scene)
+        self.assertNotIn('design', scene)      # no design/ yet: the 3D page's switch says Research
 
-    def test_research_with_no_spec_yet_is_the_sketches_page(self):
+    def test_research_with_no_spec_yet_is_the_design_page(self):
         (self.project / 'research' / 'references').mkdir(parents=True)
-        self.assertIn(b'<h3>Sketches</h3>', self.get('/research')[2])
+        self.assertEqual(self.get('/research')[1]['location'], '/design')
+
+    def test_only_the_page_s_own_address(self):
+        for path in ('/design/', '/design/x', '/design/brief.md', '/design/index.html'):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+
+class HttpDesignTest(HttpBase):
+    def setUp(self):
+        super().setUp()
+        self.design = make_design(self.project)
+
+    def test_the_page_shows_the_three_blocks_in_order(self):
+        page = self.get('/design')[2].decode('utf-8')
+        at = [page.index(x) for x in ('id="from-you"', 'id="sketches"', 'id="notes"')]
+        self.assertEqual(at, sorted(at))
+        self.assertRegex(page, r'src="/design/from-you/napkin\.png\?v=\d+"')
+        self.assertRegex(page, r'src="/design/sketches/01-side\.png\?v=\d+"')
+        self.assertIn('Side view: the hook bends 90 degrees.', page)
+        self.assertIn('a hook for a bike helmet.', page)
+        self.assertEqual(page.count('data-part="" data-i='), 2)
+        self.assertNotIn('Problems (', page)
+        self.assertIs(json.loads(self.get('/scene.json')[2])['design'], True)   # the 3D page's switch: Design
+
+    def test_the_pictures_and_nothing_else(self):
+        (self.design / 'from-you' / 'drawing.svg').write_text('<svg/>', encoding='utf-8')
+        (self.design / 'top.png').write_bytes(PNG_BYTES)
+        (self.design / 'sketches' / 'out.png').symlink_to(self.root / 'outside.stl')
+        (self.root / 'away.png').write_bytes(PNG_BYTES)
+        (self.design / 'sketches' / 'away.png').symlink_to(self.root / 'away.png')
+        for rel in ('from-you/napkin.png', 'sketches/01-side.png'):
+            code, h, body = self.get('/design/' + rel)
+            self.assertEqual((code, h['content-type'], h['content-security-policy'], body),
+                             (200, 'image/png', serve.DECAL_POLICY, PNG_BYTES), rel)
+        for rel in ('from-you/drawing.svg', 'top.png', 'brief.md', 'sketches/01-side.txt', 'sketches/out.png',
+                    'sketches/away.png', 'from-you/../../secret.txt', 'from-you/%2e%2e/%2e%2e/secret.txt',
+                    'sketches', 'from-you/'):
+            self.assertEqual(self.get('/design/' + rel)[0], 404, rel)
+        page = self.get('/design')[2].decode('utf-8')
+        self.assertIn('Problems (3)', page)
+        self.assertIn('design/from-you/drawing.svg isn&#x27;t shown: an SVG can hold a script', page)
+        self.assertIn('design/sketches/away.png isn&#x27;t shown: a link that leads out of its folder', page)
+
+    def test_a_design_folder_that_leads_out_is_refused(self):
+        shutil.rmtree(self.design)
+        (self.root / 'elsewhere' / 'sketches').mkdir(parents=True)
+        (self.root / 'elsewhere' / 'sketches' / 'a.png').write_bytes(PNG_BYTES)
+        (self.project / 'design').symlink_to(self.root / 'elsewhere')
+        code, _, body = self.get('/design')
+        self.assertEqual(code, 500)
+        self.assertIn(b'design/ leads out of the project', body)
+        self.assertEqual(self.get('/design/sketches/a.png')[0], 404)
+
+    def test_the_state_changes_with_a_picture_a_caption_the_brief_or_a_note(self):
+        def state():
+            code, _, body = self.get('/design.json')
+            self.assertEqual(code, 200)
+            return json.loads(body)
+        first = state()
+        self.assertEqual([p[0] for p in first['pictures']], ['from-you/napkin.png', 'sketches/01-side.png'])
+        (self.design / 'sketches' / '02-top.png').write_bytes(PNG_BYTES)
+        second = state()
+        self.assertNotEqual(first, second)
+        (self.design / 'sketches' / '02-top.txt').write_text('Top', encoding='utf-8')
+        third = state()
+        self.assertNotEqual(second, third)
+        self.assertEqual(self.post('/notes', {'design': {}, 'text': 'thicker'})[0], 200)
+        self.assertNotEqual(third, state())
+
+    def test_a_word_note(self):
+        code, _, body = self.post('/notes', {'time': '2026-12-18T10:00:00Z', 'design': {}, 'text': 'Make it 5 mm thicker'})
+        self.assertEqual(code, 200, body)
+        [f] = self.notes().glob('*.json')
+        note = json.loads(f.read_text(encoding='utf-8'))
+        self.assertEqual((note['kind'], note['text'], note['design']), ('design', 'Make it 5 mm thicker', {}))
+        self.assertEqual(serve.one_note_line(self.project, f),
+                         'note notes/%s (design): Make it 5 mm thicker' % f.name)
+        self.assertIn('Make it 5 mm thicker', self.get('/design')[2].decode('utf-8'))
+
+    def test_a_picture_note_on_a_sketch_and_on_paper(self):
+        for block, kind in (({'on': 'photo', 'file': 'sketches/01-side.png'}, 'design, photo sketches/01-side.png'),
+                            ({'on': 'paper', 'paper': 'grid'}, 'design, paper grid'),
+                            ({'on': 'paper', 'paper': 'photo', 'file': 'from-you/napkin.png'},
+                             'design, paper photo from-you/napkin.png')):
+            for f in self.notes().glob('*') if self.notes().exists() else []:
+                f.unlink()
+            body = dict(GOOD_NOTE, text='longer', design=block, customizer_values={'a': 1})
+            code, _, answer = self.post('/notes', body)
+            self.assertEqual(code, 200, answer)
+            [f] = self.notes().glob('*.json')
+            note = json.loads(f.read_text(encoding='utf-8'))
+            self.assertEqual(note['design'], block)
+            self.assertNotIn('customizer_values', note)
+            self.assertTrue(serve.one_note_line(self.project, f).startswith('note notes/%s (%s): ' % (f.name, kind)),
+                            serve.one_note_line(self.project, f))
+        page = self.get('/design')[2].decode('utf-8')
+        self.assertIn('your sketch,', page)          # a paper sketch shows with the person's pictures
+
+    def test_broken_design_notes_are_refused(self):
+        bad = [
+            {'design': {}, 'text': '  '},
+            {'design': {}, 'research': {'part': None}, 'text': 'x'},
+            {'design': {}, 'text': 'x', 'confirm': True},
+            {'design': [], 'text': 'x'},
+            dict(GOOD_NOTE, design={'on': 'render', 'file': 'sketches/01-side.png'}),
+            dict(GOOD_NOTE, design={'on': 'paper', 'paper': 'render'}),
+            dict(GOOD_NOTE, design={'on': 'photo'}),
+            dict(GOOD_NOTE, design={'on': 'photo', 'file': 'brief.md'}),
+            dict(GOOD_NOTE, design={'on': 'photo', 'file': '../secret.txt'}),
+            dict(GOOD_NOTE, design={'on': 'photo', 'file': 'sketches/none.png'}),
+            dict(GOOD_NOTE, design={'on': 'paper', 'paper': 'photo'}),
+            dict(GOOD_NOTE, design={'on': 'photo', 'file': 'sketches/01-side.png'}, research={'part': None, 'on': 'paper', 'paper': 'blank'}),
+        ]
+        for body in bad:
+            code, _, answer = self.post('/notes', body)
+            self.assertEqual(code, 400, (body, answer))
+        self.assertFalse(self.notes().exists() and list(self.notes().glob('*.json')))
+
+    def test_no_model_yet_opens_on_the_design_page(self):
+        shutil.rmtree(self.project / 'stl')
+        self.assertEqual(serve.scene(self.project), {'parts': [], 'title': 'proj', 'design': True, 'model': False})
+        for path in ('/', '/index.html'):
+            code, h, _ = self.get(path)
+            self.assertEqual((code, h['location']), (302, '/design'), path)
+        self.assertIn(b'<body data-no-model', self.get('/design')[2])
+
+    def test_research_beside_a_design_wins_the_switch(self):
+        make_research(self.project)
+        self.assertEqual(self.get('/research')[0], 200)
+        scene = json.loads(self.get('/scene.json')[2])
+        self.assertTrue(scene['research'])
+        self.assertNotIn('design', scene)
 
 
 class HttpResearchOnlyTest(HttpBase):

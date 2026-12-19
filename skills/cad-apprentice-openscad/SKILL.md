@@ -50,7 +50,8 @@ loops.
 When the person is there, these come first:
 
 1. Show your understanding before any code: a picture of the idea (a hand sketch, or a rough first
-   round of plain shapes, shown as a draft; never for a copy of a real object, see below) and your questions. When the part works with real
+   round of plain shapes, shown as a draft; never for a copy of a real object, see below) and your questions;
+   for a part made from scratch, the sketches go on its design page (rule BASIC-2). When the part works with real
    objects, name the ones you'll model beside it and the sizes you need them to measure or confirm
    (rules DESIGN-27, DESIGN-28). Parts that press or bend into each other on purpose get an
    `echo("FIT", …)`; never shrink one to pass the overlap check (rule DESIGN-29).

@@ -387,9 +387,8 @@ something (a size, a colour, a part confirmed) also goes into `decisions.md` (ru
 that only points at a mistake doesn't. A difference you can't fix and the person settles is a
 decision too.
 
-**A design from nothing** has no photos to research: write `research/spec.md` from the person's
-description, with `object`, `purpose` and `## Parts`, no `refs`, and a `sources.md` with its
-heading only. Their sketches on the research page are notes on those parts.
+**A part made from scratch** has nothing to research or trace: it goes on its design page instead
+(rule BASIC-2, `tools/design_page.py`), not here.
 
 ## Trust and kinds
 

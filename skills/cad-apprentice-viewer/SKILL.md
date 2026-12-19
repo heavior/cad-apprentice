@@ -118,13 +118,18 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   numbers. A note's camera can become a saved picture (OpenSCAD): `scad_pictures.py out/scene.scad
   --shot-from-note notes/NAME.json --name gallery/NAME`. Then act. Don't tell the person to tell you about the note.
 - **The Research side:** the page's switch, 3D model | Research, opens the research page of the
-  project's `research/` folder on the same server, at `/research` (with no research yet, a place for
-  sketches). Notes the person leaves there are research notes, filed by part: `(research, P09,
+  project's `research/` folder on the same server, at `/research`. Notes the person leaves there are research notes, filed by part: `(research, P09,
   photo S15-01.jpg)` on the `--watch` line for a note on a picture, `(research, P04)` for words on a
   part, `(research, P04, confirm)` for Confirm. The cad-apprentice-research skill, § The person's
   notes, says what each asks of you. Answer each in its part's thread, the answer on stdin:
   `python3 <kit>/viewer/serve.py PROJECT_DIR --answer NAME`; the page shows it under the note. Then
   mark the note read as above.
+- **The Design side:** a part made from scratch has a design page (rule BASIC-2), at `/design`, and
+  the switch reads 3D model | Design. Notes the person leaves there say what they are on: `(design,
+  photo from-you/napkin.jpg)` or `(design, photo sketches/01-side.png)` for a note on a picture,
+  `(design, paper blank)` for a sketch, `(design)` for words. Answer each the same way, with
+  `--answer NAME`; the page shows it under the note. A note that changes a sketch means a new or
+  redrawn sketch in `design/sketches/`, then `design_page.py` again.
 - **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
   viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
   from the built ones.

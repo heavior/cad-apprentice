@@ -404,13 +404,17 @@ class TwoD(Served):
     def where(self):
         return self.tab.inner_text('#v2d .where')
 
-    def click_pic(self, part, i, which='photo'):
-        """Clicks a picture of part's block: the i-th photo, the model beside it, or the i-th render."""
+    def click_pic(self, part, i, which='photo', comment=True):
+        """Clicks a picture of part's block: the i-th photo, the model beside it, or the i-th render. It
+        opens to look at; comment, then Comment turns the pens on."""
         sel = {'photo': '#%s .pp .pair > .pic:first-child', 'model': '#%s .pp .pair > .pic.model',
                'render': '#%s .pic.render'}[which] % part
         self.tab.locator(sel).nth(i).click(position={'x': 20, 'y': 20})
         self.tab.wait_for_selector('#v2d:not([hidden])')
         self.painted()
+        if comment:
+            self.tab.click('#v2d .vtools .tb')
+            self.tab.wait_for_selector('#v2d:not(.viewing)')
 
     def pen(self, pics, i):
         """Clicks the pen of the i-th of pics, which shows when the pointer is over its picture."""
@@ -441,8 +445,9 @@ class TwoD(Served):
         self.tab.wait_for_function('() => window.research.viewer.ann.locked')
 
     def save(self, n):
+        """Saves the marks: paper closes, a picture stays open to look at."""
         self.tab.click('#v2d .exit .primary')
-        self.tab.wait_for_selector('#v2d', state='hidden')
+        self.tab.wait_for_function('() => document.querySelector("#v2d").hidden || document.querySelector("#v2d").classList.contains("viewing")')
         return self.saved(n)
 
 
@@ -631,9 +636,9 @@ class Viewer(TwoD):
     def test_discard_with_marks_asks_first(self):
         self.open()
         self.click_pic('P01', 0)
-        self.tab.click('#v2d .exit button:text-is("Discard")')      # no marks: it just closes
-        self.tab.wait_for_selector('#v2d', state='hidden')
-        self.click_pic('P01', 0)
+        self.tab.click('#v2d .exit button:text-is("Discard")')      # no marks: back to looking
+        self.tab.wait_for_selector('#v2d.viewing')
+        self.tab.click('#v2d .vtools .tb')
         self.mark()
         self.tab.click('#v2d .exit button:text-is("Discard")')
         self.tab.wait_for_selector('dialog#ask[open]')
@@ -643,7 +648,7 @@ class Viewer(TwoD):
         self.assertTrue(self.tab.evaluate('window.research.viewer.ann.locked'))
         self.tab.click('#v2d .exit button:text-is("Discard")')
         self.tab.click('dialog#ask button:text-is("Discard")')
-        self.tab.wait_for_selector('#v2d', state='hidden')
+        self.tab.wait_for_selector('#v2d.viewing')
         self.assertEqual(self.notes(), [])
 
     def test_a_note_on_a_photo_and_one_on_a_render(self):
@@ -659,6 +664,7 @@ class Viewer(TwoD):
         self.assertIsInstance(note['research']['camera'], dict)
         self.assertTrue(os.path.isfile(os.path.join(self.tmp, 'notes', note['picture'])))
         self.assertEqual(png_size(os.path.join(self.tmp, 'notes', note['picture']))[1], 2)
+        self.tab.keyboard.press('Escape')                 # saved, the photo stays open to look at
         # Over a render, on another part.
         self.click_pic('P02', 0, 'render')
         self.assertEqual(self.tab.inner_text('#v2d .side .hint'), SAVE_HINT % ('render', 'P02'))
@@ -955,45 +961,115 @@ class Live(Served):
         self.assertTrue(self.tab.evaluate('window.notReloaded'))
 
 
+class Design(TwoD):
+    """A part made from scratch: the design page, its pictures in the 2D viewer, Comment, and the notes."""
+
+    def make(self):
+        d = os.path.join(self.tmp, 'design')
+        for sub_ in ('from-you', 'sketches'):
+            os.makedirs(os.path.join(d, sub_))
+        png(os.path.join(d, 'from-you', 'napkin.png'), 120, 80)
+        png(os.path.join(d, 'sketches', '01-side.png'), 120, 80, (200, 120, 40))
+        with open(os.path.join(d, 'sketches', '01-side.txt'), 'w', encoding='utf-8') as f:
+            f.write('Side view: the hook bends 90 degrees.')
+        with open(os.path.join(d, 'brief.md'), 'w', encoding='utf-8') as f:
+            f.write('a hook for my helmet')
+        return None
+
+    def state(self):
+        return self.tab.evaluate("""() => { const v = document.querySelector('#v2d'), shown = (s) => !!v.querySelector(s)?.offsetParent;
+            return [v.hidden, v.classList.contains('viewing'), v.querySelector('.vtools .tb').getAttribute('aria-pressed'),
+                    shown('.vclose'), shown('.exit'), shown('.abar .tool'), shown('.side textarea')]; }""")
+
+    def test_a_picture_opens_to_look_at_and_comment_draws_on_it(self):
+        self.open('/')
+        self.assertEqual(self.tab.url, self.url + '/design')
+        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Design')
+        self.tab.click('#from-you .pic[data-i="0"]', position={'x': 20, 'y': 20})
+        self.painted()
+        # To look at: Close, the Comment card, no pens, no note box.
+        self.assertEqual(self.state(), [False, True, 'false', True, False, False, False])
+        self.assertEqual(self.where(), 'From you · 1 of 1')
+        self.tab.keyboard.press('Escape')
+        self.assertEqual(self.state()[0], True)
+        # A click beside the picture closes it too; a drag on the picture only moves it.
+        self.tab.click('#from-you .pic[data-i="0"]', position={'x': 20, 'y': 20})
+        self.painted()
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        self.tab.mouse.move(box['x'] + 40, box['y'] + 40)
+        self.tab.mouse.down()
+        self.tab.mouse.move(box['x'] + 90, box['y'] + 70, steps=4)
+        self.tab.mouse.up()
+        self.assertEqual(self.state()[:2], [False, True])
+        stage = self.tab.locator('#v2d .vstage').bounding_box()
+        self.tab.mouse.click(stage['x'] + stage['width'] / 2, stage['y'] + 15)
+        self.assertEqual(self.state()[0], True)
+        # Comment: the pens, Discard and Save, the note box; Comment again leaves them, the picture stays.
+        self.tab.click('#from-you .pic[data-i="0"]', position={'x': 20, 'y': 20})
+        self.painted()
+        self.tab.click('#v2d .vtools .tb')
+        self.assertEqual(self.state(), [False, False, 'true', False, True, True, True])
+        self.tab.click('#v2d .vtools .tb')
+        self.assertEqual(self.state()[:3], [False, True, 'false'])
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.tab.keyboard.press('Escape')                  # with marks, Esc asks first
+        self.tab.wait_for_selector('#ask[open]')
+        self.tab.click('#ask .primary')                    # Keep
+        self.tab.fill('#v2d .side textarea', 'the hook is longer')
+        self.save(1)
+        note = self.notes()[0]
+        self.assertEqual((note['text'], note['design']), ('the hook is longer', {'on': 'photo', 'file': 'from-you/napkin.png'}))
+        self.assertEqual(self.state()[:3], [False, True, 'false'])      # saved: back to looking, as on the 3D page
+        self.tab.click('#v2d .vclose')
+        self.assertEqual(self.state()[0], True)
+        # The pen on a picture opens it to draw on.
+        self.pen('#sketches .pic[data-i]', 0)
+        self.assertEqual(self.state()[:3], [False, False, 'true'])
+        self.assertEqual(self.where(), "Your agent's sketches · 1 of 1")
+        self.assertIn('Side view: the hook bends 90 degrees.', self.tab.inner_text('#v2d .side'))
+        self.tab.click('#v2d .exit .plain')                # Discard, with no marks: back to looking
+        self.assertEqual(self.state()[:2], [False, True])
+        self.tab.keyboard.press('Escape')
+        self.no_errors()
+
+    def test_sketch_and_a_word_note(self):
+        self.open('/design')
+        self.tab.click('#from-you [data-sketch]')
+        self.painted()
+        self.assertEqual(self.state()[:3], [False, False, 'true'])
+        self.assertEqual(self.where(), 'Sketch · on blank paper')
+        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll("#v2d .papers button")].map(b => [b.textContent, b.disabled])'),
+                         [['Blank', False], ['Grid', False], ['Over a picture', False]])
+        self.tab.fill('#v2d .side textarea', 'a shelf for the hall')
+        self.mark()
+        self.save(1)
+        self.assertEqual(self.state()[0], True)            # paper has nothing to look at: it closes
+        self.assertEqual(self.notes()[0]['design'], {'on': 'paper', 'paper': 'blank'})
+        self.tab.wait_for_function('() => document.querySelectorAll("#from-you .pic.sketchpic").length === 1')
+        self.tab.fill('#notes .compose textarea', 'oak, not pine')
+        self.tab.click('#notes .compose .primary')
+        note = self.saved(2)[1]
+        self.assertEqual((note['text'], note['design']), ('oak, not pine', {}))
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.assertIn('oak, not pine', self.tab.inner_text('#notes'))
+        # The paper sketch opens in the page's own large view, which has a close button and Esc.
+        self.tab.click('#from-you .pic.sketchpic')
+        self.assertTrue(self.tab.locator('.pick:checked + .box .x').is_visible())
+        self.tab.keyboard.press('Escape')
+        self.assertEqual(self.tab.locator('.pick:checked').count(), 0)
+        self.tab.click('#from-you .pic.sketchpic')
+        self.tab.click('.pick:checked + .box .x')
+        self.assertEqual(self.tab.locator('.pick:checked').count(), 0)
+        self.no_errors()
+
+
 class Sketches(Served):
-    """D19: a project with no research, and one whose spec has parts and no photos."""
+    """D19: a project whose spec has parts and no photos."""
 
     def make(self):
         return None
-
-    def test_with_no_research_a_sketch_has_no_part(self):
-        self.open()
-        self.assertEqual(self.tab.get_attribute('#sketches .compose textarea', 'placeholder'), 'A note for your agent')
-        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Research')
-        self.tab.click('#sketches [data-sketch]')
-        self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
-        self.assertEqual(self.tab.inner_text('#v2d .where'), 'Sketch · on blank paper')
-        self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'Sketch')
-        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll("#v2d .side .hint")].map(h => h.textContent)'), [
-            HINT['blank'], 'Save sends the sketch with your marks and this note to your agent. It shows on the block until your agent answers.'])
-        self.assertEqual(self.tab.evaluate('[...document.querySelectorAll("#v2d .papers button")].map(b => [b.textContent, b.disabled, b.title])'), [
-            ['Blank', False, ''], ['Grid', False, ''], ['Over a render', True, 'No render to draw over yet'],
-            ['Over a photo', True, 'No photo to draw over yet']])
-        self.assertTrue(self.tab.locator('#v2d .film').is_hidden())
-        self.tab.fill('#v2d .side textarea', 'a shelf for the hall')
-        box = self.tab.locator('#v2d .paper').bounding_box()
-        self.tab.mouse.move(box['x'] + 100, box['y'] + 100)
-        self.tab.mouse.down()
-        self.tab.mouse.move(box['x'] + 200, box['y'] + 150, steps=4)
-        self.tab.mouse.up()
-        self.tab.click('#v2d .exit .primary')
-        note = self.saved(1)[0]
-        self.assertEqual((note['text'], note['research']), ('a shelf for the hall', {'part': None, 'on': 'paper', 'paper': 'blank'}))
-        self.assertEqual(self.tab.locator('#sketches .pic.sketchpic').count(), 1)
-        self.tab.fill('#sketches .compose textarea', 'oak, not pine')
-        self.tab.click('#sketches .compose .primary')
-        note = self.saved(2)[1]
-        self.assertEqual((note['text'], note['research']), ('oak, not pine', {'part': None}))
-        self.tab.reload()
-        self.tab.wait_for_selector('.compose')
-        self.assertEqual(self.tab.locator('#sketches .pic.sketchpic').count(), 1)
-        self.assertIn('oak, not pine', self.tab.inner_text('#sketches'))
-        self.no_errors()
 
     def test_parts_and_no_photos_a_sketch_on_base_is_on_base(self):
         spec = '# Spec: Box\n\nobject: box\n\n## Parts\n\n- id: P01\n  name: base\n  color: grey\n\n- id: P02\n  name: lid\n  color: grey\n'

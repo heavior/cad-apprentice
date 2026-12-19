@@ -523,6 +523,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft
 .gaps li{margin:4px 0}
 .pick{display:none}.box{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:9;padding:20px;text-align:center;color:#eee}
 .box:target,.pick:checked+.box{display:block}.box .shut{position:absolute;inset:0;cursor:zoom-out}
+.box .x{position:absolute;z-index:1;top:10px;right:14px;width:40px;height:40px;line-height:38px;border-radius:50%;font-size:28px;color:#fff;background:rgba(255,255,255,.14);cursor:pointer}.box .x:hover{background:rgba(255,255,255,.3)}
 .box img{max-width:96%;max-height:82vh;border:0}.box a{color:#9cf}.box p{position:relative}
 @media (max-width:900px){#wrap{grid-template-columns:minmax(0,1fr);padding:10px}
 #toc{position:sticky;top:50px;z-index:4;display:flex;gap:4px;overflow-x:auto;padding:4px;max-height:none}.block{scroll-margin-top:96px}
@@ -602,6 +603,12 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 .papers button{border:0;background:none;color:#b4c2da;border-radius:5px;padding:3px 9px;font-weight:600}
 .papers button.on{background:#fff;color:#1b2a4a}.papers button:disabled{opacity:.4;cursor:not-allowed}
 .vlock{color:#ffd43b;font-size:12px}
+#v2d.viewing .abar .group,#v2d.viewing .exit,#v2d.viewing .side .note,#v2d.viewing .side .savehint,#v2d:not(.viewing) .vclose{display:none}
+.vtools{position:absolute;z-index:1;left:12px;bottom:12px;display:flex;flex-direction:column;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+#v2d .vstage.filmed .vtools{bottom:82px}
+.tb{display:flex;flex-direction:column;align-items:center;gap:2px;width:66px;padding:6px 2px 5px;border:0;border-radius:6px;background:none;font-size:11px;font-weight:600;font-family:inherit;line-height:1.2;color:var(--ink);cursor:pointer}
+.tb svg{width:20px;height:20px;display:block}.tb:hover:not(.on){background:#f1f3f5}.tb.on{background:var(--accent);color:#fff}
+.tb:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .vbody{flex:1;display:flex;min-height:0}.vstage{flex:1;position:relative;overflow:hidden;min-width:0;background:#e9ecef}
 #v2d .astage{position:absolute;inset:40px 60px;overflow:hidden;touch-action:none;background:#e9ecef;outline:none}
 #v2d .vstage.filmed .astage{bottom:110px}
@@ -695,10 +702,10 @@ class Boxes:
             self.ids[href] = n
             name = e(unquote(href.split('?v=')[0].rsplit('/', 1)[-1]))
             self.html.append('<input type="checkbox" class="pick" id="see-%s"><div class="box" id="%s">'
-                             '<label class="shut" for="see-%s" title="close"></label>'
+                             '<label class="shut" for="see-%s" title="close"></label><label class="x" for="see-%s" title="Close (Esc)">×</label>'
                              '<p><img src="%s" alt="%s" loading="lazy"%s></p><p>%s<br>%s · %s<label for="see-%s">'
                              '<u>close</u></label></p></div>'
-                             % (n, n, n, e(href), name, under_style(under, '100% 100%'), name, caption,
+                             % (n, n, n, n, e(href), name, under_style(under, '100% 100%'), name, caption,
                                 '<a href="%s" target="_blank">open the file</a> · ' % e(href) if open_link else '', n))
         return self.ids[href]
 
@@ -1004,11 +1011,12 @@ def note_time(name):
     return '%s %s:%s' % (name[:10], name[11:13], name[13:15])
 
 
-def notes_of(folder, notes_dir=None):
+def notes_of(folder, notes_dir=None, key='research'):
     """The research notes in <research>/../notes/ (D3), or in notes_dir, oldest first, each a dict:
     name, part, on, file, text, picture (its .png's name or ''), confirm, checks, here (made on this
     computer), had (the agent has had it), waiting, answers [(time, text, here)] (D4). Only plain files are
-    read, and a notes folder that is a link is skipped, as the server skips it."""
+    read, and a notes folder that is a link is skipped, as the server skips it. key: the block that
+    files the note, "research", or "design" for the notes on a design page (tools/design_page.py)."""
     d = str(notes_dir) if notes_dir is not None else os.path.join(folder, '..', 'notes')
     if os.path.islink(d) or not os.path.isdir(d):
         return []
@@ -1037,7 +1045,7 @@ def notes_of(folder, notes_dir=None):
         if not m or not PLAIN_NAME.match(n) or ANSWER.search(n):
             continue
         note = read_json(os.path.join(d, n))
-        r = note.get('research') if note else None
+        r = note.get(key) if note else None
         if not isinstance(r, dict):
             continue
         stem = n[:-5]
@@ -1916,27 +1924,6 @@ def page_and_data(folder, served=False, notes_dir=None):
     traced = [{'file': f.replace(os.sep, '/'), 'done': t['done'], 'line': t['line'],
                'lines_ns': (lines_of(folder, f) or {}).get('ns')} for f, t in tracing]
     return page, bad, counts, state_json, traced
-
-
-def sketches_page(served=False, notes_dir=None):
-    """The page of a project with no research yet (D19): one block, Sketches, with the sketches and
-    notes in notes_dir that name no part, newest sketch first."""
-    notes = [x for x in notes_of('', notes_dir) if x['part'] is None] if notes_dir is not None else []
-    boxes = Boxes()
-    sketches = [x for x in reversed(notes) if x['on'] == 'paper' and x['picture']]
-    strip = ''.join('<figure>%s<figcaption>%s</figcaption></figure>' % (
-        pic('/notes/' + x['picture'], 'your sketch, %s' % e(note_time(x['name'])), boxes, 'pic sketchpic', 'your sketch'),
-        e(note_time(x['name']))) for x in sketches)
-    block = ('<h3>Sketches <span class="when">%d</span></h3><div class="strip">%s</div>' % (len(sketches), strip) if strip
-             else '<h3>Sketches</h3><p class="when">None yet. Sketch opens blank paper.</p>')
-    if notes:
-        block += '<div class="notes">%s</div>' % ''.join(note_html(x, boxes, '/notes/') for x in notes)
-    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Research</title>'
-            '<style>%s</style>%s</head><body>\n<header id="top"><div class="ttl"><h1>Research</h1></div>'
-            '<div class="grow"></div></header>\n<div id="wrap" class="alone"><main><section class="block card" id="sketches">'
-            '<div class="bhead"><div class="acts"></div></div>%s</section></main></div>\n%s\n</body></html>\n') % (
-        CSS, served_head({'research': False}) if served else '', block, '\n'.join(boxes.html))
 
 
 def _int(v):

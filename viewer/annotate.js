@@ -508,6 +508,7 @@ export class Annotate {
     this.decorate = decorate;              // (g, k): paints what the saved picture has on top of the view, k its px per screen px
     this.tool = 'pen';
     this.prevTool = 'pen';                 // the tool to go back to when Crop is done
+    this.viewing = false;                  // the page shows the picture with no pens: a press moves it, the keys are the page's
     this.color = COLORS[0];
     this.width = WIDTHS[1];
     this.build();
@@ -588,7 +589,7 @@ export class Annotate {
     }, { passive: false });
     // The keys work wherever the focus is, a part's eye button included, but never while typing.
     window.addEventListener('keydown', (e) => {
-      if (!this.isOpen || document.querySelector('dialog[open]')) return;    // a dialog answers its own keys (ours, the Customizer's)
+      if (!this.isOpen || this.viewing || document.querySelector('dialog[open]')) return;    // a dialog answers its own keys (ours, the Customizer's)
       this.lastPress = null;        // a press after a key is a new start, never the second of a double-click
       if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
       if (e.key === 'Escape') { e.preventDefault(); if (this.sel != null) this.select(null); else this.cancel(true); }
@@ -917,6 +918,7 @@ export class Annotate {
     if (this.saveButton.disabled) return;               // saving: the note is what Save saw
     if (this.textInput) { this.commitText(); return; }
     this.stage.setPointerCapture(e.pointerId);
+    if (this.viewing) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
     if (e.button !== 0 && !this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
     if (e.button !== 0) { this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
     if (!this.svg.contains(e.target)) { this.select(null); return; }
@@ -1034,6 +1036,7 @@ export class Annotate {
 
   // The cursor says what a press would do.
   hover(e) {
+    if (this.viewing) { this.stage.style.cursor = this.svg.contains(e.target) ? 'grab' : 'default'; return; }
     if (!this.svg.contains(e.target)) { this.stage.style.cursor = 'default'; return; }
     const p = this.at(e);
     let c = this.tool === 'text' ? 'text' : this.tool === 'select' ? (this.locked ? 'default' : 'grab') : 'crosshair';

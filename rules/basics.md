@@ -12,7 +12,14 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
     worked out how, build it, test it and show the results. Pictures and a proposal come with the
     work, not instead of it.
 - BASIC-2. **Sketch before CAD.** Before building anything, show a picture of how you understand the
-  task and ask only the most important questions.
+  task and ask only the most important questions. A part made from scratch, not a copy of a real
+  object, starts on its design page, with no research and no tracing: the person's pictures in
+  `design/from-you/` and their words, as they gave them, in `design/brief.md`; your sketches in
+  `design/sketches/`, each with a caption beside it (`01-side.png`, `01-side.txt`).
+  `python3 <kit>/tools/design_page.py PROJECT_DIR` checks the folder and writes the page; the viewer
+  shows it at `/design`, where the person looks at each picture, comments on it, sketches and writes
+  notes. The first build waits until `design_page.py` passes and the person has seen the page and
+  said the sketches are right.
 - BASIC-3. **Never edit or save another design without being asked.** Open tabs and files can hold the
   person's unsaved work. A new design you built yourself is different: save it when the work is
   checked, without asking. How that works in Fusion is rule FUSION-11.
@@ -61,7 +68,8 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   1. **Sketch and spec** (rule BASIC-2): a picture of the idea and a short spec at the top of the
      project README: what the part does, the sizes the person gave, what it fits on or in, how it
      will be made (rule DESIGN-18) and, for a print, the printer and filament. Mark each size the person didn't give as a guess. The person confirms it
-     before the first build.
+     before the first build. For a part made from scratch, the sketches are on its design page (rule
+     BASIC-2).
   2. **Build rounds:** each round is a build with pictures and the person's verdict (rules BASIC-4,
      BASIC-5).
   3. **Approved:** the person says the design is right. Then the full checks run (rule TEST-1), and the
