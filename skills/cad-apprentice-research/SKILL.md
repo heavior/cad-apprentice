@@ -376,7 +376,7 @@ inconsistency (rule DESIGN-40). Until there is a model, steps 1 and 2 only.
 
 ## The person's notes
 
-The person can write on the research page in the viewer (its Research side): a note on a photo, a
+The person can write on the research page in the viewer (the project viewer, 3D model | Project): a note on a photo, a
 render or a sketch, words for a part, or Confirm. Each is a research note in `notes/`, filed by its
 part id, and you hear it through the cad-apprentice-viewer skill's `--watch` like any note: `note
 notes/NAME.json (research, P09, photo S15-01.jpg): …`. Act on it, then answer it in the part's

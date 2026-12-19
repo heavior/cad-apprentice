@@ -10,7 +10,7 @@ the git history.
   what the design is: the pictures and sketches the person gave, then the agent's sketches with their
   captions, then the person's notes, their words as they gave them first. `tools/design_page.py`
   checks `design/` and writes the page; the viewer shows it at `/design`, with the switch reading 3D
-  model | Design, and the first build waits until the page passes and the person has seen it. It
+  model | Project, and the first build waits until the page passes and the person has seen it. It
   replaces the research page's sketches page for a design from nothing. Each picture opens in the 2D
   viewer, Sketch draws on paper, and a box takes words; each is a note on the `--watch` line, `(design,
   …)`, answered with `--answer` like any other.
@@ -18,6 +18,14 @@ the git history.
   pens, and Discard or Save goes back to looking, as on the 3D page; the pen on a picture still opens
   it with the pens. Close, Esc or a click beside the picture closes it. The research page's large
   views have a close button too, and Esc closes them.
+- **The project viewer:** the research page and the design page are the project viewer, and the
+  switch reads 3D model | Project on both and on the 3D page. With a model, **Open in 3D** beside
+  Print goes to the 3D viewer.
+- **Every picture opens the same way:** on the research and design pages, every picture opens in the
+  2D viewer and takes a note, the person's own sketches, a document's figures, the sources' pictures
+  and the decals included; a note on one names it on the `--watch` line, `(design, note NAME)` or
+  `(research, P01, decal roundel.svg)`. Discard leaves the pens at once, with no question; Esc still
+  asks first when there are marks.
 - **A copy of a real object runs like a software project (DESIGN-30, DESIGN-33, DESIGN-41):**
   research, then making sense of the object as a pass of its own (its parts and small parts, what
   each does, and every photo traced), then the build one task at a time, each tested as it lands,

@@ -741,7 +741,7 @@ def research_parts(project):
     return {p['id']: p.get('name', '') for p in spec[1].get('Parts', {'entries': []})['entries']}
 
 
-RESEARCH_ON = ('photo', 'render', 'paper')       # what a research picture note was drawn on
+RESEARCH_ON = ('photo', 'render', 'paper', 'note', 'decal')       # what a research picture note was drawn on
 RESEARCH_MODE = ('side', 'over', 'lines', 'photo')    # the model beside the photo, over it, the photo's lines, or the photo alone
 RESEARCH_PAPER = ('blank', 'grid', 'render', 'photo')
 BROKEN = 'the note was broken. Tell your agent.'
@@ -766,6 +766,17 @@ def research_block(project, block, picture, parts=None):
     if on not in RESEARCH_ON:
         raise BadInput(BROKEN)
     out['on'] = on
+    if on == 'note':
+        out['note'] = drawn_on_note(project, block.get('note'))
+        return out
+    if on == 'decal':
+        rel = block.get('file')
+        f = decal_file(project, rel)
+        if f is None or not f.is_file():
+            raise BadInput("the picture the note was drawn on isn't in the decals folder, so the note wasn't "
+                           "saved. Reload the page and try again.")
+        out['file'] = rel
+        return out
     for key, among in (('mode', RESEARCH_MODE), ('paper', RESEARCH_PAPER)):
         if key in block:
             if block[key] not in among:
@@ -782,6 +793,15 @@ def research_block(project, block, picture, parts=None):
     return out
 
 
+def drawn_on_note(project, name):
+    """The name of the earlier note whose picture a note was drawn on (on: "note"), checked: a note's
+    name with its picture in notes/; else BadInput."""
+    if not isinstance(name, str) or note_picture(project, name) is None:
+        raise BadInput("the note the picture was drawn on isn't in the notes folder, so the note wasn't "
+                       "saved. Reload the page and try again.")
+    return name
+
+
 def research_note_file(project, rel):
     """The file a research note was drawn on, as a path inside research/; BadInput for one outside."""
     folder = research_folder(project)
@@ -792,7 +812,7 @@ def research_note_file(project, rel):
     return f.relative_to(folder).as_posix()
 
 
-DESIGN_ON = ('photo', 'paper')                   # what a design page note was drawn on: a picture of the page, or paper
+DESIGN_ON = ('photo', 'paper', 'note')                   # what a design page note was drawn on: a picture of the page, or paper
 DESIGN_PAPER = ('blank', 'grid', 'photo')
 
 
@@ -807,6 +827,9 @@ def design_block(project, block, picture):
     if on not in DESIGN_ON:
         raise BadInput(BROKEN)
     out = {'on': on}
+    if on == 'note':
+        out['note'] = drawn_on_note(project, block.get('note'))
+        return out
     if on == 'paper':
         if block.get('paper') not in DESIGN_PAPER:
             raise BadInput(BROKEN)
@@ -1255,6 +1278,8 @@ def research_kind(research):
     if on in RESEARCH_ON:
         what = [on] + ([research['paper']] if on == 'paper' and research.get('paper') in RESEARCH_PAPER else [])
         name = posixpath.basename(research['file']) if isinstance(research.get('file'), str) else ''
+        if on == 'note':
+            name = research['note'] if isinstance(research.get('note'), str) else ''
         if re.fullmatch(r'[\w .,+-]{1,80}', name):
             what.append(name)
         kind.append(' '.join(what))
@@ -1269,7 +1294,9 @@ def design_kind(design):
     if on in DESIGN_ON:
         what = [on] + ([design['paper']] if on == 'paper' and design.get('paper') in DESIGN_PAPER else [])
         name = design['file'] if isinstance(design.get('file'), str) else ''
-        if re.fullmatch(r'(?:from-you|sketches)/[\w .,+-]{1,80}', name):
+        if on == 'note':
+            name = design['note'] if isinstance(design.get('note'), str) and NOTE_NAME.fullmatch(design['note']) else ''
+        if re.fullmatch(r'(?:from-you|sketches)/[\w .,+-]{1,80}', name) or on == 'note' and name:
             what.append(name)
         kind.append(' '.join(what))
     return ', '.join(kind)

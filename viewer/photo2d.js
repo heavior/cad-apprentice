@@ -199,8 +199,6 @@ export class Viewer2D {
       this.beside = null;
       if (b && Math.hypot(e.clientX - b[0], e.clientY - b[1]) < 5) this.leave();
     });
-    // Discard asks first once there are marks, as Esc does.
-    ann.exit.firstElementChild.onclick = () => ann.cancel(true);
     // The line under the pointer, drawn on a layer of its own over the picture: the saved picture never has it.
     this.hover = el('canvas', { className: 'hover' });
     this.hover.style.pointerEvents = 'none';
@@ -220,14 +218,17 @@ export class Viewer2D {
 
   get isOpen() { return !this.box.hidden; }
 
-  // The part's pictures in the filmstrip's order: its photos, then its renders.
+  // The part's pictures in the filmstrip's order: its photos, then its renders. A picture opened on its
+  // own (one()) is the only one.
   items(part) {
+    if (this.loose) return [this.loose];
     return part ? [...part.photos.map((p) => ({ ...p, kind: 'photo' })), ...part.renders.map((r) => ({ ...r, kind: 'render' }))] : [];
   }
 
   // Opens a photo (mode side, over, lines or photo) or a render; i is its place in items(part).
   // comment: with the pens on (its pen on the page); otherwise to look at, until Comment.
   show(part, i, mode = 'side', comment = false) {
+    this.loose = null;
     const it = this.items(part)[i];
     if (!it) return;
     this.part = part;
@@ -238,8 +239,22 @@ export class Viewer2D {
     this.start(comment);
   }
 
+  // Any other picture of the page on its own, as every picture opens (his rule: each preview the same):
+  // it = {kind, src, label, caption} and what it is: a note's picture (kind note, note: its name), a
+  // research file (kind photo, file) or a decal's picture (kind decal, file). A note drawn on it says so.
+  one(part, it, comment = false) {
+    this.loose = it;
+    this.part = part;
+    this.at = 0;
+    this.on = it.kind;
+    this.mode = it.kind === 'photo' ? 'photo' : null;
+    this.paper = null;
+    this.start(comment);
+  }
+
   // Opens paper for part (null: a sketch filed under no part): blank, grid, or over the picture i of items(part).
   sketch(part, paper = 'blank', i = null) {
+    this.loose = null;
     this.part = part;
     this.on = 'paper';
     this.mode = null;
@@ -286,6 +301,9 @@ export class Viewer2D {
   // The research block of the note (D3); on the design page, its design block: what it was drawn on.
   block() {
     const it = this.items(this.part)[this.at];
+    if (this.loose && this.on === 'note') {
+      return this.design ? { on: 'note', note: it.note } : { part: this.part ? this.part.id : null, on: 'note', note: it.note };
+    }
     if (this.design) {
       const out = { on: this.on };
       if (this.on === 'paper') out.paper = this.paper;
@@ -346,7 +364,7 @@ export class Viewer2D {
           g.filter = 'grayscale(1)';
           g.drawImage(img, 0, 0, W, H);
         };
-      } else if (this.on === 'render' || this.mode === 'photo') {
+      } else if (this.on === 'render' || this.on === 'note' || this.on === 'decal' || this.mode === 'photo') {
         const img = await load(it.src);
         [W, H] = fit(img.naturalWidth, img.naturalHeight);
         regions = [{ x: 0, y: 0, w: W, h: H, file: it.file, nw: img.naturalWidth, nh: img.naturalHeight }];
@@ -531,6 +549,8 @@ export class Viewer2D {
       const what = this.paper === 'blank' ? 'on blank paper' : this.paper === 'grid' ? 'on grid paper'
         : it ? `over the ${this.paper} ${esc(it.kind === 'render' ? it.view : base(it.file).replace(/\.[^.]+$/, ''))}, faded` : '';
       this.where.innerHTML = `Sketch${name ? ` · ${name}` : ''} <span>· ${what}</span>`;
+    } else if (this.loose) {
+      this.where.innerHTML = `${name ? `${name} ` : ''}<span>${name ? '· ' : ''}${esc(it.label)}</span>`;
     } else {
       const same = items.filter((x) => x.kind === it.kind);
       if (this.design) {
@@ -540,7 +560,7 @@ export class Viewer2D {
     }
     this.modes.replaceChildren();
     this.modes.title = 'What you draw on';
-    if (this.on === 'photo' && !this.design) {
+    if (this.on === 'photo' && !this.design && !this.loose) {
       for (const [id, label] of MODES) {
         const b = el('button', { textContent: label, className: id === this.mode ? 'on' : '' });
         b.dataset.mode = id;
@@ -594,8 +614,8 @@ export class Viewer2D {
         img.onload = () => { this.film.scrollLeft = img.offsetLeft - (this.film.clientWidth - img.offsetWidth) / 2; };
       this.film.append(img);
     });
-    this.film.hidden = !items.length;
-    this.stage.classList.toggle('filmed', !!items.length);
+    this.film.hidden = !items.length || !!this.loose;
+    this.stage.classList.toggle('filmed', !this.film.hidden);
   }
 
   // A picture picked in the filmstrip: shown as it is, or, on paper, under the sketch.
@@ -624,7 +644,7 @@ export class Viewer2D {
     s.replaceChildren();
     if (typing) queueMicrotask(() => { t.focus({ preventScroll: true }); t.setSelectionRange(typing[0], typing[1]); t.scrollTop = typing[2]; });
     const hint = (t) => el('div', { className: 'hint', textContent: t });
-    const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.design ? 'picture' : this.on} with your marks and this note to your agent${
+    const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.design || this.loose ? 'picture' : this.on} with your marks and this note to your agent${
       part && part.id ? `, filed under ${part.id}` : ''}. It shows ${this.design ? 'under Your notes' : 'on the block'} until your agent answers.`;
     const savehint = el('div', { className: 'hint savehint', textContent: save });
     const note = el('div', { className: 'note' }, el('b', { textContent: 'Your note' }), this.text);
@@ -635,6 +655,11 @@ export class Viewer2D {
     }
     const rows = [];
     const row = (k, v) => rows.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`);
+    if (this.loose) {
+      if (it.caption) row('Says', esc(it.caption));
+      s.append(el('h4', { textContent: it.label }), el('dl', { innerHTML: rows.join('') }), note, savehint);
+      return;
+    }
     if (this.design) {
       row('From', esc(it.from === 'agent' ? 'your agent' : 'you'));
       if (it.caption) row('Says', esc(it.caption));

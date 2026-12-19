@@ -399,6 +399,30 @@ class ServerTest(unittest.TestCase):
                 self.assertTrue(f.with_suffix(ext).is_file(), ext)
             self.assertTrue(customize.made_here(f))
 
+    def test_research_notes_on_an_earlier_note_and_on_a_decal(self):
+        # Every picture of the page opens in the 2D viewer: a note's own picture and a decal's too.
+        self.make_research()
+        first = self.research_note({'part': None, 'on': 'paper', 'paper': 'blank'}, marks=[{'type': 'pen'}])
+        (self.project / 'decals').mkdir()
+        (self.project / 'decals' / 'roundel.png').write_bytes(base64.b64decode(PNG.split(',', 1)[1]))
+        for research, kept, kind in (
+                ({'part': 'P01', 'on': 'note', 'note': first.stem, 'file': 'x'}, {'part': 'P01', 'on': 'note', 'note': first.stem},
+                 'research, P01, note %s' % first.stem),
+                ({'part': None, 'on': 'decal', 'file': 'decals/roundel.png', 'mode': 'side'},
+                 {'part': None, 'on': 'decal', 'file': 'decals/roundel.png'}, 'research, decal roundel.png')):
+            f = self.research_note(research, marks=[{'type': 'pen'}])
+            self.assertEqual(json.loads(f.read_text())['research'], kept)
+            self.assertIn('(%s)' % kind, serve.one_note_line(self.project, f))
+        n = len(list((self.project / 'notes').glob('*.json')))
+        for research in ({'part': None, 'on': 'note', 'note': '2020-01-01_000000'}, {'part': None, 'on': 'note'},
+                         {'part': None, 'on': 'note', 'note': '../' + first.stem},
+                         {'part': None, 'on': 'decal', 'file': 'decals/none.png'},
+                         {'part': None, 'on': 'decal', 'file': 'research/spec.md'},
+                         {'part': None, 'on': 'decal', 'file': '../decals/roundel.png'}):
+            code, data = self.post_note({'png': PNG, 'svg': '<svg></svg>', 'research': research})
+            self.assertEqual(code, 400, (research, data))
+        self.assertEqual(len(list((self.project / 'notes').glob('*.json'))), n)
+
     def test_research_word_notes_land_as_json_only(self):
         self.make_research()
         f = self.research_word({'research': {'part': 'P02'}, 'text': 'the fin is taller', 'png_note': 1})

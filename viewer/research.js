@@ -22,6 +22,7 @@ const ICON = {
   sketch: 'M3 17l2-6 9-9 4 4-9 9zM12 4l4 4',
   check: 'M4 10l4 4 8-9',
   print: 'M5 8V3h10v5M5 14H3V8h14v6h-2M6 11h8v6H6z',
+  cube: 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8',
 };
 const svgi = (d) => `<svg viewBox="0 0 20 20"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const FILTERS = {
@@ -51,7 +52,10 @@ function inject() {
   $('.ttl', top).insertAdjacentHTML('afterend',
     '<div class="seg" title="One server shows both">' + ('noModel' in document.body.dataset
       ? '<a aria-disabled="true" class="off" title="No model yet: your agent builds it after the research">3D model</a>'
-      : '<a href="/">3D model</a>') + `<a class="on" href="${BASE}">${DESIGN ? 'Design' : 'Research'}</a></div>`);
+      : '<a href="/">3D model</a>') + `<a class="on" href="${BASE}">Project</a></div>`);
+  // With a model, a quick way into the 3D viewer, beside Print.
+  if (!('noModel' in document.body.dataset))
+    top.insertAdjacentHTML('beforeend', `<a class="plain" id="go3d" href="/" title="The model your agent built, in the 3D viewer">${svgi(ICON.cube)}<span class="print-label">Open in 3D</span></a>`);
   top.insertAdjacentHTML('beforeend', `<button class="plain" id="printbtn" title="Print, or save as a PDF (⌘P)">${svgi(ICON.print)}<span class="print-label">Print</span></button>`);
   const toc = $('#toc');
   if (toc) toc.insertAdjacentHTML('afterbegin', `<div class="filters">${Object.keys(FILTERS).map((f) =>
@@ -272,12 +276,46 @@ document.addEventListener('click', async (e) => {
     if (p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side', !!t.closest('.pen'));
     return;
   }
+  // Every other picture of the page opens in the 2D viewer too, on its own (his rule: every preview the
+  // same, each with Comment): a note's picture, a source's, a document's figure, a decal's.
+  const label = t.closest('label[for^="see-"]');
+  const it = label && !label.closest('.box') && loose(label);
+  if (it) {
+    e.preventDefault();
+    const v = await open2d(), sec = label.closest('section.block');
+    v.one(DESIGN ? partOf('') : sec && sec.id !== 'loose' ? partOf(sec.id) : null, it, !!t.closest('.pen'));
+    return;
+  }
   // Every other picture opens large too (his rule: every image can be enlarged), one the page's own
   // label doesn't open already: say one put in the page by hand.
   const img = t.closest('img');
   if (img && !img.closest('label, .box, #big')) large(img);
   else if (t.closest('#big')) $('#big').remove();
 });
+
+// What a picture the page opens large is, for the 2D viewer: {kind, src, label, caption, and its note
+// or file}, from the address the page shows it at; null for one the viewer can't take a note on.
+function loose(label) {
+  const img = $('img', label);
+  if (!img) return null;
+  const src = img.getAttribute('src') ?? '', path = decodeURIComponent(src.replace(/[?#].*$/, ''));
+  const box = document.getElementById(label.htmlFor.replace(/^see-/, ''));
+  // Its caption: the box's last line after the file's name, without "open the file" and "close".
+  const nodes = box ? [...($$('p', box).pop()?.childNodes ?? [])] : [];
+  const words = nodes.slice(nodes.findIndex((n) => n.nodeName === 'BR') + 1)
+    .filter((n) => n.nodeName !== 'A' && n.nodeName !== 'LABEL').map((n) => n.textContent).join('')
+    .replace(/[\s·]+$/, '').trim();
+  const file = base(path);
+  let m;
+  if ((m = path.match(/^\/notes\/([^/]+)\.png$/)))
+    return { kind: 'note', note: m[1], file: `notes/${m[1]}.png`, src, label: words || 'your note', caption: '' };
+  if (!DESIGN && (m = path.match(/^\/research\/(.+)$/)))
+    return { kind: 'photo', file: m[1], src, label: file, caption: words };
+  if (!DESIGN && (m = path.match(/^\/project\/(decals\/.+)$/)))
+    return { kind: 'decal', file: m[1], src, label: file, caption: words };
+  return null;
+}
+const base = (f) => String(f).split('/').pop();
 
 // A picture large, over the page, as the page's own large view; a click or Escape closes it.
 function large(img) {

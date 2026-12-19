@@ -625,19 +625,24 @@ The list is `notes/.read`. Until a note is on it, every round's log and `--unrea
 and once it has waited 10 minutes the page's badge counts it too. A project from before `.read`
 starts it from `.had`: what was handed out then counts as read.
 
-## The Research side
+## The project viewer: research
 
-When the project has a `research/` folder, a switch at the top, **3D model | Research**, opens its
-research page on the same server, at `/research`: each part is a block with its photos, the model
-drawn from each photo's camera, its sketches, its renders and what the sources say. A project with
-research and no model yet opens straight on the research, with the 3D model switch greyed. The
-cad-apprentice-research skill writes the research and says what the page shows.
+The project viewer is the page beside the 3D one: the research of a copied object, or the design of a
+part made from scratch. When the project has a `research/` folder, a switch at the top, **3D model |
+Project**, opens its research page on the same server, at `/research`: each part is a block with its
+photos, the model drawn from each photo's camera, its sketches, its renders and what the sources say.
+With a model, **Open in 3D** beside Print goes to the 3D page too. A project with research and no
+model yet opens straight on the research, with the 3D model switch greyed. The cad-apprentice-research
+skill writes the research and says what the page shows.
 
-A click on a photo or a render opens it large in a 2D viewer, to look at; its **Comment** button, as
-on the 3D page, brings the pens, and the pen on a picture opens it with them (a sketch you drew opens
-large). Close, Esc or a click beside the picture closes it. A word or a drawing left there is a research note, filed by part, in `notes/` like any
-other. On the `--watch` line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for
-a note on a picture, `(research, P04)` for words on a part, `(research, P04, confirm)` for the
+Every picture on the page opens large in the same 2D viewer, to look at: a photo, a render, a
+document's figure, a decal, a sketch the person drew. Its **Comment** button, as on the 3D page,
+brings the pens, and the pen on a picture opens it with them. Close, Esc or a click beside the picture
+closes it; Discard leaves the pens at once, and Esc asks first when there are marks. A word or a
+drawing left there is a research note, filed by part, in `notes/` like any other. On the `--watch`
+line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for a note on a picture,
+`(research, P09, note 2026-12-18_101500)` on the picture of an earlier note, `(research, decal
+roundel.svg)` on a decal, `(research, P04)` for words on a part, `(research, P04, confirm)` for the
 Confirm button. The agent answers each in its part's thread, the answer on stdin:
 
 ```bash
@@ -647,15 +652,15 @@ python3 viewer/serve.py PROJECT_DIR --answer 2026-12-18_101500
 The answer is `notes/NAME.answer.json` (a second one `NAME.answer-2.json`, never written over), and
 the page shows it under the note. Then the agent marks the note read with `--read`, as above.
 
-## The Design side
+## The project viewer: design
 
 A part made from scratch has a `design/` folder and a design page, at `/design`
-(`tools/design_page.py`, rule BASIC-2); the switch reads **3D model | Design**, and a project with a
+(`tools/design_page.py`, rule BASIC-2); the switch reads **3D model | Project**, and a project with a
 design and no model yet opens straight on it. The page shows the person's pictures and sketches, then
 the agent's sketches with their captions, then the person's notes. Each picture opens in the same 2D
 viewer; **Sketch** draws on blank or grid paper or over a picture, and a box at the end takes words.
 On the `--watch` line a note's kind says what it is on: `(design, photo sketches/01-side.png)`,
-`(design, paper blank)`, or `(design)` for words. The agent answers with `--answer NAME`, as above.
+`(design, paper blank)`, `(design, note 2026-12-18_101500)` on a sketch the person drew, or `(design)` for words. The agent answers with `--answer NAME`, as above.
 
 ## The 3D mouse
 

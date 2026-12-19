@@ -2611,7 +2611,7 @@ class HttpNoResearchTest(HttpBase):
         self.assertEqual(json.loads(self.get('/research.json')[2]), {'research': False})
         scene = json.loads(self.get('/scene.json')[2])
         self.assertNotIn('research', scene)
-        self.assertNotIn('design', scene)      # no design/ yet: the 3D page's switch says Research
+        self.assertNotIn('design', scene)      # no design/ yet: the 3D page's switch goes to the research
 
     def test_research_with_no_spec_yet_is_the_design_page(self):
         (self.project / 'research' / 'references').mkdir(parents=True)
@@ -2712,6 +2712,25 @@ class HttpDesignTest(HttpBase):
                             serve.one_note_line(self.project, f))
         page = self.get('/design')[2].decode('utf-8')
         self.assertIn('your sketch,', page)          # a paper sketch shows with the person's pictures
+
+    def test_a_picture_note_on_an_earlier_note(self):
+        # Every picture of the page opens in the 2D viewer, the person's own sketch too: a note drawn on
+        # it names that note.
+        code, _, answer = self.post('/notes', dict(GOOD_NOTE, design={'on': 'paper', 'paper': 'blank'}))
+        self.assertEqual(code, 200, answer)
+        [first] = self.notes().glob('*.json')
+        block = {'on': 'note', 'note': first.stem, 'file': 'x'}
+        code, _, answer = self.post('/notes', dict(GOOD_NOTE, text='shorter', design=block))
+        self.assertEqual(code, 200, answer)
+        f = self.project / json.loads(answer)['saved']
+        self.assertEqual(json.loads(f.read_text(encoding='utf-8'))['design'], {'on': 'note', 'note': first.stem})
+        self.assertTrue(serve.one_note_line(self.project, f).startswith('note notes/%s (design, note %s): ' % (f.name, first.stem)),
+                        serve.one_note_line(self.project, f))
+        n = len(list(self.notes().glob('*.json')))
+        for note in (None, 1, '', '../x', '2020-01-01_000000', first.stem + '.png', 'brief'):
+            code, _, answer = self.post('/notes', dict(GOOD_NOTE, design={'on': 'note', 'note': note}))
+            self.assertEqual(code, 400, (note, answer))
+        self.assertEqual(len(list(self.notes().glob('*.json'))), n)
 
     def test_broken_design_notes_are_refused(self):
         bad = [

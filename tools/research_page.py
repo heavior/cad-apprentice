@@ -302,7 +302,7 @@ _EDGES_HASH = {}
 # The research page's own element ids (here, in viewer/research.js and viewer/photo2d.js): a part, feature,
 # source or size id is an element id on the page too, so none may be one of these.
 PAGE_IDS = {'docs', 'filebar', 'gaps', 'loose', 'overview', 'research-data', 'served', 'sketches', 'sources', 'toc',
-            'top', 'wrap', 'printbtn', 'toast', 'unseen', 'big', 'v2d', 'ask'}
+            'top', 'wrap', 'printbtn', 'go3d', 'toast', 'unseen', 'big', 'v2d', 'ask'}
 PAGE_ID_STARTS = ('more-', 'see-', 'unseen-')
 
 
@@ -552,7 +552,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft
 # and the 2D viewer of photo2d.js, with Annotate's bar and stage as viewer/index.html styles them.
 SERVED_CSS = '''button{font:inherit;color:inherit;cursor:pointer}[hidden]{display:none!important}
 .primary{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:6px 12px;font-weight:600}.primary:disabled{opacity:.5}
-.plain{background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.plain{background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 10px}a.plain{color:var(--ink);text-decoration:none;white-space:nowrap}
 .plain:hover{border-color:var(--accent);color:var(--accent)}.plain:disabled{opacity:.5;cursor:not-allowed}
 .plain svg,.primary svg{width:15px;height:15px;vertical-align:-3px;margin-right:4px}
 .chip.on{background:#d0ebff;color:#1864ab}
@@ -631,7 +631,7 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 .side{width:auto;max-height:38%;border-left:0;border-top:1px solid var(--line)}}
 @media (max-width:860px){.tool span{display:none}}
 @media (max-width:520px){.print-label,.navbtn{display:none}}
-@media print{.seg,#printbtn,.compose,.pen,#v2d,#unseen,#toast,.acts button,details.problems summary .plain{display:none!important}}'''
+@media print{.seg,#printbtn,#go3d,.compose,.pen,#v2d,#unseen,#toast,.acts button,details.problems summary .plain{display:none!important}}'''
 
 
 def e(x):
@@ -1059,6 +1059,7 @@ def notes_of(folder, notes_dir=None, key='research'):
                     'part': r.get('part') if isinstance(r.get('part'), str) else None,
                     'on': r.get('on') if isinstance(r.get('on'), str) else '',
                     'file': r.get('file') if isinstance(r.get('file'), str) else '',
+                    'note': r.get('note') if isinstance(r.get('note'), str) and NOTE_NAME.match(r['note']) else '',
                     'text': text, 'picture': png if note.get('picture') == png and plain(os.path.join(d, png)) else '',
                     'confirm': note.get('confirm') is True, 'open': _count(checks.get('open')),
                     'had': had is not None and n in had, 'waiting': had is not None and n not in had,
@@ -1080,8 +1081,10 @@ def _count(v):
 
 def note_html(x, boxes, notes_root):
     """A note on its block, with the agent's answers under it; every field escaped (D3, D4)."""
-    if x['on'] in ('photo', 'render') and x['file']:
+    if x['on'] in ('photo', 'render', 'decal') and x['file']:
         what = 'marks on %s' % e(os.path.basename(x['file']))
+    elif x['on'] == 'note' and x['note']:
+        what = 'marks on your note of %s' % e(note_time(x['note']))
     elif x['on'] == 'paper' and x['picture']:
         what = 'a sketch'
     else:

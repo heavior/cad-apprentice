@@ -249,14 +249,18 @@ class ServedPage(Served):
         self.open()
         self.tab.wait_for_selector('#unseen:not([hidden])')
         self.assertEqual(self.tab.inner_text('#unseen-btn'), "2 notes your agent hasn't seen")
-        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Research')
+        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Project')
         self.tab.click('#top .seg a:text("3D model")')
         self.tab.wait_for_url(self.url + '/')
         self.tab.wait_for_selector('#unseen:not([hidden])')
         self.assertEqual(self.tab.inner_text('.seg a.on'), '3D model')
-        self.tab.click('.seg a:text("Research")')
+        self.tab.click('.seg a:text("Project")')
         self.tab.wait_for_url(self.url + '/research')
         self.tab.wait_for_selector('#unseen:not([hidden])')
+        # With a model, Open in 3D beside Print goes there too.
+        self.assertEqual(self.tab.inner_text('#go3d'), 'Open in 3D')
+        self.tab.click('#go3d')
+        self.tab.wait_for_url(self.url + '/')
         # The 3D page looks for a 3Dconnexion mouse's driver, which isn't there: only the scripts' errors count.
         self.assertEqual([x for x in self.said if x.startswith('pageerror')], [])
 
@@ -267,10 +271,23 @@ class ServedPage(Served):
         with open(os.path.join(self.folder, 'tail.md'), 'w', encoding='utf-8') as f:
             f.write('# The tail\n\n![the curves](figures/curves.png)\n')
         self.open()
+        # A document's figure opens in the 2D viewer, as every picture does (his rule: each preview the
+        # same), and takes a note.
         self.tab.click('#docs label.pic')
-        self.assertTrue(self.tab.is_visible('.box:has(img[src="/research/figures/curves.png"])'))
-        self.tab.click('.box:has(img[src="/research/figures/curves.png"]) .shut', position={'x': 5, 'y': 5})
+        self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
         self.assertFalse(self.tab.is_visible('.box:has(img[src="/research/figures/curves.png"])'))
+        self.assertEqual(self.tab.inner_text('#v2d .where'), 'curves.png')
+        self.assertTrue(self.tab.locator('#v2d.viewing').count() == 1)
+        self.tab.click('#v2d .vtools .tb')
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        self.tab.mouse.move(box['x'] + box['width'] / 2 - 20, box['y'] + box['height'] / 2)
+        self.tab.mouse.down()
+        self.tab.mouse.move(box['x'] + box['width'] / 2 + 20, box['y'] + box['height'] / 2, steps=4)
+        self.tab.mouse.up()
+        self.tab.click('#v2d .exit .primary')
+        self.assertEqual(self.saved(1)[0]['research'], {'part': None, 'on': 'photo', 'file': 'figures/curves.png', 'mode': 'photo'})
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#v2d', state='hidden')
         # A picture put in the page by hand, in no label of the page's own.
         self.tab.evaluate("""() => { const i = document.createElement('img'); i.id = 'hand';
             i.src = '/research/figures/curves.png'; i.style.width = '80px'; document.querySelector('#docs').append(i); }""")
@@ -633,23 +650,24 @@ class Viewer(TwoD):
         self.tab.keyboard.press('ArrowRight')
         self.assertEqual(self.where(), 'P01 fuselage · photo 2 of 10')
 
-    def test_discard_with_marks_asks_first(self):
+    def test_discard_leaves_at_once_esc_asks_first(self):
         self.open()
         self.click_pic('P01', 0)
         self.tab.click('#v2d .exit button:text-is("Discard")')      # no marks: back to looking
         self.tab.wait_for_selector('#v2d.viewing')
         self.tab.click('#v2d .vtools .tb')
         self.mark()
-        self.tab.click('#v2d .exit button:text-is("Discard")')
+        self.tab.click('#v2d .exit button:text-is("Discard")')      # marks: Discard asks nothing, as on the 3D page
+        self.tab.wait_for_selector('#v2d.viewing')
+        self.assertTrue(self.tab.locator('dialog#ask[open]').count() == 0)
+        self.assertEqual(self.notes(), [])
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.tab.keyboard.press('Escape')                            # Esc still asks: a press too many loses the work
         self.tab.wait_for_selector('dialog#ask[open]')
         self.assertIn('Discard your marks?', self.tab.inner_text('dialog#ask'))
         self.tab.click('dialog#ask button:text-is("Keep")')
-        self.assertTrue(self.tab.locator('#v2d').is_visible())
         self.assertTrue(self.tab.evaluate('window.research.viewer.ann.locked'))
-        self.tab.click('#v2d .exit button:text-is("Discard")')
-        self.tab.click('dialog#ask button:text-is("Discard")')
-        self.tab.wait_for_selector('#v2d.viewing')
-        self.assertEqual(self.notes(), [])
 
     def test_a_note_on_a_photo_and_one_on_a_render(self):
         self.open()
@@ -683,6 +701,24 @@ class Viewer(TwoD):
         self.assertEqual(self.tab.locator('#P02 .pic.render .marked').count(), 1)
         self.assertIn('the nose is longer', self.tab.inner_text('#P01 .notes'))
         self.assertIn('the hinge is at the back', self.tab.inner_text('#P02 .notes'))
+        self.no_errors()
+
+    def test_a_notes_picture_opens_in_the_viewer_and_takes_a_note(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.mark()
+        first = self.save(1)[0]['picture'][:-4]
+        self.tab.keyboard.press('Escape')
+        self.tab.locator('#P01 .note label.pic').first.click()
+        self.painted()
+        self.assertTrue(self.where().startswith('P01 fuselage · your note, '), self.where())
+        self.assertTrue(self.tab.locator('#v2d .film').is_hidden())
+        self.assertTrue(self.tab.locator('#v2d .navbtn.next').is_hidden())
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.assertEqual(self.save(2)[1]['research'], {'part': 'P01', 'on': 'note', 'note': first})
+        self.tab.keyboard.press('Escape')
+        self.assertIn('marks on your note of', self.tab.inner_text('#P01'))
         self.no_errors()
 
     def test_a_big_photo_side_by_side_saves_under_the_limit(self):
@@ -984,7 +1020,8 @@ class Design(TwoD):
     def test_a_picture_opens_to_look_at_and_comment_draws_on_it(self):
         self.open('/')
         self.assertEqual(self.tab.url, self.url + '/design')
-        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Design')
+        self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Project')
+        self.assertEqual(self.tab.locator('#go3d').count(), 0)          # no model yet: no way into 3D
         self.tab.click('#from-you .pic[data-i="0"]', position={'x': 20, 'y': 20})
         self.painted()
         # To look at: Close, the Comment card, no pens, no note box.
@@ -1054,14 +1091,19 @@ class Design(TwoD):
         self.tab.reload()
         self.tab.wait_for_selector('.compose')
         self.assertIn('oak, not pine', self.tab.inner_text('#notes'))
-        # The paper sketch opens in the page's own large view, which has a close button and Esc.
+        # Your sketch opens in the 2D viewer too, to look at, and Comment draws on it.
+        sketch = self.notes()[0]['picture'][:-4]
         self.tab.click('#from-you .pic.sketchpic')
-        self.assertTrue(self.tab.locator('.pick:checked + .box .x').is_visible())
+        self.painted()
+        self.assertEqual(self.state()[:2], [False, True])
+        self.assertTrue(self.where().startswith('your sketch, '))
+        self.assertEqual(self.tab.locator('.pick:checked').count(), 0)
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.save(3)
+        self.assertEqual(self.notes()[2]['design'], {'on': 'note', 'note': sketch})
         self.tab.keyboard.press('Escape')
-        self.assertEqual(self.tab.locator('.pick:checked').count(), 0)
-        self.tab.click('#from-you .pic.sketchpic')
-        self.tab.click('.pick:checked + .box .x')
-        self.assertEqual(self.tab.locator('.pick:checked').count(), 0)
+        self.assertEqual(self.state()[0], True)
         self.no_errors()
 
 

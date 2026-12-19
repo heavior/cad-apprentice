@@ -197,12 +197,9 @@ function apply(text) {
     className: 'preview-tag older', textContent: 'older',
     title: `The latest version failed at ${b.at.slice(11, 16)}, so this is the version from ${b.shown.slice(11, 16)}. Why: ${b.why}` }) : '');
   $('title').title = title;
-  // A part made from scratch has the design page beside its model, not research.
+  // The project viewer: a part made from scratch has the design page beside its model, not research.
   const side = document.querySelector('#panel .seg a:not(.on)');
-  if (side) {
-    side.textContent = data.design ? 'Design' : 'Research';
-    side.setAttribute('href', data.design ? '/design' : '/research');
-  }
+  if (side) side.setAttribute('href', data.design ? '/design' : '/research');
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values
   move.tableChanged();
