@@ -302,7 +302,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   a thin colored body. What comes from how the object is built is not a marking: a seam, a panel
   line, a rivet or a hatch's edge is structure, geometry in the model (an engraved seam, raised
   rivets) or left out when it is too small to show. Raised or engraved lettering is geometry too.
-  When the person asks for the object in colored pieces, those pieces are parts. On a copy of a real
+  When the person asks for the object in colored pieces, those pieces are parts, and so is a
+  marking that must show on the print, such as a logo in another filament: a decal shows only in
+  the viewer. On a copy of a real
   object, each marking is found, sized, placed on the object and drawn as its SVG while making sense
   of it (rule DESIGN-31), before the model; only its place in `decals.json` waits for the model's
   skin. Why: thin bodies of color cost modelling time, flicker in the view where they meet the skin,
@@ -333,9 +335,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   airframe or version the model builds, in any paint; a photo of another one gets no render, is
   filed with why and isn't checked. The same configuration: every moving part set to what the photo
   shows (a cockpit photo with the canopy open gets a render with the canopy open; a flight photo,
-  the gear up), not the defaults when the photo shows otherwise. Then the agent puts each photo
-  beside its render and checks them one at a time: the outline, the proportions, each modelled
-  part's place and size, the moving parts' positions, the colours by name and the markings. A
+  the gear up), not the defaults when the photo shows otherwise. Then the agent puts each photo beside its render, one at a time, and asks what differs between
+  the two, and why: the outline, the proportions, a part's place or size, a moving part's position, a
+  colour or a marking, or anything else, such as a missing antenna. A
   difference only in this photo or this render, not in the object (shades and light in a flat
   render, a person, a stand), isn't an inconsistency; the agent settles it and says so. Every
   inconsistency is fixed, in the model, or in the camera or the pose when they are what is wrong,

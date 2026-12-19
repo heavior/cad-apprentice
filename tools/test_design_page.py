@@ -143,6 +143,27 @@ class DesignPageTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(project, 'design', 'index.html')))
         self.assertIn('None yet. Pictures you give your agent go in design/from-you/', self.page_of(project))
 
+    def test_nothing_is_written_through_a_link(self):
+        outside = os.path.join(self.root, 'elsewhere')
+        os.makedirs(outside)
+        # design/ itself a link out of the project: refused, nothing written there.
+        project = os.path.join(self.root, 'linked')
+        os.makedirs(project)
+        os.symlink(outside, os.path.join(project, 'design'))
+        code, out = self.run_main(project)
+        self.assertEqual(code, 2)
+        self.assertIn('is a link or leads out of the project', out)
+        self.assertEqual(os.listdir(outside), [])
+        # index.html a link to the person's file: the link is replaced, the file stays as it was.
+        yours = os.path.join(outside, 'yours.txt')
+        write(yours, 'keep me')
+        os.symlink(yours, os.path.join(self.d, 'index.html'))
+        self.run_main(self.project)
+        with open(yours) as f:
+            self.assertEqual(f.read(), 'keep me')
+        self.assertFalse(os.path.islink(os.path.join(self.d, 'index.html')))
+        self.assertIn('<html', self.page())
+
     def page_of(self, project):
         with open(os.path.join(project, 'design', 'index.html'), encoding='utf-8') as f:
             return f.read()

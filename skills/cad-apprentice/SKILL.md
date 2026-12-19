@@ -170,7 +170,7 @@ the research page, with the time (the research skill, § The model beside the ph
 confirms the parts one by one.
 
 **Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos,
-printed text, flat screens and instrument faces are SVG files (or PNG) in `decals/`, text as paths,
+text painted or stuck on the object, flat screens and instrument faces are SVG files (or PNG) in `decals/`, text as paths,
 placed in `decals.json` (`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's
 `at`, `normal` and `up` with `python3 <kit>/tools/decals.py place STL --from X,Y,Z --dir DX,DY,DZ`,
 where STL is the part's file as `view.json` names it (`stl/view/<part>.stl` in OpenSCAD). Raised or

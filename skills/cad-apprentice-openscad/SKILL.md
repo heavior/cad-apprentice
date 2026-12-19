@@ -101,7 +101,7 @@ long run reads the first overlay itself and sends back a bad one at once
 (rules DESIGN-30 to DESIGN-37, DESIGN-40, DESIGN-41).
 
 **Markings are decals, not bodies** (rule DESIGN-38): paint, stickers, numbers, stripes, logos,
-printed text, flat screens and instrument faces are SVG files (or PNG) in `decals/`, text as paths,
+text painted or stuck on the object, flat screens and instrument faces are SVG files (or PNG) in `decals/`, text as paths,
 placed in `decals.json` (`viewer/README.md`, "Decals"), never thin colored bodies. Find each one's
 `at`, `normal` and `up` with `python3 <kit>/tools/decals.py place stl/view/<part>.stl --from X,Y,Z
 --dir DX,DY,DZ`. Raised or engraved marks, seams, panel lines and rivets are geometry; when the

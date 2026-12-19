@@ -283,11 +283,13 @@ def main(argv=None):
     if not os.path.isdir(project):
         print('%s is not a folder' % project)
         return 2
+    if os.path.islink(folder_of(project)) or (os.path.exists(folder_of(project)) and not inside(project)):
+        print('%s is a link or leads out of the project, so nothing is written there' % folder_of(project))
+        return 2
     os.makedirs(folder_of(project), exist_ok=True)
     page, bad = build(project)
     path = os.path.join(folder_of(project), 'index.html')
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(page)
+    rp.write_page(path, page)
     for b in bad:
         print('problem: ' + b)
     st = state(project)

@@ -116,7 +116,8 @@ the git history.
   geometry, or left out, never a decal. On a copy of a real object the markings are found, sized
   and drawn while making sense of it, before the model; only their place waits for the model. The viewer
   draws them on curved parts, moves them with their part, lists them in a Decals group with an eye
-  each, and redraws one when its picture changes. The agent finds where a decal goes on a part with
+  each, and redraws one when its picture changes. A marking that must show on the print, such as a
+  logo in another filament, stays a colored part. The agent finds where a decal goes on a part with
   the kit's placing tool.
 - **Needs work:** a design with paint layers modelled as thin bodies fails the audit's DESIGN-38
   row; ask the agent to turn them into decals.
@@ -132,6 +133,9 @@ the git history.
       typed.
     - Each pen opens its picture as the page shows it.
     - The decal rows remember their state across a reload.
+    - The page is never written through a link: a project from elsewhere can't use it to overwrite
+      one of your files. The design page works the same way. A spec that isn't UTF-8 text is named,
+      with no error trace.
   - **`trace.py` and `curves.py`:**
     - Photos are read upright from their EXIF.
     - Saves to `cameras.json` are atomic and locked, so two runs at once lose nothing.

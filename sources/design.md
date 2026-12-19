@@ -31,6 +31,7 @@ DFA practices that several of these courses and guides share:
 
 Rules DESIGN-1–4, DESIGN-6–19 and DESIGN-27–29 come from building designs with a person, so they
 have no outside source. Where a rule gives a number from "once" or a named design, that was seen on that design.
+DESIGN-29's least squeeze, 0.1 mm, is not verified against an outside source.
 
 DESIGN-30: from the kit author's words of 2026-12-18, on running a copy like a software project;
 not verified against an outside source.

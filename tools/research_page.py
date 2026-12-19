@@ -1981,6 +1981,21 @@ def _int(v):
         return 99
 
 
+def write_page(path, page):
+    """The page into path through a new file renamed into place: a link left at path is replaced, never
+    followed, so the page can't overwrite a file outside the project."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or '.', prefix='.index.', suffix='.tmp.html')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(page)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 1:
@@ -1991,10 +2006,15 @@ def main(argv=None):
         if not os.path.isfile(os.path.join(folder, name)):
             print('%s not found in %s' % (name, folder))
             return 2
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                f.read()
+        except UnicodeDecodeError:
+            print('%s in %s is not UTF-8 text: save it as UTF-8' % (name, folder))
+            return 2
     page, bad, c = build(folder)
     path = os.path.join(folder, 'index.html')
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(page)
+    write_page(path, page)
     for b in bad:
         print('problem: ' + b)
     if c.get('no_lines'):

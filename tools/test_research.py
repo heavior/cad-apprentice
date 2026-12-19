@@ -478,6 +478,33 @@ class Page(unittest.TestCase):
         code, _ = run_page(self.tmp)
         self.assertEqual(code, 2)
 
+    def test_the_page_is_never_written_through_a_link(self):
+        # A project from elsewhere can hold index.html as a link to one of the person's files.
+        folder = make_folder(self.tmp)
+        outside = os.path.join(self.tmp, 'yours.txt')
+        with open(outside, 'w') as f:
+            f.write('keep me')
+        page = os.path.join(folder, 'index.html')
+        if os.path.lexists(page):
+            os.remove(page)
+        os.symlink(outside, page)
+        run_page(folder)
+        with open(outside) as f:
+            self.assertEqual(f.read(), 'keep me')
+        self.assertFalse(os.path.islink(page))
+        with open(page, encoding='utf-8') as f:
+            self.assertIn('<html', f.read())
+        self.assertEqual([n for n in os.listdir(folder) if n.endswith('.tmp.html')], [])
+
+    def test_a_spec_that_is_not_utf8_is_named_not_a_traceback(self):
+        folder = make_folder(self.tmp)
+        with open(os.path.join(folder, 'spec.md'), 'wb') as f:
+            f.write(b'# Spec\n\xff\xfe not text\n')
+        code, out = run_page(folder)
+        self.assertEqual(code, 2)
+        self.assertIn('spec.md in %s is not UTF-8 text' % folder, out)
+        self.assertFalse(os.path.exists(os.path.join(folder, 'index.html')))
+
     def test_served_page_holds_the_viewers_import_map_byte_for_byte(self):
         # The server's policy lets only that map run, by the hash of its text.
         folder = make_folder(self.tmp)
@@ -1392,9 +1419,10 @@ DESIGN_40 = (
     "another one gets no render, is filed with why and isn't checked. The same configuration: "
     'every moving part set to what the photo shows (a cockpit photo with the canopy open gets a '
     'render with the canopy open; a flight photo, the gear up), not the defaults when the photo '
-    'shows otherwise. Then the agent puts each photo beside its render and checks them one at a '
-    "time: the outline, the proportions, each modelled part's place and size, the moving parts' "
-    'positions, the colours by name and the markings. A difference only in this photo or this '
+    'shows otherwise. Then the agent puts each photo beside its render, one at a time, and asks '
+    "what differs between the two, and why: the outline, the proportions, a part's place or size, a "
+    "moving part's position, a colour or a marking, or anything else, such as a missing antenna. "
+    'A difference only in this photo or this '
     'render, not in the object (shades and light in a flat render, a person, a stand), '
     "isn't an inconsistency; the agent settles it and says so. Every inconsistency is fixed, in the model, or in the camera or the pose when "
     "they are what is wrong, and the photo is matched and checked again. One the agent can't fix "
