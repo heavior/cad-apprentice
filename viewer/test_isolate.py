@@ -164,6 +164,16 @@ class IsolateTest(Menus, SharedPage):
         self.assertIsNone(self.iso())
         self.assertEqual(self.right_click_row(POST), ['Isolate'], 'nothing to undo now')
 
+    def test_the_eye_while_isolated_holds_over_a_redraw(self):
+        self.isolate(POST)
+        self.at(PLATE).locator('.eye').click()                    # hidden by Isolate → shown
+        self.off()
+        self.assertEqual(self.all_states()[PLATE], 'shown')
+        self.ev('() => viewer.parts.apply(structuredClone(viewer.parts.data))')     # as a poll or a preview does
+        self.assertEqual(self.all_states()[PLATE], 'shown')
+        self.unisolate_all()
+        self.assertEqual(self.all_states()[PLATE], 'shown')
+
     def test_the_eye_works_while_isolated_and_wins_over_unisolate(self):
         self.isolate(POST)
         eye = self.at(PLATE).locator('.eye')
@@ -176,7 +186,7 @@ class IsolateTest(Menus, SharedPage):
         self.unisolate_all()
         self.assertEqual(self.all_states(), {PLATE: 'ghost', POST: 'ghost', 'Arm / Bar': 'shown', 'Arm / Hook': 'shown'})
 
-    def test_a_part_hidden_with_the_eye_then_isolated_away_shows_faintly_under_the_mouse(self):
+    def test_isolate_ends_the_eyes_hold_on_the_faint_look(self):
         bar = self.at(BAR_ROW)
         bar.locator('.eye').click()
         bar.locator('.eye').click()                              # shown → see-through → hidden
@@ -621,8 +631,7 @@ class IsolateTest(Menus, SharedPage):
         b = self.ev(MENU_BOX)
         self.assertTrue(b and 8 <= b['top'] and b['bottom'] <= 300 - 8, b)
         self.page.set_viewport_size(WIDE)
-        self.until('(w) => innerWidth === w', WIDE['width'])
-        self.assertEqual(self.menu(), [], 'a resize closes it')
+        self.until('() => !document.querySelector(".menu")')                  # a resize closes it
 
 
 # =============================================================================================
@@ -1033,9 +1042,24 @@ class IsolateStepTest(Menus, Tool, ListBase):
         self.assertEqual(BOARD.count(spot), 1)
         self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
         self.until('() => viewer.parts.data.parts.find((p) => p.name === "Board").v !== viewer.parts.files.get("Board").v')
-        self.assertEqual(self.ev('() => viewer.parts.files.get("Board").v'), old, 'every part hidden: not read yet')
+        self.assertEqual(self.ev('() => { const f = viewer.parts.files.get("Board"); return [f.v, f.busy, f.triedV, !!f.later]; }'),
+                         [old, False, old, True], 'every part hidden: not read yet, but marked to read')
         self.unisolate_all()
         self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
+
+    def test_a_board_changed_while_isolated_away_shows_new_under_the_mouse(self):
+        self.open_board()
+        self.isolate(PLATE)
+        self.page.mouse.move(0, 0)
+        spot = "CARTESIAN_POINT('',(32.,15.,0.))"
+        self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
+        self.until('() => viewer.parts.files.get("Board").later')
+        self.assertTrue(self.ev('() => viewer.parts.leaves.get("Board / D1 · LED_5050").obj != null'), 'its parts keep their meshes')
+        self.at('Board').locator('.name').hover()          # the faint look reads the new version
+        self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
+        self.until('(p) => viewer.parts.peeks(viewer.parts.leaves.get(p))', 'Board / D1 · LED_5050')
+        self.page.mouse.move(0, 0)
+        self.assertEqual(set(self.board().values()), {'hidden'})
 
     def test_a_part_hidden_before_is_not_hidden_by_isolate(self):
         self.open_board()

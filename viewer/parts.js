@@ -335,6 +335,7 @@ export class Parts {
             const memo = !!old.get(path)?.step && [...this.kept.keys()].some((k) => k.startsWith(`${path} / `));
             const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
               loading: f.busy && 'reading STEP…', error: f.error };
+            f.size = p.size;
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             else f.later = null;
             return node;
@@ -368,14 +369,15 @@ export class Parts {
     if (this.isolation) this.keepIsolated(fresh);
     const nodes = this.nodes();
     for (const p of this.picks) if (!nodes.has(p)) this.picks.delete(p);
-    for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
-    for (const d of this.decals.values()) this.build(d);
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
-    // A file changed while every part of it is hidden is read again when one of them is shown (load).
+    // A file changed while every part of it is hidden is read again when one of them is shown or
+    // hovered (load).
     for (const [path, rel, v, node] of reread) {
       if (leavesOf(node).some((l) => l.state !== 'hidden')) this.read(path, rel, v);
       else this.files.get(path).later = [rel, v];
     }
+    for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
+    for (const d of this.decals.values()) this.build(d);
     this.draw();
     this.view.partsChanged();
   }
@@ -569,7 +571,8 @@ export class Parts {
     if (leaf.state === 'hidden' && (!this.peeks(leaf) || leaf.size > BIG)) return;
     if (leaf.step) { if (leaf.v) this.read(leaf.path, leaf.step, leaf.v); else { leaf.error = 'File not found'; this.draw(); } return; }
     if (leaf.shape) {                  // a part of a STEP file that has been read
-      for (const [path, f] of this.files) if (f.later && leaf.path.startsWith(`${path} / `)) this.read(path, ...f.later);
+      const [path, f] = this.later(leaf) ?? [];
+      if (f && !(leaf.state === 'hidden' && f.size > BIG)) this.read(path, ...f.later);
       if (leaf.meshV === leaf.v && leaf.obj) return;
       this.drop(leaf);
       leaf.obj = this.dress(shapeGeometry(leaf.shape), leaf, leaf.shape.edges);
@@ -722,8 +725,15 @@ export class Parts {
     if (!on) this.justHid = null;
     for (const leaf of this.leaves.values()) this.paint(leaf);
     clearTimeout(this.peekWait);
-    if (on && leaves.some((l) => l.state === 'hidden' && !l.obj))
+    if (on && leaves.some((l) => l.state === 'hidden' && (!l.obj || this.later(l))))
       this.peekWait = setTimeout(() => { for (const leaf of leaves) if (leaf.state === 'hidden' && this.hotSet) this.load(leaf); }, PEEK_WAIT);
+  }
+
+  // The file of a STEP file's part, as [path, file], if a new version of it waits to be read.
+  later(leaf) {
+    if (!leaf.shape) return null;
+    for (const [path, f] of this.files) if (f.later && leaf.path.startsWith(`${path} / `)) return [path, f];
+    return null;
   }
 
   // A hidden part in the hovered row shows see-through, unless the eye hid it a moment ago.
