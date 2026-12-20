@@ -13,6 +13,7 @@ export function openMenu(x, y, items) {
   el.className = 'menu card';
   el.setAttribute('role', 'menu');
   el.tabIndex = -1;
+  el.oncontextmenu = (e) => e.preventDefault();       // not the browser's own menu over this one
   for (const it of items) {
     const b = document.createElement('button');
     b.setAttribute('role', 'menuitem');
@@ -40,11 +41,18 @@ export function openMenu(x, y, items) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    // Its click, and a double-click it starts (one fits the view to a part), go nowhere either.
     const swallow = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
-    const stop = () => setTimeout(() => removeEventListener('click', swallow, true));
+    const stop = () => {
+      removeEventListener('pointerup', stop, true);
+      removeEventListener('pointercancel', stop, true);
+      setTimeout(() => removeEventListener('click', swallow, true));
+      setTimeout(() => removeEventListener('dblclick', swallow, true), 500);
+    };
     addEventListener('click', swallow, true);
-    addEventListener('pointerup', stop, { capture: true, once: true });
-    addEventListener('pointercancel', stop, { capture: true, once: true });
+    addEventListener('dblclick', swallow, true);
+    addEventListener('pointerup', stop, true);
+    addEventListener('pointercancel', stop, true);
   };
   const keys = (e) => {
     e.stopImmediatePropagation();

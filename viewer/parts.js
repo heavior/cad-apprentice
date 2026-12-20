@@ -766,11 +766,16 @@ export class Parts {
       const leaf = this.leaves.get(path);
       if (leaf) { if (leaf.state === after) states.set(path, before); continue; }
       const f = this.unreadFileOf(path);
-      if (f) { if (!files.has(f)) files.set(f, []); files.get(f).push([path, before]); }
+      if (f) { if (!files.has(f)) files.set(f, []); files.get(f).push([path, before, after]); }
     }
-    // A file still hidden: its parts get their states back when it's read, and it's read if one was on.
     for (const [f, list] of files) {
-      if (f.state !== 'hidden') continue;
+      // A file shown, still being read or failed: its parts take back their states when it's read,
+      // unless the eye changed one since.
+      if (f.state !== 'hidden') {
+        for (const [p, before, after] of list) if ((this.kept.get(p) ?? after) === after) kept.set(p, before);
+        continue;
+      }
+      // A file still hidden: its parts get their states back when it's read, and it's read if one was on.
       // Shown, its parts would all take its state: the ones Isolate left alone keep theirs too.
       for (const [p, s] of this.kept) if (p.startsWith(`${f.path} / `)) kept.set(p, s);
       for (const [p, before] of list) kept.set(p, before);
@@ -953,7 +958,7 @@ export class Parts {
       const partHidden = node.decal && this.leaves.get(node.part)?.state === 'hidden';
       name.className = `name ${state}${partHidden ? ' hidden' : ''}`;
       name.textContent = node.children ? `${node.name} (${leaves.length})` : node.decal ? `${node.name} · on ${node.part}` : node.name;
-      const isolated = !node.decal && this.isolation && leaves.every((l) => this.hiddenByIsolate(l));
+      const isolated = !node.decal && this.isolation && leaves.length > 0 && leaves.every((l) => this.hiddenByIsolate(l));
       name.title = [node.path, partHidden && `${node.part} is hidden, so its decal is too`, node.decal && node.tex?.stretch, isolated && 'Hidden by Isolate'].filter(Boolean).join('\n');
       el.append(name);
       if (node.decal) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'decal' }));

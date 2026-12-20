@@ -225,7 +225,15 @@ class Remember(Tool):
         self.comment()
         # Most of the picture's width: a narrower window, keeping the height, cuts both sides.
         self.ev('() => { const n = viewer.notes; n.crop = { x: n.W * 0.1, y: 4, w: n.W * 0.8, h: 200 }; n.draw(); }')
-        self.reload({'width': 400, 'height': 700})
+        # Away from the page before the window narrows: an open page would follow the new width with
+        # its picture and crop, and might write that before the reload.
+        url = self.page.url
+        self.page.wait_for_timeout(700)
+        self.page.goto('about:blank')
+        self.page.set_viewport_size({'width': 400, 'height': 700})
+        self.page.goto(url)
+        self.page.wait_for_function(LOADED, timeout=30000)
+        self.page.evaluate(HELPERS)
         self.until('() => viewer.notes.isOpen')
         c, W = self.ev('() => [viewer.notes.crop, viewer.notes.W]')
         self.assertIsNotNone(c)
