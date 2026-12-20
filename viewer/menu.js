@@ -1,0 +1,76 @@
+// A right-click menu: a small card at the pointer with one button per command, as Fusion's (R22).
+// One at a time. It closes on a click outside, Esc, the wheel, a scroll, the window losing focus or
+// changing size, or a command. Its keys are heard first and go no further while it's open, so Esc
+// closes only the menu, not Measure's picks or the comment tool.
+
+let open = null;          // { el, done } while a menu is open
+
+// items: [{ label, run }]. Nothing opens for none.
+export function openMenu(x, y, items) {
+  closeMenu();
+  if (!items.length) return;
+  const el = document.createElement('div');
+  el.className = 'menu card';
+  el.setAttribute('role', 'menu');
+  el.tabIndex = -1;
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem');
+    b.tabIndex = -1;
+    b.textContent = it.label;
+    b.onclick = () => { closeMenu(); it.run(); };
+    b.onpointerenter = () => b.focus({ preventScroll: true });
+    el.append(b);
+  }
+  document.body.append(el);
+  // Below and right of the pointer, kept 8 px inside the window; near an edge it goes the other way.
+  const { width: w, height: h } = el.getBoundingClientRect();
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+  el.style.left = `${clamp(x + w <= innerWidth - 8 ? x : x - w, 8, innerWidth - w - 8)}px`;
+  el.style.top = `${clamp(y + h <= innerHeight - 8 ? y : y - h, 8, innerHeight - h - 8)}px`;
+  const was = document.activeElement;
+  el.focus({ preventScroll: true });
+
+  const outside = (e) => { if (!el.contains(e.target)) closeMenu(); };
+  const keys = (e) => {
+    e.stopImmediatePropagation();
+    const all = [...el.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = e.key === 'ArrowDown' ? (i + 1) % all.length : (i <= 0 ? all.length : i) - 1;
+      all[n].focus({ preventScroll: true });
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && i < 0) { e.preventDefault(); all[0].click(); }
+  };
+  const shut = () => closeMenu();
+  const scrolled = (e) => { if (!el.contains(e.target)) closeMenu(); };
+  addEventListener('pointerdown', outside, true);
+  addEventListener('keydown', keys, true);
+  addEventListener('wheel', shut, { capture: true, passive: true });
+  addEventListener('scroll', scrolled, true);
+  addEventListener('blur', shut);
+  addEventListener('resize', shut);
+  open = {
+    el,
+    done: () => {
+      removeEventListener('pointerdown', outside, true);
+      removeEventListener('keydown', keys, true);
+      removeEventListener('wheel', shut, { capture: true });
+      removeEventListener('scroll', scrolled, true);
+      removeEventListener('blur', shut);
+      removeEventListener('resize', shut);
+      if (el.contains(document.activeElement)) (was?.isConnected ? was : document.body).focus?.({ preventScroll: true });
+      el.remove();
+    },
+  };
+}
+
+export function closeMenu() {
+  const m = open;
+  open = null;
+  m?.done();
+}
+
+export const menuOpen = () => !!open;

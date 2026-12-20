@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
+  Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
+  part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
+  several parts together. The isolation is kept when the page reloads.
+
 ## 1.1.0 2026-12-18
 
 - **Research skill:** before modelling a real object, the agent searches official sources first and
