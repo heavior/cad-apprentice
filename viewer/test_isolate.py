@@ -10,7 +10,7 @@ import json
 import unittest
 
 import test_viewer as tv
-from test_viewer import LOADED, HELPERS, PLATE, POST, BAR, HOOK, WIDE, step_view
+from test_viewer import LOADED, HELPERS, PLATE, POST, BAR, HOOK, WIDE, BOARD, WORLD_BOX, step_view
 from test_parts_list import SharedPage, ListBase, DecalsBase, TEN, leaf
 from test_measure import Tool
 
@@ -181,8 +181,15 @@ class IsolateTest(Menus, SharedPage):
         bar.locator('.eye').click()
         bar.locator('.eye').click()                              # shown → see-through → hidden
         self.assertEqual(self.states([BAR_ROW]), ['hidden'])
-        self.isolate(PLATE)
+        # The mouse stays on Bar's row: Plate's menu opened and chosen from the keyboard. Hiding
+        # with the eye holds off the faint look until the mouse leaves; Isolate ends that hold.
         self.at(BAR_ROW).locator('.name').hover()
+        self.assertFalse(self.ev('(p) => viewer.parts.peeks(viewer.parts.leaves.get(p))', BAR_ROW))
+        self.at(PLATE).locator('.name').dispatch_event('contextmenu', {'clientX': 600, 'clientY': 300})
+        self.assertEqual(self.menu(), ['Isolate'])
+        self.page.keyboard.press('ArrowDown')
+        self.page.keyboard.press('Enter')
+        self.assertEqual(self.iso()['targets'], [PLATE])
         self.until('(p) => viewer.parts.peeks(viewer.parts.leaves.get(p))', BAR_ROW)
         self.off()
 
@@ -358,7 +365,14 @@ class IsolateTest(Menus, SharedPage):
 
     def test_a_menu_open_across_a_redraw_isolates_the_right_part(self):
         self.right_click_row('Arm / Bar')
-        self.ev('() => { viewer.parts.apply(viewer.parts.data); }')     # as a poll does: the rows are new
+        # Bar dropped and back, as a Customizer preview may do: a new part, new rows.
+        data = self.ev('() => viewer.parts.data')
+        self.ev('() => { window.oldBar = viewer.parts.leaves.get("Arm / Bar"); const d = structuredClone(viewer.parts.data);'
+                ' const arm = d.parts.find((p) => p.name === "Arm"); arm.children = arm.children.filter((c) => c.name !== "Bar");'
+                ' viewer.parts.apply(d); }')
+        self.ev('(d) => viewer.parts.apply(d)', data)
+        self.assertFalse(self.ev('() => viewer.parts.leaves.get("Arm / Bar") === oldBar'), 'a new part')
+        self.assertEqual(self.menu(), ['Isolate'], 'still open')
         self.choose('Isolate')
         self.assertEqual(self.iso()['targets'], ['Arm / Bar'])
         self.assertEqual(self.all_states()['Arm / Bar'], 'shown')
@@ -417,6 +431,7 @@ class IsolateTest(Menus, SharedPage):
 
     def test_esc_with_the_picks_folded_away_goes_to_measure(self):
         self.at(BAR_ROW).locator('.name').click(modifiers=['ControlOrMeta'])
+        self.addCleanup(lambda: self.ev('() => viewer.measure.on && document.getElementById("t-measure").click()'))
         self.page.click('#fold-all')                    # the rows stay in the page, off the screen
         self.addCleanup(lambda: self.page.click('#fold-all'))
         self.assertIsNone(self.ev('() => document.querySelector("#parts .row.picked").offsetParent'))
@@ -426,6 +441,18 @@ class IsolateTest(Menus, SharedPage):
         self.page.keyboard.press('Escape')
         self.assertFalse(self.ev('() => viewer.measure.on'), 'the Esc is for what is on screen')
         self.assertEqual(self.picked(), [BAR_ROW], 'the picks stay')
+
+    def test_esc_lets_go_of_the_picks_before_measure(self):
+        self.addCleanup(lambda: self.ev('() => viewer.measure.on && document.getElementById("t-measure").click()'))
+        self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
+        self.off()
+        self.page.keyboard.press('d')
+        self.assertTrue(self.ev('() => viewer.measure.on'))
+        self.page.keyboard.press('Escape')
+        self.assertEqual(self.picked(), [])
+        self.assertTrue(self.ev('() => viewer.measure.on'), 'one Esc does one thing')
+        self.page.keyboard.press('Escape')
+        self.assertFalse(self.ev('() => viewer.measure.on'))
 
     def test_unisolate_lets_go_of_the_picks(self):
         self.ev('(p) => viewer.parts.isolate([p])', POST)
@@ -593,7 +620,9 @@ class IsolateTest(Menus, SharedPage):
         self.page.mouse.click(box['x'] + box['width'] - 2, box['y'] + box['height'] / 2, button='right')
         b = self.ev(MENU_BOX)
         self.assertTrue(b and 8 <= b['top'] and b['bottom'] <= 300 - 8, b)
-        self.page.keyboard.press('Escape')
+        self.page.set_viewport_size(WIDE)
+        self.until('(w) => innerWidth === w', WIDE['width'])
+        self.assertEqual(self.menu(), [], 'a resize closes it')
 
 
 # =============================================================================================
@@ -982,9 +1011,53 @@ class IsolateStepTest(Menus, Tool, ListBase):
         self.ev('() => viewer.parts.unisolate()')
         self.assertEqual(set(self.board().values()), {'hidden'})
 
+    def test_isolating_a_board_the_last_isolation_hid_keeps_its_parts(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / U1 · SOIC-8")], "ghost")')
+        before = self.board()
+        self.isolate(PLATE)
+        self.reload()
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board")?.step'), 'board.step', 'hidden, so not read')
+        self.off()
+        self.ev('() => viewer.parts.isolate(["Board"])')
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(self.board(), before, 'each part as before the first Isolate')
+        self.assertEqual(self.states([PLATE]), ['hidden'])
+
+    def test_a_board_changed_while_isolated_away_comes_back_new(self):
+        self.open_board()
+        self.isolate(PLATE)
+        old = self.ev('() => viewer.parts.files.get("Board").v')
+        spot = "CARTESIAN_POINT('',(32.,15.,0.))"
+        self.assertEqual(BOARD.count(spot), 1)
+        self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
+        self.until('() => viewer.parts.data.parts.find((p) => p.name === "Board").v !== viewer.parts.files.get("Board").v')
+        self.assertEqual(self.ev('() => viewer.parts.files.get("Board").v'), old, 'every part hidden: not read yet')
+        self.unisolate_all()
+        self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
+
+    def test_a_part_hidden_before_is_not_hidden_by_isolate(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.states?.["Board / PCB"] === 'hidden'; }''')
+        held = self.hold_board_and_reload()               # PCB's state only kept while the board is read
+        self.ev('(p) => viewer.parts.isolate([p])', PLATE)
+        self.read_board(held)
+        self.unfold('Board')
+        title = lambda p: self.at(p).locator('.name').get_attribute('title')
+        self.assertEqual(title('Board / PCB'), 'Board / PCB', 'hidden before Isolate')
+        self.assertEqual(title('Board / U1 · SOIC-8'), 'Board / U1 · SOIC-8\nHidden by Isolate')
+        self.unisolate_all()
+        self.assertEqual(self.board()['Board / PCB'], 'hidden')
+        self.assertEqual(self.board()['Board / U1 · SOIC-8'], 'shown')
+
     def test_a_file_read_while_isolated_goes_back_with_unisolate(self):
         self.open_board()
-        self.isolate('Red board')                        # hidden, not read: shown and read now
+        self.assertIn('Isolate', self.right_click_row('Red board'))
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("Red board")?.step'), 'board.step', 'not read yet')
+        self.choose('Isolate')                            # hidden, not read: shown and read now
         self.until('() => viewer.parts.leaves.has("Red board / PCB")')
         red = self.board('Red board')
         self.assertEqual(set(red.values()), {'shown'})

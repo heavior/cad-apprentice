@@ -336,6 +336,7 @@ export class Parts {
             const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
+            else f.later = null;
             return node;
           }
           if (!old.get(path)?.step && start == null) fresh.push(path);
@@ -370,7 +371,11 @@ export class Parts {
     for (const leaf of this.leaves.values()) { this.paint(leaf); this.load(leaf); }
     for (const d of this.decals.values()) this.build(d);
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
-    for (const [path, rel, v, node] of reread) if (leavesOf(node).some((l) => l.state !== 'hidden')) this.read(path, rel, v);
+    // A file changed while every part of it is hidden is read again when one of them is shown (load).
+    for (const [path, rel, v, node] of reread) {
+      if (leavesOf(node).some((l) => l.state !== 'hidden')) this.read(path, rel, v);
+      else this.files.get(path).later = [rel, v];
+    }
     this.draw();
     this.view.partsChanged();
   }
@@ -540,6 +545,7 @@ export class Parts {
     const f = this.files.get(path) ?? {};
     this.files.set(path, f);
     if (f.busy || f.triedV === v) return;
+    f.later = null;
     f.busy = true;
     f.triedV = v;
     for (const leaf of this.leaves.values()) if (leaf.path === path) leaf.loading = 'reading STEP…';
@@ -563,6 +569,7 @@ export class Parts {
     if (leaf.state === 'hidden' && (!this.peeks(leaf) || leaf.size > BIG)) return;
     if (leaf.step) { if (leaf.v) this.read(leaf.path, leaf.step, leaf.v); else { leaf.error = 'File not found'; this.draw(); } return; }
     if (leaf.shape) {                  // a part of a STEP file that has been read
+      for (const [path, f] of this.files) if (f.later && leaf.path.startsWith(`${path} / `)) this.read(path, ...f.later);
       if (leaf.meshV === leaf.v && leaf.obj) return;
       this.drop(leaf);
       leaf.obj = this.dress(shapeGeometry(leaf.shape), leaf, leaf.shape.edges);
@@ -870,11 +877,13 @@ export class Parts {
   unpick() { if (this.picks.size) { this.picks.clear(); this.draw(); } }
 
   // Hidden by Isolate: by its record, or for a STEP file not read yet, by the records of its parts.
+  // A record of a part hidden before ([hidden, hidden]) doesn't count.
   hiddenByIsolate(l) {
     if (l.state !== 'hidden') return false;
     const { changed } = this.isolation;
-    if (changed.has(l.path)) return changed.get(l.path)[1] === 'hidden';
-    return !!l.step && [...changed].some(([p, r]) => p.startsWith(`${l.path} / `) && r[1] === 'hidden');
+    const by = (r) => r[0] !== 'hidden' && r[1] === 'hidden';
+    if (changed.has(l.path)) return by(changed.get(l.path));
+    return !!l.step && [...changed].some(([p, r]) => p.startsWith(`${l.path} / `) && by(r));
   }
 
   // The commands for a row's right-click. The paths are looked up when one is clicked: the rows are
