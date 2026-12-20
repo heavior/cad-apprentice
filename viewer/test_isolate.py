@@ -417,13 +417,49 @@ class IsolateTest(Menus, SharedPage):
 
     def test_esc_with_the_picks_folded_away_goes_to_measure(self):
         self.at(BAR_ROW).locator('.name').click(modifiers=['ControlOrMeta'])
-        self.at('Arm').locator('.fold').click()
-        self.addCleanup(lambda: self.at('Arm').locator('.fold').click())
+        self.page.click('#fold-all')                    # the rows stay in the page, off the screen
+        self.addCleanup(lambda: self.page.click('#fold-all'))
+        self.assertIsNone(self.ev('() => document.querySelector("#parts .row.picked").offsetParent'))
         self.off()
         self.page.keyboard.press('d')
         self.assertTrue(self.ev('() => viewer.measure.on'))
         self.page.keyboard.press('Escape')
         self.assertFalse(self.ev('() => viewer.measure.on'), 'the Esc is for what is on screen')
+        self.assertEqual(self.picked(), [BAR_ROW], 'the picks stay')
+
+    def test_unisolate_lets_go_of_the_picks(self):
+        self.ev('(p) => viewer.parts.isolate([p])', POST)
+        self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
+        self.assertEqual(self.picked(), [POST])
+        self.ev('() => viewer.parts.unisolate()')
+        self.assertEqual(self.picked(), [])
+
+    def test_a_function_key_or_a_shortcut_closes_the_menu_and_goes_on(self):
+        self.ev('() => { window.keysSeen = []; addEventListener("keydown", (e) => keysSeen.push(e.key)); }')
+        for key in ({'key': 'F5'}, {'key': 'k', 'metaKey': True}, {'key': 'k', 'ctrlKey': True}):
+            self.right_click_row(POST)
+            # Dispatched, not pressed: a real F5 the page lets through reloads it.
+            self.ev('(k) => document.body.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true, cancelable: true }))', key)
+            self.assertEqual(self.menu(), [], key)
+        self.assertEqual(self.ev('() => keysSeen'), ['F5', 'k', 'k'], 'and the page gets the key')
+        self.right_click_row(POST)
+        for k in ('Meta', 'Control'):
+            self.page.keyboard.down(k)
+            self.page.keyboard.up(k)
+        self.assertEqual(self.menu(), ['Isolate'], 'not ⌘ or Ctrl alone: Ctrl is held for a right-click on a Mac')
+        self.page.keyboard.press('Escape')
+
+    def test_no_browser_menu_over_ours_and_none_on_the_links(self):
+        self.right_click_row(POST)
+        self.assertTrue(self.ev('''() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+          document.querySelector('.menu button').dispatchEvent(e); return e.defaultPrevented; }'''))
+        self.page.keyboard.press('Escape')
+        self.ev('(p) => viewer.parts.isolate([p])', POST)
+        self.page.locator('#panel .seg a[href="/research"]').click(button='right')
+        self.assertEqual(self.menu(), [], 'a link keeps the browser menu')
+        self.page.click('#title', button='right')
+        self.assertEqual(self.menu(), ['Unisolate All'])
+        self.page.keyboard.press('Escape')
 
     def test_esc_while_the_customizer_renders_leaves_the_picks(self):
         self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
@@ -668,6 +704,17 @@ class IsolateReloadTest(Menus, ListBase):
         self.unisolate_all()
         self.assertEqual(self.states(['New', POST, PLATE]), ['shown', 'shown', 'shown'])
 
+    def test_a_new_part_inside_an_isolated_group_shows(self):
+        self.open()
+        self.isolate('Arm')
+        self.edit_view(lambda d: next(p for p in d['parts'] if p['name'] == 'Arm')['children'].append(
+            leaf('Pin', 'stl/post.stl', '#123456')))
+        self.until('() => viewer.parts.leaves.has("Arm / Pin")')
+        self.assertEqual(self.states(['Arm / Pin', PLATE]), ['shown', 'hidden'])
+        self.assertNotIn('Arm / Pin', self.iso()['changed'])
+        self.unisolate_all()
+        self.assertEqual(self.states(['Arm / Pin', PLATE]), ['shown', 'shown'])
+
     def test_a_target_gone_for_a_while_is_waited_for(self):
         self.open()
         self.isolate(POST)
@@ -719,7 +766,8 @@ class IsolateReloadTest(Menus, ListBase):
     def test_a_broken_kept_isolation_is_ignored(self):
         self.open()
         self.isolate(POST)
-        self.page.wait_for_timeout(700)
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.isolation; }''')
         self.ev('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:')); const m = JSON.parse(localStorage.getItem(k));
           m.parts.isolation = { targets: [5], changed: { x: ['up', 'down'] } }; localStorage.setItem(k, JSON.stringify(m));
           const put = () => localStorage.setItem(k, JSON.stringify(m));     // after the page's own writes
@@ -731,7 +779,8 @@ class IsolateReloadTest(Menus, ListBase):
     def test_broken_records_in_a_kept_isolation_are_dropped(self):
         self.open()
         self.isolate(POST)
-        self.page.wait_for_timeout(700)
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.isolation; }''')
         self.ev('''(plate) => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:')); const m = JSON.parse(localStorage.getItem(k));
           m.parts.isolation = { targets: ['Post Ø16', 7], changed: { x: ['up', 'down'], y: 'z', w: ['shown'], [plate]: ['shown', 'hidden'] } };
           const put = () => localStorage.setItem(k, JSON.stringify(m));
@@ -872,6 +921,66 @@ class IsolateStepTest(Menus, Tool, ListBase):
         self.until('() => viewer.parts.leaves.has("Board / U1 · SOIC-8")')
         self.assertEqual(set(self.board().values()) | set(self.states([PLATE])), {'shown'},
                          'its parts take back their states once read')
+
+    def hold_board_and_reload(self):
+        held = []
+        self.page.route('**/board.step*', lambda r: held.append(r) if not held else r.continue_())
+        self.page.reload()
+        self.wait_for(lambda: held)                       # Board, shown, is being read
+        self.page.wait_for_function('() => window.viewer && viewer.parts.leaves.get("Board")?.step')
+        return held
+
+    def read_board(self, held):
+        held[0].continue_()
+        self.page.wait_for_function(LOADED, timeout=30000)
+        self.page.evaluate(HELPERS)
+        self.until('() => viewer.parts.leaves.has("Board / U1 · SOIC-8")')
+
+    def test_the_eye_on_a_board_being_read_wins_over_unisolate(self):
+        self.open_board()
+        self.unfold('Board')
+        self.isolate('Board / PCB')
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.isolation; }''')
+        held = self.hold_board_and_reload()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board")], "ghost")')
+        self.ev('() => viewer.parts.unisolate()')
+        self.read_board(held)
+        self.assertEqual(set(self.board().values()), {'ghost'}, 'the whole board, as the eye set it')
+
+    def test_isolate_while_a_shown_board_is_read_after_a_reload(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / U1 · SOIC-8")], "ghost")')
+        before = self.board()
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.states?.['Board / U1 · SOIC-8'] === 'ghost'; }''')
+        held = self.hold_board_and_reload()
+        self.ev('(p) => viewer.parts.isolate([p])', PLATE)
+        self.read_board(held)
+        self.assertEqual(set(self.board().values()), {'hidden'})
+        self.assertEqual(self.states([PLATE]), ['shown'])
+        self.assertNotIn('Board', self.iso()['changed'], 'its record went to its parts')
+        self.ev('() => viewer.parts.unisolate()')
+        self.assertEqual(self.board(), before, 'each part as it was')
+
+    def test_isolating_a_board_whose_parts_are_all_hidden_shows_them(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([...viewer.parts.leaves.values()].filter((l) => l.path.startsWith("Board / ")), "hidden")')
+        self.ev('() => viewer.parts.isolate(["Board / PCB"])')         # shows PCB, as Isolate does
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.ev('(p) => viewer.parts.set([viewer.parts.leaves.get(p)], "shown")', PLATE)   # something to see after the reload
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.isolation; }''')
+        self.reload()
+        self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board")?.step'), 'board.step', 'hidden, so not read')
+        self.off()
+        self.ev('() => viewer.parts.isolate(["Board"])')
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(set(self.board().values()), {'shown'}, 'a target with every part hidden shows')
+        self.assertEqual(self.states([PLATE]), ['hidden'])
+        self.ev('() => viewer.parts.unisolate()')
+        self.assertEqual(set(self.board().values()), {'hidden'})
 
     def test_a_file_read_while_isolated_goes_back_with_unisolate(self):
         self.open_board()

@@ -55,6 +55,8 @@ export function openMenu(x, y, items) {
     addEventListener('pointercancel', stop, true);
   };
   const keys = (e) => {
+    // A function key or a shortcut closes the menu and does what it does (F5 updates the Customizer's view).
+    if (/^F\d+$/.test(e.key) || ((e.metaKey || e.ctrlKey) && e.key !== 'Meta' && e.key !== 'Control')) { closeMenu(); return; }
     e.stopImmediatePropagation();
     const all = [...el.querySelectorAll('button')], i = all.indexOf(document.activeElement);
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); return; }

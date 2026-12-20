@@ -770,9 +770,9 @@ export class Parts {
     }
     for (const [f, list] of files) {
       // A file shown, still being read or failed: its parts take back their states when it's read,
-      // unless the eye changed one since.
+      // unless the eye changed one since (on the file itself, it dropped what was kept for its parts).
       if (f.state !== 'hidden') {
-        for (const [p, before, after] of list) if ((this.kept.get(p) ?? after) === after) kept.set(p, before);
+        for (const [p, before, after] of list) if (this.kept.get(p) === after) kept.set(p, before);
         continue;
       }
       // A file still hidden: its parts get their states back when it's read, and it's read if one was on.
@@ -804,20 +804,25 @@ export class Parts {
 
   isolate(paths) {
     const nodes = this.nodes();
-    const targets = [...new Set(paths)].filter((p) => nodes.has(p) && !this.isDecal(nodes.get(p)));
+    const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
+    const targets = [...new Set(paths)].filter((p) => nodes.has(p) && !this.isDecal(nodes.get(p)) && leavesOf(nodes.get(p)).length);
     this.picks.clear();
     if (!targets.length) { this.draw(); return; }
     // Worked out from the states as Unisolate would leave them, and set once: a part in both the old
     // isolation and the new one never shows for a moment, and a hidden STEP file isn't read for nothing.
     const undo = this.isolation ? this.undoPlan() : { states: new Map(), kept: new Map() };
     const base = (l) => undo.states.get(l.path) ?? l.state;
-    const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
     const states = new Map(undo.states), changed = new Map(), inside = new Set();
     for (const t of targets) {
       const ls = leavesOf(nodes.get(t));
       for (const l of ls) inside.add(l);
       // A target with every part hidden is shown, so each target shows.
-      if (ls.every((l) => base(l) === 'hidden')) for (const l of ls) { states.set(l.path, 'shown'); changed.set(l.path, ['hidden', 'shown']); }
+      // A STEP file not read yet shows all its parts, not the hidden states kept for them.
+      if (ls.every((l) => base(l) === 'hidden')) for (const l of ls) {
+        states.set(l.path, 'shown');
+        changed.set(l.path, ['hidden', 'shown']);
+        if (l.step) for (const p of [...undo.kept.keys()]) if (p.startsWith(`${l.path} / `)) undo.kept.delete(p);
+      }
     }
     const kept = new Map([...this.kept, ...undo.kept]);
     for (const l of this.leaves.values()) {
