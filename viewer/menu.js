@@ -20,6 +20,7 @@ export function openMenu(x, y, items) {
     b.textContent = it.label;
     b.onclick = () => { closeMenu(); it.run(); };
     b.onpointerenter = () => b.focus({ preventScroll: true });
+    b.onpointerleave = () => el.focus({ preventScroll: true });   // one item lit at a time: the focused one
     el.append(b);
   }
   document.body.append(el);
@@ -31,7 +32,20 @@ export function openMenu(x, y, items) {
   const was = document.activeElement;
   el.focus({ preventScroll: true });
 
-  const outside = (e) => { if (!el.contains(e.target)) closeMenu(); };
+  // A click outside only closes it, as Fusion's and the Mac's menus: the press and its click go no
+  // further. A right-click elsewhere closes it and opens that place's menu.
+  const outside = (e) => {
+    if (el.contains(e.target)) return;
+    closeMenu();
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const swallow = (c) => { c.preventDefault(); c.stopImmediatePropagation(); };
+    const stop = () => setTimeout(() => removeEventListener('click', swallow, true));
+    addEventListener('click', swallow, true);
+    addEventListener('pointerup', stop, { capture: true, once: true });
+    addEventListener('pointercancel', stop, { capture: true, once: true });
+  };
   const keys = (e) => {
     e.stopImmediatePropagation();
     const all = [...el.querySelectorAll('button')], i = all.indexOf(document.activeElement);

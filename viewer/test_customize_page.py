@@ -2185,6 +2185,21 @@ class MoveParts(Near, unittest.TestCase):
         self.assertEqual(self.ev('() => viewer.custom.status.state'), 'busy')
         self.assertEqual(self.c.current(self.base)['lid_angle'], 0)
 
+    def test_a_right_click_on_a_part_opens_isolate_with_move_on_and_the_customizer_open(self):
+        """R22: Move and the Customizer leave the right-click to Isolate; it grabs nothing."""
+        pg = self.page
+        self.turn_on()
+        self.assertTrue(pg.is_visible('#cz'))
+        x, y = self.ev('(p) => T.screen(p)', [30, 10, 20])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'box')
+        pg.mouse.click(x, y, button='right')
+        self.assertIsNone(self.ev('() => viewer.move.grab'))
+        self.assertEqual(self.ev('() => [...document.querySelectorAll(".menu button")].map((b) => b.textContent)'), ['Isolate'])
+        pg.get_by_role('menuitem', name='Isolate', exact=True).click()
+        self.assertEqual(self.ev('() => viewer.parts.isolation.targets'), ['box'])
+        self.assertTrue(self.ev('() => viewer.move.on'))
+        self.assertEqual(self.values(), {'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0})
+
     def test_a_drag_elsewhere_turns_the_view(self):
         pg = self.page
         self.turn_on()

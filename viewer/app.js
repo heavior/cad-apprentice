@@ -135,8 +135,10 @@ addEventListener('keydown', (e) => {
   // off. Never while commenting: the comment tool has its own Esc, and one Esc does one thing.
   // Nor while the Customizer renders or stops: its Esc stops the render.
   if (!e.defaultPrevented && !document.body.classList.contains('commenting')) {
-    // Esc lets go of the rows picked to isolate together, before anything else.
-    if (isKey(e, KEYS.stop) && parts.picks.size) { e.preventDefault(); parts.unpick(); return; }
+    // Esc lets go of the rows picked to isolate together, before anything else, if one is in sight.
+    // Not while the Customizer renders: its Esc stops the render.
+    if (isKey(e, KEYS.stop) && [...document.querySelectorAll('#parts .row.picked')].some((r) => r.offsetParent)
+        && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); parts.unpick(); return; }
     if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
     if (isKey(e, KEYS.move) && !e.repeat && move.available()) { e.preventDefault(); move.setOn(!move.on); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {

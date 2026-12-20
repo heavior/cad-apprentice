@@ -238,6 +238,14 @@ export class Parts {
     this.isolation = null;             // { targets: [path], changed: Map path → [before, after] }
     this.picks = new Set();            // rows picked with ⌘-click (Ctrl-click on a PC), to isolate together
     list.addEventListener('click', (e) => { if (!e.target.closest('.row')) this.unpick(); });
+    // The panel outside the rows, its title above all: Unisolate All while isolated, as the top of
+    // Fusion's tree. Not on its links, which keep the browser's own menu.
+    (list.parentElement ?? list).addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.row, a') || !this.isolation) return;
+      e.preventDefault();
+      this.unpick();
+      openMenu(e.clientX, e.clientY, [{ label: 'Unisolate All', run: () => this.unisolate() }]);
+    });
   }
 
   // What a reload should bring back: each part's and decal's state, the folded groups and the groups seen.
@@ -299,7 +307,9 @@ export class Parts {
     let n = 0;
     // hidden / ghost: the group starts hidden / see-through; start: the state of a STEP part's row before it was read.
     // top: the name of the top-level part it is in, the part the joint table names.
-    const walk = (parts, prefix, hidden, outer, file, start, ghost, top) => {
+    // memo: a STEP file read for the first time since a reload brought back its parts' states: a part
+    // with none is new to the file, as a part new to the tree.
+    const walk = (parts, prefix, hidden, outer, file, start, ghost, top, memo) => {
       // Twins get "(2)", "(3)"…, skipping a label a sibling already has as its own name.
       const own = new Set(parts.map((p) => p.name)), taken = new Set();
       return parts.map((p) => {
@@ -322,7 +332,8 @@ export class Parts {
           if (f?.tree) {           // read: a group of its parts, folded the first time
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
-            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part),
+            const memo = !!old.get(path)?.step && [...this.kept.keys()].some((k) => k.startsWith(`${path} / `));
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
               loading: f.busy && 'reading STEP…', error: f.error };
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             return node;
@@ -333,14 +344,14 @@ export class Parts {
           this.leaves.set(path, leaf);
           return leaf;
         }
-        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see, part) };
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see, part, memo) };
         let color, vcol = false;
         if (typeof p.color === 'string') color = new THREE.Color(p.color).getHex();
         else if (p.shape) { color = new THREE.Color().setRGB(...p.shape.main, THREE.LinearSRGBColorSpace).getHex(); vcol = true; }
         else color = PALETTE[n++ % PALETTE.length];
         // loadedV: the last version tried; meshV: the one the mesh came from.
         const prev = old.get(path);
-        if (!(prev && !prev.step) && start == null) fresh.push(path);
+        if (!(prev && !prev.step) && (start == null || (memo && !this.kept.has(path)))) fresh.push(path);
         const leaf = prev && !prev.step ? prev : { path, name, state: this.first(path, start ?? first), obj: null, loadedV: null, meshV: null };
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
         Object.assign(leaf, { color, vcol, place: at ?? null, part });
@@ -839,14 +850,22 @@ export class Parts {
     }
     for (const path of fresh) {
       const leaf = this.leaves.get(path);
-      if (!leaf || this.fromMemory.has(path) || this.inTarget(path)) continue;
+      if (!leaf || this.fromMemory.has(path)) continue;
       const r = changed.get(path);
-      if (r) leaf.state = r[1];
-      else if (leaf.state !== 'hidden') { changed.set(path, [leaf.state, 'hidden']); leaf.state = 'hidden'; }
+      if (r) leaf.state = r[1];          // a target too: one the project hides comes back as Isolate showed it
+      else if (!this.inTarget(path) && leaf.state !== 'hidden') { changed.set(path, [leaf.state, 'hidden']); leaf.state = 'hidden'; }
     }
   }
 
   unpick() { if (this.picks.size) { this.picks.clear(); this.draw(); } }
+
+  // Hidden by Isolate: by its record, or for a STEP file not read yet, by the records of its parts.
+  hiddenByIsolate(l) {
+    if (l.state !== 'hidden') return false;
+    const { changed } = this.isolation;
+    if (changed.has(l.path)) return changed.get(l.path)[1] === 'hidden';
+    return !!l.step && [...changed].some(([p, r]) => p.startsWith(`${l.path} / `) && r[1] === 'hidden');
+  }
 
   // The commands for a row's right-click. The paths are looked up when one is clicked: the rows are
   // drawn again on each load.
@@ -934,7 +953,7 @@ export class Parts {
       const partHidden = node.decal && this.leaves.get(node.part)?.state === 'hidden';
       name.className = `name ${state}${partHidden ? ' hidden' : ''}`;
       name.textContent = node.children ? `${node.name} (${leaves.length})` : node.decal ? `${node.name} · on ${node.part}` : node.name;
-      const isolated = !node.decal && this.isolation && leaves.every((l) => l.state === 'hidden' && this.isolation.changed.get(l.path)?.[1] === 'hidden');
+      const isolated = !node.decal && this.isolation && leaves.every((l) => this.hiddenByIsolate(l));
       name.title = [node.path, partHidden && `${node.part} is hidden, so its decal is too`, node.decal && node.tex?.stretch, isolated && 'Hidden by Isolate'].filter(Boolean).join('\n');
       el.append(name);
       if (node.decal) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: 'decal' }));
