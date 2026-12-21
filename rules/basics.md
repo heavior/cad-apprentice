@@ -171,3 +171,19 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   line. An old note that comes back fails the part. Why: on a model of an RC truck body, 2026-12,
   fixes came undone in later rounds (rule BASIC-11), and the person: "validating agent should also
   check for history".
+
+## Going faster as it goes
+
+- BASIC-15. **After a session of work over 45 minutes, find where the time went, and make the next
+  one faster.** Whichever agent did the work, the main one or a helper, takes a quick pass over it: the
+  time spent thinking, running the CAD tool, waiting on checks and waiting for the person (in
+  OpenSCAD, each round's `out/run.log` ends with the time of each step). Then one open question: what
+  would make the next session faster? For example: a check that ran more often than its answer could
+  change; a slow test that a smaller or quicker one could stand in for (rule TEST-1); a part or a spot
+  that went back and forth between two shapes, which needs a decision from the person or a written
+  interface (rule DESIGN-44), not another try; a run repeated pose by pose that one shape could
+  replace (rule DESIGN-45). Write what it found and what it changes in two or three lines at the end
+  of the plan item in `plan.md` (rule BASIC-13), so the next helper starts from it, and make the change
+  before the next session. Why: the kit author, 2026-12-21: "Whichever agent is working on the
+  implementation, it needs to learn and accelerate as it goes"; on a model of an RC truck body, the
+  tire check ran 186 times and the car fit check 173 times.

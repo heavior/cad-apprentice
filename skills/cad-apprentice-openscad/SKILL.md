@@ -75,7 +75,9 @@ When the person is there, these come first:
    each part's note history, checked every round (rules BASIC-13, BASIC-14). A model too large for one
    file is a skeleton and a file per part (rule DESIGN-44); what the parts must never enter is one
    keep-out body, built once and checked with `scad_keepout.py` (rule DESIGN-45). Fast checks run
-   after each edit, slow ones once per plan item (rule TEST-1).
+   after each edit, slow ones once per plan item (rule TEST-1). After a session of work over 45
+   minutes, find where the time went (`out/run.log` ends with each step's time) and make the next
+   session faster (rule BASIC-15).
 4. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
 5. Fits come from a test print on their printer.
 6. When they ask for the parameter test, use the cad-apprentice-test skill.

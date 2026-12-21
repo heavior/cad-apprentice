@@ -40,6 +40,9 @@ the git history.
   of two parts sharing space now says where they meet.
 - **Fast and slow checks (TEST-1):** quick checks run after every edit; the slow ones run once per
   plan item, in the background while the pictures are made, and only for parts whose shape changed.
+- **Faster as it goes (BASIC-15):** after a session of work over 45 minutes, the agent doing it
+  looks at where the time went (checks run too often, slow tests, a part that went back and forth)
+  and writes in `plan.md` what it changes to make the next session faster.
 - **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
   apart and how they join are settled and logged before the details.
 
