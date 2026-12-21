@@ -89,8 +89,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
   - Any tool changes marks already drawn, as in the Mac's own Markup: press on a mark to pick it,
-    drag it, pull its handles. With a drawing tool a box or ellipse is grabbed by its line, so you
-    can still draw inside it. Double-click a text to retype it; Delete removes the picked mark. A
+    drag it, pull its handles. Whatever the tool, a box or ellipse is grabbed by its line, so you
+    can still draw and write inside it. Double-click a text to retype it; Delete removes the picked mark. A
     new color or width goes to the picked mark. A double-click elsewhere lets go of it.
   - **Crop** draws a box, or drags the one already there by its body or corners; a 3 × 3 grid shows
     while it changes. Double-click when done: it goes back to the tool you had.

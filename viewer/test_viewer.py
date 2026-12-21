@@ -1727,12 +1727,14 @@ class NotesTest(Base):
         self.tool('box')
         self.drag(self.at(0.2, 0.2), self.at(0.4, 0.5))
         m0 = self.marks()[0]
-        self.page.mouse.click(*self.at(0.3, 0.35))           # with a drawing tool, the inside of a box is free
+        self.page.mouse.click(*self.at(0.3, 0.35))           # whatever the tool, the inside of a box is free
         self.assertEqual(self.notes()['sel'], None)
         self.page.mouse.click(*self.at(0.2, 0.35))           # its edge picks it
         self.assertEqual(self.notes()['sel'], 0)
         self.tool('select')
-        self.drag(self.at(0.3, 0.35), (self.at(0.3, 0.35)[0] + 40, self.at(0.3, 0.35)[1] + 20))
+        self.page.mouse.click(*self.at(0.3, 0.35))
+        self.assertEqual(self.notes()['sel'], None, 'Select too')
+        self.drag(self.at(0.2, 0.3), (self.at(0.2, 0.3)[0] + 40, self.at(0.2, 0.3)[1] + 20))   # by its edge, off the handles
         m1 = self.marks()[0]
         self.assertNear([m1['from'][0] - m0['from'][0], m1['from'][1] - m0['from'][1]], [40 * self.k, 20 * self.k], 1.5 * self.k)
         se = self.screen_of([max(m1['from'][0], m1['to'][0]), max(m1['from'][1], m1['to'][1])])
@@ -1864,11 +1866,13 @@ class NotesTest(Base):
         inside = (spot[0] + 6, spot[1] + 6)
         self.page.mouse.dblclick(*inside)                    # a double press edits
         self.assertEqual(self.page.input_value('.atext'), 'one')
+        self.page.keyboard.press('ControlOrMeta+a')          # it opens with the caret, not the words picked
         self.page.keyboard.type('two')
         self.page.keyboard.press('Enter')
         self.assertEqual([m['text'] for m in self.marks()], ['two'])
         self.tool('text')
         self.page.mouse.click(*inside)                       # with Text, one click edits
+        self.page.keyboard.press('ControlOrMeta+a')
         self.page.keyboard.press('Backspace')
         self.page.keyboard.press('Enter')
         self.assertEqual(self.marks(), [], 'empty words remove the text')
@@ -1886,7 +1890,7 @@ class NotesTest(Base):
         size = self.marks()[0]['size']
         self.tool('select')
         self.page.mouse.click(self.at(0.3, 0.3)[0] + 5, self.at(0.3, 0.3)[1] + 5)
-        h = self.ev('() => { const m = viewer.notes.marks[0]; const b = viewer.notes.svg.querySelectorAll("rect"); const r = b[b.length - 1].getBBox(); return [r.x + r.width / 2, r.y + r.height / 2]; }')
+        h = self.ev('() => { const m = viewer.notes.marks[0]; const b = [...viewer.notes.svg.querySelectorAll("rect")].slice(-2).map((e) => e.getBBox()).sort((a, c) => c.y - a.y); const r = b[0]; return [r.x + r.width / 2, r.y + r.height / 2]; }')   # the corner one, below the side one
         hs = self.screen_of(h)
         self.drag(hs, (hs[0] + 40, hs[1] + 20))
         self.assertGreater(self.marks()[0]['size'], size * 1.5)

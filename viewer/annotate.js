@@ -4,8 +4,8 @@
 //
 // Any mark can be changed later, with any tool on, the way the Mac's own markup works: press a mark
 // and drag to move it, drag its handles to change its size or ends, double-click a text to change its
-// words. With a drawing tool only a mark's stroke catches the press, so you can still draw inside a box.
-// The crop box works the same way while the Crop tool is on. A double-click elsewhere finishes: it
+// words. A box or an ellipse catches the press only near its stroke, so you can draw or write inside one.
+// While the Crop tool is on, the crop box moves from anywhere inside it. A double-click elsewhere finishes: it
 // drops the pick, and leaves Crop. The wheel zooms the picture (not the toolbar); right or middle drag
 // moves it.
 //
@@ -232,8 +232,9 @@ function onMark(m, p, tol, outline = false) {
   if (m.type === 'ellipse') {
     const rx = b.w / 2, ry = b.h / 2, dx = p[0] - b.x - rx, dy = p[1] - b.y - ry;
     if (!outline) return (dx / (rx + tol)) ** 2 + (dy / (ry + tol)) ** 2 <= 1;
-    const nx = dx / Math.max(rx, 1e-6), ny = dy / Math.max(ry, 1e-6), q = Math.atan2(ny, nx);
-    return Math.abs(Math.hypot(nx, ny) - 1) * Math.hypot(rx * Math.cos(q), ry * Math.sin(q)) <= reach;   // about the distance to the curve
+    const o = ring(m, b);                     // the distance to the curve, flat or not
+    for (let i = 1; i < o.length; i++) if (toSegment(p, o[i - 1], o[i]) <= reach) return true;
+    return false;
   }
   if (!outline) return inside(tol);
   return inside(reach) && !(b.w > 2 * reach && b.h > 2 * reach && inside(-reach));
@@ -557,7 +558,12 @@ function moved(m, dx, dy) {
   return { ...m, from: t(m.from), to: t(m.to) };
 }
 
-// Mark m with handle h dragged to p, on a picture W px wide.
+// A text's width w at the given size; one set by hand is cut back to reach no further right than x = W.
+function roomTo(w, m, size, W) {
+  return m.fixed ? Math.min(w, Math.max(widthOf('W', size), W - m.at[0])) : w;   // one never set keeps its breaks, as before
+}
+
+// Mark m with handle h dragged to p; a text's lines reach no further right than x = W.
 function reshaped(m, h, p, W) {
   if (m.type === 'line' || m.type === 'arrow') return { ...m, [h]: p };
   const b = bbox(m);
@@ -567,7 +573,7 @@ function reshaped(m, h, p, W) {
   }
   if (m.type === 'text') {
     const s = Math.max((p[0] - b.x) / b.w, (p[1] - b.y) / b.h), size = clamp(m.size * s, 6 * m.k, 200 * m.k);
-    return { ...m, size, ...(m.wrap && { wrap: m.wrap * size / m.size }) };   // the lines break where they did
+    return { ...m, size, ...(m.wrap && { wrap: roomTo(m.wrap * size / m.size, m, size, W) }) };   // the lines break where they did; a set width, the edge allowing
   }
   const r = dragRect(b, h, p);
   if (m.type === 'pen') {
@@ -683,6 +689,10 @@ export class Annotate {
       else if (isKey(e, KEYS.undo)) { e.preventDefault(); this.undo(); }
       else if (isKey(e, `Shift+${KEYS.undo}`.replace('Shift+Mod', 'Mod+Shift'))) e.preventDefault();   // redo, which there isn't
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.remove(); }
+      else if (isKey(e, 'Mod+C') && this.marks[this.sel]?.type === 'text' && !String(getSelection())) {   // a picked text: its words
+        e.preventDefault();
+        navigator.clipboard?.writeText(this.marks[this.sel].text).catch(() => {});
+      }
       else if (isKey(e, KEYS.fit) && this.locked) { e.preventDefault(); this.fitPaper(); this.draw(); }   // unlocked, the view's Fit
     });
   }
@@ -928,8 +938,14 @@ export class Annotate {
   setWidth(w) {
     this.width = w;
     this.change((m) => (m.type !== 'text' ? { ...m, width: w * m.k }
-      : { ...m, size: TEXT[w] * m.k, ...(m.wrap && { wrap: m.wrap * TEXT[w] * m.k / m.size }) }));
+      : { ...m, size: TEXT[w] * m.k, ...(m.wrap && { wrap: roomTo(m.wrap * TEXT[w] * m.k / m.size, m, TEXT[w] * m.k, this.rightOf(m)) }) }));
     this.paintBar();
+  }
+
+  // How far right a text starting at m.at may reach: the crop's edge when it starts in the crop, else the picture's.
+  rightOf(m) {
+    const c = this.crop, [x, y] = m.at || [0, 0];
+    return c && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h ? c.x + c.w : this.W;
   }
 
   change(f) {
@@ -962,10 +978,11 @@ export class Annotate {
   }
 
   // The mark under p that passes `which`: the smallest one, so a mark inside a big box can be picked.
-  pick(p, which = () => true, outline = false) {
+  // Boxes and ellipses only by their stroke: inside one is room to draw and write, whatever the tool.
+  pick(p, which = () => true) {
     let best = -1, area = Infinity;
     this.marks.forEach((m, i) => {
-      if (!which(m) || !onMark(m, p, 5 * this.k, outline)) return;
+      if (!which(m) || !onMark(m, p, 5 * this.k, true)) return;
       const b = bbox(m), a = b.w * b.h;
       if (a <= area) { best = i; area = a; }
     });
@@ -1001,7 +1018,7 @@ export class Annotate {
   // What a press does: right or middle moves the picture; a double-click on a text retypes it, whatever
   // the tool, elsewhere finishes. With Crop: a handle resizes the crop, inside it moves it, outside draws a new one.
   // Otherwise: a handle of the picked mark reshapes it, the picked mark itself moves; any other mark
-  // under the press is picked and moves (with a drawing tool, only by its stroke); Text writes, and a
+  // under the press is picked and moves (a box or an ellipse only by its stroke); Text writes, and a
   // text clicked without moving opens to be typed in;
   // Select drops the pick on empty space; a drawing tool draws there.
   down(e) {
@@ -1019,6 +1036,7 @@ export class Annotate {
     if (e.button !== 0 && !this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
     if (e.button !== 0) { this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
     if (!this.svg.contains(e.target)) { this.select(null); return; }
+    getSelection()?.removeAllRanges();                  // words picked elsewhere on the page are not what ⌘C copies now
     const p = this.at(e);
     const start = { p, moved: false };
     // A second press soon after the first: on a text it retypes it, with any tool, elsewhere it finishes.
@@ -1029,7 +1047,7 @@ export class Annotate {
       e.preventDefault();
       this.lastPress = null;
       const i = this.pick(p, (m) => m.type === 'text');
-      if (i >= 0) this.editText(i); else this.finish();
+      if (i >= 0) this.editText(i, e); else this.finish();
       return;
     }
     if (this.tool === 'crop') {
@@ -1044,9 +1062,8 @@ export class Annotate {
     const h = m && this.handleAt(handles(m), p);
     if (h) { this.drag = { ...start, kind: 'size', h, orig: m }; return; }
     const write = this.tool === 'text';      // with Text, a text pressed and let go opens to be typed in; dragged, it moves
-    if (m && onMark(m, p, 5 * this.k)) { this.drag = { ...start, kind: 'move', orig: m, edit: write && m.type === 'text' }; return; }
-    const drawing = this.tool !== 'select' && this.tool !== 'text';
-    const i = this.pick(p, () => true, drawing);
+    if (m && onMark(m, p, 5 * this.k, true)) { this.drag = { ...start, kind: 'move', orig: m, edit: write && m.type === 'text' }; return; }
+    const i = this.pick(p);
     if (write && i >= 0 && this.marks[i].type === 'text') {
       e.preventDefault();           // the press would take the focus from the box it opens
       this.select(i);
@@ -1099,7 +1116,7 @@ export class Annotate {
         if (Math.hypot(m.tip[0] - last[0], m.tip[1] - last[1]) > 1.5 * this.k) m.points.push(m.tip);
       } else m.to = p;
     } else if (d.kind === 'move' || d.kind === 'size') {
-      const m = d.kind === 'move' ? moved(d.orig, dx, dy) : reshaped(d.orig, d.h, p, this.W);
+      const m = d.kind === 'move' ? moved(d.orig, dx, dy) : reshaped(d.orig, d.h, p, this.rightOf(d.orig));
       this.marks = this.marks.map((x, i) => (i === this.sel ? m : x));
     } else if (d.kind === 'crop-move') {
       const c = d.orig;
@@ -1118,7 +1135,7 @@ export class Annotate {
     if (d.kind === 'blocked') { if (!d.told && !d.had) this.nudge(false, { x: e.clientX, y: e.clientY }); return; }
     if (d.edit && !d.moved) {             // let go where pressed: open it, if it is still there (Esc, Delete, ⌘Z)
       const i = this.marks.indexOf(d.orig);
-      if (i >= 0) this.editText(i);
+      if (i >= 0) this.editText(i, e);
       return;
     }
     if (d.kind !== 'draw') { this.draw(); return; }
@@ -1153,9 +1170,9 @@ export class Annotate {
       const m = this.sel != null ? this.marks[this.sel] : null;
       const h = m && this.handleAt(handles(m), p);
       if (h) c = CURSORS[h];
-      else if (m && onMark(m, p, 5 * this.k)) c = 'move';
+      else if (m && onMark(m, p, 5 * this.k, true)) c = 'move';
       else {
-        const drawing = this.tool !== 'select' && this.tool !== 'text', i = this.pick(p, () => true, drawing);
+        const i = this.pick(p);
         if (i >= 0) c = this.tool === 'text' && this.marks[i].type === 'text' ? 'text' : 'move';
       }
     }
@@ -1168,9 +1185,9 @@ export class Annotate {
     this.askText({ type: 'text', text: '', at: p, color: this.color, size: TEXT[this.width] * this.k0, width: this.width * this.k0, k: this.k0 }, null);
   }
 
-  editText(i) {
+  editText(i, e) {                     // e: the press that opened it; the caret goes there
     this.select(null);
-    this.askText(this.marks[i], i);
+    this.askText(this.marks[i], i, e);
   }
 
   // A box to type in, over the spot; index: the text mark it replaces, or null for a new one.
@@ -1179,7 +1196,7 @@ export class Annotate {
   // is (up to LEAST letters, or the longest word), it moves left as they come, so it never passes the
   // edge. A text typed before keeps its breaks and its place until its words change, so a look at it
   // changes nothing; one whose width was set by its side handle keeps that width and place whatever is typed.
-  askText(mark, index) {
+  askText(mark, index, press) {
     this.commitText();
     makeRuler();
     const [x, y] = mark.at, c = this.crop, inCrop = c && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
@@ -1222,6 +1239,24 @@ export class Annotate {
       else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); this.commitText(true); }
     };
     input.onblur = () => this.commitText();
+    // The double-click that opened the box may end in it: that press picks no word. Presses that start in
+    // the box count on their own, whatever the browser counts: the second of them takes all its words.
+    const from = press && { x: press.clientX, y: press.clientY, t: performance.now() };
+    const caret = (ev) => {      // the caret where ev was, or after the last word
+      const c = ev && document.caretPositionFromPoint?.(ev.clientX, ev.clientY);
+      const at = c?.offsetNode === input ? c.offset : input.value.length;
+      input.setSelectionRange(at, at);
+    };
+    let presses = 0;
+    input.onmousedown = (ev) => {
+      if (ev.button !== 0) return;                        // a right press is for the menu, a middle one for pasting
+      const opening = !presses && ev.detail === 2 && from && performance.now() - from.t < 500
+        && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 6;
+      presses = opening ? 0 : ev.detail > 1 && presses ? presses + 1 : 1;
+      if (ev.detail > 1) ev.preventDefault();                 // no word the browser would pick
+      if (presses === 2) input.select();
+      else if (presses === 1 && ev.detail > 1) caret(ev);      // the browser counted the opening press too: a plain click
+    };
     this.textInput = input;
     this.textFrame = frame;
     this.textMark = mark;
@@ -1230,7 +1265,7 @@ export class Annotate {
     fit();
     this.draw();
     input.focus({ preventScroll: true });
-    input.select();
+    caret(press);                // opened to change, not to type over
   }
 
   // Keeps the typed words (drop: throws them away). Empty words remove the text.

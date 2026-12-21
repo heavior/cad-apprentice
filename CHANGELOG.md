@@ -22,7 +22,13 @@ the git history.
 - **A text's width can be set by hand.** A picked text has a second handle, on its right side: drag
   it to make the text wider or narrower, even narrower than fifteen letters. Its height follows its
   lines. The width stays with the text when you type in it later, and the box no longer moves left.
-- **A double-click on a text opens it to type in, whatever the tool**, Crop included.
+- **A double-click on a text opens it to type in, whatever the tool**, Crop included. The caret goes
+  where you clicked, and no words are picked, so you change the text instead of typing over it. A
+  double-click inside the open box picks all its words.
+- **⌘C (Ctrl+C) copies a picked text's words.**
+- **A box or an ellipse is picked only by its edge, whatever the tool.** Inside a big box you can
+  write, draw or pick the marks in it. Before, with Select or Text, a click anywhere inside picked
+  the box.
 - **A click inside the text box being typed in places the caret there.** Before, it closed the box.
 - **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
   before building it, one module per real part, and fixes a note by changing that part's own shape:

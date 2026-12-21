@@ -49,6 +49,9 @@ LOCKED = 'Save or discard your marks to move the view'
 ASK = 'Discard your marks?'
 A, B = (400, 150), (520, 250)          # the standard mark: from A to B, middle at (460, 200)
 MID = (460, 200)
+EDGE = (400, 200)                       # on the standard box and ellipse's stroke: inside, a press catches neither.
+                                        # It is also their `w` handle: once a mark is picked, a drag from here resizes it.
+spot_on = lambda kind: EDGE if kind in ('box', 'ellipse') else MID
 CROP = {'x': 400, 'y': 150, 'w': 160, 'h': 140}
 GLOWS = '() => document.querySelector("#annotate .exit").classList.contains("glow")'
 
@@ -355,7 +358,7 @@ def handle_case(kind, h):
     def test(self):
         self.draw(kind)
         self.tool('select')
-        self.click(MID)
+        self.click(spot_on(kind))
         self.assertEqual(self.n('sel'), 0)
         box = (*A, *B)
         spot = handle_spot(box, h)
@@ -406,7 +409,7 @@ def move_case(kind):
         self.draw(kind)
         before = self.marks()[0]
         self.tool('select')
-        grab = (405, 158) if kind == 'text' else MID       # a mark not picked yet moves in one press
+        grab = (405, 158) if kind == 'text' else spot_on(kind)   # a mark not picked yet moves in one press
         self.stroke(grab, (grab[0] + 37, grab[1] + 23))
         m = self.marks()[0]
         shift = lambda p: [p[0] + 37, p[1] + 23]
@@ -424,7 +427,7 @@ def delete_case(kind, key):
     def test(self):
         self.draw(kind)
         self.tool('select')
-        self.click((405, 158) if kind == 'text' else MID)
+        self.click((405, 158) if kind == 'text' else spot_on(kind))
         self.assertEqual(self.n('sel'), 0)
         self.key(key)
         self.assertEqual(self.marks(), [])
@@ -474,15 +477,70 @@ def _extra_mark_tests():
         self.stroke(A, (A[0] + 4, A[1]))
         self.assertEqual([(m['from'], m['to']) for m in self.marks()], [(list(A), [A[0] + 4, A[1]])])
 
+    def test_inside_a_big_box_or_ellipse_is_room_to_write_and_draw(self):
+        # Only near its stroke does a box or an ellipse catch a press, whatever the tool.
+        for kind, (x, y), text, inner in (('box', (300, 100), (420, 260), (560, 220)),
+                                           ('ellipse', (320, 70), (420, 330), (560, 160))):
+            words = (text[0] + 5, text[1] + 8)
+            big = len(self.marks())
+            self.draw(kind, (x, y), (1000 - x, 550 - y))
+            self.write(text, 'inside ' + kind)
+            self.assertEqual([m['type'] for m in self.marks()[big:]], [kind, 'text'], 'Text writes inside it')
+            self.tool('box')
+            self.stroke(inner, (inner[0] + 40, inner[1] + 40))
+            self.assertEqual(self.marks()[-1]['from'], list(inner), 'Box draws inside it')
+            self.tool('select')
+            self.click((520, 380))
+            self.assertIsNone(self.n('sel'), 'Select inside it picks nothing')
+            self.click((x, 275))
+            self.assertEqual(self.n('sel'), big, 'its stroke picks it')
+            self.click(words)
+            self.assertEqual(self.n('sel'), big + 1, 'a text inside it is picked by its words')
+
+    def test_the_cursor_says_move_only_on_a_box_or_ellipses_line(self):
+        for kind in ('box', 'ellipse'):
+            self.draw(kind)
+            for tool, inside in (('select', 'default'), ('text', 'text'), ('pen', 'crosshair')):   # Select: marks hold the view
+                self.tool(tool)
+                for picked in (False, True):
+                    if picked:
+                        self.ev('() => viewer.notes.select(viewer.notes.marks.length - 1)')
+                    self.page.mouse.move(*self.s(*MID))
+                    self.assertEqual(self.ev('() => viewer.notes.stage.style.cursor'), inside, (kind, tool, picked))
+                    self.page.mouse.move(*self.s(400, 190))
+                    self.assertEqual(self.ev('() => viewer.notes.stage.style.cursor'), 'move', (kind, tool, picked))
+                self.ev('() => viewer.notes.select(null)')
+            self.key('ControlOrMeta+z')
+
+    def test_a_flat_ellipse_is_picked_near_its_line_and_nowhere_else(self):
+        self.draw('ellipse', (300, 300), (700, 320))           # 400 × 20: a point 1 px off the curve, far from its ends
+        self.tool('select')
+        x = 600
+        y = 310 + 10 * math.sqrt(1 - ((x - 500) / 200) ** 2)
+        self.click((x, round(y) + 2))
+        self.assertEqual(self.n('sel'), 0, 'its line picks it, even where it is flat')
+        self.click((800, 470))
+        self.assertIsNone(self.n('sel'))
+        self.key('ControlOrMeta+z')
+        self.draw('ellipse', (300, 400), (700, 400))           # no height at all
+        self.assertEqual(self.marks()[-1]['from'][1], self.marks()[-1]['to'][1])
+        self.tool('select')
+        self.click((500, 200))
+        self.assertIsNone(self.n('sel'), 'far above it nothing is picked')
+        self.click((500, 400))
+        self.assertEqual(self.n('sel'), 0, 'its line picks it')
+
     def test_the_smallest_mark_under_a_click_is_picked(self):
         self.tool('box')
         self.stroke((350, 100), (700, 450))
-        self.stroke((450, 200), (500, 250))
+        self.stroke((400, 250), (350, 200))             # its left side on the big one's: drawn from inside
         self.tool('select')
-        self.click((475, 225))
-        self.assertEqual(self.n('sel'), 1, 'the small box inside the big one')
-        self.click((380, 130))
+        self.click((350, 225))
+        self.assertEqual(self.n('sel'), 1, 'on both lines: the small box, not the big one')
+        self.click((350, 300))
         self.assertEqual(self.n('sel'), 0)
+        self.click((500, 300))
+        self.assertIsNone(self.n('sel'), 'inside the big box is empty space')
         self.click((800, 470))
         self.assertIsNone(self.n('sel'), 'empty space drops the pick')
 
@@ -575,7 +633,7 @@ class CropTest(Note):
     def test_crop_tool_drops_the_pick(self):
         self.draw('box', (300, 100), (360, 160))
         self.tool('select')
-        self.click((330, 130))
+        self.click((300, 130))
         self.assertEqual(self.n('sel'), 0)
         self.tool('crop')
         self.assertIsNone(self.n('sel'))
@@ -664,7 +722,7 @@ class UndoTest(Note):
         self.draw('box')
         before = self.marks()
         self.tool('select')
-        self.stroke(MID, (500, 260))
+        self.stroke(EDGE, (440, 260))
         self.assertNotEqual(self.marks(), before)
         self.undo()
         self.assertEqual(self.marks(), before)
@@ -673,7 +731,7 @@ class UndoTest(Note):
         self.draw('ellipse')
         before = self.marks()
         self.tool('select')
-        self.click(MID)
+        self.click(EDGE)
         self.stroke(B, (600, 320))
         self.assertEqual(self.marks()[0]['to'], [600, 320])
         self.undo()
@@ -716,6 +774,7 @@ class UndoTest(Note):
     def test_undo_a_text_edit(self):
         self.write(A, 'first')
         self.click((405, 158))                               # with Text on, a click on a text edits it
+        self.key('ControlOrMeta+a')
         self.page.keyboard.type('second')
         self.key('Enter')
         self.assertEqual(self.marks()[0]['text'], 'second')
@@ -742,7 +801,7 @@ class UndoTest(Note):
         seen = [snap()]
         self.tool('line'); self.stroke((400, 150), (520, 150)); seen.append(snap())
         self.tool('box'); self.stroke((400, 250), (520, 350)); seen.append(snap())
-        self.tool('select'); self.stroke((460, 300), (480, 310)); seen.append(snap())
+        self.tool('select'); self.stroke((400, 300), (420, 310)); seen.append(snap())
         self.color(COLORS['blue']); seen.append(snap())
         self.click((460, 150)); self.key('Delete'); seen.append(snap())
         self.tool('crop'); self.stroke((300, 100), (700, 450)); seen.append(snap())
@@ -791,11 +850,11 @@ class UndoTest(Note):
     def test_a_click_on_a_mark_adds_no_undo_step(self):
         self.draw('box')
         self.tool('select')
-        self.click(MID)
+        self.click(EDGE)
         self.color(COLORS['red'])                            # the same color again
         self.assertEqual(len(self.n('history')), 2, 'drawing it, and the color (even the same)')
         self.click((800, 450))
-        self.click(MID)
+        self.click(EDGE)
         self.assertEqual(len(self.n('history')), 2, 'picking and dropping it add none')
 
     def test_cmd_shift_z_does_not_undo(self):
@@ -1094,6 +1153,30 @@ class TextTest(Note):
         self.stroke((hx, hy), (self.W + 200, hy))
         self.assertNear(self.marks()[0]['wrap'], self.W - A[0], 0.01, 'no wider than the room to the edge')
 
+    def test_a_bigger_size_keeps_a_set_width_inside_the_picture(self):
+        p = (self.W - 200, 300)
+        self.write(p, 'one two three four')
+        self.set_width((p[0] + 5, p[1] + 8), self.W - 100)
+        hx, hy = self.text_handle('se')                # the corner handle: letters three times as big
+        self.stroke((hx, hy), (hx, hy + 150))
+        m = self.marks()[0]
+        self.assertGreater(m['size'], 36)
+        self.assertNear(m['wrap'], 200, 0.01, 'no wider than the room to the edge')
+        q = (self.W - 120, 100)                          # the size buttons too
+        self.write(q, 'one two three four')
+        self.set_width((q[0] + 5, q[1] + 8), self.W - 10)
+        self.width(8)
+        m = self.marks()[1]
+        self.assertNear(m['wrap'], self.W - m['at'][0], 0.01, 'no wider than the room to the edge')
+        self.assertTrue(all(m['at'][0] + w <= self.W + 0.5 for _, w in self.lines(1)), 'every line inside the picture')
+
+    def test_in_a_crop_the_side_handle_stops_at_the_crops_edge(self):
+        self.tool('crop')
+        self.stroke((300, 100), (800, 500))
+        self.write((350, 200), 'one two three four')
+        self.set_width((355, 208), 1200)
+        self.assertNear(self.marks()[0]['wrap'], 450, 0.01, "no wider than the room to the crop's edge")
+
     def test_near_the_edge_a_set_width_never_moves(self):
         p = (self.W - 60, 300)
         self.write(p, 'ab')
@@ -1127,6 +1210,101 @@ class TextTest(Note):
         for h, c in [('e', 'ew-resize'), ('se', 'nwse-resize')]:
             self.page.mouse.move(*self.s(*self.text_handle(h)))
             self.assertEqual(self.ev('() => viewer.notes.stage.style.cursor'), c)
+
+    def caret(self):
+        return self.ev('() => { const i = viewer.notes.textInput; return [i.selectionStart, i.selectionEnd]; }')
+
+    def test_a_double_click_opens_a_text_with_the_caret_where_it_was(self):
+        self.write(A, 'one two three')
+        for tool in ['select', 'pen', 'text']:
+            self.tool(tool)
+            self.page.mouse.dblclick(*self.s(A[0] + self.text_width('one tw'), 158))
+            self.assertTrue(self.n('textInput'), 'with %s it opens' % tool)
+            self.assertEqual(self.caret(), [6, 6], 'with %s: no word picked, the caret where the click was' % tool)
+            self.page.keyboard.type('!')
+            self.key('Enter')
+            self.assertEqual(self.marks()[0]['text'], 'one tw!o three')
+            self.ev('() => { viewer.notes.marks[0] = { ...viewer.notes.marks[0], text: "one two three" }; viewer.notes.draw(); }')
+
+    def test_a_click_with_text_opens_a_text_with_the_caret_where_it_was(self):
+        self.write(A, 'one two three')
+        self.click((A[0] + self.text_width('one '), 158))
+        self.assertEqual(self.caret(), [4, 4])
+
+    def test_past_its_words_the_caret_goes_at_the_end(self):
+        self.write(A, 'one two three', enter=False)
+        self.key('Shift+Enter')
+        self.page.keyboard.type('four')
+        self.key('Enter')
+        self.tool('select')
+        self.page.mouse.dblclick(*self.s(A[0] + self.text_width('four') + 30, 158 + 18 * 1.15))
+        self.assertEqual(self.caret(), [18, 18])
+
+    def test_a_right_press_in_the_open_box_picks_nothing(self):
+        self.write(A, 'one two three')
+        self.click((A[0] + self.text_width('one '), 158))
+        spot = self.s(A[0] + self.text_width('one '), 158)
+        self.page.mouse.click(*spot, button='right')
+        self.page.mouse.click(*spot, button='right')
+        self.assertEqual(self.caret()[1] - self.caret()[0], 0, 'two right presses are not a double-click')
+
+    def test_a_triple_click_with_text_opens_with_a_caret(self):
+        self.write(A, 'one two three')
+        spot = self.s(A[0] + self.text_width('one '), 158)
+        self.fresh_press(spot)
+        self.page.mouse.click(*spot, click_count=3)
+        self.assertEqual(self.caret(), [4, 4], 'the presses that opened it pick nothing')
+
+    def test_a_quick_click_after_opening_still_moves_the_caret(self):
+        self.write(A, 'one two three')
+        self.click((A[0] + self.text_width('one '), 158))          # with Text, opens it
+        self.page.mouse.move(*self.s(A[0] + self.text_width('one two thr'), 158))
+        self.page.mouse.down(click_count=2)              # at once, a few letters on: the browser counts it a second press
+        self.page.mouse.up(click_count=2)
+        self.assertEqual(self.caret(), [11, 11], 'a click in the box, not a double-click: no word picked, not swallowed')
+        self.page.mouse.down(click_count=3)              # and again: a double-click in the box
+        self.page.mouse.up(click_count=3)
+        self.assertEqual(self.caret(), [0, 13])
+
+    def test_a_double_click_in_the_open_box_takes_all_its_words(self):
+        self.write(A, 'one two three', enter=False)
+        self.key('Shift+Enter')
+        self.page.keyboard.type('four')
+        self.key('Enter')
+        self.tool('select')
+        spot = self.s(A[0] + self.text_width('one tw'), 158)
+        self.page.mouse.dblclick(*spot)
+        self.page.mouse.move(*spot)                  # at once, another double-click: the browser counts presses 3 and 4
+        self.page.mouse.down(click_count=3)
+        self.page.mouse.up(click_count=3)
+        self.page.mouse.down(click_count=4)
+        self.page.mouse.up(click_count=4)
+        self.assertEqual(self.caret(), [0, 18], 'open, its words are all picked')
+        self.page.keyboard.type('new')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], 'new')
+
+    def test_cmd_c_copies_a_picked_texts_words(self):
+        self.write(A, 'one two', enter=False)
+        self.key('Shift+Enter')
+        self.page.keyboard.type('three')
+        self.key('Enter')
+        self.write((400, 400), 'other')
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.tool('select')
+        self.ev('() => getSelection().selectAllChildren(document.body)')   # words picked elsewhere on the page before
+        self.click((405, 158))
+        self.key('ControlOrMeta+c')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'one two\nthree')
+        self.assertEqual(len(self.marks()), 2, 'nothing else happens')
+        self.key('Escape')
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.key('ControlOrMeta+c')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'before', 'nothing picked: nothing copied')
+        self.click((405, 158))                       # words picked on the page after the text: the browser copies them
+        self.ev('() => getSelection().selectAllChildren(document.querySelector("#annotate .exit"))')
+        self.key('ControlOrMeta+c')
+        self.assertNotEqual(self.ev('() => navigator.clipboard.readText()'), 'one two\nthree')
 
     def test_short_words_keep_a_snug_box(self):
         self.write(A, 'hi', enter=False)
@@ -1589,6 +1767,7 @@ class TextTest(Note):
     def test_emptied_words_remove_the_text_and_undo_brings_it_back(self):
         self.write(A, 'gone')
         self.click((405, 158))
+        self.key('ControlOrMeta+a')
         self.key('Backspace')
         self.key('Enter')
         self.assertEqual(self.marks(), [])
@@ -1908,7 +2087,7 @@ class LockTest(Note):
     def test_esc_with_a_pick_only_drops_the_pick(self):
         self.draw('box')
         self.tool('select')
-        self.click(MID)
+        self.click(EDGE)
         self.key('Escape')
         self.page.wait_for_timeout(100)
         self.assertEqual((self.n('sel'), self.question(), self.n('isOpen')), (None, None, True))
