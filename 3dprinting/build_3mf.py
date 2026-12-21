@@ -6,7 +6,8 @@ as Bambu Studio writes a new project. It opens in any compatible slicer (3dprint
 
 Usage:
   python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<their words>" [--settings-from REF.3mf]
-      [--object NAME=PART,PART ...] [--filament PART=N ...] [--down OBJECT=-y ...] a.stl b.stl ...
+      [--slots "NAME=#RRGGBB,..."] [--object NAME=PART,PART ...] [--filament PART=N ...]
+      [--down OBJECT=-y ...] a.stl b.stl ...
 
 --approved       the person's OK on the design as it is now, in their words ("Looks good"), or their
                  words saying to skip that ("no need to show me"). Required: they see the design
@@ -14,7 +15,14 @@ Usage:
 
 --settings-from  a .3mf whose printer, print and filament settings get copied, or a folder holding
                  one unpacked. Default: the template, the folder 3dprinting/template_3mf/
-                 (make_template.py).
+                 (make_template.py). Only a project the person names for it: never one of their
+                 older projects picked to get more filaments (rule BAMBU-14); --slots does that.
+--slots "NAME=#RRGGBB,NAME=#RRGGBB,..."
+                 the filament slots, in order: one per filament the parts print in, each a filament
+                 preset of the slicer ("PLA Basic", "PETG HF", "Bambu PLA Matte @BBL X1C") and its
+                 colour. Each starts from the template's slot and takes the preset's settings; the
+                 purge table is worked out from the colours as Bambu Studio does (slots.py).
+                 Default: the template's slots as they are.
 --object NAME=PART,PART,...
                  join these parts into one object called NAME, each where its STL puts it. Use it
                  for a multicolor print, one part per color. Without it, each part is an object of
@@ -246,6 +254,7 @@ def main():
     ap.add_argument('out')
     ap.add_argument('stls', nargs='+')
     ap.add_argument('--settings-from', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'template_3mf'))
+    ap.add_argument('--slots', default='')
     ap.add_argument('--object', action='append', default=[])
     ap.add_argument('--filament', action='append', default=[])
     ap.add_argument('--down', action='append', default=[])
@@ -286,10 +295,18 @@ def main():
     except (ValueError, RecursionError):
         sys.exit('--settings-from %s: its project_settings.config is not the JSON Bambu Studio writes' % a.settings_from)
     no_custom(cfg, '--settings-from %s' % a.settings_from, a.custom_approved)
+    if a.slots:
+        import slots    # here, not at the top: slots imports settings_3mf, which imports this file
+        for line in slots.set_slots(cfg, slots.parse(a.slots)):
+            print(line)
+        settings = json.dumps(cfg, indent=4, ensure_ascii=False) + '\n'
+        unused = sorted(set(range(1, len(cfg['filament_settings_id']) + 1)) - set(filament.values()) - ({1} if len(filament) < len(order) else set()))
+        if unused:
+            print('note: no part prints in filament %s yet' % ', '.join(map(str, unused)))
     have = filament_count(settings)
     if max(filament.values(), default=1) > have:
-        sys.exit('--filament: slot %d asked for, but the settings from %s hold %d filament(s). Pass '
-                 '--settings-from a project with enough filaments' % (max(filament.values()), a.settings_from, have))
+        sys.exit('--filament: slot %d asked for, but the settings from %s hold %d filament(s). Give every '
+                 'filament the parts print in with --slots "NAME=#RRGGBB,..."' % (max(filament.values()), a.settings_from, have))
     meshes = {}
     for part, path in zip(order, a.stls):
         if not os.path.isfile(path):

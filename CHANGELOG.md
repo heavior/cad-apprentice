@@ -74,6 +74,14 @@ the git history.
   save or make a template from settings with changed G-code, or with a filament named after one
   preset but built on another. `settings_3mf.py --standard` puts the presets back and keeps your
   colours and other changes. `--custom-approved` keeps what you asked for.
+- **Filament slots from the slicer's presets, not your old projects (BAMBU-14):** `build_3mf.py
+  --slots "PLA Basic=#C12E1F,PETG HF=#D6EEFF"` builds from the kit's template with exactly the
+  filaments the parts print in, each Bambu Studio's preset as installed with its colour, and a purge
+  table worked out from the colours the way Bambu Studio does it, measured tables included. The
+  agent no longer copies filaments in from your other projects. `make_template.py --slots` sets the
+  template's own filaments the same way. A colour changed with `ranges_3mf.py` gets its purges
+  worked out again. The template's PLA Basic and PETG HF hold their presets' cost and temperatures
+  again; they had drifted.
 
 ## 1.1.0 2026-12-18
 

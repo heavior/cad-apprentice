@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
 sys.path.insert(0, PRINT)
 import ranges_3mf as R
+import slots
 from make_template import is_filament_key
 from update_3mf import read_3mf, save_3mf
 
@@ -229,10 +230,14 @@ class Ranges(Case):
         self.assertEqual(cfg['filament_settings_id'][1], old['filament_settings_id'][0])
         self.assertEqual(cfg['filament_type'][1], cfg['filament_type'][0])
         self.assertEqual(cfg['filament_ids'][1], cfg['filament_ids'][0])  # Once kept the old filament's id.
-        # Only slot 2's filament settings and the two colours change: the bed, the process and the
-        # printer stay (printable_area was once copied as a filament setting, which broke the bed).
+        # The purge table is worked out again for the new colours, as Bambu Studio does.
+        self.assertEqual(cfg['flush_volumes_matrix'], slots.purge_table(cfg))
+        self.assertNotEqual(cfg['flush_volumes_matrix'], old['flush_volumes_matrix'])
+        # Only slot 2's filament settings, the two colours and their purges change: the bed, the
+        # process and the printer stay (printable_area was once copied as a filament setting, which
+        # broke the bed).
         for k, v in old.items():
-            if k == 'different_settings_to_system' or k in ('filament_colour', 'filament_multi_colour'):
+            if k == 'different_settings_to_system' or k in ('filament_colour', 'filament_multi_colour', 'flush_volumes_matrix'):
                 continue
             if is_filament_key(k) and isinstance(v, list) and len(v) % 2 == 0:
                 w = len(v) // 2

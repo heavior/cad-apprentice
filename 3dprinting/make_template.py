@@ -9,11 +9,15 @@ The template is kept unpacked, as the folder 3dprinting/template_3mf/: the files
 the zip around them, so the kit holds no binary file. FROM and OTHER can be a .3mf or such a folder.
 
 Usage:
-  python3 <kit>/3dprinting/make_template.py <project>/<p>.3mf [OUT] [--filament N=OTHER.3mf:M ...]
+  python3 <kit>/3dprinting/make_template.py <project>/<p>.3mf [OUT] [--slots "NAME=#RRGGBB,..."]
 OUT defaults to 3dprinting/template_3mf/. An OUT ending in .3mf gets a zipped project instead, so
   python3 <kit>/3dprinting/make_template.py <kit>/3dprinting/template_3mf template.3mf
-packs the template back into one file. --filament puts filament M of OTHER.3mf into slot N
-(both counted from 1), for when FROM has the wrong filament there. Filament 1 is Bambu PLA Basic.
+packs the template back into one file. --slots sets the template's filaments, for when FROM has
+the wrong ones: each the slicer's preset as installed and its colour, as build_3mf.py --slots does
+("PLA Basic=#000000,PETG HF=#FFFFFF": filament 1 is Bambu PLA Basic, filament 2 Bambu PETG HF).
+--filament N=OTHER.3mf:M puts filament M of OTHER.3mf into slot N (both counted from 1); only for a
+project the person names for it, never one of their older projects picked for its filaments
+(rule BAMBU-14).
 A template holds only the slicer's own presets: settings with changed G-code, or a filament built on
 another preset than the one it is named after, are refused (rule BAMBU-19) unless
 --custom-approved "<the person's words asking for them>" is given.
@@ -120,7 +124,13 @@ def swap_filament(cfg, n, other, m):
 
 
 def main():
-    args, swaps, words = sys.argv[1:], [], ''
+    args, swaps, words, slot_text = sys.argv[1:], [], '', ''
+    if '--slots' in args:
+        i = args.index('--slots')
+        if i + 1 >= len(args):
+            sys.exit(__doc__)
+        slot_text = args[i + 1]
+        del args[i:i + 2]
     if '--custom-approved' in args:
         i = args.index('--custom-approved')
         if i + 1 >= len(args):
@@ -158,7 +168,7 @@ def main():
         '[Content_Types].xml': z['[Content_Types].xml'],
         '_rels/.rels': rels.encode(),
         '3D/3dmodel.model': model.encode(),
-        'Metadata/project_settings.config': settings(z, src, swaps, words),
+        'Metadata/project_settings.config': settings(z, src, swaps, words, slot_text),
         'Metadata/model_settings.config': ('<?xml version="1.0" encoding="UTF-8"?>\n' + PLATE).encode(),
     }
     if 'Metadata/slice_info.config' in z:
@@ -245,9 +255,9 @@ def settings_of(z, path):
     return cfg
 
 
-def settings(z, src, swaps, words=''):
+def settings(z, src, swaps, words='', slot_text=''):
     cfg = settings_of(z, src)        # checked even when copied as is: a template the slicer can't read is no template
-    if not swaps:
+    if not swaps and not slot_text:
         no_custom(cfg, src + ', no template written', words)
         return z['Metadata/project_settings.config']
     for n, other_path, m in swaps:
@@ -261,6 +271,10 @@ def settings(z, src, swaps, words=''):
               % (n, cfg['filament_settings_id'][n - 1], other_path, m, len(changed)))
         if skipped:
             print('  not copied, they don\'t line up: %s' % ', '.join(skipped))
+    if slot_text:
+        import slots    # here, not at the top: slots imports this file
+        for line in slots.set_slots(cfg, slots.parse(slot_text)):
+            print(line)
     no_custom(cfg, src + ', no template written', words)
     return (json.dumps(cfg, indent=4, ensure_ascii=False) + '\n').encode()
 

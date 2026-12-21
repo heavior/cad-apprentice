@@ -227,17 +227,21 @@ Plates are grouped by judgement, as in rule BAMBU-7.
 new project starts from it. It is a `.3mf` unpacked, its files without the zip around them, so the
 kit holds no binary file (a plugin directory sends any release with a binary file, other than
 images and fonts, to a person for review). Made from a tuned project: 0.2 mm layers, 2 walls, 5 top and
-3 bottom layers, auto brim; filament 1 Bambu PLA Basic, filament 2 Bambu PETG HF. That project
-had PETG HF in both, so slot 1 was copied from another project's PLA Basic slot. Never change a
-project's own filaments to make the template. Per-part settings (a brim on one part, no supports on another) stay in their own
+3 bottom layers, auto brim; filament 1 Bambu PLA Basic, filament 2 Bambu PETG HF, each the
+slicer's preset as installed. Never change a project's own filaments to make the template. Per-part settings (a brim on one part, no supports on another) stay in their own
 project.
 
-- BAMBU-14. **When the person tunes settings they want kept,** remake it from that project once they have
-  saved and quit the slicer:
+- BAMBU-14. **Build a new project from the kit's template, not from the person's other projects.**
+  `build_3mf.py --slots "PLA Basic=#C12E1F,PETG HF=#D6EEFF"` gives it exactly the filaments its parts
+  print in, each the slicer's preset with its colour, and works out the purge table from the colours
+  as Bambu Studio does. An RC truck body's agent went through the person's older projects for its
+  filament slots; the person said "it should build from a kit template, don't go into my old
+  files" (2026-12-21). `--settings-from` is for a project the person names for it.
+  **When the person tunes settings they want kept,** remake the template from that project once they
+  have saved and quit the slicer:
   `python3 <kit>/3dprinting/make_template.py <project>/<p>.3mf`
-  If that project's slot 1 isn't PLA Basic, add
-  `--filament "1=OTHER.3mf:1"`, where filament 1 of `OTHER.3mf` is PLA Basic.
-  It prints how many settings changed and any it couldn't copy.
+  If that project's filaments aren't PLA Basic and PETG HF, add
+  `--slots "PLA Basic=#000000,PETG HF=#FFFFFF"`. It prints what each slot started from.
 - **To look at it in the slicer,** pack it into one file:
   `python3 <kit>/3dprinting/make_template.py <kit>/3dprinting/template_3mf template.3mf`.
   It has no parts: it is a settings source for `build_3mf.py`, not a project to print.
@@ -268,8 +272,7 @@ project.
   `Metadata/project_settings.config`. `--settings-from` brings the other project's filaments with
   its settings, and they can contradict the choice: a pendant test print came out in black, green
   and white PLA while its README said white, black and clear PETG (2026-12-09). When they differ,
-  copy the right filament's settings in from a project that has that profile; never keep the wrong
-  ones. But filaments the person picked and saved in the slicer win over both the table and any
+  build with the right presets (`--slots`, rule BAMBU-14); never keep the wrong ones. But filaments the person picked and saved in the slicer win over both the table and any
   reference project. Before writing a `.3mf` again, check whether they saved it since the agent last
   wrote it (the file's time, or a diff against the last commit). If they changed a filament, keep
   their choice in the new file and change the table to match; never "correct" their file back to the
@@ -301,9 +304,10 @@ The script: `<kit>/3dprinting/build_3mf.py`.
 python3 <kit>/3dprinting/build_3mf.py <project>/<p>.3mf --approved "<their words>" --down arch_frame=-y <project>/stl/a.stl <project>/stl/b.stl ...
 ```
 
-Settings come from the template folder (above). `--settings-from OTHER.3mf` takes them from another
-project instead, its filaments too: check them against the project's choice (rule BAMBU-18). It
-refuses settings that aren't the slicer's own presets (rule BAMBU-19).
+Settings come from the template folder (above), with the filaments `--slots` names (rule
+BAMBU-14). `--settings-from OTHER.3mf` takes them from a project the person names for it, its
+filaments too: check them against the project's choice (rule BAMBU-18). It refuses settings that
+aren't the slicer's own presets (rule BAMBU-19).
 
 What it does, and why:
 
@@ -311,8 +315,8 @@ What it does, and why:
    Studio writes a new project. A slicer isn't needed to build it, only to open it. Each STL
    becomes one part. The parts named in one `--object` become one object, each part where its STL
    puts it; every other part is an object of its own.
-2. Copies `Metadata/project_settings.config` from the template, or from `--settings-from`, as is.
-   Each part uses filament 1 unless `--filament PART=N` says another slot; the settings must hold
+2. Copies `Metadata/project_settings.config` from the template, or from `--settings-from`, as is
+   unless `--slots` sets the filaments. Each part uses filament 1 unless `--filament PART=N` says another slot; the settings must hold
    that many filaments.
 3. One `<plate>` per object in `Metadata/model_settings.config`, named after the object, and each
    object's `transform` in `3D/3dmodel.model` puts it in the middle of its plate. Plates sit one bed

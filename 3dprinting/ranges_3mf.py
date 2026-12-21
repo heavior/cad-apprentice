@@ -120,6 +120,12 @@ def set_colour(cfg, n, colour, like=None):
         if isinstance(cfg.get(k), list) and len(cfg[k]) == count and cfg[k][n - 1] != colour:
             cfg[k][n - 1] = colour
             changed.append(k)
+    if changed and isinstance(cfg.get('flush_volumes_matrix'), list):
+        import slots    # here, not at the top: slots imports settings_3mf, which imports update_3mf
+        table = slots.purge_table(cfg)    # Bambu Studio works the purges out again when a colour changes
+        if table and table != cfg["flush_volumes_matrix"]:
+            cfg['flush_volumes_matrix'] = table
+            changed.append('flush_volumes_matrix')
     return changed
 
 
