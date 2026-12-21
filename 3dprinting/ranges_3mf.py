@@ -18,6 +18,8 @@ Usage:
 --range PART:MIN-MAX=N    prints PART from MIN to MAX mm (its own height above the plate) with
                    filament N. All --range of one part replace that part's old ranges.
 --clear PART       takes all of PART's ranges away.
+--custom-approved "..."  the person's words asking for G-code or a filament preset of their own; without
+                   it, a project whose settings aren't the slicer's own presets is not saved (rule BAMBU-19).
 
 - PART is the object's name as the slicer shows it.
 - Refuses while a slicer is running (any the kit knows, and the saved one), and backs the file up first (as update_3mf.py).
@@ -122,11 +124,13 @@ def set_colour(cfg, n, colour, like=None):
 
 
 def parse(argv):
-    args = {'path': None, 'ok': '', 'filaments': [], 'ranges': {}, 'clear': []}
+    args = {'path': None, 'ok': '', 'custom': '', 'filaments': [], 'ranges': {}, 'clear': []}
     it = iter(argv)
     for a in it:
         if a == '--approved':
             args['ok'] = next(it, '')
+        elif a == '--custom-approved':
+            args['custom'] = next(it, '')
         elif a == '--filament':
             m = re.fullmatch(r'(\d+)=(#[0-9A-Fa-f]{6})(?::like=(\d+))?', next(it, ''))
             if not m:
@@ -252,7 +256,7 @@ def main():
         sys.exit('not saved, %s is left as is: the project does not read back right:\n  %s' % (path, '\n  '.join(problems)))
     # A new ranges file goes in after the model settings, where Bambu Studio puts it.
     order = [n for n in order if n in files] + [n for n in files if n not in order]
-    backup = save_3mf(path, order, files)
+    backup = save_3mf(path, order, files, args['custom'])
     print('saved %s (backup: %s)' % (path, backup))
 
 

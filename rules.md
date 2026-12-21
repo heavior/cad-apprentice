@@ -49,7 +49,7 @@ When two rules pull apart, the one higher in this list wins.
 | [rules/audit.md](rules/audit.md) | the clean audit by a fresh agent: a verdict on every rule, and the report | AUDIT-1–10 |
 | [fusion/rules.md](fusion/rules.md) | Fusion only: speed, components, sketches, build scripts, features that survive changes, running a script, Fusion facts | FUSION-1–55 |
 | [openscad/rules.md](openscad/rules.md) | OpenSCAD only: parameters and the Customizer, parts and colors, checks, speed, geometry traps, publishing to the Customize sites, BOSL2, threads, moving parts | SCAD-1–34 |
-| [3dprinting/rules.md](3dprinting/rules.md) | Print prep only: from a finished design to a print project (a Bambu-format `.3mf`) and which slicer opens it: parts, STLs, filaments, orientation, updates, publishing | BAMBU-1–18 |
+| [3dprinting/rules.md](3dprinting/rules.md) | Print prep only: from a finished design to a print project (a Bambu-format `.3mf`) and which slicer opens it: parts, STLs, filaments, orientation, updates, publishing | BAMBU-1–19 |
 
 ## Steps
 

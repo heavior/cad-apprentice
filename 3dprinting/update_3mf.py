@@ -9,6 +9,10 @@ Usage:
 
 --approved "..."  the person's OK on the changed design, in their words, as in build_3mf.py. Required.
 
+--custom-approved "..."  the person's words asking for G-code or a filament preset of their own in
+                  the project. Without it, a project whose settings aren't the slicer's own presets
+                  is not saved (3dprinting/rules.md, rule BAMBU-19).
+
 --down PART=FACE  for a new part only: the face that goes on the plate, as in build_3mf.py. A part
                   already in the project keeps the turn it was given. PART must be one of the STLs.
 
@@ -32,7 +36,7 @@ import xml.parsers.expat
 import xml.etree.ElementTree as ET
 
 import slicer
-from build_3mf import DOWN, GAP, approved, zip_entries, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
+from build_3mf import DOWN, GAP, approved, no_custom, zip_entries, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
 
 IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
 
@@ -225,10 +229,17 @@ def bambu_only(path):
 NEEDED = ('3D/3dmodel.model', 'Metadata/model_settings.config', 'Metadata/project_settings.config')
 
 
-def save_3mf(path, order, files):
+def save_3mf(path, order, files, custom=''):
     """Backs the project up, then writes the files in this order. Returns the backup's path.
     The backup is taken just before the file changes, and only when it does. It goes in a
-    .backups/ folder next to the project, so it lasts until the person deletes it."""
+    .backups/ folder next to the project, so it lasts until the person deletes it.
+    Every script that changes a .3mf saves through here, so none writes G-code or a custom filament
+    the person didn't ask for (custom: their words asking for it; rule BAMBU-19)."""
+    try:
+        cfg = json.loads(files.get('Metadata/project_settings.config') or '')
+    except (ValueError, RecursionError, TypeError):
+        cfg = None
+    no_custom(cfg, path + ', not saved', custom)
     backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
     if os.path.islink(backups):     # a project from elsewhere could aim the copy at another folder
         sys.exit("%s is a link, so the backup isn't made there and %s isn't changed. Delete the link "
@@ -264,11 +275,13 @@ def save_3mf(path, order, files):
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    path, stls, down, ok = sys.argv[1], [], {}, ''
+    path, stls, down, ok, custom = sys.argv[1], [], {}, '', ''
     args = iter(sys.argv[2:])
     for a in args:
         if a == '--approved':
             ok = next(args, '')
+        elif a == '--custom-approved':
+            custom = next(args, '')
         elif a == '--down':
             part, _, face = next(args, '').partition('=')
             if face not in DOWN:
@@ -498,7 +511,7 @@ def main():
         if problems:
             sys.exit('not saved, %s is left as is: the updated project does not read back right:\n  %s'
                      % (path, '\n  '.join(problems)))
-    backup = save_3mf(path, order, files)
+    backup = save_3mf(path, order, files, custom)
     print('saved %s (backup: %s)' % (path, backup))
 
 

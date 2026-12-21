@@ -22,13 +22,17 @@ Usage:
 --filament PART=N
                  the filament slot PART prints in, 1 by default. N can't be more than the filaments
                  in the settings.
+--custom-approved "<their words>"
+                 the person's words asking for G-code or a filament preset of their own in the
+                 project. Without it, settings that aren't the slicer's own presets are refused
+                 (3dprinting/rules.md, rule BAMBU-19).
 --down OBJECT=FACE
                  the face of OBJECT (a joined object, or a part on its own) that goes on the plate:
                  -z (the default, as drawn), +z, -x, +x, -y or +y.
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
-import argparse, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
+import argparse, json, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
 
 # Rows of a 3MF matrix (a point times it) that turn the named face down onto the plate.
@@ -142,6 +146,55 @@ def approved(words):
     print('approved: %s' % words.strip())
 
 
+def custom_presets(cfg):
+    """What in a project's settings isn't the slicer's own presets, one line each; empty when none.
+    Two things: G-code changed from a preset (a *_gcode setting on a different_settings_to_system
+    list), and a filament or the printer named after one preset but built on another (its
+    inherits_group entry). Bambu Studio warns about the first when it opens the file. The second
+    was a slot named Bambu PLA Basic built on Bambu TPU for AMS, with TPU's bed, fan and nozzle
+    settings (seen 2026-12-21). Both lists hold one entry for the process, one per filament, one for
+    the printer. See 3dprinting/rules.md, rule BAMBU-19."""
+    if not isinstance(cfg, dict) or not isinstance(cfg.get('filament_settings_id'), list):
+        return []
+    fils = cfg['filament_settings_id']
+    own = [cfg.get('print_settings_id')] + fils + [cfg.get('printer_settings_id')]
+    names = ['process'] + ['filament %d (%s)' % (n, f) for n, f in enumerate(fils, 1)] + \
+            ['printer (%s)' % cfg.get('printer_settings_id')]
+    marks, groups = cfg.get('different_settings_to_system'), cfg.get('inherits_group')
+    if not isinstance(marks, list) or len(marks) != len(own):
+        marks = []
+    if not isinstance(groups, list) or len(groups) != len(own):
+        groups = []
+    out = []
+    for i, name in enumerate(names):
+        said = []
+        g = groups[i] if i < len(groups) else ''
+        if i and g and g != own[i]:     # the process may be the person's own; it holds no G-code
+            said.append('built on %s, not on the preset it is named after' % g)
+        gcode = [k for k in str(marks[i]).split(';') if k.endswith('_gcode')] if i < len(marks) else []
+        if gcode:
+            said.append('G-code changed from its preset: %s' % ', '.join(gcode))
+        if said:
+            out.append('%s: %s' % (name, '; '.join(said)))
+    return out
+
+
+def no_custom(cfg, where, words):
+    """Stops unless the settings are the slicer's own presets, or the person asked for custom ones
+    (--custom-approved, their words)."""
+    found = custom_presets(cfg)
+    if not found:
+        return
+    if words.strip():
+        print('custom presets kept, as the person asked: %s\n  %s' % (words.strip(), '\n  '.join(found)))
+        return
+    sys.exit('%s: settings that are not the slicer\'s own presets:\n  %s\nNo G-code and no custom filament '
+             'goes into a .3mf unless the person asks for it (3dprinting/rules.md, rule BAMBU-19). Set those '
+             'back to their presets: python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf --standard '
+             '--approved "<their words>". Or, if the person asked for them, pass --custom-approved '
+             '"<their words asking for them>"' % (where, '\n  '.join(found)))
+
+
 def part_names(stls):
     """Each STL's part name, its file name without .stl. Parts and plates are named after their files,
     so two files with one name would collide."""
@@ -197,6 +250,7 @@ def main():
     ap.add_argument('--filament', action='append', default=[])
     ap.add_argument('--down', action='append', default=[])
     ap.add_argument('--approved', default='')
+    ap.add_argument('--custom-approved', default='')
     a = ap.parse_args()
     approved(a.approved)
     # The person tunes the project in Bambu Studio after the first build, so a rebuild would wipe that.
@@ -227,6 +281,11 @@ def main():
             sys.exit('--filament %s: no part named %s. The parts are: %s' % (f, part, ', '.join(order)))
         filament[part] = int(n)
     settings = read_settings(a.settings_from)
+    try:
+        cfg = json.loads(settings)
+    except (ValueError, RecursionError):
+        sys.exit('--settings-from %s: its project_settings.config is not the JSON Bambu Studio writes' % a.settings_from)
+    no_custom(cfg, '--settings-from %s' % a.settings_from, a.custom_approved)
     have = filament_count(settings)
     if max(filament.values(), default=1) > have:
         sys.exit('--filament: slot %d asked for, but the settings from %s hold %d filament(s). Pass '

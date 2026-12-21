@@ -63,6 +63,11 @@ the git history.
   and writes in `plan.md` what it changes to make the next session faster.
 - **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
   apart and how they join are settled and logged before the details.
+- **No G-code of its own in a print project (BAMBU-19):** a `.3mf` holds only Bambu Studio's own
+  presets, unless you ask for custom G-code or a custom filament. The kit's scripts refuse to build,
+  save or make a template from settings with changed G-code, or with a filament named after one
+  preset but built on another. `settings_3mf.py --standard` puts the presets back and keeps your
+  colours and other changes. `--custom-approved` keeps what you asked for.
 
 ## 1.1.0 2026-12-18
 

@@ -4,7 +4,7 @@
 The functions run in this process on a copy, so they run with a slicer open; the command line
 refuses while one runs.
 """
-import json, os, shutil, sys, unittest
+import json, os, shutil, sys, unittest, zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -208,12 +208,135 @@ class CommandLine(Case):
 
     def test_a_save_that_does_not_read_back_says_so(self):
         # The file saved holds the old settings: the read-back must catch it and name the backup.
-        def save_old(path, order, files):
-            return save_3mf(path, order, dict(files, **{S.SETTINGS: read_3mf(path)[1][S.SETTINGS]}))
+        def save_old(path, order, files, custom=''):
+            return save_3mf(path, order, dict(files, **{S.SETTINGS: read_3mf(path)[1][S.SETTINGS]}), custom)
         with mock.patch.object(S, 'save_3mf', save_old):
             code, out = self.run_main('--approved', 'ok', 'brim_width=7')
         self.assertIn('saved, but reading it back', str(code))
         self.assertIn('.backups', str(code))
+
+
+TPU = 'Bambu TPU for AMS @BBL X1C'
+
+
+def off_preset(cfg, n=1):
+    """Filament n named Bambu PLA Basic but built on TPU, with TPU's type and its own start G-code:
+    what an RC truck project held (2026-12-21)."""
+    count = len(cfg['filament_settings_id'])
+    cfg['inherits_group'] = [''] * (count + 2)
+    cfg['inherits_group'][n] = TPU
+    w = len(cfg['filament_type']) // count
+    cfg['filament_type'][(n - 1) * w:n * w] = ['TPU-AMS'] * w
+    w = len(cfg['filament_start_gcode']) // count
+    cfg['filament_start_gcode'][(n - 1) * w:n * w] = ['; my own start\n'] * w
+    m = S.marks(cfg)
+    m[n] |= {'filament_start_gcode', 'filament_type'}
+    cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+    return cfg
+
+
+class Presets(Case):
+    """Rule BAMBU-19: no G-code and no filament other than the slicer's own presets goes into a .3mf
+    unless the person asks for it. custom_presets finds them, every writer refuses them,
+    --standard puts the presets back."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not hasattr(Settings, 'base'):
+            Settings.setUpClass()
+        cls.base = Settings.base
+
+    def cfg(self):
+        return json.loads(read_3mf(self.base)[1][S.SETTINGS])
+
+    def custom_copy(self, name):
+        path = os.path.join(workdir('presets-' + name), 'custom.3mf')
+        order, files = read_3mf(self.base)
+        files[S.SETTINGS] = json.dumps(off_preset(self.cfg()), indent=4).encode()
+        with zipfile.ZipFile(path, 'w') as z:
+            for f in order:
+                z.writestr(f, files[f])
+        return path
+
+    def test_the_template_is_on_the_presets(self):
+        self.assertEqual(S.custom_presets(self.cfg()), [])
+        with open(TEMPLATE + '/Metadata/project_settings.config') as f:
+            self.assertEqual(S.custom_presets(json.load(f)), [])
+
+    def test_a_filament_built_on_another_preset_and_its_gcode_are_found(self):
+        found = S.custom_presets(off_preset(self.cfg()))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('filament 1', found[0])
+        self.assertIn(TPU, found[0])
+        self.assertIn('filament_start_gcode', found[0])
+
+    def test_printer_gcode_marked_is_found(self):
+        cfg = self.cfg()
+        m = S.marks(cfg)
+        m[-1].add('machine_start_gcode')
+        cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        found = S.custom_presets(cfg)
+        self.assertTrue(len(found) == 1 and found[0].startswith('printer') and 'machine_start_gcode' in found[0], found)
+
+    def test_standard_puts_the_preset_back_and_keeps_the_slot(self):
+        if S.preset('filament', 'Bambu PLA Basic @BBL X1C') is None:
+            self.skip_part("Bambu Studio's profiles aren't installed")
+        cfg = off_preset(self.cfg())
+        colour, ids = list(cfg['filament_colour']), list(cfg['filament_settings_id'])
+        said = S.standard(cfg)
+        self.assertTrue(any(l.startswith('filament 1') for l in said), said)
+        self.assertEqual(S.custom_presets(cfg), [])
+        w = len(cfg['filament_type']) // len(ids)
+        self.assertEqual(set(cfg['filament_type'][:w]), {'PLA'})
+        self.assertNotIn('my own start', cfg['filament_start_gcode'][0])
+        self.assertEqual(S.marks(cfg)[1], set())
+        self.assertEqual(cfg['inherits_group'][1], '')
+        self.assertEqual(cfg['filament_colour'], colour)
+        self.assertEqual(cfg['filament_settings_id'], ids)
+
+    def test_saving_custom_presets_needs_the_persons_words(self):
+        path = self.custom_copy('save')
+        before = open(path, 'rb').read()
+        order, files = read_3mf(path)
+        with mock.patch('builtins.print'):
+            with self.assertRaises(SystemExit) as e:
+                save_3mf(path, order, files)
+            self.assertIn('BAMBU-19', str(e.exception.code))
+            self.assertEqual(open(path, 'rb').read(), before)
+            save_3mf(path, order, files, 'the person asked for their own start G-code')
+        self.assertEqual(S.custom_presets(json.loads(read_3mf(path)[1][S.SETTINGS]))[0][:10], 'filament 1')
+
+    def test_build_from_custom_settings_is_refused_unless_asked(self):
+        path = self.custom_copy('build')
+        d = os.path.dirname(path)
+        stl = write_stl(os.path.join(d, 'stl', 'a.stl'), box(10, 10, 5))
+        out = os.path.join(d, 'out.3mf')
+        r = build(out, [stl], settings_from=path)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('BAMBU-19', r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(out))
+        r = build(out, [stl], settings_from=path, extra=['--custom-approved', 'keep my TPU slot'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('custom presets kept', r.stdout)
+
+    def test_a_template_from_custom_settings_is_refused(self):
+        path = self.custom_copy('template')
+        out = os.path.join(os.path.dirname(path), 'template.3mf')
+        r = run([sys.executable, os.path.join(PRINT, 'make_template.py'), path, out])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('BAMBU-19', r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_gcode_setting_needs_the_persons_words_for_it(self):
+        path = self.custom_copy('cli')
+        shutil.copy(self.base, path)
+        c = CommandLine('run_main')
+        c.path = path
+        code, out = c.run_main('--approved', 'ok', 'machine_end_gcode=; mine')
+        self.assertIn('BAMBU-19', str(code))
+        code, out = c.run_main('--approved', 'ok', '--custom-approved', 'use my end G-code',
+                               'machine_end_gcode=; mine')
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == '__main__':

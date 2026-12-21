@@ -278,6 +278,22 @@ project.
   filament 1's two values, then filament 2's. Bambu Studio has no clear or translucent PETG profile
   for the X1C (not verified), so a clear slot uses PETG HF with a pale colour swatch; say so in the
   table.
+- BAMBU-19. **Hard rule: no G-code and no filament of your own in a `.3mf` unless the person asks for
+  it.** Every slot is one of the slicer's own system presets, built on the preset it is named after,
+  and no G-code differs from those presets. Only the person's explicit request for custom G-code
+  or a custom filament makes an exception, and only for what they asked. An RC truck body's project
+  had slots named Bambu PLA Basic that were built on Bambu TPU for AMS, with TPU's bed, fan and type
+  settings and its own filament start G-code. Bambu Studio warned of modified G-code when it opened
+  the file (2026-12-21). The person's words were: "no g-code without explicit user command is a hard
+  rule". The kit's scripts enforce it: `build_3mf.py --settings-from`, `make_template.py` and every
+  script that saves a `.3mf` refuse settings that a preset's marks
+  (`different_settings_to_system`) or base (`inherits_group`) show are not the slicer's own.
+  `settings_3mf.py PROJECT.3mf` lists them. To put the presets back, run
+  `settings_3mf.py PROJECT.3mf --standard --approved "<their words>"`; it keeps each slot's colour
+  and the other settings the person changed. When the person did ask, pass
+  `--custom-approved "<their words asking for it>"`. Without the kit's scripts, look for `_gcode`
+  names in `different_settings_to_system` and for `inherits_group` entries that differ from the slot's
+  name.
 
 The script: `<kit>/3dprinting/build_3mf.py`.
 
@@ -286,7 +302,8 @@ python3 <kit>/3dprinting/build_3mf.py <project>/<p>.3mf --approved "<their words
 ```
 
 Settings come from the template folder (above). `--settings-from OTHER.3mf` takes them from another
-project instead, its filaments too: check them against the project's choice (rule BAMBU-18).
+project instead, its filaments too: check them against the project's choice (rule BAMBU-18). It
+refuses settings that aren't the slicer's own presets (rule BAMBU-19).
 
 What it does, and why:
 
