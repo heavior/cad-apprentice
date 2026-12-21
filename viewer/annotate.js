@@ -51,8 +51,83 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const FONT = (size) => `600 ${size}px Helvetica, Arial, sans-serif`;
 const measure = document.createElement('canvas').getContext('2d');
-function textWidth(text, size) { measure.font = FONT(size); return Math.max(...String(text).split('\n').map((l) => measure.measureText(l).width)); }
+// Text is measured at one size and scaled: at a few px, as on a small photo, the browser's measure is
+// rough.
+const REF = 100;
+measure.font = FONT(REF);
+const widthOf = (t, size) => measure.measureText(t.replace(/\t/g, '        ')).width * size / REF;   // a tab: at most 8 spaces
+function textWidth(text, size) { return Math.max(...String(text).split('\n').map((l) => widthOf(l, size))); }
 const LINE = 1.15;   // a text's line height, in letter heights
+const LEAST = 15;    // letters: a text breaks its lines at the picture's edge, but never narrower than this or its longest word
+
+// A text's lines: its own line breaks, and a break where a line would pass `wrap` picture px (none if
+// it has no wrap). The box it's typed in is laid out by the browser (pre-wrap, the same width), and
+// the rules for where a line may break are many (spaces, dashes, no-break spaces, Chinese, long
+// words), so the browser lays out the saved lines too, in a hidden copy of the box, and they break
+// where the box did. The copy has the box's size before any zoom: k, the text's picture px per screen
+// px then (some letters, as Chinese or emoji, don't grow in step with the size, so a copy at another
+// size would break them elsewhere). Spaces at a line's end hang past it, as in the box, and are dropped.
+let ruler;
+const wrapped = new Map();       // the lines of the texts seen last: asked for on every draw, key and hover
+function rule(px, width, text) {
+  makeRuler();
+  ruler.style.font = FONT(px);
+  ruler.style.lineHeight = String(LINE);
+  ruler.style.width = width;
+  ruler.firstChild.data = text;
+  return ruler;
+}
+function makeRuler() {             // before a box is typed in: put in while typing, it ends Chrome's undo step
+  if (!ruler) {
+    ruler = el('div', { ariaHidden: 'true' });
+    Object.assign(ruler.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      whiteSpace: 'pre-wrap', overflowWrap: 'break-word', padding: '0', border: '0', margin: '0', boxSizing: 'content-box' });
+    ruler.append('');                             // one text node, its words changed in place: a node taken out or put in
+    document.body.append(ruler);                  // while typing ends Chrome's undo step, so ⌘Z took back one letter
+  }
+}
+function wrapLines(text, size, wrap, k) {
+  const px = k > 0 ? size / k : 18;
+  const key = `${px} ${wrap / size} ${text}`;
+  if (wrapped.has(key)) return wrapped.get(key);
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    if (!(wrap > 0) || !para) { out.push(para); continue; }
+    rule(px, `${wrap * px / size}px`, para);
+    if (ruler.offsetHeight < px * LINE * 1.5) { out.push(para); continue; }
+    const node = ruler.firstChild, range = document.createRange();
+    let start = 0, top = null;
+    for (let i = 0; i < para.length; i++) {      // a line starts at the first letter below the one before
+      const c = para.charCodeAt(i);
+      if (c >= 0xdc00 && c <= 0xdfff) continue;  // the second half of a letter past U+FFFF
+      range.setStart(node, i);
+      range.setEnd(node, Math.min(para.length, i + (c >= 0xd800 && c <= 0xdbff ? 2 : 1)));
+      const box = range.getClientRects()[0];
+      if (!box) continue;
+      if (top == null) top = box.top;
+      else if (box.top > top + px * LINE / 2) { out.push(para.slice(start, i).replace(/[ \t]+$/, '')); start = i; top = box.top; }
+    }
+    out.push(para.slice(start));
+  }
+  if (wrapped.size >= 200) wrapped.delete(wrapped.keys().next().value);
+  wrapped.set(key, out);
+  return out;
+}
+
+// The room a text wants on its line, in picture px: as wide as it is, but no more than the least width
+// its lines may break at, LEAST letters or its longest word if wider. Both measured by the copy of the
+// box, unbroken and as narrow as it goes, at a px over (at the exact width the box broke the word).
+const rooms = new Map();         // in the copy's px, at its size
+function roomFor(text, size, k) {
+  const px = k > 0 ? size / k : 18, key = `${px} ${text}`;
+  if (!rooms.has(key)) {
+    if (rooms.size >= 200) rooms.delete(rooms.keys().next().value);
+    const t = text.replace(/[ \t]+$/gm, ''), w = (width) => Math.ceil(rule(px, width, t).getBoundingClientRect().width) + 1;
+    rooms.set(key, t.trim() ? [w('max-content'), w('min-content')] : [0, 0]);
+  }
+  const [full, word] = rooms.get(key);
+  return Math.min(full * size / px, Math.max(widthOf('n'.repeat(LEAST), size), word * size / px));
+}
 
 // A mark's SVG, in picture pixels.
 function markSvg(m) {
@@ -81,14 +156,18 @@ function markSvg(m) {
   if (m.type === 'ellipse') return `<ellipse cx="${r1(x + bw / 2)}" cy="${r1(y + bh / 2)}" rx="${r1(bw / 2)}" ry="${r1(bh / 2)}" ${line}/>`;
   if (m.type === 'text') {
     // A white edge keeps the words readable over any part.
-    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${m.text.split('\n').map((l, i) => `<tspan x="${r1(m.at[0])}" dy="${i ? r1(m.size * LINE) : 0}">${esc(l || '\u00a0')}</tspan>`).join('')}</text>`;
+    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${wrapLines(m.text, m.size, m.wrap, m.k).map((l, i) => `<tspan x="${r1(m.at[0])}" dy="${i ? r1(m.size * LINE) : 0}">${esc(l.trim() ? l : '\u00a0')}</tspan>`).join('')}</text>`;
   }
   return '';
 }
 
 // The box around a mark, in picture px.
 export function bbox(m) {
-  if (m.type === 'text') return { x: m.at[0], y: m.at[1], w: textWidth(m.text, m.size), h: m.size * LINE * m.text.split('\n').length };
+  if (m.type === 'text') {
+    const lines = wrapLines(m.text, m.size, m.wrap, m.k);
+    const w = m.fixed && m.wrap > 0 ? m.wrap : textWidth(lines.map((l) => l.trimEnd()).join('\n'), m.size);   // a width the person set: all of it
+    return { x: m.at[0], y: m.at[1], w, h: m.size * LINE * lines.length };
+  }
   const pts = m.type === 'pen' ? m.points : [m.from, m.to];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
@@ -455,7 +534,7 @@ function rectHandles(b) {
 function handles(m) {
   if (m.type === 'line' || m.type === 'arrow') return [{ id: 'from', x: m.from[0], y: m.from[1] }, { id: 'to', x: m.to[0], y: m.to[1] }];
   const b = bbox(m);
-  if (m.type === 'text') return [{ id: 'se', x: b.x + b.w, y: b.y + b.h }];
+  if (m.type === 'text') return [{ id: 'se', x: b.x + b.w, y: b.y + b.h }, { id: 'e', x: b.x + b.w, y: b.y + b.h / 2 }];   // its size; its width
   return rectHandles(b);
 }
 
@@ -478,13 +557,17 @@ function moved(m, dx, dy) {
   return { ...m, from: t(m.from), to: t(m.to) };
 }
 
-// Mark m with handle h dragged to p.
-function reshaped(m, h, p) {
+// Mark m with handle h dragged to p, on a picture W px wide.
+function reshaped(m, h, p, W) {
   if (m.type === 'line' || m.type === 'arrow') return { ...m, [h]: p };
   const b = bbox(m);
+  if (m.type === 'text' && h === 'e') {      // its width, kept from then on: as narrow as a letter, up to the edge
+    const least = widthOf('W', m.size);
+    return { ...m, wrap: clamp(p[0] - m.at[0], least, Math.max(least, W - m.at[0])), fixed: true };
+  }
   if (m.type === 'text') {
-    const s = Math.max((p[0] - b.x) / b.w, (p[1] - b.y) / b.h);
-    return { ...m, size: clamp(m.size * s, 6 * m.k, 200 * m.k) };
+    const s = Math.max((p[0] - b.x) / b.w, (p[1] - b.y) / b.h), size = clamp(m.size * s, 6 * m.k, 200 * m.k);
+    return { ...m, size, ...(m.wrap && { wrap: m.wrap * size / m.size }) };   // the lines break where they did
   }
   const r = dragRect(b, h, p);
   if (m.type === 'pen') {
@@ -575,7 +658,7 @@ export class Annotate {
     // A press redraws the marks, so the element pressed is gone by the time the browser moves the
     // focus, and the focus would fall to the page, away from the keys (Esc, Delete, ⌘Z). Keep it here.
     s.addEventListener('mousedown', (e) => {
-      if (e.target.closest('button, input')) return;
+      if (e.target.closest('button, input, textarea')) return;
       e.preventDefault();
       if (!this.textInput) this.root.focus({ preventScroll: true });
     });
@@ -592,7 +675,11 @@ export class Annotate {
       if (!this.isOpen || this.viewing || document.querySelector('dialog[open]')) return;    // a dialog answers its own keys (ours, the Customizer's)
       this.lastPress = null;        // a press after a key is a new start, never the second of a double-click
       if (e.target === this.textInput || e.target.closest?.('textarea, input:not([type=checkbox])')) return;
-      if (e.key === 'Escape') { e.preventDefault(); if (this.sel != null) this.select(null); else this.cancel(true); }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (this.drag) this.drag.edit = false;          // a text held down: let go, it stays shut
+        if (this.sel != null) this.select(null); else this.cancel(true);
+      }
       else if (isKey(e, KEYS.undo)) { e.preventDefault(); this.undo(); }
       else if (isKey(e, `Shift+${KEYS.undo}`.replace('Shift+Mod', 'Mod+Shift'))) e.preventDefault();   // redo, which there isn't
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.remove(); }
@@ -640,7 +727,9 @@ export class Annotate {
     let marks = this.marks;
     if (this.textInput) {
       const text = this.textInput.value.trim(), m = { ...this.textMark, text }, i = this.editing;
-      marks = i == null ? (text ? [...marks, m] : marks) : text ? marks.map((x, j) => (j === i ? m : x)) : marks.filter((_, j) => j !== i);
+      if (i == null) { if (text) marks = [...marks, m]; }
+      else if (!text) marks = marks.filter((_, j) => j !== i);
+      else if (text !== marks[i].text) marks = marks.map((x, j) => (j === i ? m : x));   // the same words: kept as they were, breaks and all
     }
     return { tool: this.tool, prevTool: this.prevTool, color: this.color, width: this.width, W: this.W, H: this.H, marks, crop: this.crop };
   }
@@ -656,7 +745,7 @@ export class Annotate {
     if (WIDTHS.includes(m.width)) this.width = m.width;
     const good = (x) => x && typeof x === 'object' && num(x.width) && num(x.k) && /^#[0-9a-f]{6}$/i.test(x.color) && (
       x.type === 'pen' ? Array.isArray(x.points) && x.points.length > 0 && x.points.every(pt)
-        : x.type === 'text' ? typeof x.text === 'string' && pt(x.at) && num(x.size)
+        : x.type === 'text' ? typeof x.text === 'string' && pt(x.at) && num(x.size) && (x.wrap === undefined || num(x.wrap))
           : ['line', 'arrow', 'box', 'ellipse'].includes(x.type) && pt(x.from) && pt(x.to));
     const marks = Array.isArray(m.marks) ? m.marks.filter(good) : [];
     const c = m.crop, crop = c && [c.x, c.y, c.w, c.h].every(num) && c.w > 0 && c.h > 0 ? c : null;
@@ -665,7 +754,7 @@ export class Annotate {
       this.marks = marks.map((x) => {
         const y = { ...x, width: x.width * k, k: x.k * k };
         if (x.type === 'pen') y.points = x.points.map(at);
-        else if (x.type === 'text') { y.at = at(x.at); y.size = x.size * k; }
+        else if (x.type === 'text') { y.at = at(x.at); y.size = x.size * k; if (x.wrap !== undefined) y.wrap = x.wrap * k; }
         else { y.from = at(x.from); y.to = at(x.to); }
         return y;
       });
@@ -838,7 +927,8 @@ export class Annotate {
 
   setWidth(w) {
     this.width = w;
-    this.change((m) => (m.type === 'text' ? { ...m, size: TEXT[w] * m.k } : { ...m, width: w * m.k }));
+    this.change((m) => (m.type !== 'text' ? { ...m, width: w * m.k }
+      : { ...m, size: TEXT[w] * m.k, ...(m.wrap && { wrap: m.wrap * TEXT[w] * m.k / m.size }) }));
     this.paintBar();
   }
 
@@ -908,15 +998,22 @@ export class Annotate {
   }
 
   // ----- the mouse -----
-  // What a press does: right or middle moves the picture; a double-click on a text retypes it, elsewhere
-  // finishes. With Crop: a handle resizes the crop, inside it moves it, outside draws a new one.
+  // What a press does: right or middle moves the picture; a double-click on a text retypes it, whatever
+  // the tool, elsewhere finishes. With Crop: a handle resizes the crop, inside it moves it, outside draws a new one.
   // Otherwise: a handle of the picked mark reshapes it, the picked mark itself moves; any other mark
-  // under the press is picked and moves (with a drawing tool, only by its stroke); Text writes or edits;
+  // under the press is picked and moves (with a drawing tool, only by its stroke); Text writes, and a
+  // text clicked without moving opens to be typed in;
   // Select drops the pick on empty space; a drawing tool draws there.
   down(e) {
-    if (e.target.closest('button, input')) return;      // the Fit button, the text being typed
+    if (e.target.closest('button, input, textarea')) return;      // the Fit button, the text being typed (a press there places the caret)
     if (this.saveButton.disabled) return;               // saving: the note is what Save saw
-    if (this.textInput) { this.commitText(); return; }
+    if (this.textInput) {                               // the first press of a double-click on another text, maybe
+      const last = this.lastPress, p = this.at(e), on = e.button === 0 && this.svg.contains(e.target);   // before the redraw takes it
+      if (last && e.timeStamp - last.t < 400 && Math.hypot(p[0] - last.p[0], p[1] - last.p[1]) < 6 * this.k) { this.lastPress = null; return; }   // the second press of the double-click that opened it
+      this.commitText();
+      if (on) this.lastPress = { t: e.timeStamp, p };
+      return;
+    }
     this.stage.setPointerCapture(e.pointerId);
     if (this.viewing) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
     if (e.button !== 0 && !this.locked) { this.drag = { kind: 'view' }; this.nav.grab(e); return; }
@@ -924,14 +1021,14 @@ export class Annotate {
     if (!this.svg.contains(e.target)) { this.select(null); return; }
     const p = this.at(e);
     const start = { p, moved: false };
-    // A second press soon after the first: on a text it retypes it, elsewhere it finishes. (Each press
-    // redraws the marks, so the browser's own dblclick never comes.)
+    // A second press soon after the first: on a text it retypes it, with any tool, elsewhere it finishes.
+    // (Each press redraws the marks, so the browser's own dblclick never comes.)
     const last = this.lastPress;
     this.lastPress = { t: e.timeStamp, p };
     if (last && e.timeStamp - last.t < 400 && Math.hypot(p[0] - last.p[0], p[1] - last.p[1]) < 6 * this.k) {
       e.preventDefault();
       this.lastPress = null;
-      const i = this.tool === 'crop' ? -1 : this.pick(p, (m) => m.type === 'text');
+      const i = this.pick(p, (m) => m.type === 'text');
       if (i >= 0) this.editText(i); else this.finish();
       return;
     }
@@ -946,12 +1043,14 @@ export class Annotate {
     const m = this.sel != null ? this.marks[this.sel] : null;
     const h = m && this.handleAt(handles(m), p);
     if (h) { this.drag = { ...start, kind: 'size', h, orig: m }; return; }
-    if (m && onMark(m, p, 5 * this.k)) { this.drag = { ...start, kind: 'move', orig: m }; return; }
+    const write = this.tool === 'text';      // with Text, a text pressed and let go opens to be typed in; dragged, it moves
+    if (m && onMark(m, p, 5 * this.k)) { this.drag = { ...start, kind: 'move', orig: m, edit: write && m.type === 'text' }; return; }
     const drawing = this.tool !== 'select' && this.tool !== 'text';
     const i = this.pick(p, () => true, drawing);
-    if (this.tool === 'text' && i >= 0 && this.marks[i].type === 'text') {
+    if (write && i >= 0 && this.marks[i].type === 'text') {
       e.preventDefault();           // the press would take the focus from the box it opens
-      this.editText(i);
+      this.select(i);
+      this.drag = { ...start, kind: 'move', orig: this.marks[i], edit: true };
       return;
     }
     if (i >= 0 || this.tool === 'select') {
@@ -1000,7 +1099,7 @@ export class Annotate {
         if (Math.hypot(m.tip[0] - last[0], m.tip[1] - last[1]) > 1.5 * this.k) m.points.push(m.tip);
       } else m.to = p;
     } else if (d.kind === 'move' || d.kind === 'size') {
-      const m = d.kind === 'move' ? moved(d.orig, dx, dy) : reshaped(d.orig, d.h, p);
+      const m = d.kind === 'move' ? moved(d.orig, dx, dy) : reshaped(d.orig, d.h, p, this.W);
       this.marks = this.marks.map((x, i) => (i === this.sel ? m : x));
     } else if (d.kind === 'crop-move') {
       const c = d.orig;
@@ -1017,6 +1116,11 @@ export class Annotate {
     this.drag = null;
     if (d.kind === 'view') { this.nav.letGo(); return; }
     if (d.kind === 'blocked') { if (!d.told && !d.had) this.nudge(false, { x: e.clientX, y: e.clientY }); return; }
+    if (d.edit && !d.moved) {             // let go where pressed: open it, if it is still there (Esc, Delete, ⌘Z)
+      const i = this.marks.indexOf(d.orig);
+      if (i >= 0) this.editText(i);
+      return;
+    }
     if (d.kind !== 'draw') { this.draw(); return; }
     const m = this.live;
     this.live = null;
@@ -1070,16 +1174,47 @@ export class Annotate {
   }
 
   // A box to type in, over the spot; index: the text mark it replaces, or null for a new one.
+  // Its lines break at the picture's right edge, or the view's or the crop's if nearer (zoomed in, the
+  // picture's is off the view). The box starts at the spot; should its words want more room than there
+  // is (up to LEAST letters, or the longest word), it moves left as they come, so it never passes the
+  // edge. A text typed before keeps its breaks and its place until its words change, so a look at it
+  // changes nothing; one whose width was set by its side handle keeps that width and place whatever is typed.
   askText(mark, index) {
     this.commitText();
+    makeRuler();
+    const [x, y] = mark.at, c = this.crop, inCrop = c && x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h;
+    const edge = Math.min(this.W, (this.stage.clientWidth - this.ox) * this.k, inCrop ? c.x + c.w : Infinity);
+    const start = Math.min(x, Math.max(0, -this.ox * this.k, inCrop ? c.x : 0));   // the left end of the room
+    const was = mark.text, own = mark.wrap, fixed = mark.fixed && own > 0;           // no wrap on a text from before widths were kept
+    mark = { ...mark };
     const input = el('textarea', { className: 'atext', value: mark.text, rows: 1, spellcheck: false });
     const fit = () => {
-      const lines = input.value.split('\n');
-      input.rows = lines.length;
-      input.style.width = `${(textWidth(input.value || 'M', mark.size) + mark.size) / this.k}px`;
+      if (fixed || (index != null && input.value.trim() === was)) { mark.wrap = own; mark.at = [x, y]; }   // a width set by hand stays
+      else {
+        const at = Math.max(start, Math.min(x, edge - roomFor(input.value.trim(), mark.size, mark.k)));
+        mark.at = [at, y];
+        mark.wrap = edge - at;
+      }
+      const left = mark.at[0] / this.k;
+      input.style.left = `${left}px`;
+      if (frame) frame.style.left = `${left - 1}px`;
+      input.rows = wrapLines(input.value, mark.size, mark.wrap, mark.k).length;
+      input.style.width = `${(fixed ? own : Math.min(textWidth(input.value || 'M', mark.size) + mark.size, mark.wrap || Infinity)) / k}px`;
+      while (input.scrollHeight > input.clientHeight && input.rows < 1000) input.rows++;   // should the browser break a line sooner
+      if (frame) Object.assign(frame.style, { width: `${input.offsetWidth * r}px`, height: `${input.offsetHeight * r}px` });
     };
-    Object.assign(input.style, { left: `${mark.at[0] / this.k}px`, top: `${mark.at[1] / this.k}px`, color: mark.color, fontSize: `${mark.size / this.k}px` });
-    fit();
+    // The box is laid out at the size the kept lines are (see wrapLines), and scaled to the zoom, so its
+    // lines break where theirs will. Scaled, its border and background are a frame behind it, at screen
+    // size (a border under 1 px is drawn as 1 px, then scaled).
+    const k = mark.k > 0 ? mark.k : this.k, r = k / this.k, top = mark.at[1] / this.k;
+    Object.assign(input.style, { top: `${top}px`, color: mark.color, fontSize: `${mark.size / k}px` });
+    const frame = Math.abs(r - 1) > 1e-9 ? el('div', { ariaHidden: 'true' }) : null;
+    if (frame) {
+      Object.assign(input.style, { border: '0', margin: '0', background: 'transparent', transform: `scale(${r})`, transformOrigin: '0 0' });
+      Object.assign(frame.style, { position: 'absolute', top: `${top - 1}px`, border: '1px dashed var(--accent)',
+        background: 'rgba(255,255,255,.85)', boxSizing: 'content-box', pointerEvents: 'none' });
+      this.paper.append(frame);
+    }
     input.oninput = fit;
     input.onkeydown = (ev) => {
       if (ev.key === 'Enter' && ev.shiftKey) { /* a line break, in the box */ }
@@ -1088,11 +1223,13 @@ export class Annotate {
     };
     input.onblur = () => this.commitText();
     this.textInput = input;
+    this.textFrame = frame;
     this.textMark = mark;
     this.editing = index;
     this.paper.append(input);
+    fit();
     this.draw();
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
   }
 
@@ -1104,14 +1241,16 @@ export class Annotate {
     const text = input.value.trim(), i = this.editing;
     this.editing = null;
     input.remove();
-    if (!drop && text !== this.textMark.text) {
+    this.textFrame?.remove();
+    this.stage.scrollLeft = this.stage.scrollTop = 0;     // slid to follow the caret past the edge: back
+    if (!drop && text !== this.textMark.text) {           // its new breaks come with new words only
       this.remember();
       const m = { ...this.textMark, text };
       if (i == null) { if (text) this.marks = [...this.marks, m]; }
       else this.marks = text ? this.marks.map((x, j) => (j === i ? m : x)) : this.marks.filter((_, j) => j !== i);
     }
     this.draw();
-    this.root.focus();
+    this.root.focus({ preventScroll: true });
   }
 
   // ----- drawing -----

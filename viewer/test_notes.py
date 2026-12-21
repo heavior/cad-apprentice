@@ -178,6 +178,13 @@ class Note(Base):
     def n(self, expr):
         return self.ev('() => viewer.notes.%s' % expr)
 
+    def text_handle(self, h):
+        """The middle of a picked text's handle: 'se' at its corner (its size), 'e' on its side (its width)."""
+        hs = sorted(self.live('rect[fill="#fff"]'), key=lambda r: float(r['y']))
+        self.assertEqual(len(hs), 2, 'a text has two handles')
+        r = hs[1 if h == 'se' else 0]
+        return float(r['x']) + float(r['width']) / 2, float(r['y']) + float(r['height']) / 2
+
     def marks(self):
         return self.n('marks')
 
@@ -752,6 +759,21 @@ class UndoTest(Note):
         self.key('Enter')
         self.assertEqual([m['type'] for m in self.marks()], ['line'])
 
+    def test_undo_in_the_first_box_on_a_page_undoes_the_typing(self):
+        shared = self.page
+        page = Base.open(self)
+        try:
+            self.reset()
+            self.fresh()
+            self.assertFalse(self.ev('() => [...document.body.children].some((e) => e.style.left === "-100000px")'),
+                             'no text measured yet on this page')
+            self.write((400, 300), 'abc', enter=False)
+            self.undo()
+            self.assertEqual(self.page.input_value('.atext'), '', 'the whole typing step, not one letter')
+        finally:
+            page.close()
+            self.page = shared
+
     def test_nothing_to_undo_after_a_save(self):
         self.draw('line')
         self.save()
@@ -812,7 +834,7 @@ class TextTest(Note):
         self.click((405, 158))
         x, y, w, h = self.text_box()
         hs = self.live('rect[fill="#fff"]')
-        self.assertEqual(len(hs), 1, 'a text has one handle')
+        self.assertEqual(len(hs), 2, 'a text has two handles: its size and its width')
         self.stroke((x + w, y + h), to_fn(x, y, w, h))
         return self.marks()[0]['size']
 
@@ -852,12 +874,691 @@ class TextTest(Note):
     def test_very_long_words_saved_whole(self):
         words = 'abcd' * 75
         self.write(A, words, enter=False)
-        grown = self.ev('() => document.querySelector(".atext").getBoundingClientRect().width')
-        self.assertGreater(grown, 2000, 'the box grows with the words')
+        box = self.box()
+        self.assertLessEqual(box['right'], box['edge'] + 1, 'a word wider than the picture breaks at its edge')
         self.key('Enter')
+        lines = self.lines()
+        self.assertGreater(len(lines), 1)
+        self.assertTyped(box, lines)
+        self.assertTrue(all(w <= self.marks()[0]['wrap'] for _, w in lines))
         f, note, root = self.save()
-        self.assertEqual(note['marks'][0]['text'], words)
-        self.assertEqual(len(words_of(list(root)[0])), 300)
+        self.assertEqual(note['marks'][0]['text'], words, 'the note keeps the words as typed')
+        self.assertEqual(words_of(list(root)[0]).replace('\n', ''), words)
+
+    # ----- long words break their lines -----
+    def box(self):
+        """The box being typed in: its right side, the picture's right side on screen, its width, its
+        rows, whether all of it shows, how far the picture slid sideways to follow the caret, the lines
+        the browser itself breaks it into, and whether any line runs on past the box's side."""
+        return self.ev('''() => { const i = document.querySelector('.atext'), r = i.getBoundingClientRect(), n = viewer.notes;
+          const rows = i.rows, lh = parseFloat(getComputedStyle(i).fontSize) * 1.15;
+          i.rows = 1; const shown = Math.round(i.scrollHeight / lh); i.rows = rows;
+          // where the browser breaks the box's lines: a copy of it, as a div, at its own size and width
+          const cs = getComputedStyle(i), d = document.createElement('div');
+          for (const k of ['font', 'lineHeight', 'whiteSpace', 'overflowWrap', 'wordBreak', 'letterSpacing', 'tabSize'])
+            d.style[k] = cs[k];
+          Object.assign(d.style, { position: 'fixed', left: '0', top: '0', visibility: 'hidden', padding: '0', border: '0',
+            boxSizing: 'content-box', width: `${i.clientWidth}px` });
+          document.body.append(d);
+          const typed = [];
+          for (const para of i.value.split('\\n')) {
+            d.textContent = para;
+            const t = d.firstChild, g = document.createRange();
+            let start = 0, top = null;
+            for (let j = 0; j < para.length; j++) {
+              g.setStart(t, j); g.setEnd(t, j + 1);
+              const b = g.getClientRects()[0];
+              if (!b) continue;
+              if (top == null) top = b.top;
+              else if (b.top > top + lh / 2) { typed.push(para.slice(start, j).replace(/[ \\t]+$/, '')); start = j; top = b.top; }
+            }
+            typed.push(para.slice(start));
+          }
+          d.remove();
+          return { right: r.right, edge: n.svg.getBoundingClientRect().right, width: r.width, rows,
+            whole: i.scrollHeight <= i.clientHeight, slid: n.stage.scrollLeft, shown, typed,
+            sideways: i.scrollWidth > i.clientWidth || i.scrollLeft > 0 }; }''')
+
+    def text_width(self, words, size=18):
+        """Measured as annotate.js measures: at 100 px, scaled."""
+        return self.ev('''([w, s]) => { const g = document.createElement('canvas').getContext('2d');
+          g.font = '600 100px Helvetica, Arial, sans-serif'; return g.measureText(w).width * s / 100; }''', [words, size])
+
+    def assertTyped(self, box, lines):
+        """The browser broke the box where the picture breaks the kept text, and nothing ran on sideways."""
+        self.assertEqual(box['shown'], len(lines), 'the box and the kept text break into as many lines')
+        blank = lambda ts: [t if t.strip() else '' for t in ts]         # an empty line is kept as a no-break space
+        self.assertEqual(blank(box['typed']), blank([t for t, _ in lines]), 'at the same places')
+        self.assertEqual(box['rows'], len(lines))
+        self.assertFalse(box['sideways'], 'no line runs on past the box\'s side')
+
+    def lines(self, i=0):
+        """The lines of the i-th text on the picture, and each one's width in picture px."""
+        return self.ev('''(i) => { const g = document.createElement('canvas').getContext('2d'), t = viewer.notes.svg.querySelectorAll('text')[i];
+          g.font = '600 100px Helvetica, Arial, sans-serif'; const k = t.getAttribute('font-size') / 100;
+          return [...t.querySelectorAll('tspan')].map((s) => [s.textContent, g.measureText(s.textContent).width * k]); }''', i)
+
+    LONG = ' '.join(['word%d' % i for i in range(60)])
+
+    def test_long_words_break_at_the_pictures_edge(self):
+        self.write(A, self.LONG, enter=False)
+        box = self.box()
+        self.assertNear(box['right'], box['edge'], 2, 'the box reaches the picture\'s edge, and no further')
+        self.assertEqual(box['slid'], 0, 'the picture never slides sideways')
+        self.assertTrue(box['whole'], 'every line shows')
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertNear(m['wrap'], self.W - A[0], 0.01)
+        lines = self.lines()
+        self.assertTyped(box, lines)
+        self.assertEqual(' '.join(t for t, _ in lines), self.LONG, 'lines break between words')
+        self.assertTrue(all(w <= m['wrap'] for _, w in lines))
+        for (t, _), (u, _) in zip(lines, lines[1:]):
+            self.assertGreater(self.text_width(t + ' ' + u.split(' ')[0]), m['wrap'], 'a line takes as many words as fit')
+        f, note, root = self.save()
+        self.assertEqual(note['marks'][0]['text'], self.LONG, 'the note has the words, not the breaks')
+        self.assertEqual(words_of(list(root)[0]).split('\n'), [t for t, _ in lines], 'the saved picture breaks them the same')
+
+    def least(self):
+        return self.text_width('n' * 15)
+
+    def box_left(self):
+        return self.ev('() => document.querySelector(".atext").getBoundingClientRect().left')
+
+    def test_near_the_edge_the_box_starts_at_the_click_and_moves_left_as_the_words_come(self):
+        p = (self.W - 60, 300)
+        self.write(p, 'ab', enter=False)
+        self.assertNear(self.box_left(), self.s(*p)[0], 1, 'a short word: the box is where the click was')
+        self.page.keyboard.type('cdefgh')
+        box = self.box()
+        self.assertGreater(self.text_width('abcdefgh'), 60, 'more than the room at the click')
+        self.assertNear(box['right'], box['edge'], 2, 'it moved left to end at the edge')
+        self.assertLess(self.box_left(), self.s(*p)[0] - 5)
+        self.assertEqual(box['rows'], 1, 'and its line is whole')
+        self.page.keyboard.press('Backspace')
+        self.page.keyboard.press('Backspace')
+        self.assertNear(self.box()['right'], box['edge'], 2, 'fewer letters: still at the edge')
+        for _ in range(6):
+            self.page.keyboard.press('Backspace')
+        self.assertNear(self.box_left(), self.s(*p)[0], 1, 'all gone: back at the click')
+        self.page.keyboard.type(self.LONG)
+        box = self.box()
+        least = self.least()
+        self.assertNear(box['width'], least / self.k + 2, 1, 'fifteen letters wide')
+        self.assertNear(box['right'], box['edge'], 2, 'and moved left so it ends at the edge')
+        self.assertEqual(box['slid'], 0)
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertNear(m['wrap'], least, 0.01)
+        self.assertNear(m['at'][0], self.W - least, 0.01, 'the text is kept where the box was')
+        self.assertEqual(m['at'][1], 300)
+        lines = self.lines()
+        self.assertTyped(box, lines)
+        self.assertTrue(all(w <= least for _, w in lines))
+        self.click((self.W - least + 5, 305))
+        self.assertNear(self.box()['right'], box['edge'], 2, 'opened again, it stays put')
+        self.key('Escape')
+        self.assertNear(self.marks()[0]['at'][0], self.W - least, 0.01)
+
+    def test_a_word_longer_than_fifteen_letters_widens_the_box(self):
+        word = 'Pneumonoultramicroscopicsilicovolcanoconiosis'
+        self.write((self.W - 60, 300), 'a ' + word + ' b', enter=False)
+        box = self.box()
+        self.assertNear(box['right'], box['edge'], 2)
+        self.assertIn(word, box['typed'], 'the long word is never split')
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertGreater(m['wrap'], self.least())
+        self.assertNear(m['wrap'], self.text_width(word), 2, 'as wide as the longest word')
+        self.assertNear(m['at'][0] + m['wrap'], self.W, 0.01)
+        self.assertTyped(box, self.lines())
+
+    def test_a_word_wider_than_the_picture_breaks_at_its_edge(self):
+        self.write(A, 'x' * 200, enter=False)
+        box = self.box()
+        self.assertNear(box['right'], box['edge'], 2, 'never past the edge')
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertEqual(m['at'][0], 0, 'moved left as far as the picture goes')
+        self.assertNear(m['wrap'], self.W, 0.01)
+        self.assertGreater(len(self.lines()), 1, 'and the word breaks')
+        self.assertTyped(box, self.lines())
+
+    def test_in_a_crop_a_word_wider_than_it_breaks_at_its_edges(self):
+        self.tool('crop')
+        self.stroke((300, 100), (800, 500))
+        self.write((700, 200), 'x' * 200)
+        m = self.marks()[0]
+        self.assertNear(m['at'][0], 300, 0.01, 'moved left as far as the crop goes')
+        self.assertNear(m['wrap'], 500, 0.01)
+
+    def test_with_room_enough_the_box_stays_at_the_click(self):
+        self.write((self.W - self.least() - 20, 300), self.LONG)
+        self.assertEqual(self.marks()[0]['at'], [self.W - self.least() - 20, 300])
+
+    def set_width(self, p, to):
+        """Picks the text at p and drags its side handle to x = to."""
+        self.tool('select')
+        self.click(p)
+        hx, hy = self.text_handle('e')
+        self.stroke((hx, hy), (to, hy))
+
+    def test_the_side_handle_sets_a_texts_width_and_its_height_follows(self):
+        self.write(A, self.LONG)
+        before = len(self.lines())
+        undo = len(self.n('history'))
+        self.set_width((405, 158), A[0] + 100)
+        m = self.marks()[0]
+        self.assertLess(100, self.least(), 'narrower than the box would ever be on its own')
+        self.assertNear(m['wrap'], 100, 0.01)
+        self.assertTrue(m['fixed'])
+        self.assertEqual((m['at'], m['size'], m['text']), ([400, 150], 18, self.LONG), 'only its width changed')
+        lines = self.lines()
+        self.assertGreater(len(lines), before, 'more lines')
+        self.assertTrue(all(w <= 100 for _, w in lines), 'none wider than the width')
+        self.assertNear(self.text_handle('se')[1] - A[1], len(lines) * 18 * 1.15, 1, 'as tall as its lines: %s' % lines)
+        self.assertNear(self.text_handle('e')[0], A[0] + 100, 0.01, 'its side is at the width set, past its words')
+        self.assertEqual(len(self.n('history')), undo + 1, 'one undo step')
+        self.key('ControlOrMeta+z')
+        self.assertNear(self.marks()[0]['wrap'], self.W - A[0], 0.01)
+        self.assertNotIn('fixed', self.marks()[0])
+        self.set_width((405, 158), A[0] + 100)
+        self.tool('text')
+        self.click((405, 158))
+        self.key('End')
+        self.page.keyboard.type(' and more words')
+        box = self.box()
+        self.assertNear(self.box_left(), self.s(*A)[0], 1, 'typed in, it stays where it is')
+        self.assertNear(box['width'], 100 / self.k + 2, 1, 'and as wide as set')
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertEqual((m['at'], m['wrap'], m['fixed']), ([400, 150], 100, True), 'the width is kept for good')
+        lines = self.lines()
+        self.assertTyped(box, lines)
+        self.assertTrue(all(w <= 100 for _, w in lines))
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', self.ev('() => viewer.notes.memory()'))
+        self.assertTrue(self.marks()[0]['fixed'], 'remembered')
+        f, note, root = self.save()
+        self.assertEqual(words_of(list(root)[0]).split('\n'), [t for t, _ in lines], 'the saved picture breaks it the same')
+
+    def test_the_side_handle_stops_at_the_edge_and_at_a_letter(self):
+        self.write(A, 'note')
+        self.set_width((405, 158), A[0] - 300)
+        m = self.marks()[0]
+        self.assertNear(m['wrap'], self.text_width('W'), 0.5, 'dragged past its own left side: a letter wide')
+        self.assertEqual(m['at'], [400, 150], 'it never flips over')
+        lines = self.lines()
+        self.assertGreaterEqual(len(lines), 3, 'a letter or two a line')
+        self.assertTrue(all(w <= m['wrap'] + 0.01 for _, w in lines))
+        hx, hy = self.text_handle('e')
+        self.stroke((hx, hy), (self.W + 200, hy))
+        self.assertNear(self.marks()[0]['wrap'], self.W - A[0], 0.01, 'no wider than the room to the edge')
+
+    def test_near_the_edge_a_set_width_never_moves(self):
+        p = (self.W - 60, 300)
+        self.write(p, 'ab')
+        self.set_width((p[0] + 5, p[1] + 8), self.W - 20)
+        self.tool('text')
+        self.click((p[0] + 5, p[1] + 8))
+        self.key('End')
+        self.page.keyboard.type('cdefghijkl')
+        self.assertNear(self.box_left(), self.s(*p)[0], 1, 'it stays at its place as the words come')
+        self.key('Enter')
+        m = self.marks()[0]
+        self.assertEqual((m['at'], m['wrap']), ([self.W - 60, 300], 40))
+        self.assertGreater(len(self.lines()), 1)
+
+    def test_the_corner_handle_keeps_a_set_width_with_the_letters(self):
+        self.write(A, self.LONG)
+        self.set_width((405, 158), A[0] + 200)
+        before = [t for t, _ in self.lines()]
+        hx, hy = self.text_handle('se')
+        self.stroke((hx, hy), (A[0] + 1.5 * (hx - A[0]), A[1] + 1.5 * (hy - A[1])))
+        m = self.marks()[0]
+        self.assertNear(m['size'], 27, 0.5)
+        self.assertNear(m['wrap'], 300, 0.5, 'its width grows with its letters')
+        self.assertTrue(m['fixed'])
+        self.assertEqual([t for t, _ in self.lines()], before)
+
+    def test_over_the_side_handle_the_cursor_says_width(self):
+        self.write(A, 'note')
+        self.tool('select')
+        self.click((405, 158))
+        for h, c in [('e', 'ew-resize'), ('se', 'nwse-resize')]:
+            self.page.mouse.move(*self.s(*self.text_handle(h)))
+            self.assertEqual(self.ev('() => viewer.notes.stage.style.cursor'), c)
+
+    def test_short_words_keep_a_snug_box(self):
+        self.write(A, 'hi', enter=False)
+        box = self.box()
+        self.assertLess(box['width'], 60, 'the box is as wide as the words, not the picture')
+        self.assertEqual(box['rows'], 1)
+
+    def test_own_line_breaks_stay_with_the_new_ones(self):
+        self.write(A, 'first', enter=False)
+        self.key('Shift+Enter')
+        self.page.keyboard.type(self.LONG)
+        self.key('Enter')
+        lines = [t for t, _ in self.lines()]
+        self.assertEqual(lines[0], 'first')
+        self.assertEqual(' '.join(lines[1:]), self.LONG)
+
+    def test_the_size_handle_keeps_the_breaks(self):
+        self.write(A, self.LONG)
+        before = [t for t, _ in self.lines()]
+        self.tool('select')
+        self.click((405, 158))
+        hx, hy = self.text_handle('se')
+        x, y = A
+        self.stroke((hx, hy), (x + 1.5 * (hx - x), y + 1.5 * (hy - y)))
+        m = self.marks()[0]
+        self.assertNear(m['size'], 27, 0.5)
+        self.assertNear(m['wrap'] / m['size'], (self.W - x) / 18, 0.001, 'the breaks grow with the letters')
+        self.assertEqual([t for t, _ in self.lines()], before)
+
+    def test_the_width_buttons_keep_the_breaks(self):
+        self.write(A, self.LONG)
+        before = [t for t, _ in self.lines()]
+        self.tool('select')
+        self.click((405, 158))
+        self.width(8)
+        m = self.marks()[0]
+        self.assertNear(m['wrap'], (self.W - A[0]) * 24 / 18, 0.01)
+        self.assertEqual([t for t, _ in self.lines()], before)
+
+    def open_boxes(self):
+        return self.page.locator('.atext').count()
+
+    def test_with_text_on_a_text_held_down_opens_only_when_let_go(self):
+        self.write(A, 'note')
+        self.fresh_press(self.s(405, 158))
+        self.page.mouse.move(*self.s(405, 158))
+        self.page.mouse.down()
+        self.assertEqual(self.open_boxes(), 0, 'held, it may yet be a drag')
+        self.page.mouse.up()
+        self.assertEqual(self.page.input_value('.atext'), 'note')
+        self.assertTrue(self.ev('() => document.activeElement === viewer.notes.textInput'), 'ready to type in')
+
+    def test_with_text_a_drag_moves_a_text(self):
+        self.write(A, 'note')
+        undo = len(self.n('history'))
+        self.stroke((405, 158), (505, 208))
+        self.assertEqual(self.open_boxes(), 0, 'dragged, it opens no box')
+        self.assertEqual(self.marks()[0]['at'], [500, 200])
+        self.assertEqual(self.marks()[0]['text'], 'note')
+        self.assertEqual(self.n('sel'), 0, 'it stays picked, with its handles')
+        self.assertEqual(len(self.live('rect[fill="#fff"]')), 2)
+        self.assertEqual(len(self.n('history')), undo + 1, 'one undo step')
+        self.key('ControlOrMeta+z')
+        self.assertEqual(self.marks()[0]['at'], [400, 150])
+
+    def test_with_text_a_handle_resizes_a_text(self):
+        self.write(A, 'note')
+        self.stroke((405, 158), (415, 158))
+        hx, hy = self.text_handle('se')
+        x, y = 410, 150
+        self.stroke((hx, hy), (x + 2 * (hx - x), y + 2 * (hy - y)))
+        self.assertEqual(self.open_boxes(), 0)
+        self.assertNear(self.marks()[0]['size'], 36, 0.5)
+        self.assertEqual(self.marks()[0]['text'], 'note')
+
+    def test_with_text_a_click_on_the_picked_text_opens_it(self):
+        self.write(A, 'note')
+        self.stroke((405, 158), (505, 158))
+        self.click((505, 158))
+        self.assertEqual(self.page.input_value('.atext'), 'note')
+        self.ev('() => viewer.notes.textInput.setSelectionRange(4, 4)')
+        self.page.keyboard.type('s')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], 'notes')
+        self.assertEqual(self.marks()[0]['at'], [500, 150])
+
+    def test_a_text_moved_left_breaks_wider_once_edited(self):
+        self.write(A, self.LONG)
+        self.tool('select')
+        self.stroke((405, 158), (305, 158))
+        self.assertEqual(self.marks()[0]['at'], [300, 150])
+        self.assertNear(self.marks()[0]['wrap'], self.W - 400, 0.01, 'moving keeps its breaks')
+        undo = len(self.n('history'))
+        spot = self.s(305, 158)                              # still picked: a double-click opens it
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        self.assertEqual(self.page.input_value('.atext'), self.LONG)
+        self.assertEqual(self.box()['slid'], 0)
+        self.key('Enter')
+        self.assertNear(self.marks()[0]['wrap'], self.W - 400, 0.01, 'opened and closed, it keeps its breaks')
+        self.assertEqual(len(self.n('history')), undo, 'and adds no undo step')
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        self.ev('() => { const i = viewer.notes.textInput; i.setSelectionRange(i.value.length, i.value.length); }')
+        self.page.keyboard.type('!')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], self.LONG + '!')
+        self.assertNear(self.marks()[0]['wrap'], self.W - 300, 0.01, 'edited, it breaks at the edge again')
+        self.assertEqual(len(self.n('history')), undo + 1, 'one undo step')
+        self.key('ControlOrMeta+z')
+        self.assertNear(self.marks()[0]['wrap'], self.W - 400, 0.01)
+
+    def test_a_text_from_before_put_back_as_it_was_goes_back_to_its_place(self):
+        self.write((self.W - 60, 300), 'x')
+        mem = self.ev('() => viewer.notes.memory()')
+        old, = mem['marks']
+        old['text'] = 'one two three four five'
+        del old['wrap']
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', dict(mem, marks=[old]))
+        self.tool('select')
+        spot = self.s(self.W - 55, 305)
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        self.assertNear(self.box_left(), self.s(self.W - 60, 0)[0], 1, 'opened as it was, it stays put')
+        self.key('End')                     # opened, its words are all picked
+        self.page.keyboard.type('!')
+        self.assertLess(self.box_left(), self.s(self.W - 60, 0)[0] - 5, 'changed, it moves left to the edge')
+        self.page.keyboard.press('Backspace')
+        self.assertNear(float(self.n('textInput.style.left')[:-2]) * self.k, self.W - 60, 0.01, 'put back as it was, it goes back')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['at'], [self.W - 60, 300])
+        self.assertNotIn('wrap', self.marks()[0])
+
+    def test_a_right_press_then_a_click_is_no_double_click(self):
+        self.write(A, 'a', enter=False)
+        spot = self.s(700, 400)
+        self.page.mouse.click(*spot, button='right')
+        self.assertEqual(self.open_boxes(), 0, 'the right press keeps the words')
+        self.page.mouse.click(*spot)
+        self.assertEqual(self.open_boxes(), 1, 'the click opens a box: the right press was no first half of a double-click')
+        self.key('Escape')
+        self.assertEqual([m['text'] for m in self.marks()], ['a'])
+
+    def test_a_remembered_text_without_breaks_stays_on_its_line(self):
+        self.write(A, 'x')
+        mem = self.ev('() => viewer.notes.memory()')
+        old, = mem['marks']
+        old['text'] = self.LONG
+        del old['wrap']
+        bad = dict(old, wrap='wide')
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', dict(mem, marks=[old, bad]))
+        self.assertEqual([m.get('wrap') for m in self.marks()], [None], 'a text with a wrap that isn\'t a number is left out')
+        self.assertEqual(len(self.lines()), 1, 'a text from before breaks only where its own line breaks are')
+
+    def test_a_double_click_on_a_text_opens_it_with_any_tool(self):
+        self.write(A, 'note')
+        for tool in ['select', 'text', 'crop'] + DRAWN:
+            with self.subTest(tool=tool):
+                self.tool(tool)
+                undo = len(self.n('history'))
+                spot = self.s(405, 158)
+                self.fresh_press(spot)
+                self.page.mouse.dblclick(*spot)
+                self.assertEqual(self.open_boxes(), 1)
+                self.assertEqual(self.page.input_value('.atext'), 'note')
+                self.assertTrue(self.ev('() => document.activeElement === viewer.notes.textInput'), 'ready to type in')
+                self.key('Enter')
+                self.assertEqual([m['type'] for m in self.marks()], ['text'], 'and drew nothing')
+                self.assertEqual(self.marks()[0]['at'], [400, 150], 'nor moved it')
+                self.assertIsNone(self.n('crop'), 'nor cropped')
+                self.assertEqual(len(self.n('history')), undo, 'no undo step')
+
+    def test_a_double_click_on_a_picked_text_opens_it_with_any_tool(self):
+        self.write(A, 'note')
+        for tool in ['select', 'text', 'crop'] + DRAWN:
+            with self.subTest(tool=tool):
+                self.tool('select')
+                self.click((405, 158))
+                self.assertEqual(self.n('sel'), 0)
+                self.tool(tool)
+                spot = self.s(405, 158)
+                self.fresh_press(spot)
+                self.page.mouse.dblclick(*spot)
+                self.assertEqual(self.page.input_value('.atext'), 'note')
+                self.key('Enter')
+                self.assertEqual(self.marks()[0]['at'], [400, 150])
+
+    def test_a_double_click_on_a_text_while_another_is_open_opens_it(self):
+        self.write(A, 'one')
+        self.write((400, 400), 'two', enter=False)
+        spot = self.s(405, 158)
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        self.assertEqual(self.page.input_value('.atext'), 'one')
+        self.key('Enter')
+        self.assertEqual(sorted(m['text'] for m in self.marks()), ['one', 'two'])
+
+    def test_a_double_click_on_a_text_while_another_is_open_opens_it_with_any_tool(self):
+        self.write(A, 'one')
+        self.write((400, 400), 'two')
+        spot = self.s(405, 158)
+        for tool in ['select', 'crop', 'arrow']:
+            with self.subTest(tool=tool):
+                self.tool(tool)
+                self.ev('() => viewer.notes.editText(1)')
+                self.fresh_press(spot)
+                self.page.mouse.dblclick(*spot)
+                self.assertEqual(self.page.input_value('.atext'), 'one')
+                self.key('Enter')
+                self.assertEqual(sorted(m['text'] for m in self.marks()), ['one', 'two'])
+                self.assertEqual(self.n('crop'), None)
+
+    def test_a_press_on_a_lower_line_of_a_text_takes_it(self):
+        self.write(A, self.LONG)
+        rows = len(self.lines())
+        low = (405, A[1] + 18 * 1.15 * (rows - 0.5))
+        self.click(low)
+        self.assertEqual(self.page.input_value('.atext'), self.LONG, 'with Text on it opens')
+        self.key('Escape')
+        self.tool('select')
+        self.stroke(low, (low[0] - 100, low[1]))
+        self.assertNear(self.marks()[0]['at'][0], A[0] - 100, 0.5, 'and drags')
+
+    def test_spaces_at_a_texts_end_make_its_box_no_wider(self):
+        self.write(A, 'word')
+        self.ev('() => { viewer.notes.marks[0] = { ...viewer.notes.marks[0], text: "word" + " ".repeat(400) }; viewer.notes.select(0); }')
+        for h in self.live('rect[fill="#fff"]'):
+            self.assertLess(float(h['x']) - A[0], 4 * 18, 'its handles stay by the word')
+
+    def test_an_old_text_opened_and_closed_keeps_its_one_line(self):
+        self.write((900, 150), self.LONG)
+        mem = self.ev('() => viewer.notes.memory()')
+        del mem['marks'][0]['wrap']
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', mem)
+        self.assertEqual(len(self.lines()), 1)
+        self.click((905, 158))
+        self.assertEqual(self.box()['rows'], 1, 'open, as it was')
+        self.assertNotIn('wrap', self.ev('() => viewer.notes.memory()')['marks'][0])
+        self.key('Enter')
+        self.assertEqual(len(self.lines()), 1, 'and closed, too')
+        self.click((905, 158))
+        self.ev('() => { const i = viewer.notes.textInput; i.setSelectionRange(i.value.length, i.value.length); }')
+        self.page.keyboard.type(' ')
+        self.assertEqual(self.box()['rows'], 1, 'a space at the end is no new word')
+        self.page.keyboard.type('x')
+        self.assertGreater(self.box()['rows'], 1, 'new words break at the edge')
+        self.key('Enter')
+        self.assertNear(self.marks()[0]['wrap'], self.W - 900, 0.01)
+
+    def test_with_text_a_text_held_down_and_undone_opens_nothing(self):
+        self.write(A, 'note')
+        spot = self.s(405, 158)
+        self.fresh_press(spot)
+        self.page.mouse.move(*spot)
+        self.page.mouse.down()
+        self.key('ControlOrMeta+z')                         # takes the text away
+        self.page.mouse.up()
+        self.assertEqual(self.open_boxes(), 0)
+        self.assertEqual(self.marks(), [])                  # and no error: tearDown checks
+
+    def test_with_text_a_text_held_down_and_esc_opens_nothing(self):
+        self.write(A, 'note')
+        spot = self.s(405, 158)
+        self.fresh_press(spot)
+        self.page.mouse.move(*spot)
+        self.page.mouse.down()
+        self.key('Escape')
+        self.page.mouse.up()
+        self.assertEqual(self.open_boxes(), 0)
+        self.assertEqual([m['text'] for m in self.marks()], ['note'])
+
+    def test_with_text_a_double_click_just_beside_a_text_opens_it(self):
+        self.write(A, 'note')
+        spot = self.s(A[0] - 3, A[1] + 9)                   # left of the letters, out of the box once open
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        self.assertEqual(self.open_boxes(), 1)
+        self.assertEqual(self.page.input_value('.atext'), 'note')
+
+    def test_a_moved_text_keeps_its_breaks_while_open_and_unchanged(self):
+        self.write(A, self.LONG)
+        before = self.lines()
+        self.tool('select')
+        self.stroke((405, 158), (305, 158))
+        spot = self.s(305, 158)
+        self.fresh_press(spot)
+        self.page.mouse.dblclick(*spot)
+        box = self.box()
+        self.assertEqual(box['typed'], [t for t, _ in before], 'the box opens with the lines it had')
+        self.assertNear(self.ev('() => viewer.notes.memory().marks[0].wrap'), self.W - 400, 0.01, 'a reload brings back those')
+        self.ev('() => { const i = viewer.notes.textInput; i.setSelectionRange(i.value.length, i.value.length); }')
+        self.page.keyboard.type('!')
+        self.assertNear(self.box()['width'] - box['width'], 100 / self.n('k'), 2, 'new words: the new edge, further off')
+
+    def test_a_line_breaks_after_a_dash_as_in_the_box(self):
+        words = ' '.join('part-number%d' % i for i in range(40))
+        self.write(A, words, enter=False)
+        box = self.box()
+        self.key('Enter')
+        lines = self.lines()
+        self.assertTrue(any(t.endswith('-') for t, _ in lines), 'a line ends after a dash')
+        self.assertEqual(''.join(t + ('' if t.endswith('-') else ' ') for t, _ in lines).strip(), words)
+        self.assertTyped(box, lines)
+
+    TEXTS = {
+            'dashes': ' '.join(['x -foo', '10-20', 'a\u2014b', 'c\u2013d', 'well-known', '(e-mail)', 'end.'][i % 7] + str(i) for i in range(90)),
+            'chinese': '\u6c49\u5b57\u7684\u4e00\u884c\uff0c\u4e0d\u95f4\u65ad\u3002' * 30,
+            'mixed': ' '.join(('word%d' % i) if i % 3 else ('\u65e5\u672c\u8a9e%d' % i) for i in range(80)),
+            'emoji': ' '.join('\U0001F469\u200d\U0001F527 tool%d' % i for i in range(60)),
+            'urls': ' '.join('https://example.com/a/very/long/path/%d?q=%d' % (i, i * 7) for i in range(20)),
+            'tabs': '\t'.join('cell%d' % i for i in range(60)),
+    }
+
+    def test_the_box_and_the_kept_text_break_alike_whatever_the_words(self):
+        for x in (400, 707, 913):                              # the lines end at other places
+            for name, words in self.TEXTS.items():
+                with self.subTest(text=name, x=x):
+                    self.ev('() => { viewer.notes.marks = []; viewer.notes.draw(); }')
+                    self.write((x, 150), words, enter=False)
+                    box = self.box()
+                    self.key('Enter')
+                    self.assertTyped(box, self.lines())
+                    self.assertGreater(box['rows'], 1)
+
+    def test_small_text_breaks_alike(self):
+        self.ev('() => { viewer.notes.k0 = 0.15; }')            # a small photo: letters of a few px
+        self.write(A, self.LONG, enter=False)
+        box = self.box()
+        self.key('Enter')
+        self.assertLess(self.marks()[0]['size'], 3)
+        self.assertTyped(box, self.lines())
+
+    def test_beside_a_crop_a_text_breaks_at_the_pictures_edge(self):
+        self.tool('crop')
+        self.stroke((300, 100), (800, 500))
+        for at in [(290, 158), (900, 200), (500, 600), (500, 50)]:   # left of it, right of it, below it, above it
+            with self.subTest(at=at):
+                self.ev('() => { viewer.notes.marks = []; viewer.notes.draw(); }')
+                self.write(at, self.LONG)
+                self.assertNear(self.marks()[-1]['wrap'], self.W - at[0], 0.01)
+                self.assertEqual(self.marks()[-1]['at'], list(at))
+
+    def test_inside_a_crop_near_its_edge_a_text_moves_left(self):
+        self.tool('crop')
+        self.stroke((300, 100), (800, 500))
+        self.write((750, 200), self.LONG)
+        self.assertNear(self.marks()[0]['wrap'], self.least(), 0.01)
+        self.assertNear(self.marks()[0]['at'][0], 800 - self.least(), 0.01, 'moved left to end at the crop\'s edge')
+
+    def test_a_no_break_space_holds_its_words_together(self):
+        units = ['mm', 'millimetres', 'kg', 'kilograms', 's', 'seconds', 'V', 'volts', 'A']
+        words = ' '.join('%d\u00a0%s' % (10 + i, units[i % len(units)]) for i in range(80))
+        self.write(A, words, enter=False)
+        box = self.box()
+        self.key('Enter')
+        lines = [t for t, _ in self.lines()]
+        self.assertGreater(len(lines), 2)
+        self.assertFalse([t for t in lines if t[-1].isdigit()], 'no line ends on a number')
+        self.assertTrue(all(t[0].isdigit() for t in lines), 'each line starts with a number')
+        self.assertTyped(box, self.lines())
+
+    def test_a_word_wider_than_a_line_breaks_between_whole_letters(self):
+        words = '\u0915\u093f' * 200                         # one letter of two code points, both with width
+        one, two = self.ev('''() => { const c = document.createElement('canvas').getContext('2d');
+            c.font = '600 100px Helvetica, Arial, sans-serif';
+            return ['\u0915', '\u0915\u093f'].map((t) => c.measureText(t).width * 18 / 100); }''')
+        wrap = 30 * two + (one + two) / 2                     # room for the first half of one more letter
+        self.write((round(self.W - wrap), 150), words, enter=False)
+        self.key('Enter')
+        lines = [t for t, _ in self.lines()]
+        self.assertGreater(len(lines), 1)
+        self.assertEqual(''.join(lines), words)
+        self.assertTrue(all(len(t) % 2 == 0 for t in lines), 'no line splits a letter: %r' % [len(t) for t in lines])
+
+    def test_in_a_crop_a_text_breaks_at_the_crops_edge(self):
+        self.tool('crop')
+        self.stroke((300, 100), (800, 500))
+        self.write((350, 200), self.LONG, enter=False)
+        box = self.box()
+        self.assertLessEqual(box['right'], self.s(800, 0)[0] + 1, "the box ends at the crop's edge")
+        self.key('Enter')
+        self.assertNear(self.marks()[0]['wrap'], 450, 0.01)
+        self.assertTyped(box, self.lines())
+
+    def test_a_click_in_the_box_places_the_caret(self):
+        self.write(A, 'one two three', enter=False)
+        b = self.page.locator('.atext').bounding_box()
+        self.page.mouse.click(b['x'] + self.text_width('one tw') / self.n('k'), b['y'] + b['height'] / 2)
+        self.assertEqual(self.open_boxes(), 1, 'the box stays open')
+        self.assertEqual(self.ev('() => [viewer.notes.textInput.selectionStart, viewer.notes.textInput.selectionEnd]'), [6, 6])
+        self.page.keyboard.type('X')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], 'one twXo three')
+
+    def test_spaces_at_a_lines_end_add_no_empty_line(self):
+        words = ' '.join(self.LONG.split(' ')[:8])
+        self.write(A, words + ' ' * 400, enter=False)     # more than a line of spaces
+        self.key('Shift+Enter')
+        self.page.keyboard.type('end')
+        box = self.box()
+        self.key('Enter')
+        lines = self.lines()
+        self.assertNotIn('', [t.strip() for t, _ in lines], 'no line of only spaces')
+        self.assertEqual(lines[-1][0], 'end')
+        self.assertTyped(box, lines)
+
+    def test_an_old_text_resized_and_remembered_is_kept(self):
+        self.write(A, 'old')
+        mem = self.ev('() => viewer.notes.memory()')
+        del mem['marks'][0]['wrap']
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', mem)
+        self.tool('select')
+        self.click((405, 158))
+        self.width(8)
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', self.ev('() => viewer.notes.memory()'))
+        self.assertEqual([m['text'] for m in self.marks()], ['old'])
+        self.assertNotIn('wrap', self.marks()[0])
+        hx, hy = self.text_handle('se')
+        self.stroke((hx, hy), (hx + 20, hy + 20))
+        self.assertGreater(self.marks()[0]['size'], 18)
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', self.ev('() => viewer.notes.memory()'))
+        self.assertEqual([m['text'] for m in self.marks()], ['old'], 'its handle drag keeps it, too')
+        self.assertNotIn('wrap', self.marks()[0])
+
+    def test_a_remembered_text_keeps_its_breaks_in_a_window_of_another_size(self):
+        self.write(A, self.LONG)
+        before = [t for t, _ in self.lines()]
+        mem = self.ev('() => viewer.notes.memory()')
+        wrap = mem['marks'][0]['wrap']
+        self.ev('(m) => { viewer.notes.recall(m); viewer.notes.draw(); }', dict(mem, W=mem['W'] * 2, H=mem['H'] * 2))
+        self.assertNear(self.marks()[0]['wrap'], wrap / 2, 0.01, 'its breaks shrink with the picture')
+        self.assertEqual([t for t, _ in self.lines()], before)
 
     def test_only_spaces_make_no_text(self):
         self.write(A, '    ')
@@ -915,14 +1616,14 @@ class TextTest(Note):
         t, = self.live('text')
         self.assertEqual((t['font-size'], t['fill']), ('24', COLORS['green']))
 
-    def test_double_click_on_a_text_with_crop_on_does_not_edit(self):
+    def test_double_click_beside_a_text_with_crop_on_ends_the_crop(self):
         self.write(A, 'stay')
         self.tool('crop')
-        spot = self.s(405, 158)
+        spot = self.s(700, 450)
         self.fresh_press(spot)
         self.page.mouse.dblclick(*spot)
         self.assertEqual(self.page.locator('.atext').count(), 0)
-        self.assertEqual(self.n('tool'), 'text', 'it ends the crop instead')
+        self.assertEqual(self.n('tool'), 'text', 'it ends the crop')
 
 
 # ---------------------------------------------------------------------------------------------
@@ -941,6 +1642,87 @@ class ZoomTest(Note):
 
     def under(self, spot):
         return self.ev('''([x, y]) => { const e = document.elementFromPoint(x, y); return e && e.tagName === 'path' ? e.getAttribute('stroke') : null; }''', list(spot))
+
+    def test_zoomed_in_a_text_breaks_at_the_views_edge(self):
+        # The picture's own edge is off the view: the lines break where the view ends, so nothing slides.
+        p = (600, 350)
+        self.page.mouse.move(*self.s(*p))
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 2')
+        spot = (self.ev('() => viewer.notes.stage.getBoundingClientRect().left') + 60, self.screen_of(p)[1])
+        self.tool('text')
+        self.fresh_press(spot)
+        self.page.mouse.click(*spot)
+        self.page.keyboard.type(TextTest.LONG)
+        box = TextTest.box(self)
+        view = self.ev('() => viewer.notes.stage.getBoundingClientRect().right')
+        self.assertGreater(box['edge'], view, 'the picture reaches past the view')
+        self.assertLessEqual(box['right'], view + 1, 'the box ends at the view\'s edge')
+        self.assertGreater(box['right'], view - 40, 'and reaches it')
+        self.assertEqual(box['slid'], 0, 'the picture never slides sideways')
+        self.key('Enter')
+        self.assertEqual(self.n('stage.scrollLeft'), 0)
+        lines = TextTest.lines(self)
+        TextTest.assertTyped(self, box, lines)              # the box at the zoomed size, the kept text at its own
+        self.assertEqual(' '.join(t for t, _ in lines), TextTest.LONG)
+
+    def test_zoomed_in_the_box_breaks_as_the_kept_text_whatever_the_words(self):
+        p = (600, 350)
+        self.page.mouse.move(*self.s(*p))
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 2')
+        spot = (self.ev('() => viewer.notes.stage.getBoundingClientRect().left') + 60, self.screen_of(p)[1])
+        self.tool('text')
+        for name in ['chinese', 'emoji', 'mixed', 'tabs']:
+            with self.subTest(text=name):
+                self.ev('() => { viewer.notes.marks = []; viewer.notes.draw(); }')
+                self.fresh_press(spot)
+                self.page.mouse.click(*spot)
+                self.page.keyboard.insert_text(TextTest.TEXTS[name])
+                box = TextTest.box(self)
+                self.key('Enter')
+                TextTest.assertTyped(self, box, TextTest.lines(self))
+
+    def test_zoomed_in_near_the_views_edge_the_box_moves_left_to_end_at_it(self):
+        p = (600, 350)
+        self.page.mouse.move(*self.s(*p))
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 2')
+        spot = (self.n('stage.getBoundingClientRect().right') - 40, self.screen_of(p)[1])
+        self.tool('text')
+        self.fresh_press(spot)
+        self.page.mouse.click(*spot)
+        self.page.keyboard.type(TextTest.LONG)
+        box, view = TextTest.box(self), self.n('stage.getBoundingClientRect().right')
+        self.assertGreater(spot[0] + box['width'], view + 2, 'there was too little room at the click')
+        self.assertNear(box['right'], view, 2, 'so it moved left to end at the view\'s edge')
+        self.assertEqual(box['slid'], 0, 'and the picture never slid')
+        b, f = self.ev('''() => { const b = viewer.notes.textInput.getBoundingClientRect(), f = viewer.notes.textFrame.getBoundingClientRect();
+          return [[b.left, b.top, -b.right, -b.bottom], [f.left, f.top, -f.right, -f.bottom]]; }''')
+        for side, x, y in zip(['left', 'top', 'right', 'bottom'], b, f):
+            self.assertTrue(0 <= x - y <= 3, 'the frame is just round the box, at its %s: %s' % (side, (b, f)))
+        ox = self.n('ox')
+        self.key('Enter')
+        self.assertEqual([self.n('stage.scrollLeft'), self.n('stage.scrollTop')], [0, 0])
+        self.assertEqual(self.n('ox'), ox, 'the picture is where it was')
+        self.assertEqual(self.ev('() => viewer.notes.paper.querySelectorAll(":scope > div").length'), 0, 'and the frame is gone')
+        TextTest.assertTyped(self, box, TextTest.lines(self))
+
+    def test_zoomed_in_a_word_wider_than_the_view_breaks_at_its_edges(self):
+        p = (600, 350)
+        self.page.mouse.move(*self.s(*p))
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 2')
+        self.assertLess(self.n('ox'), 0, 'the picture\'s left side is off the view')
+        self.tool('text')
+        spot = self.screen_of(p)
+        self.fresh_press(spot)
+        self.page.mouse.click(*spot)
+        self.page.keyboard.type('x' * 200)
+        self.key('Enter')
+        m, ox, k, w = self.ev('() => { const n = viewer.notes; return [n.marks.at(-1), n.ox, n.k, n.stage.clientWidth]; }')
+        self.assertNear(m['at'][0], -ox * k, 0.01, 'moved left as far as the view goes')
+        self.assertNear(m['wrap'], w * k, 0.01, 'and breaks at the view\'s right edge')
 
     def test_wheel_zooms_about_the_mouse(self):
         at = self.s(600, 225)

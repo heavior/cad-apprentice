@@ -6,6 +6,21 @@ the git history.
 
 ## Unreleased
 
+- **Text on a picture breaks its lines at the picture's right edge**, in the 3D viewer and in the
+  project viewer, while you type and in the saved note. Close to the edge the box starts where you
+  click, and as you type it moves left so it still ends at the edge, until it is fifteen letters
+  wide, or as wide as its longest word. Before, a line ran on past the edge and the picture slid
+  sideways to follow it. Zoomed in, the lines break at the edge of the view; in a crop, at the crop's
+  edge. A line breaks at a space, after a dash or between Chinese or Japanese characters, never at a
+  no-break space. A text written before keeps its breaks until its words change.
+- **With Text on, a text can be moved and resized.** Drag a text to move it, or drag its handle to
+  resize it. A click, let go without moving, opens it to type in, as before.
+- **A text's width can be set by hand.** A picked text has a second handle, on its right side: drag
+  it to make the text wider or narrower, even narrower than fifteen letters. Its height follows its
+  lines. The width stays with the text when you type in it later, and the box no longer moves left.
+- **A double-click on a text opens it to type in, whatever the tool**, Crop included.
+- **A click inside the text box being typed in places the caret there.** Before, it closed the box.
+
 ## 1.1.0 2026-12-18
 
 - **Research skill:** before modelling a real object, the agent searches official sources first and

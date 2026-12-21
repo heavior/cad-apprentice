@@ -160,7 +160,7 @@
   .afit { position: absolute; right: 12px; top: 12px; }
   .paper canvas, .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .paper svg { touch-action: none; }
-  .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; resize: none; overflow: hidden; white-space: pre; display: block; }
+  .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; display: block; box-sizing: content-box; }
   @media (max-width: 860px) { .tool span { display: none; } }
 
   /* the Customizer: a panel on the right, or a sheet over the bottom under 700 px (customize.js) */

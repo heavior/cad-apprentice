@@ -268,6 +268,33 @@ class Research(unittest.TestCase):
         self.assertEqual(self.toast(), ['P02 is no longer in the research, so the 2D viewer closed.', False])
         self.no_errors()
 
+    def test_text_breaks_its_lines_at_the_pictures_edge(self):
+        self.open()
+        self.tab.locator('#P02 .pp .pair > .pic:first-child').click(position={'x': 20, 'y': 20})
+        self.painted()
+        self.comment()
+        self.tab.click('#v2d button.tool[data-tool=text]')
+        paper = self.tab.locator('#v2d .paper').bounding_box()
+        self.tab.mouse.click(paper['x'] + paper['width'] * 0.4, paper['y'] + paper['height'] * 0.3)
+        self.tab.keyboard.type(' '.join('word%d' % i for i in range(60)))
+        box = self.ev('''() => { const i = document.querySelector('#v2d .atext'), r = i.getBoundingClientRect(), a = window.research.viewer.ann;
+          const rows = i.rows, lh = parseFloat(getComputedStyle(i).fontSize) * 1.15;
+          i.rows = 1; const shown = Math.round(i.scrollHeight / lh); i.rows = rows;
+          return { right: r.right, edge: a.svg.getBoundingClientRect().right, rows, shown, slid: a.stage.scrollLeft,
+            sideways: i.scrollWidth > i.clientWidth }; }''')
+        self.assertLessEqual(box['right'], box['edge'] + 1, "the box ends at the picture's edge")
+        self.assertGreater(box['right'], box['edge'] - 40, 'and reaches it')
+        self.assertEqual(box['slid'], 0, 'the picture never slides sideways')
+        self.assertGreater(box['rows'], 1)
+        self.assertEqual(box['shown'], box['rows'], 'the browser breaks the box where the saved text breaks')
+        self.assertFalse(box['sideways'])
+        self.tab.keyboard.press('Enter')
+        kept = self.ev('''() => { const a = window.research.viewer.ann, m = a.marks[0];
+          return [a.svg.querySelectorAll('text tspan').length, m.wrap, a.W - m.at[0]]; }''')
+        self.assertEqual(kept[0], box['rows'], 'the kept text has the lines the box had')
+        self.assertAlmostEqual(kept[1], kept[2], 3)
+        self.no_errors()
+
     def test_a_part_gone_meanwhile_does_nothing_when_its_buttons_are_clicked(self):
         # The page fetched itself again between the click and the part's lookup: the button names a part
         # the data no longer has.

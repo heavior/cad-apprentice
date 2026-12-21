@@ -614,7 +614,7 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 #v2d .vstage.filmed .astage{bottom:110px}
 .paper{position:absolute;box-shadow:0 2px 14px rgba(0,0,0,.18)}#v2d .afit{display:none!important}
 .paper canvas,.paper svg{position:absolute;inset:0;width:100%;height:100%;display:block}.paper svg{touch-action:none}
-.atext{position:absolute;border:1px dashed var(--accent);background:rgba(255,255,255,.85);font-weight:600;font-family:Helvetica,Arial,sans-serif;padding:0;margin:-1px;line-height:1.15;outline:none;resize:none;overflow:hidden;white-space:pre;display:block}
+.atext{position:absolute;border:1px dashed var(--accent);background:rgba(255,255,255,.85);font-weight:600;font-family:Helvetica,Arial,sans-serif;padding:0;margin:-1px;line-height:1.15;outline:none;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;display:block;box-sizing:content-box}
 .navbtn{position:absolute;z-index:1;top:50%;transform:translateY(-50%);width:38px;height:54px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:22px;color:var(--ink)}
 .navbtn.prev{left:12px}.navbtn.next{right:12px}.navbtn:disabled{opacity:.35;cursor:not-allowed}
 .zoom{position:absolute;z-index:1;right:12px;top:12px;display:flex;gap:6px;align-items:center}.zoom .chip{background:var(--panel);border:1px solid var(--line)}

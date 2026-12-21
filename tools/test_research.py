@@ -1513,5 +1513,20 @@ class KeepTheResearch(unittest.TestCase):
             self.assertIn('later render', words, skill)
 
 
+
+class TextBox(unittest.TestCase):
+    def test_the_box_typed_in_is_the_same_on_the_project_viewer_and_the_3d_viewer(self):
+        # Both break its lines where annotate.js breaks the saved text; a difference shows as the
+        # box and the saved picture breaking in different places.
+        def rules(css):
+            body = re.search(r'\.atext\s*\{([^}]*)\}', css).group(1)
+            return {k.strip(): re.sub(r'\s*,\s*', ',', v.strip()) for k, v in (d.split(':', 1) for d in body.split(';') if d.strip())}
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'viewer', 'index.html'), encoding='utf-8') as f:
+            viewer = rules(f.read())
+        self.assertEqual(rules(research_page.SERVED_CSS), viewer)
+        self.assertEqual(viewer['white-space'], 'pre-wrap')
+        self.assertEqual(viewer['box-sizing'], 'content-box')
+
+
 if __name__ == '__main__':
     unittest.main()
