@@ -6,6 +6,24 @@ the git history.
 
 ## Unreleased
 
+- **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
+  Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
+  part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
+  several parts together. The isolation is kept when the page reloads.
+- **Text on a picture breaks its lines at the picture's right edge**, in the 3D viewer and in the
+  project viewer, while you type and in the saved note. Close to the edge the box starts where you
+  click, and as you type it moves left so it still ends at the edge, until it is fifteen letters
+  wide, or as wide as its longest word. Before, a line ran on past the edge and the picture slid
+  sideways to follow it. Zoomed in, the lines break at the edge of the view; in a crop, at the crop's
+  edge. A line breaks at a space, after a dash or between Chinese or Japanese characters, never at a
+  no-break space. A text written before keeps its breaks until its words change.
+- **With Text on, a text can be moved and resized.** Drag a text to move it, or drag its handle to
+  resize it. A click, let go without moving, opens it to type in, as before.
+- **A text's width can be set by hand.** A picked text has a second handle, on its right side: drag
+  it to make the text wider or narrower, even narrower than fifteen letters. Its height follows its
+  lines. The width stays with the text when you type in it later, and the box no longer moves left.
+- **A double-click on a text opens it to type in, whatever the tool**, Crop included.
+- **A click inside the text box being typed in places the caret there.** Before, it closed the box.
 - **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
   before building it, one module per real part, and fixes a note by changing that part's own shape:
   its profile, path, thickness or place. No filler blocks, wedges or cuts that hide one spot. A

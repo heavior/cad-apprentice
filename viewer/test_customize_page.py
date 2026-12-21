@@ -2185,6 +2185,31 @@ class MoveParts(Near, unittest.TestCase):
         self.assertEqual(self.ev('() => viewer.custom.status.state'), 'busy')
         self.assertEqual(self.c.current(self.base)['lid_angle'], 0)
 
+    def test_a_right_click_on_a_part_opens_isolate_with_move_on_and_the_customizer_open(self):
+        """R22: Move and the Customizer leave the right-click to Isolate; it grabs nothing, not even a
+        moving part, and a right-drag on one moves the view, not the part."""
+        pg = self.page
+        self.turn_on()
+        self.assertTrue(pg.is_visible('#cz'))
+        menu = '() => [...document.querySelectorAll(".menu button")].map((b) => b.textContent)'
+        x, y = self.ev('(p) => T.screen(p)', [0, 10, 32])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'lid')
+        pg.mouse.move(x, y)
+        pg.mouse.down(button='right')
+        self.assertIsNone(self.ev('() => viewer.move.grab'), 'a right-press grabs nothing')
+        pg.mouse.move(x, y - 40, steps=5)
+        self.assertIsNone(self.ev('() => viewer.move.grab'))
+        pg.mouse.up(button='right')
+        self.assertEqual(self.ev(menu), [], 'a right-drag opens no menu')
+        x, y = self.ev('(p) => T.screen(p)', [0, 10, 32])
+        self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'lid')
+        pg.mouse.click(x, y, button='right')
+        self.assertEqual(self.ev(menu), ['Isolate'])
+        pg.get_by_role('menuitem', name='Isolate', exact=True).click()
+        self.assertEqual(self.ev('() => viewer.parts.isolation.targets'), ['lid'])
+        self.assertTrue(self.ev('() => viewer.move.on'))
+        self.assertEqual(self.values(), {'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0})
+
     def test_a_drag_elsewhere_turns_the_view(self):
         pg = self.page
         self.turn_on()
