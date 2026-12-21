@@ -629,6 +629,7 @@ class ChangesTest(Tool):
 
     def save(self):
         before = len(self.project.notes())
+        self.ev('() => { document.querySelector("#toast").hidden = true; }')   # the last save's toast would end the wait at once
         self.page.locator('#annotate button.primary').click()
         self.page.locator('#toast').wait_for(state='visible')
         files = self.project.notes()

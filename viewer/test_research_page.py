@@ -10,6 +10,7 @@ It prints the test plane of tools/test_research.py, whose first part has eleven 
 RESEARCH_PROJECT set to a project folder that has research/ inside (a copy of a real project's, never the
 person's own), it prints that one too.
 """
+import datetime
 import glob
 import html
 import json
@@ -357,8 +358,11 @@ class ServedPage(Served):
         self.assertIn(('Confirmed %s, with 1 difference open' % day).lower(), self.tab.inner_text('#P01 .bhead').lower())
 
     def test_each_filter_chip_shows_the_parts_it_names(self):
-        self.b.note(self.folder, '2026-12-19_100000', {'part': 'P03'}, 'Confirmed P03 wing tips', confirm=True)
-        self.b.note(self.folder, '2026-12-19_100100', {'part': 'P02'}, 'the canopy is tinted')
+        # Confirmed today: a day before would be older than the sample's model files, written as the test starts,
+        # and so "model changed since".
+        today = datetime.date.today().isoformat()
+        self.b.note(self.folder, today + '_000000', {'part': 'P03'}, 'Confirmed P03 wing tips', confirm=True)
+        self.b.note(self.folder, today + '_000100', {'part': 'P02'}, 'the canopy is tinted')
         self.open()
         want = {'All': ['P01', 'P02', 'P03'], 'Moving': ['P01', 'P02'], 'Not confirmed': ['P01', 'P02'],
                 'With notes': ['P02', 'P03']}

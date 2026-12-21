@@ -530,6 +530,48 @@ def _extra_mark_tests():
         self.click((500, 400))
         self.assertEqual(self.n('sel'), 0, 'its line picks it')
 
+    def test_a_drag_inside_a_picked_box_or_ellipse_leaves_it(self):
+        for kind in ('box', 'ellipse'):
+            self.draw(kind)
+            shape = self.marks()[-1]
+            self.tool('select')
+            self.click(EDGE)
+            self.stroke(MID, (MID[0] + 30, MID[1] + 20))
+            self.assertEqual(self.marks()[-1], shape, 'Select: it stays put')
+            self.assertIsNone(self.n('sel'), 'and the press inside dropped the pick')
+            self.assertTrue(self.ev(GLOWS), 'the drag would turn the view: Save and Discard say why not')
+            self.tool('pen')
+            self.ev('() => viewer.notes.select(viewer.notes.marks.length - 1)')
+            self.stroke(MID, (MID[0] + 30, MID[1] + 20))
+            self.assertEqual([m['type'] for m in self.marks()[-2:]], [kind, 'pen'], 'Pen draws inside it')
+            self.assertEqual(self.marks()[-2], shape)
+            self.tool('text')
+            self.ev('() => viewer.notes.select(viewer.notes.marks.length - 2)')
+            self.click((MID[0] - 30, MID[1] + 20))
+            self.assertEqual(self.page.locator('.atext').count(), 1, 'Text opens a new text inside it')
+            self.assertEqual(self.marks()[-2], shape)
+            self.key('Escape')
+            for _ in range(2):
+                self.key('ControlOrMeta+z')
+            self.assertEqual(self.marks(), [])
+
+    def test_a_mark_moved_off_the_picture_keeps_its_shape(self):
+        # Moved past the right edge, a mark hangs off it as it is: nothing pulls it back or narrows it.
+        W = self.n('W')
+        self.draw('box', (W - 200, 300), (W - 100, 360))
+        self.tool('select')
+        self.stroke((W - 200, 330), (W - 10, 330))
+        m = self.marks()[0]
+        self.assertEqual((m['from'], m['to']), ([W - 10, 300], [W + 90, 360]))
+        self.write((W - 300, 150), 'a few words to wrap')
+        self.tool('select')
+        self.ev('() => viewer.notes.select(1)')
+        t = self.marks()[1]
+        self.stroke((t['at'][0] + 5, 158), (W - 5, 158))
+        n = self.marks()[1]
+        self.assertGreater(n['at'][0] + n['wrap'], W, 'it reaches past the edge')
+        self.assertEqual((n['wrap'], n.get('fixed'), n['text']), (t['wrap'], t.get('fixed'), t['text']), 'its width as it was')
+
     def test_the_smallest_mark_under_a_click_is_picked(self):
         self.tool('box')
         self.stroke((350, 100), (700, 450))
@@ -2006,11 +2048,11 @@ class LockTest(Note):
         cam = self.lock()
         self.tool('select')
         self.stroke((700, 400), (760, 430))                  # Select on empty space would turn the view
+        self.assertTrue(self.ev(GLOWS), 'at once: the glow lasts under two seconds')
         self.stroke((600, 300), (650, 320), button='right')
         self.stroke((600, 300), (650, 320), button='middle')
         self.assertEqual(self.camera(), cam)
         self.assertEqual([self.n('ox'), self.n('oy')], [100, 40])
-        self.assertTrue(self.ev(GLOWS))
 
     def test_wheel_moves_only_the_picture(self):
         cam = self.lock()
