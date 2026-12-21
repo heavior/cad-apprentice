@@ -109,3 +109,22 @@ These rules come from fixing that.
   BASIC-7). In Fusion the checks run on each build, not yet in each trial of the parameter test, which
   changes values without running the script: so set the ranges inside what the checks allow (rule
   TEST-5).
+- TEST-8. **Before a round is shown, look at it the way the person will.** The person turns the model
+  in the viewer, looks from below, into the open bays and up close, and finds what the standard views
+  miss. So before the round goes out, ask: what would the person see from there that isn't meant to
+  be? Gaps you can see through, a bottom meant for the bed that isn't on one plane, a part reaching
+  into another, facets or sharp edges on a surface meant to be smooth, slivers and steps where two
+  shapes almost meet: these are examples of that look, not a list to tick off. Fix each through the
+  part it belongs to (rule DESIGN-43). The person should only see a round that has had this look.
+  - **Gaps you can see through have a tool:** `uv run --with numpy --with scipy --with pillow python3
+    <kit>/tools/holes.py STL_FOLDER --plugs holes.json --pictures pictures/holes` looks at the
+    viewer's STLs (OpenSCAD: `stl/view`) from 26 sides, names each place with a hole by x, y, z and
+    the parts round it, and draws them. In `holes.json`, hide the objects beside the part (rule
+    DESIGN-27) and add a pass with each lid, hood or door off, to look inside. A hole that is meant
+    gets a plug there with its name and why, the size of its opening: the plugs are the list of every
+    hole and its job. The round goes out with no hole
+    left that has no plug. It doesn't see pockets with a bottom, steps or a poor fit: those still need
+    the look.
+  Why: on a model of an RC truck body, 2026-12, most of the person's 111 notes in three days were
+  defects of this kind, found from below, inside the engine bay and up close: "another hole in the
+  fender", "No corners! make it smooth".

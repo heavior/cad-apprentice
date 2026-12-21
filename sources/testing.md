@@ -12,4 +12,5 @@ rule or updating it.
 ## From practice
 
 Rules TEST-1, TEST-2, TEST-5 and the rest of TEST-4 come from building and testing designs with a
-person, so they have no outside source. Rules TEST-6 and TEST-7 have no outside source either.
+person, so they have no outside source. Rules TEST-6 and TEST-7 have no outside source either. Rule TEST-8 comes from a model of an RC truck
+body, 2026-12, and the kit author's lessons from it of 2026-12-21.

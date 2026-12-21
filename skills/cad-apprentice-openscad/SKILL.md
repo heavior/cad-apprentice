@@ -65,9 +65,15 @@ When the person is there, these come first:
    work is done (rule BASIC-4).
    Until the person approves the shape, a round is a build at the defaults, plus at most a quick
    check of the changed parameter across a narrow range (rule TEST-4).
-3. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
-4. Fits come from a test print on their printer.
-5. When they ask for the parameter test, use the cad-apprentice-test skill.
+3. Build each part as the real thing it is, one module per real part with a comment that says what
+   it is, and fix a note by changing that part's own definition, never with a filler or a one-spot
+   cut (rule DESIGN-43). Before a round goes out, look at it from every side, below and inside, as
+   the person will; `uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py
+   stl/view --plugs holes.json` finds the gaps you can see through (rule TEST-8). A note is fixed where the person drew it, checked from its own camera and
+   kept in the gallery; a part the person approved stays as it was (rules BASIC-11, BASIC-12).
+4. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
+5. Fits come from a test print on their printer.
+6. When they ask for the parameter test, use the cad-apprentice-test skill.
 
 **A model of a real object** (a plane, a car, a monument) starts from the research's shape spec:
 outlines and sections traced from the photos by a script, before any modelling (the

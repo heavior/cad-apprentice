@@ -157,6 +157,11 @@ Follow the workflow in the kit's README.md and the rules:
    Until the person approves the shape, a round is a build at the defaults, plus at most a quick
    check of the changed parameter across a narrow range (rule TEST-4).
    Keep the person's own edits.
+   Build each part as the real thing it is, and fix a note through that part's own definition (rule
+   DESIGN-43). Before a round goes out, look at it from every side, below and inside, as the person
+   will; `uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py` on the
+   viewer's STLs finds the gaps you can see through (rule TEST-8). A note is fixed where the person
+   drew it, and a part they approved stays as it was (rules BASIC-11, BASIC-12).
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
 A model of a real object is run like a software project (rule DESIGN-30): research, make sense of

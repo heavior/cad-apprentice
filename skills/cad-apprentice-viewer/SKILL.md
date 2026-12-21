@@ -115,8 +115,11 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   a text to a part means those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
   The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
-  numbers. A note's camera can become a saved picture (OpenSCAD): `scad_pictures.py out/scene.scad
-  --shot-from-note notes/NAME.json --name gallery/NAME`. Then act. Don't tell the person to tell you about the note.
+  numbers. Look from the note's camera before you change anything, and keep that view (rule BASIC-11). In
+  OpenSCAD it becomes a saved picture: `scad_pictures.py out/scene.scad --shot-from-note
+  notes/NAME.json --name gallery/NAME`; after the fix, take it again and show both side by side. A
+  helper agent that takes the note gets the note's `.json` and picture, and says what it sees at
+  that spot before it edits. Then act. Don't tell the person to tell you about the note.
 - **The Research side:** the page's switch, 3D model | Project, opens the project viewer: the research page of the
   project's `research/` folder on the same server, at `/research`. Notes the person leaves there are research notes, filed by part: `(research, P09,
   photo S15-01.jpg)` on the `--watch` line for a note on a picture (`note NAME` on an earlier note's picture,

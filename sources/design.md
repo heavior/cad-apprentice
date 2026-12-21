@@ -60,3 +60,7 @@ DESIGN-41: from the kit author's words of 2026-12-18, on testing a copy as softw
 verified against an outside source.
 
 DESIGN-42: from the kit author's words of 2026-12-18; not verified against an outside source.
+
+DESIGN-43, and the print plan in DESIGN-19: from a model of an RC truck body, 2026-12, and the kit author's
+lessons from it of 2026-12-21; the three patches are from that one model. Not verified against an
+outside source.
