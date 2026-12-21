@@ -3,6 +3,7 @@
 // of the view), the camera's turn (`camera.quaternion`) and `half` (half the view's height, in mm).
 // The camera's position is worked out from those each frame, outside the model.
 import * as THREE from 'three';
+import { MAC } from './keys.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -80,14 +81,16 @@ export class View3D {
   back() { return this.axis(2); }            // from the model toward the person
 
   // Parts that can be clicked on: shown, not see-through.
-  solids() {
+  // see: see-through parts too (a right-click picks them, as Fusion does).
+  solids(see = false) {
     const out = [];
-    this.model.traverse((o) => { if (o.userData.solid && o.parent.visible && o.parent.userData.leaf?.state === 'shown') out.push(o); });
+    const ok = (s) => s === 'shown' || (see && s === 'ghost');
+    this.model.traverse((o) => { if (o.userData.solid && o.parent.visible && ok(o.parent.userData.leaf?.state)) out.push(o); });
     return out;
   }
 
   // The point on a shown part under a spot on the canvas (CSS px), and the part.
-  hit(x, y) { return this.hitNdc(new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1)); }
+  hit(x, y, see = false) { return this.hitNdc(new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera, this.solids(see)); }
 
   // The same for a spot given from -1 to 1 across the view, with any camera and parts: a picture
   // asks with the camera and the parts it was taken with.
@@ -268,7 +271,8 @@ export class View3D {
     el.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
   }
 
-  grab(e, move = e.button !== 0 || e.shiftKey) {
+  // On a Mac a Ctrl-press is a right press: it moves the view, and a Ctrl-click opens the menu (app.js).
+  grab(e, move = e.button !== 0 || e.shiftKey || (MAC && e.ctrlKey)) {
     this.stopLook();
     this.dragging = { x: e.clientX, y: e.clientY, move };
     if (!move) {

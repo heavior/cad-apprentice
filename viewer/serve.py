@@ -139,7 +139,7 @@ MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp':
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
     'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
     'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
-    'pins.js', 'research.js', 'photo2d.js', 'unseen.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'pins.js', 'research.js', 'photo2d.js', 'unseen.js', 'menu.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
 # The decals' pictures (decals.json), served from the project's decals/ folder only.
 DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}

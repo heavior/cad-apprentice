@@ -6,6 +6,10 @@ the git history.
 
 ## Unreleased
 
+- **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
+  Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
+  part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
+  several parts together. The isolation is kept when the page reloads.
 - **Text on a picture breaks its lines at the picture's right edge**, in the 3D viewer and in the
   project viewer, while you type and in the saved note. Close to the edge the box starts where you
   click, and as you type it moves left so it still ends at the edge, until it is fifteen letters

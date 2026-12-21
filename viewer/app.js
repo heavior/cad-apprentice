@@ -6,7 +6,8 @@ import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate } from './annotate.js';
 import { MEASURE_LOCKED, MOVE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
-import { KEYS, isKey, keyName, fillTips } from './keys.js';
+import { KEYS, MAC, isKey, keyName, fillTips } from './keys.js';
+import { openMenu, menuOpen } from './menu.js';
 import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
 import { Measure } from './measure.js';
@@ -96,6 +97,21 @@ view.canvas.addEventListener('pointerup', (e) => {
   const r = view.canvas.getBoundingClientRect();
   measure.pickAt(e.clientX - r.left, e.clientY - r.top);
 });
+// Right-click a part for Isolate, as in Fusion (R22): a press and release under 4 px apart, so a
+// right-drag still moves the view. On a Mac a Ctrl-click is a right-click. See-through parts count.
+let menuAt = null;
+view.canvas.addEventListener('pointerdown', (e) => {
+  menuAt = e.button === 2 || (MAC && e.button === 0 && e.ctrlKey) ? { x: e.clientX, y: e.clientY } : null;
+});
+view.canvas.addEventListener('pointerup', (e) => {
+  const at = menuAt;
+  menuAt = null;
+  if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4 || document.body.classList.contains('commenting')) return;
+  const r = view.canvas.getBoundingClientRect();
+  const h = view.hit(e.clientX - r.left, e.clientY - r.top, true);
+  hideTip();
+  openMenu(e.clientX, e.clientY, parts.viewMenu(h?.leaf ?? null));
+});
 // The tooltips have no place while measuring: the panel says what's under the pointer (D16).
 $('t-measure').addEventListener('click', () => { if (measure.on) hideTip(); });
 // The Comment tool turns commenting on and off (D33): off with marks asks first, as Esc does.
@@ -119,6 +135,10 @@ addEventListener('keydown', (e) => {
   // off. Never while commenting: the comment tool has its own Esc, and one Esc does one thing.
   // Nor while the Customizer renders or stops: its Esc stops the render.
   if (!e.defaultPrevented && !document.body.classList.contains('commenting')) {
+    // Esc lets go of the rows picked to isolate together, before anything else, if one is in sight.
+    // Not while the Customizer renders: its Esc stops the render.
+    if (isKey(e, KEYS.stop) && [...document.querySelectorAll('#parts .row.picked')].some((r) => r.offsetParent)
+        && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); parts.unpick(); return; }
     if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
     if (isKey(e, KEYS.move) && !e.repeat && move.available()) { e.preventDefault(); move.setOn(!move.on); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
@@ -297,6 +317,7 @@ function drawTip() {
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
+  if (menuOpen()) return hideTip();  // the menu names what it's for; a tip beside it is in the way
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
   const moving = move.hover(h);      // with Move on: the mechanism lights up, and the tip names its driver

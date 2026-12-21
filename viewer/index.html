@@ -34,6 +34,8 @@
   .row { display: flex; align-items: center; gap: 3px; padding: 1px 2px 1px 0; border-radius: 5px; white-space: nowrap; }
   .row:hover { background: #f1f3f5; }
   /* the part under the mouse in the 3D view, and the groups it's in */
+  /* rows picked with ⌘-click (Ctrl-click on a PC) to isolate together */
+  .row.picked, .row.picked:hover { background: #e3e7eb; }
   .row.traced .name { text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
   .fold { width: 14px; border: 0; background: none; padding: 0; color: var(--soft); flex: none; }
   .eye { width: 24px; height: 22px; border: 0; background: none; padding: 2px; border-radius: 4px; flex: none; color: var(--ink); }
@@ -112,6 +114,10 @@
   #unseen-cmd { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
   #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
+  /* the right-click menu (menu.js): Isolate, Unisolate, Unisolate All */
+  .menu { position: fixed; z-index: 30; padding: 4px; display: flex; flex-direction: column; min-width: 140px; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
+  .menu button { font: inherit; text-align: left; border: 0; background: none; color: var(--ink); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+  .menu button:focus { background: #f1f3f5; outline: none; }
   #tip { position: fixed; max-width: calc(100vw - 16px); pointer-events: none; background: var(--ink); color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
   [hidden] { display: none !important; }
 
