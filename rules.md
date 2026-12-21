@@ -41,10 +41,10 @@ When two rules pull apart, the one higher in this list wins.
 
 | File | What's in it | Rules |
 |---|---|---|
-| [rules/basics.md](rules/basics.md) | working with the person, pictures, the person's verdict, no silent failures, the stages of a job, the person's decisions, sourced numbers | BASIC-1–10 |
-| [rules/design.md](rules/design.md) | names, parameters, favorites, details, edges, joints, how it will be made, the setup, parts that go together, the things a part works with, copying a real object from photos as a software project (research, make sense, trace, lines with their confidence, final build first, check early), markings as decals, parts that move, every photo matched to the model and checked, the feature's tests and the full test, the research keeping every detail | DESIGN-1–42 |
+| [rules/basics.md](rules/basics.md) | working with the person, pictures, the person's verdict, no silent failures, the stages of a job, the person's decisions, sourced numbers, fixing a note where it was drawn, approved parts frozen | BASIC-1–12 |
+| [rules/design.md](rules/design.md) | names, parameters, favorites, details, edges, joints, how it will be made, the setup, parts that go together, the things a part works with, copying a real object from photos as a software project (research, make sense, trace, lines with their confidence, final build first, check early), markings as decals, parts that move, every photo matched to the model and checked, the feature's tests and the full test, the research keeping every detail, each part built and fixed as the real thing | DESIGN-1–43 |
 | [rules/printing.md](rules/printing.md) | design for 3D printing, read only when the part will be printed: build-plate edges, overhangs and supports, pegs on their side, fixing print problems yourself, strength, fits, joining parts (screws, inserts, nuts, pins, snaps, splits, glue, magnets), text, large threads | PRINT-1–18 |
-| [rules/testing.md](rules/testing.md) | how much to check, test prints, ranges and the parameter test, judging a build, a design's own checks | TEST-1–7 |
+| [rules/testing.md](rules/testing.md) | how much to check, test prints, ranges and the parameter test, judging a build, a design's own checks, looking at a round as the person will | TEST-1–8 |
 | [rules/project-doc.md](rules/project-doc.md) | the project folder and its README, so a person or a fresh session can pick a design up | DOC-1–8 |
 | [rules/audit.md](rules/audit.md) | the clean audit by a fresh agent: a verdict on every rule, and the report | AUDIT-1–10 |
 | [fusion/rules.md](fusion/rules.md) | Fusion only: speed, components, sketches, build scripts, features that survive changes, running a script, Fusion facts | FUSION-1–55 |

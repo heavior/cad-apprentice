@@ -100,6 +100,11 @@ rules that win and the map of rule IDs are in [rules.md](../rules.md).
   Put it in the status line and in the project README's spec (rule BASIC-8). Model the part the way
   it sits when it's made, when you can. A sketch the person draws on a picture then turns into
   numbers without a guess about where zero is.
+  - **For a print, settle the print plan before the details:** how each part lies on the bed, which
+    parts print apart, and how they join (posts, pins, glue). Write each as a decision
+    (`decisions.md`, rule BASIC-9) and shape the details to it. On a model of an RC truck body,
+    2026-12, the flat bottom came on day 3 and a grille was split off and merged back, and each change
+    went through shapes that were already done.
 
 ## Parts that go together
 
@@ -380,3 +385,24 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   a later change with nothing to show it. Why: on 2026-12-18 the kit author: "everything must be
   documented in the research - every single small detail. this is the only way you will have a
   reference to check if new renders broke old parts."
+
+## Each part as the real thing
+
+Every design: how a part is built, and how a note on it is fixed.
+
+- DESIGN-43. **Build each part as the real thing it is, and fix it through that.** Before the first
+  line of a part, say what it is as a physical object and what that means for its shape: a fender is a
+  formed sheet of even thickness with rolled edges, so it is a profile swept along a path and given a
+  thickness, not a solid block cut down to fit. Put that in a comment at the top of its module (in
+  Fusion, its component), one module per real part. Then each note on it gets one open question,
+  answered in writing before any edit: what change to this part's own definition makes the note no
+  longer true? The answer says which real part the note touches, what about it the note shows is wrong
+  (not smooth, not even, not meeting the body along its edge, a hole with no job) and what to change
+  in its profile, path, thickness or place. A filler block, a wedge or a cut that hides one spot is
+  not that change: it fixes one picture and breaks the next. When the part's own definition can't give
+  the fix, the definition is wrong: redesign the part. A region that has had about three patches (from
+  practice on one model, not verified) gets rebuilt from a few clean shapes, in a module of its own,
+  so a change can't leak into the parts beside it. Why: on a model of an RC truck body, 2026-12, a
+  fender built as a cut-down solid left a block reaching into the body, slivers where two cuts almost
+  met and a shelf behind a hull; each patch for one note made the next note, over 111 notes in three
+  days.

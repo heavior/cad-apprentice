@@ -24,6 +24,25 @@ the git history.
   lines. The width stays with the text when you type in it later, and the box no longer moves left.
 - **A double-click on a text opens it to type in, whatever the tool**, Crop included.
 - **A click inside the text box being typed in places the caret there.** Before, it closed the box.
+- **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
+  before building it, one module per real part, and fixes a note by changing that part's own shape:
+  its profile, path, thickness or place. No filler blocks, wedges or cuts that hide one spot. A
+  region patched about three times is rebuilt from clean shapes.
+- **Look at a round as you will (TEST-8):** before a round is shown, the agent looks at it from every
+  side, from below and inside, for gaps, a bottom that isn't flat, parts reaching into each other,
+  facets and slivers. A new tool, `tools/holes.py`, finds the gaps you can see through on the
+  model's STLs from 26 sides and says where each is and which parts are round it. A hole that is
+  meant gets a named plug with its reason.
+- **Notes fixed where you drew them (BASIC-11):** the agent looks from your note's own camera before
+  changing anything, shows the same view before and after, and takes it again every round, so a
+  fix that comes undone shows up. A helper agent gets your note's picture and camera, not a
+  retelling. Notes go in small batches, and the agent tells you which ones it took and that notes
+  you add now go to the next round. A short list of the design's own rules sits at the top of its
+  README and is checked every round.
+- **What you approved stays (BASIC-12):** a part you approve is logged with its commit and pictures,
+  compared with them each round, and changed on purpose only with your yes.
+- **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
+  apart and how they join are settled and logged before the details.
 
 ## 1.1.0 2026-12-18
 
