@@ -374,6 +374,13 @@ def joint_lint(text, bare, params, add):
                     '(rule SCAD-34)' % x.group(1))
 
 
+def own_files(path, text):
+    """The code of the design's own include files in the project, nested ones too, comments blanked,
+    one after another: a design split into a file per part and a skeleton (rule DESIGN-44) uses its parameters,
+    paints its colors and may define paint() and in_part() there. Library files (BOSL2) aren't its own."""
+    return '\n'.join(no_comments(scad_params.read_utf8(f)) for f in scad_params.includes(path, text))
+
+
 def lint(path, publish=False, text=None):
     """[(level, line, text)] for the design: level is ERROR, WARNING or NOTE; line 0 = the whole file.
     text: the design's text as the run read it, in place of the file's."""
@@ -384,6 +391,7 @@ def lint(path, publish=False, text=None):
     add = lambda lvl, no, msg: found.append((lvl, no, msg))
     lines = code_lines(text)
     bare = no_comments(text)
+    own = own_files(path, text)      # the design's own included files, for what is used or defined there
     assigns = scad_params.top_level(text)
     names = {}
     for a in assigns:
@@ -397,7 +405,7 @@ def lint(path, publish=False, text=None):
         add('ERROR', 0, 'no part = "all"; in the Hidden tab: the kit exports each part with -D part=NAME (rule SCAD-5)')
     if '$color_only' not in names:
         add('ERROR', 0, 'no $color_only = ""; in the Hidden tab: the kit exports each color with it (rule SCAD-6)')
-    if not re.search(r'^\s*module\s+paint\s*\(', text, re.M):
+    if not re.search(r'^\s*module\s+paint\s*\(', text + '\n' + own, re.M):
         add('ERROR', 0, 'no paint() module: every color goes through paint("name") so it can be exported alone (rule SCAD-6)')
     try:
         lay = scad_parts.layout(path, given)
@@ -409,11 +417,11 @@ def lint(path, publish=False, text=None):
             if '$part_only' not in names:
                 add('ERROR', 0, 'more than one part but no $part_only = ""; in the Hidden tab: the kit shows each part '
                     'where it sits in "all" with it (rule SCAD-5)')
-            if not re.search(r'^\s*module\s+in_part\s*\(', text, re.M):
+            if not re.search(r'^\s*module\s+in_part\s*\(', text + '\n' + own, re.M):
                 add('ERROR', 0, 'more than one part but no in_part() module: each part goes in in_part("name") '
                     '(rule SCAD-5, see openscad/template/design.scad)')
             for p in lay['parts']:
-                if not re.search(r'in_part\s*\(\s*"%s"\s*\)' % re.escape(p), bare):
+                if not re.search(r'in_part\s*\(\s*"%s"\s*\)' % re.escape(p), bare + '\n' + own):
                     add('ERROR', names.get('parts', 0), 'part "%s" is in parts but no in_part("%s") shows it' % (p, p))
             if 'all' in lay['parts']:
                 add('ERROR', names.get('parts', 0), '"all" is the whole model, not a part name')
@@ -422,7 +430,7 @@ def lint(path, publish=False, text=None):
                 if q not in lay['parts'] and q != 'all':
                     add('ERROR', no, 'in_part("%s"): "%s" is not in parts, so it is never exported (rule SCAD-5)'
                         % (q, q))
-        used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', bare))
+        used = set(re.findall(r'paint\s*\(\s*"([^"]+)"', bare + '\n' + own))
         for no, code, raw, depth in lines:
             if re.search(r'\bpaint\s*\(\s*[^")\s]', code) and not re.match(r'^\s*module\s+paint\b', code):
                 add('WARNING', no, 'paint() of a variable: the kit can only check and export colors written as '
@@ -493,7 +501,7 @@ def lint(path, publish=False, text=None):
         if p['favorite'] and isinstance(p['value'], bool):
             add('WARNING' if publish else 'NOTE', p['line'], '%s is true/false: a checkbox in OpenSCAD, but not on every '
                 'Customize site. Use %s = "yes"; // [yes, no] (rule SCAD-28)' % (p['name'], p['name']))
-        body = '\n'.join(code for no, code, raw, d in lines if no != p['line'])
+        body = '\n'.join([code for no, code, raw, d in lines if no != p['line']] + [own])
         if not re.search(r'(?<![\w$])%s(?!\w)' % re.escape(p['name']), body):
             add('WARNING', p['line'], '%s is set but never used' % p['name'])
     # A fit set from a test print belongs where a person can reach it (rule SCAD-1). By its name, or by its

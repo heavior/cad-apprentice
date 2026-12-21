@@ -394,7 +394,8 @@ Every design: how a part is built, and how a note on it is fixed.
   line of a part, say what it is as a physical object and what that means for its shape: a fender is a
   formed sheet of even thickness with rolled edges, so it is a profile swept along a path and given a
   thickness, not a solid block cut down to fit. Put that in a comment at the top of its module (in
-  Fusion, its component), one module per real part. Then each note on it gets one open question,
+  Fusion, its component), one module per real part, and on a large model one file per part (rule
+  DESIGN-44). Then each note on it gets one open question,
   answered in writing before any edit: what change to this part's own definition makes the note no
   longer true? The answer says which real part the note touches, what about it the note shows is wrong
   (not smooth, not even, not meeting the body along its edge, a hole with no job) and what to change
@@ -406,3 +407,43 @@ Every design: how a part is built, and how a note on it is fixed.
   fender built as a cut-down solid left a block reaching into the body, slivers where two cuts almost
   met and a shelf behind a hull; each patch for one note made the next note, over 111 notes in three
   days.
+
+## A model in parts, and the space it must keep clear
+
+Every design with more than one part: how its files are laid out, and the space no part may enter.
+
+- DESIGN-44. **A large model is a skeleton and a file per real part, joined by written interfaces.**
+  Ask: can a helper keep the whole file in mind while it changes one part? When it can't, split it.
+  The skeleton holds what more than one part depends on: the main sizes, the outline as a function,
+  the line where two parts meet, a hinge's pivot, and each joint, defined once, so its tab and its slot
+  are made from the same numbers. A part's file holds that part only (rule DESIGN-43) and reads the
+  skeleton, never another part's file. Each place where two parts meet gets an interface, written in
+  the skeleton:
+  - the two parts it joins;
+  - the line or surface they share, as one function both parts use;
+  - the joint's kind and sizes (rule DESIGN-17);
+  - which part owns which side;
+  - what must stay true, as checks the assembly runs (rule TEST-7).
+
+  A part may change its own shape freely. A change to an interface is planned as a change to both
+  parts. The cost: after a change to the skeleton, every part's checks run again. The gain: a helper
+  reads about 300 lines instead of 2,500 (from practice on one model, not verified), and two helpers
+  can work on two parts at once. In OpenSCAD, the main file keeps the parameters and places the parts;
+  `skeleton.scad` and `parts/NAME.scad` hold modules and functions only (the OpenSCAD rules say more).
+  In Fusion, a component per part, the skeleton's sizes as user parameters; the kit's Fusion tools
+  don't check interfaces yet. Why: on a model of an RC truck body, 2026-12, the one file grew to 2,471
+  lines; in 27 hours of work the helper's memory of the chat was squeezed 123 times, about once every
+  15 minutes, and it forgot fixes it had made.
+- DESIGN-45. **What a part must never enter is one keep-out body, built once.** When parts must clear
+  things that move or stand beside them, join all of those into one shape: every pose of each moving
+  thing (a wheel at 5 steering angles, each at 3 suspension heights), the fixed things (the chassis,
+  the shock towers, the parts already known), and the room each needs round it. Build it from the
+  measured sizes only (rule DESIGN-28), keep the result, and build it again only when one of them
+  changes. It lives in the skeleton (rule DESIGN-44), so a part that must clear it is shaped from it,
+  an arch round all the wheel's poses, instead of tried pose by pose. The check is one run: each
+  printed part intersected with it, each clash given with its part, its size and where it is. In the
+  viewer it is a see-through "(do not print)" part (rule DESIGN-27). In OpenSCAD,
+  `scad_keepout.py KEEPOUT.scad stl/view --hide '*do_not_print*'` builds it to `out/keepout.stl` when
+  its files or values changed, keeps it otherwise, and checks each part's STL. Why: on a model of an RC
+  truck body, 2026-12, the tire check ran 186 times and the car fit check 173 times, each a full run
+  of 8 parts in 15 poses: 120 runs where one would do.

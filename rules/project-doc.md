@@ -18,6 +18,8 @@ Until a tool writes the document, the agent writes it by hand and keeps it curre
 
   With the viewer (`viewer/README.md`) it also holds `stl/`, `view.json` and `notes/`, the person's
   notes. Keep `notes/` with the project: the notes are part of how the design got its shape.
+  With notes planned (rule BASIC-13) it holds `plan.md`, the notes list and the plan, and `history/`,
+  a file per part with every note on it (rule BASIC-14).
 
   A demo or a project in another repository may keep pictures and scripts where they already live,
   as long as the README links them.

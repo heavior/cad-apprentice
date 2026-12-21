@@ -71,6 +71,11 @@ When the person is there, these come first:
    the person will; `uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py
    stl/view --plugs holes.json` finds the gaps you can see through (rule TEST-8). A note is fixed where the person drew it, checked from its own camera and
    kept in the gallery; a part the person approved stays as it was (rules BASIC-11, BASIC-12).
+   Plan the notes before building, grouped by part, one plan item to a helper at a time, and keep
+   each part's note history, checked every round (rules BASIC-13, BASIC-14). A model too large for one
+   file is a skeleton and a file per part (rule DESIGN-44); what the parts must never enter is one
+   keep-out body, built once and checked with `scad_keepout.py` (rule DESIGN-45). Fast checks run
+   after each edit, slow ones once per plan item (rule TEST-1).
 4. Keep the person's own edits: `scad_run.py <name>.scad changed` shows them.
 5. Fits come from a test print on their printer.
 6. When they ask for the parameter test, use the cad-apprentice-test skill.

@@ -124,9 +124,9 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   changes the model. After the fix, show the same view before and after, side by side. The shot
   stays in the gallery, and every round takes all of them again (`--shots pictures/shots.json`), so
   a fix that comes undone shows up before the person sees it. Do this from the first note.
-  - **Take notes in small batches,** about 5 to 8 a round (from practice on one model, not
-    verified). Tell the person which notes the round takes, that the model in the viewer is the one
-    from before, and that notes they add now go to the next round.
+  - **Plan the notes before building them** (rule BASIC-13). Tell the person which notes the round
+    takes, that the model in the viewer is the one from before, and that notes they add now go to the
+    next plan.
   - **Keep a short list of the design's own rules** at the top of the project README's spec: what
     the person said holds everywhere, such as "smooth everywhere, no sharp corners" or "every hole has
     a job". Every round checks the model against each one, not only against the newest notes.
@@ -143,3 +143,31 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
   person's yes first, with the reason. Why: on a model of an RC truck body, 2026-12, the person liked
   the grille of round 15; fixes round it changed it a little each round, and the person: "The grill
   was really nice a few iterations ago, and since then - worse and worse."
+- BASIC-13. **Plan the notes before anything is built.** Each note goes on a notes list as it comes:
+  the person's words, its picture and camera, and a status the person can read (planned, in work,
+  built, checked). Before building, the session that talks with the person turns the list into a plan
+  grouped by real part (rule DESIGN-43), not one job per note. Planning answers in writing what each
+  note asks of its part; finds notes that clash with each other, with a frozen part (rule BASIC-12) or
+  with the part's history (rule BASIC-14); and sets the order, what blocks printing first. A note
+  whose meaning isn't clear gets a question to the person before it is planned. Notes that come in a
+  burst are planned together. Keep the list and the plan in `plan.md` in the project.
+  - **The planner plans; a helper builds one plan item.** Each item goes to a fresh helper with the
+    item, its notes' `.json` and pictures, the part's history and the design's own rules (rule
+    BASIC-11). It builds that item only. Then the item is checked, and its notes' status changes.
+  - **A fresh helper only once what the old one knew lives in files:** the design's own rules, the
+    shots retaken each round, the automatic checks (rule TEST-7), `decisions.md` and the histories.
+    Until then, keep the one helper.
+
+  Why: on a model of an RC truck body, 2026-12, the helper's 45 hours were 18 waiting for the person
+  and 27 of work: about 14 of thinking, 5.5 running OpenSCAD, 2 waiting on slow checks. Its memory of
+  the chat was squeezed 123 times, and it forgot fixes it had made. Six notes in one afternoon were all
+  one problem, with a fender's edge.
+- BASIC-14. **Each part keeps the history of every note on it.** Once a note is checked, it joins its
+  part's history in `history/PART.md`: the person's words, the picture and its camera, what was wrong,
+  what changed, and one line that must stay true from then on ("the arch clears the tire at full
+  lock"). The planner reads the whole history and flags a new note that goes against it. The helper
+  gets the whole history with each job. The check of a part takes every past note's picture again
+  from its own camera, compares it with the picture after that fix, and checks each must-stay-true
+  line. An old note that comes back fails the part. Why: on a model of an RC truck body, 2026-12,
+  fixes came undone in later rounds (rule BASIC-11), and the person: "validating agent should also
+  check for history".

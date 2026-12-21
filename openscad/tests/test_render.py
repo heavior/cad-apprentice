@@ -139,6 +139,8 @@ class Checks(Folder):
         found = scad_parts.part_overlaps(view, self.dir)
         self.assertEqual(len(found), 1, found)
         self.assertIn('parts base and peg share 32.00 mm³', found[0])
+        # Where it is, so a clash with a keep-out body (rule DESIGN-45) can be found on the model.
+        self.assertIn('(between x 2 and 6, y 2 and 6, z 8 and 10)', found[0])
         self.assertIn('rule SCAD-7', found[0])
 
     def fit_design(self, squeeze, declare='echo("FIT", "clip", "post", squeeze);', extra=''):

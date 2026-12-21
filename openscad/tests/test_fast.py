@@ -154,6 +154,20 @@ class Lint(Folder):
         found = self.lint(design(TOP + '// Not used\nspare = 3; // [1:1:5]\n', BODY))
         self.assertIn('WARNING', levels(found, 'spare is set but never used'))
 
+    def test_a_design_split_into_part_files(self):
+        # A file per real part and a skeleton (rule DESIGN-44): the parameters stay in the main file for the
+        # Customizer, the shapes that use them and paint them sit in the included files.
+        self.write('skeleton.scad', '// shapes every part is built from\nfunction outline(w) = [[0, 0], [w, 0], [w, 5]];\n')
+        self.write('parts/box.scad', '// the box\nmodule box() paint("red") linear_extrude(height) polygon(outline(width));\n')
+        top = (TOP + '// Height\nheight = 4; // [1:1:9]\n// Not used anywhere\nspare = 3; // [1:1:5]\n')
+        body = ('include <skeleton.scad>\ninclude <parts/box.scad>\n'
+                'in_part("box") paint("white") cube([width, 10, 10]);\nin_part("box") box();')
+        found = self.lint(design(top, body, colors='["box", ["white", "red"]]'))
+        self.assertEqual([f for f in found if f[0] == 'ERROR'], [], found)
+        self.assertEqual(levels(found, 'height is set but never used'), [], found)
+        self.assertEqual(levels(found, 'nothing is painted "red"'), [], found)
+        self.assertIn('WARNING', levels(found, 'spare is set but never used'))
+
     def test_true_false_favorite(self):
         top = TOP + '// A lid\nlid = true;\n'
         body = BODY + '\nif (lid) in_part("box") paint("white") cube(1);'

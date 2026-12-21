@@ -119,7 +119,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   OpenSCAD it becomes a saved picture: `scad_pictures.py out/scene.scad --shot-from-note
   notes/NAME.json --name gallery/NAME`; after the fix, take it again and show both side by side. A
   helper agent that takes the note gets the note's `.json` and picture, and says what it sees at
-  that spot before it edits. Then act. Don't tell the person to tell you about the note.
+  that spot before it edits. Then put it on the notes list and plan it with the others before
+  building (rules BASIC-13, BASIC-14). Don't tell the person to tell you about the note.
 - **The Research side:** the page's switch, 3D model | Project, opens the project viewer: the research page of the
   project's `research/` folder on the same server, at `/research`. Notes the person leaves there are research notes, filed by part: `(research, P09,
   photo S15-01.jpg)` on the `--watch` line for a note on a picture (`note NAME` on an earlier note's picture,

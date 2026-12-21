@@ -385,6 +385,15 @@ def shared(a, b, workdir, timeout=scad.TIMEOUT):
                 os.remove(f)
 
 
+def where(box):
+    """Where a shared space is, for a problem line: ' (between x 1 and 3, y 2 and 6, z 8 and 10)', or ''.
+    One box round all of it, so two clashes far apart give one wide box."""
+    if not box:
+        return ''
+    return ' (between %s)' % ', '.join('%s %s and %s' % (n, '%g' % round(lo, 1), '%g' % round(hi, 1))
+                                       for n, lo, hi in zip('xyz', box[0], box[1]))
+
+
 def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, notes=None, lay=None, text=None):
     """Every pair of parts where they sit in the "all" view, intersected: problem lines for each pair
     sharing over OVERLAP_MM3 and more than TOUCH_MM deep, or one the check couldn't run (rule SCAD-7).
@@ -412,17 +421,17 @@ def part_overlaps(view, workdir, timeout=scad.TIMEOUT, jobs=None, fits=None, not
         fit = fits.get(x)
         imp = lambda ts: 'union() { %s }' % ' '.join(moved(t, 'import(%s);' % json.dumps(os.path.abspath(t['stl'])))
                                                        for t in ts)
-        v, deep, _, why = shared(imp(by[a]), imp(by[b]), workdir, timeout)
+        v, deep, box, why = shared(imp(by[a]), imp(by[b]), workdir, timeout)
         if v is None:
             return 'could not check whether parts %s and %s overlap: %s (rule SCAD-7)' % (a, b, why), None
         clash = v > OVERLAP_MM3 and deep > TOUCH_MM
         if fit is None:
             if clash:
-                return ('parts %s and %s share %.2f mm³, about %.2f mm deep, where they sit in "all": printed '
+                return ('parts %s and %s share %.2f mm³, about %.2f mm deep, where they sit in "all"%s: printed '
                         'apart they would not fit, printed together the slicer gives that space to one of them. '
                         'Cut a socket in one for the other, or move it clear. If they are meant to press '
                         'together (a press fit, arms that bend round a post), declare it: '
-                        'echo("FIT", "%s", "%s", squeeze) (rule SCAD-7)' % (a, b, v, deep, a, b)), None
+                        'echo("FIT", "%s", "%s", squeeze) (rule SCAD-7)' % (a, b, v, deep, where(box), a, b)), None
             return None, None
         if not clash:
             # A fit holds at the file's pose (rule SCAD-34): a driver set open in the file pulls it apart.

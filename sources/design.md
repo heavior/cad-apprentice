@@ -64,3 +64,7 @@ DESIGN-42: from the kit author's words of 2026-12-18; not verified against an ou
 DESIGN-43, and the print plan in DESIGN-19: from a model of an RC truck body, 2026-12, and the kit author's
 lessons from it of 2026-12-21; the three patches are from that one model. Not verified against an
 outside source.
+
+DESIGN-44 and DESIGN-45: from the same model and the kit author's rules of 2026-12-21, with the
+helper's own log of its hours, runs and file size; the 300 lines are from that one model. Not
+verified against an outside source.

@@ -16,6 +16,12 @@ the rules that win and the map of rule IDs are in [rules.md](../rules.md).
   never saves.
   - **The full set takes a while, so it doesn't run on every iteration.** A normal build only builds,
     saves and exports.
+  - **Fast checks after every edit, slow ones once per plan item.** The checks that take seconds run
+    after each edit. The slow ones (on a large model: every pair of parts, the keep-out body, the holes,
+    all the shots) run once per plan item (rule BASIC-13), before the person sees it, in the background
+    while the pictures are made, and only for the parts whose shape changed (after a change to the
+    skeleton, rule DESIGN-44, all of them). Why: on a model of an RC truck body, 2026-12, about 2 of the
+    helper's 27 hours of work went to waiting on slow checks.
 
 ## Test prints
 

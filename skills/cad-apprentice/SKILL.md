@@ -162,6 +162,9 @@ Follow the workflow in the kit's README.md and the rules:
    will; `uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py` on the
    viewer's STLs finds the gaps you can see through (rule TEST-8). A note is fixed where the person
    drew it, and a part they approved stays as it was (rules BASIC-11, BASIC-12).
+   Plan the notes before building, grouped by part, and keep each part's note history (rules
+   BASIC-13, BASIC-14). A large model is a skeleton and a component per part (rule DESIGN-44); what
+   the parts must never enter is one keep-out body (rule DESIGN-45).
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
 A model of a real object is run like a software project (rule DESIGN-30): research, make sense of

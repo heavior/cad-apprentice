@@ -18,11 +18,28 @@ the git history.
 - **Notes fixed where you drew them (BASIC-11):** the agent looks from your note's own camera before
   changing anything, shows the same view before and after, and takes it again every round, so a
   fix that comes undone shows up. A helper agent gets your note's picture and camera, not a
-  retelling. Notes go in small batches, and the agent tells you which ones it took and that notes
-  you add now go to the next round. A short list of the design's own rules sits at the top of its
+  retelling. The agent tells you which notes a round takes and that notes you add now go to the
+  next plan. A short list of the design's own rules sits at the top of its
   README and is checked every round.
 - **What you approved stays (BASIC-12):** a part you approve is logged with its commit and pictures,
   compared with them each round, and changed on purpose only with your yes.
+- **Notes planned before building (BASIC-13):** your notes go on a list in `plan.md`, each with a
+  status you can read (planned, in work, built, checked). Before anything is built, the agent plans
+  them by part, finds notes that clash with each other or with a part you approved, asks about an
+  unclear note first, and hands one plan item at a time to a fresh helper.
+- **Each part's note history (BASIC-14):** every checked note joins its part's history in
+  `history/PART.md`, with what was wrong, what changed and a line that must stay true. Each check of a
+  part takes every past note's picture again, and an old note that comes back fails the part.
+- **A skeleton and a file per part (DESIGN-44):** a model too large for one file is split into a
+  skeleton (the main sizes, shared outlines, joints defined once) and a file per real part. Each place
+  two parts meet is a written interface with checks that must stay true. In OpenSCAD the lint now
+  reads the design's own included files, so a parameter or color used only there counts as used.
+- **One keep-out body (DESIGN-45):** everything the parts must never enter, every pose of a wheel and
+  the fixed parts round it, is one shape, built once and again only when a measurement changes. A new
+  tool, `scad_keepout.py`, builds it and checks each part against it in one run. The round's check
+  of two parts sharing space now says where they meet.
+- **Fast and slow checks (TEST-1):** quick checks run after every edit; the slow ones run once per
+  plan item, in the background while the pictures are made, and only for parts whose shape changed.
 - **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
   apart and how they join are settled and logged before the details.
 
