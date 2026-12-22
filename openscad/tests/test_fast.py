@@ -1006,6 +1006,24 @@ class Layout(Folder):
         p = self.write('d.scad', design(TOP, BODY, hidden_extra='pieces = [["box", 2]];\n'))
         self.assertEqual(scad_parts.layout(p)['pieces'], {'box': 2})
 
+    def test_groups(self):
+        parts, colors = '"box", "lid", "tire"', '["box", ["white"]], ["lid", ["white"]], ["tire", ["black"]]'
+        p = self.write('d.scad', design(TOP, BODY, parts=parts, colors=colors,
+                                        hidden_extra='groups = [["mock-ups", ["tire", "lid"]]];\n'))
+        self.assertEqual(scad_parts.layout(p)['groups'], {'mock-ups': ['tire', 'lid']})
+        self.assertEqual(scad_parts.layout(self.write('e.scad', design(TOP, BODY)))['groups'], {})
+        self.assertEqual([f for f in scad_lint.lint(p) if 'groups' in f[2]], [], 'one of the kit\'s switches')
+        for groups, words in [('[["g", ["wheel"]]]', '"wheel", which is not in parts'),
+                              ('[["g", ["tire"]], ["h", ["tire"]]]', 'part "tire" is in both group "g" and group "h"'),
+                              ('[["box", ["tire"]]]', 'group "box" has the name of a part'),
+                              ('[["g", ["tire"]], ["g", ["lid"]]]', 'group "g" has the name of a part or of another group'),
+                              ('[["g", []]]', 'each groups row is ["group", ["part", ...]]'),
+                              ('[["g", "tire"]]', 'each groups row is')]:
+            p = self.write('d.scad', design(TOP, BODY, parts=parts, colors=colors, hidden_extra='groups = %s;\n' % groups))
+            with self.assertRaises(SystemExit) as e:
+                scad_parts.layout(p)
+            self.assertIn(words, str(e.exception), groups)
+
     def test_bad_colors_row(self):
         p = self.write('d.scad', design(TOP, BODY, colors='["lid", ["white"]]'))
         with self.assertRaises(SystemExit):
@@ -1320,6 +1338,20 @@ class ViewColors(Folder):
         lay = {'parts': ['a']}
         scad_run.view_json(self.dir, 't', view, lay, {}, os.path.join(self.dir, 'd.scad'), ())
         self.assertEqual(read_json(os.path.join(self.dir, 'view.json'))['parts'][0]['color'], '#4c4c4c')
+
+    def test_view_json_puts_a_group_where_its_first_part_is(self):
+        def t(part, color=None):
+            return dict(part=part, color=color, stl=os.path.join(self.dir, 'stl', 'view', '%s_%s.stl' % (part, color)),
+                        view_color=color, result=type('R', (), {'ok': True})())
+        view = [t('body'), t('tire', 'black'), t('tire', 'grey'), t('seat'), t('arm')]
+        lay = {'parts': ['body', 'tire', 'seat', 'arm'], 'groups': {'chassis': ['arm', 'tire']}}
+        scad_run.view_json(self.dir, 't', view, lay, {}, os.path.join(self.dir, 'd.scad'), ())
+        parts = read_json(os.path.join(self.dir, 'view.json'))['parts']
+        self.assertEqual([p['name'] for p in parts], ['body', 'chassis', 'seat'])
+        self.assertTrue(parts[1]['group'])
+        self.assertEqual([c['name'] for c in parts[1]['children']], ['tire', 'arm'], "the parts' order, not the group's")
+        self.assertEqual([c['name'] for c in parts[1]['children'][0]['children']], ['black', 'grey'])
+        self.assertNotIn('group', parts[1]['children'][0], "a part's colors are no group")
 
 
 @needs_pillow

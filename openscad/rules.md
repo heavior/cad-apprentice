@@ -48,7 +48,8 @@ gives a time or a size from a test, the test ran on 2026.10.11 with BOSL2 2.0.79
   OpenSCAD's own parameter export, and a favorite missing there is a sum or sits below a brace.
 - SCAD-4. **The Hidden tab holds the kit's switches:** `part = "all";`, `parts = [...]`,
   `colors = [...]`, `$color_only = "";` and `$part_only = "";`, plus `pieces = [...]` when a part is
-  meant to print as more than one body. The tools set these with `-D`; they are never parameters, so
+  meant to print as more than one body, and `groups = [...]` when the viewer should list some parts
+  under one name. The tools set these with `-D`; they are never parameters, so
   the test never tries them. Lint fails a switch that sits in a visible tab. One exception: when the
   request says a person can pick, print or export the parts one at a time, or a person downloading
   the design should get one part at a time, move `part` to a visible tab as a dropdown of "all" and

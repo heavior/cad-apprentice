@@ -162,6 +162,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.req('GET', '/scene.json')[0], 200)
         (self.project / 'view.json').write_text(json.dumps({'parts': good['parts']}))
         self.assertEqual(self.req('GET', '/scene.json')[0], 200)      # no table: nothing moves
+        # A part inside a group of parts moves by its own name; a part's colors are no parts.
+        grouped = dict(good, parts=[good['parts'][0], {'name': 'top', 'group': True, 'children': [good['parts'][1]]}])
+        (self.project / 'view.json').write_text(json.dumps(grouped))
+        self.assertEqual(self.req('GET', '/scene.json')[0], 200)
+        (self.project / 'view.json').write_text(json.dumps(dict(grouped, parts=[good['parts'][0], {'name': 'top', 'children': [good['parts'][1]]}])))
+        code, data = self.req('GET', '/scene.json')
+        self.assertIn('moving part "lid" is not one of the parts', json.loads(data)['error'])
 
         def bad(change):
             d = json.loads(json.dumps(good))

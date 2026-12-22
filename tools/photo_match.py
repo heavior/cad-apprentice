@@ -251,7 +251,7 @@ def project(cam, pts):
 
 def view_entries(project):
     """The view STLs view.json lists, less the hidden ones: [{stl, key, part, color, alpha, name}], key the
-    STL's path in the project (the stamps' key), part the top-level part (the joint table's), alpha GLASS
+    STL's path in the project (the stamps' key), part the part the joint table names, alpha GLASS
     for a see-through one. view-style.json's marks and colours apply as the viewer lays them."""
     rp = _kit()[3]
     view = rp.read_json(os.path.join(project, 'view.json'))
@@ -274,7 +274,7 @@ def view_entries(project):
                 elif p.get(k):
                     m[k] = True
             c = s.get('color', color)
-            part = top if top is not None else p.get('name')
+            part = top if top is not None else None if p.get('group') else p.get('name')   # a group of parts is none
             if p.get('children'):
                 walk(p['children'], path, m, c, part)
             elif isinstance(p.get('stl'), str) and not m.get('hidden'):

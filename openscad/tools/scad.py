@@ -12,7 +12,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 APP = '/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD'
 NOCRASH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nocrash.py')
 # The selectors every design has in its Hidden tab (rule SCAD-4). They are never tried as parameters.
-SELECTORS = ('part', 'parts', 'colors', 'pieces', '$color_only', '$part_only')
+SELECTORS = ('part', 'parts', 'colors', 'pieces', 'groups', '$color_only', '$part_only')
 TIMEOUT = 600  # seconds one render may take before it counts as failed; every tool's default
 
 # The Fusion side's range checks are plain Python; both sides use the same ones.

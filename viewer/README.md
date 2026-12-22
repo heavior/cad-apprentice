@@ -353,6 +353,9 @@ with its colors as children when it has more than one (`openscad/README.md`).
   the same names, nesting and order as Fusion's browser, and no groups made up. Only when the
   design has no tree (loose STL files, a board) group the parts the way a person reads them best.
 - Each part has a `name` and one of `stl`, `step` or `children`; a group needs at least one part.
+  The children of a part are its pieces (an OpenSCAD part's colors), which move with it; with
+  `"group": true` they are parts of their own, each named on its own in `moving` and `fits`.
+  An OpenSCAD round writes those from the design's `groups`.
 - **Copies of one component** (Button 2, 3, 4 placed from Button 1) each need their STL in their
   own place. Export each copy through its occurrence (`helpers.write_stl` takes one). If two
   copies' STL files come out the same, the export took the component and every copy sits at the

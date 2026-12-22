@@ -33,11 +33,12 @@ ADD_UP_SHARE = 1e-4
 
 
 def layout(path, text=None):
-    """{'parts': [...], 'colors': {part: [...]}, 'pieces': {part: n}} from the design's Hidden tab.
+    """{'parts': [...], 'colors': {part: [...]}, 'pieces': {part: n}, 'groups': {group: [part, ...]}} from
+    the design's Hidden tab. groups only sorts the viewer's parts list: a group's parts show under its name.
     text: the design's text as the run read it, in place of the file's."""
     vals = {}
     for a in scad_params.top_level(Path(path).read_text(encoding='utf8') if text is None else text):
-        if a['name'] in ('parts', 'colors', 'pieces'):
+        if a['name'] in ('parts', 'colors', 'pieces', 'groups'):
             try:
                 vals[a['name']] = scad.parse_value(a['expr'])
             except ValueError:
@@ -57,6 +58,23 @@ def layout(path, text=None):
         if not (isinstance(row, list) and len(row) == 2 and row[0] in pieces):
             raise SystemExit('%s: each pieces row is ["part", count] for a part in parts; %r is not' % (path, row))
         pieces[row[0]] = int(row[1])
+    groups, grouped = {}, {}
+    for row in vals.get('groups') or []:
+        if not (isinstance(row, list) and len(row) == 2 and isinstance(row[0], str) and row[0].strip()
+                and isinstance(row[1], list) and row[1] and all(isinstance(p, str) for p in row[1])):
+            raise SystemExit('%s: each groups row is ["group", ["part", ...]], such as ["chassis", ["tire_fl", "tire_fr"]]; '
+                             '%r is not' % (path, row))
+        g = row[0]
+        if g in colors or g in groups:
+            raise SystemExit('%s: group "%s" has the name of a part or of another group; rename it' % (path, g))
+        for p in row[1]:
+            if p not in colors:
+                raise SystemExit('%s: group "%s" lists "%s", which is not in parts' % (path, g, p))
+            if p in grouped:
+                raise SystemExit('%s: part "%s" is in both group "%s" and group "%s"; a part goes in one'
+                                 % (path, p, grouped[p], g))
+            grouped[p] = g
+        groups[g] = list(dict.fromkeys(row[1]))
     names = {}
     for p in parts:
         files = [safe(p)] + (['%s_%s' % (safe(p), safe(c)) for c in colors[p]] if len(colors[p]) > 1 else [])
@@ -64,7 +82,7 @@ def layout(path, text=None):
             if f in names and names[f] != p:
                 raise SystemExit('%s: parts "%s" and "%s" would both write %s.stl; rename one' % (path, names[f], p, f))
             names[f] = p
-    return {'parts': parts, 'colors': colors, 'pieces': pieces}
+    return {'parts': parts, 'colors': colors, 'pieces': pieces, 'groups': groups}
 
 
 def safe(name):

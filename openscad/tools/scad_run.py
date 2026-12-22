@@ -132,14 +132,28 @@ def view_json(project, title, view, lay, params, scad_file, defines, table=None)
         if t['color']:
             it['color'] = scad_parts.shown_color(t)
         return it
-    parts = []
-    for p in lay['parts']:
+    def entry(p):
         ts = [t for t in view if t['part'] == p]
         name = p if p != 'all' else title
         if len(ts) > 1:
-            parts.append({'name': name, 'children': [item(t['color'], t) for t in ts]})
-        elif ts:
-            parts.append(item(name, ts[0]))
+            return {'name': name, 'children': [item(t['color'], t) for t in ts]}
+        return item(name, ts[0]) if ts else None
+    # The design's groups (scad_parts.layout): "group": true tells the viewer the children are parts,
+    # each moving on its own, not the colors of one. A group sits where its first part would.
+    in_group = {p: g for g, ps in (lay.get('groups') or {}).items() for p in ps}
+    parts, groups = [], {}
+    for p in lay['parts']:
+        it = entry(p)
+        if it is None:
+            continue
+        g = in_group.get(p)
+        if g is None:
+            parts.append(it)
+        else:
+            if g not in groups:
+                groups[g] = {'name': g, 'group': True, 'children': []}
+                parts.append(groups[g])
+            groups[g]['children'].append(it)
     # Declared fits (echo("FIT", ...)): the viewer names each by its parts, so an overlap there reads
     # as the design, not a clash.
     fits = [{'parts': list(k), 'mm': mm} for k, mm in sorted(scad_parts.declared_fits(view, lay)[0].items())]

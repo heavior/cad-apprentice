@@ -42,7 +42,7 @@ class FitError(Exception):
 # --- The model -------------------------------------------------------------------------------------------
 
 def model_files(project):
-    """[(stl path, top-level part)] for the STLs view.json lists, less those hidden or see-through in view.json
+    """[(stl path, part)] for the STLs view.json lists, less those hidden or see-through in view.json
     or view-style.json. A group's mark passes to the parts under it, as the viewer lays them."""
     view = read_json(os.path.join(project, 'view.json'))
     style = read_json(os.path.join(project, 'view-style.json')) if os.path.exists(
@@ -56,7 +56,7 @@ def model_files(project):
             path = '%s / %s' % (prefix, name) if prefix else name
             s = style.get(path, {})
             gone = off or any(p.get(k) or s.get(k) for k in ('hidden', 'see_through'))
-            part = top if top is not None else p['name']
+            part = top if top is not None else None if p.get('group') else p['name']   # a group of parts is none
             if 'children' in p:
                 walk(p['children'], path, gone, part)
             elif p.get('stl') and not gone:

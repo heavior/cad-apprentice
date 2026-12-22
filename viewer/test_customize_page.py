@@ -1547,12 +1547,15 @@ def polls(page, n=2):
             pass
 
 
-def build(design, mode):
-    """A copy of one of the kit's test designs, built with scad_run.py as an agent builds it."""
+def build(design, mode, change=None):
+    """A copy of one of the kit's test designs, built with scad_run.py as an agent builds it.
+    change: a function from the design's text to the text to build instead."""
     tmp = tempfile.TemporaryDirectory()
     d = Path(tmp.name).resolve() / 'box'
     d.mkdir()
     shutil.copy(KIT / 'openscad' / 'tests' / design, d / design)
+    if change:
+        (d / design).write_text(change((d / design).read_text()))
     r = subprocess.run([sys.executable, str(KIT / 'openscad' / 'tools' / 'scad_run.py'), str(d / design), *mode],
                        capture_output=True, text=True, timeout=300)
     if r.returncode:
@@ -1838,6 +1841,60 @@ PATH = '''(poses) => { const g = viewer.move.grab, o = g.leaf.obj;
 TIP = '''() => { const t = document.getElementById('tip'), r = t.getBoundingClientRect();
   return { hidden: t.hidden, text: t.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom,
     lines: Math.round(r.height / parseFloat(getComputedStyle(t).lineHeight)), w: innerWidth, h: innerHeight }; }'''
+
+
+class GroupedParts(Near, unittest.TestCase):
+    """The kit's hinged box with its parts in the design's groups: the parts list shows them under
+    each group's name, and each part still moves on its own joint and keeps its fit."""
+    GROUPS = 'groups = [["top", ["lid", "knob"]], ["front", ["drawer", "handle", "door_l", "door_r"]]];'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.dir = build('hinged_box.scad', ['live'], lambda t: t.replace('\nparts = ', '\n%s\nparts = ' % cls.GROUPS, 1))
+        cls.srv, cls.url = serve_project(cls.dir)
+        cls.c = cls.srv.RequestHandlerClass.customizer
+        cls.ctx = tv.new_context(viewport=WIDTHS['wide'])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ctx.close()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.c.close()
+        cls.tmp.cleanup()
+
+    def test_each_part_in_a_group_moves_and_the_group_hides_as_one(self):
+        errors = []
+        pg = self.ctx.new_page()
+        self.addCleanup(pg.close)
+        pg.on('pageerror', lambda e: errors.append(str(e)))
+        pg.goto(self.url)
+        pg.wait_for_function(LOADED, timeout=30000)
+        pg.evaluate(HELPERS)
+        view = json.loads((self.dir / 'view.json').read_text())
+        self.assertEqual([p['name'] for p in view['parts']], ['box', 'top', 'stay', 'front'])
+        names = [r['name'] for r in pg.evaluate('() => T.rows()')]
+        self.assertIn('top (2)', names)
+        self.assertIn('front (4)', names)
+        self.assertEqual(pg.evaluate('() => T.leaf("drawer").path'), 'front / drawer')
+        # Each part poses by its own joint, as it would at the top of the list.
+        self.assertNear(pg.evaluate(SLIDE, ['drawer_slide', 20, 'drawer', [[0, 0, 0]]]), [[0, -20, 0]])
+        self.assertNear(pg.evaluate(WHERE, ['handle', [[0, 0, 0]]]), [[0, -20, 0]])
+        self.assertNear(pg.evaluate(WHERE, ['door_l', [[0, 0, 0]]]), [[0, 0, 0]], msg='the door moved with the drawer')
+        self.assertNear(pg.evaluate(SLIDE, ['lid_angle', 90, 'lid', [[0, 20, 32], [0, 10, 32]]]), [[0, 20, 32], [0, 20, 42]])
+        self.assertNear(pg.evaluate(WHERE, ['knob', [[0, -10, 32]]]), [[0, 20, 62]])
+        # The fit shows on the lid's own row, inside its group, and not on the group's.
+        notes = pg.evaluate('''() => Object.fromEntries([...document.querySelectorAll('#parts .row')].map((r) =>
+          [r.dataset.path, [...r.querySelectorAll('.note')].map((n) => n.textContent)]))''')
+        self.assertEqual((notes['top / lid'], notes['box'], notes['top']), (['fits box'], ['fits lid'], []))
+        # The group's eye turns every part in it see-through, then hidden, and only those.
+        front = {'front / drawer', 'front / handle', 'front / door_l', 'front / door_r'}
+        for want in ('ghost', 'hidden'):
+            pg.click('#parts .row[data-path="front"] .eye')
+            states = pg.evaluate('() => Object.fromEntries([...viewer.parts.leaves].map(([p, l]) => [p, l.state]))')
+            self.assertEqual({p for p, s in states.items() if s == want}, front, want)
+            self.assertEqual({s for p, s in states.items() if p not in front}, {'shown'}, want)
+        self.assertEqual(errors, [], 'errors in the page')
 
 
 class MoveParts(Near, unittest.TestCase):

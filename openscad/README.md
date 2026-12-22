@@ -62,6 +62,7 @@ part = "all";                                          // which part to render
 parts = ["box", "lid"];                                // every printable part
 colors = [["box", ["white", "red"]], ["lid", ["white"]]];  // each part's filaments
 pieces = [["lid", 2]];                                 // optional: a part that prints as 2 pieces
+groups = [["stand-ins", ["motor", "battery"]]];        // optional: parts listed under one name in the viewer
 $color_only = "";                                      // set by the tools, one filament at a time
 $part_only = "";                                       // set by the tools, one part in place
 module paint(c) if ($color_only == "" || $color_only == c) color(c) children();
@@ -71,6 +72,10 @@ module in_part(p) if (part == p || (part == "all" && ($part_only == "" || $part_
 Each part is drawn inside `in_part("name")`, each color inside `paint("color")`. With `part = "all"`
 the parts lie side by side on one plate, flat side down (rules SCAD-5 and SCAD-25); with one part's
 name, that part sits on the plate as it prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
+`groups` only sorts the viewer's parts list: the parts in a group show under its name, one eye
+switches them all, and each still moves on its own joint. A part goes in one group at most, and a
+group's name is not a part's. The view colors in `view-style.json` then go by the group's path
+(`"stand-ins / motor"`).
 
 ## A round
 

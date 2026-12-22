@@ -608,7 +608,7 @@ def check_table(data, where='view.json'):
     if not isinstance(moving, dict):
         raise BadInput('%s: "moving" must be an object, such as {"lid": {"joint": "lid", "grip": "lid_angle"}}'
                        % where)
-    parts = {p.get('name') for p in data['parts'] if isinstance(p, dict)}
+    parts = set(part_names(data['parts']))
     for p, m in moving.items():
         if p not in parts:
             raise BadInput('%s: moving part "%s" is not one of the parts' % (where, p))
@@ -626,6 +626,18 @@ def check_table(data, where='view.json'):
         for r in box:
             if not named(r[0], drivers):
                 raise BadInput('%s: not_together names %s, which is not one of the drivers' % (where, json.dumps(r[0])))
+
+
+def part_names(parts):
+    """The names the joint table may move: each top-level part, and each part inside a group of parts
+    ("group": true, from a design's groups), which is none itself."""
+    for p in parts:
+        if not isinstance(p, dict):
+            continue
+        if p.get('group') and isinstance(p.get('children'), list):
+            yield from part_names(p['children'])
+        else:
+            yield p.get('name')
 
 
 def check_parts(parts, project, where):

@@ -6,6 +6,11 @@ the git history.
 
 ## Unreleased
 
+- **Groups in the 3D viewer's parts list for an OpenSCAD design:** a line in its Hidden tab, such as
+  `groups = [["chassis", ["tire_fl", "tire_fr", "arm_fl"]]];`, lists those parts under "chassis".
+  One eye switches them all, and each part in it still moves on its own joint and
+  keeps its fit. Their view colors in `view-style.json` then go by the group's path
+  (`"chassis / tire_fl"`), so a color kept under the part's old name needs moving.
 - **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
   Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
   part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate

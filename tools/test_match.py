@@ -494,6 +494,23 @@ class Files(unittest.TestCase):
 
 
 @need()
+class Groups(unittest.TestCase):
+    def test_a_part_in_a_group_of_parts_poses_by_its_own_name(self):
+        # A design's groups (view.json "group": true) hold parts; a part's colors are pieces of it.
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        view = {'parts': [{'name': 'box', 'children': [{'name': 'white', 'stl': 'stl/box_white.stl'}]},
+                          {'name': 'front', 'group': True, 'children': [
+                              {'name': 'drawer', 'stl': 'stl/drawer.stl'},
+                              {'name': 'door', 'children': [{'name': 'red', 'stl': 'stl/door_red.stl'}]}]}]}
+        with open(os.path.join(tmp, 'view.json'), 'w') as f:
+            json.dump(view, f)
+        want = ['box', 'drawer', 'door']
+        self.assertEqual([e['part'] for e in M.view_entries(tmp)[0]], want)
+        self.assertEqual([p for _, p in C.model_files(tmp)[0]], want)
+
+
+@need()
 class PosesOutOfTheProject(unittest.TestCase):
     """D22: out/poses/ or out/ as a link out of the project: no build is kept there."""
 

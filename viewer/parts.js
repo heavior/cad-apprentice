@@ -308,7 +308,8 @@ export class Parts {
     this.fromMemory.clear();
     let n = 0;
     // hidden / ghost: the group starts hidden / see-through; start: the state of a STEP part's row before it was read.
-    // top: the name of the top-level part it is in, the part the joint table names.
+    // top: the name of the top-level part it is in, the part the joint table names. A group of parts
+    // (view.json's "group": true, from a design's groups) is no part: each part in it is one of its own.
     // memo: a STEP file read for the first time since a reload brought back its parts' states: a part
     // with none is new to the file, as a part new to the tree.
     const walk = (parts, prefix, hidden, outer, file, start, ghost, top, memo) => {
@@ -326,7 +327,8 @@ export class Parts {
         const see = ghost || !!p.see_through;    // hidden wins over see-through
         const first = hide ? 'hidden' : see ? 'ghost' : 'shown';
         const at = place(p, outer);
-        const part = top ?? p.name;
+        const part = p.group && top == null ? null : top ?? p.name;
+        const head = top == null && !p.group;    // a part's own row: its fits show there
         if (p.fold && !this.seen.has(path)) this.folded.add(path);
         this.seen.add(path);
         if (p.step) {
@@ -336,7 +338,7 @@ export class Parts {
             const color = typeof p.color === 'string' ? p.color : null;
             const memo = !!old.get(path)?.step && [...this.kept.keys()].some((k) => k.startsWith(`${path} / `));
             const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v, colors: p.colors }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
-              loading: f.busy && 'reading STEP…', error: f.error };
+              loading: f.busy && 'reading STEP…', error: f.error, head };
             f.size = p.size;
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
             else f.later = null;
@@ -344,13 +346,13 @@ export class Parts {
           }
           if (!old.get(path)?.step && start == null) fresh.push(path);
           const leaf = old.get(path)?.step ? old.get(path) : { path, name, state: this.first(path, first), obj: null };
-          Object.assign(leaf, { step: p.step, v: p.v, size: p.size, color: PALETTE[n++ % PALETTE.length], loading: f?.busy && 'reading STEP…', error: f?.error });
+          Object.assign(leaf, { step: p.step, v: p.v, size: p.size, color: PALETTE[n++ % PALETTE.length], loading: f?.busy && 'reading STEP…', error: f?.error, head });
           this.leaves.set(path, leaf);
           return leaf;
         }
         // view-style.json's color for a part inside a STEP file, or for a group of them: the nearer one wins.
         const inner = file?.colors?.[path];
-        if (p.children) return { path, name, children: walk(p.children, path, hide, at, inner ? { ...file, color: inner } : file, start, see, part, memo) };
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, inner ? { ...file, color: inner } : file, start, see, part, memo), head };
         let color, vcol = false;
         const given = inner ?? file?.color ?? p.color;
         if (typeof given === 'string') {
@@ -366,7 +368,7 @@ export class Parts {
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
         // key: the part's path in view-style.json; none for a part only the Customizer's preview has.
         const key = data.preview ? p.saved_as ?? null : path;
-        Object.assign(leaf, { base: { color, vcol }, key, styled: file ? !!inner : !!p.styled, place: at ?? null, part });
+        Object.assign(leaf, { base: { color, vcol }, key, styled: file ? !!inner : !!p.styled, place: at ?? null, part, head });
         Object.assign(leaf, this.colors.look(key) ?? leaf.base);
         if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
         this.leaves.set(path, leaf);
@@ -1026,7 +1028,7 @@ export class Parts {
       }
       // A declared fit: two parts drawn pressing into each other on purpose (a press fit, arms that bend
       // round a post), so the overlap in the view is the design, not a clash.
-      if (depth === 0) for (const f of this.data?.fits ?? []) {
+      if (node.head) for (const f of this.data?.fits ?? []) {
         const other = f.parts?.[0] === node.name ? f.parts[1] : f.parts?.[1] === node.name ? f.parts[0] : null;
         if (other != null) el.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `fits ${other}`,
           title: `Drawn ${f.mm} mm into ${other} on purpose: a press fit, or a part that bends when they go together` }));
