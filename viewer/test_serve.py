@@ -275,7 +275,7 @@ class ServerTest(unittest.TestCase):
         code, data = self.req('GET', '/')
         self.assertEqual(code, 200)
         self.assertIn(b'<html', data)
-        for path in ['/index.html', '/app.js', '/view3d.js', '/parts.js', '/cube.js', '/annotate.js', '/spacemouse.js',
+        for path in ['/index.html', '/app.js', '/view3d.js', '/parts.js', '/cube.js', '/annotate.js', '/annotate-css.js', '/post-note.js', '/spacemouse.js',
                      '/three/three.module.min.js', '/three/addons/loaders/STLLoader.js',
                      '/three/addons/geometries/DecalGeometry.js', '/step-worker.js',
                      '/occt/occt-import-js.js', '/pins.js']:

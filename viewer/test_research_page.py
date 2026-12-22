@@ -10,6 +10,7 @@ It prints the test plane of tools/test_research.py, whose first part has eleven 
 RESEARCH_PROJECT set to a project folder that has research/ inside (a copy of a real project's, never the
 person's own), it prints that one too.
 """
+import base64
 import datetime
 import glob
 import html
@@ -640,8 +641,6 @@ class Viewer(TwoD):
         for b in ('prev', 'next'):
             self.assertEqual(self.tab.evaluate('b => [document.querySelector("#v2d .navbtn." + b).disabled, document.querySelector("#v2d .navbtn." + b).title]', b),
                              [True, VIEW_LOCKED])
-        self.assertTrue(self.tab.locator('#v2d .vlock').is_visible())
-        self.assertEqual(self.tab.inner_text('#v2d .vlock'), VIEW_LOCKED)
         self.assertEqual(self.tab.get_attribute('#v2d .film', 'title'), VIEW_LOCKED)
         self.tab.keyboard.press('ArrowRight')
         self.tab.locator('#v2d .film img').nth(4).click(force=True)
@@ -649,10 +648,34 @@ class Viewer(TwoD):
         # Undone, the view moves again.
         self.tab.keyboard.press('Meta+z' if sys.platform == 'darwin' else 'Control+z')
         self.tab.wait_for_function('() => !window.research.viewer.ann.locked')
-        self.assertTrue(self.tab.locator('#v2d .vlock').is_hidden())
         self.assertEqual(self.mode_buttons()[0][:3], ['Side by side', False, ''])
         self.tab.keyboard.press('ArrowRight')
         self.assertEqual(self.where(), 'P01 fuselage · photo 2 of 10')
+
+    def test_nothing_moves_when_a_line_starts(self):
+        # The bar must not grow at the first mark: the picture would jump under the pen, mid-line.
+        self.open()
+        where = '''() => ['.v2bar', '.vstage', '.paper'].map(s => { const r = document.querySelector('#v2d ' + s).getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height]; })'''
+        for width in (1400, 900, 660, 380):
+            self.tab.set_viewport_size({'width': width, 'height': 900})
+            for part, i, which in (('P01', 0, 'photo'), ('P01', 0, 'render')):
+                with self.subTest(width=width, which=which):
+                    self.click_pic(part, i, which)
+                    before = self.tab.evaluate(where)
+                    x, y, w, h = before[2]
+                    self.tab.mouse.move(x + w / 2 - 20, y + h / 2)
+                    self.tab.mouse.down()
+                    self.tab.mouse.move(x + w / 2, y + h / 2 + 8, steps=4)
+                    self.tab.wait_for_function('() => window.research.viewer.ann.locked')
+                    self.tab.wait_for_timeout(60)
+                    during = self.tab.evaluate(where)
+                    self.tab.mouse.up()
+                    self.assertEqual(during, before, 'moved while the line was drawn')
+                    self.assertEqual(self.tab.evaluate(where), before, 'moved after the line')
+                    self.assertNotIn(VIEW_LOCKED, self.tab.inner_text('#v2d'))
+                    self.tab.click('#v2d .exit button:text-is("Discard")')
+                    self.tab.click('#v2d .vclose')
 
     def test_discard_leaves_at_once_esc_asks_first(self):
         self.open()
@@ -821,6 +844,212 @@ HINT = {
     'render': 'The render is faded under your pen so you can draw how the part should be. The sketch keeps which render it was drawn over.',
     'photo': 'The photo is faded under your pen so you can draw how the part should be. The sketch keeps which photo it was drawn over.',
 }
+
+
+class Commenting(TwoD):
+    """Commenting is one thing on the 3D page and on the pictures: it looks the same and does the same."""
+    ANN = {'3D page': 'viewer.notes', 'picture': 'window.research.viewer.ann'}
+    BUTTON = {'3D page': '#t-comment', 'picture': '#v2d .vtools .tb'}
+
+    def pages(self, comment=True):
+        """Each page in turn, with the pens on: its name, and what its Annotate is called there."""
+        for name, ann in self.ANN.items():
+            if name == '3D page':
+                self.tab.goto(self.url + '/')
+                self.tab.wait_for_function('() => window.viewer && viewer.parts.leaves.size')
+                if comment:
+                    self.tab.click('#t-comment')
+            else:
+                self.open()
+                self.click_pic('P01', 0, 'render', comment)
+            if comment:
+                self.tab.wait_for_function('() => %s.isOpen && %s.W > 0' % (ann, ann))
+            yield name, ann
+
+    def same(self, seen):
+        a, b = seen['3D page'], seen['picture']
+        self.assertEqual(sorted(a), sorted(b))
+        for what in a:
+            if what in b and isinstance(a[what], list) and len(a[what]) == len(b[what]):
+                for x, y in zip(a[what], b[what]):
+                    if isinstance(x, dict):
+                        self.assertEqual({k: (x[k], y.get(k)) for k in x if x[k] != y.get(k)}, {}, what)
+            self.assertEqual(a[what], b[what], '%s: the 3D page has the first, the picture the second' % what)
+
+    def spot(self):
+        """The middle of the picture, on screen."""
+        r = self.tab.locator('.paper').bounding_box()
+        return r['x'] + r['width'] / 2, r['y'] + r['height'] / 2
+
+    LOOK = """(sels) => { const out = {};
+      const place = /^(width|height|inline-size|block-size|inset.*|top|left|right|bottom|transform-origin|perspective-origin)$/;
+      for (const [name, sel, sized] of sels) {
+        const all = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+        out[name] = all.map((e) => { const s = getComputedStyle(e), o = {};
+          for (const p of s) if (!p.startsWith('--') && (!place.test(p) || sized)) o[p] = s.getPropertyValue(p);
+          if (sized) { delete o['inset-inline-end']; delete o['inset-inline-start']; for (const p of ['left', 'right', 'top', 'bottom', 'inset-block-start', 'inset-block-end']) delete o[p]; }
+          return o; }); }
+      return out; }"""
+
+    def test_it_looks_the_same(self):
+        seen = {}
+        for name, ann in self.pages():
+            bar = '#annotate' if name == '3D page' else '#v2d .v2bar'
+            self.tab.click('.abar .tool[data-tool=text]')
+            self.tab.mouse.click(*self.spot())
+            self.tab.wait_for_selector('.atext')
+            self.tab.evaluate('%s.msg.textContent = "Not saved"' % ann)
+            self.tab.mouse.move(2, 500)
+            self.tab.wait_for_timeout(400)                            # the colors' own transitions
+            look = self.tab.evaluate(self.LOOK, [
+                ['tools', bar + ' .tool', True], ['their pictures', bar + ' .tool svg', True], ['colors', bar + ' .color', True],
+                ['widths', bar + ' .width', True], ['their lines', bar + ' .width span', True], ['Discard and Save', bar + ' .exit', True],
+                ['the buttons', bar + ' .exit button', True], ['a message', '.amsg', False], ['the text box', '.atext', False]])
+            for what, found in look.items():
+                self.assertTrue(found, what)
+            look['the bar'] = self.tab.evaluate("""(sel) => { const s = getComputedStyle(document.querySelector(sel));
+              return ['color', 'background-color', 'box-shadow', 'border-bottom', 'padding', 'gap', 'font', 'line-height'].map((p) => s.getPropertyValue(p)); }""", bar + ' .abar')
+            look['what the bar says'] = self.tab.evaluate("""(sel) => [...document.querySelectorAll(sel + ' :is(.tool, .color, .width, .exit button)')]
+              .map((b) => [b.innerHTML, b.title, b.getAttribute('aria-label')]).sort()""", bar)     # the picture's bar has its name first, so its rows go another way
+            self.tab.keyboard.type('hi')
+            self.tab.keyboard.press('Enter')
+            self.tab.keyboard.press('Escape')
+            self.tab.wait_for_selector('#ask[open]')
+            self.tab.wait_for_timeout(200)
+            look.update(self.tab.evaluate(self.LOOK, [['the question', '#ask', True], ['its words', '#ask p', True], ['its buttons', '#ask button', True]]))
+            look['what it asks'] = self.tab.inner_html('#ask')
+            self.tab.click('#ask .plain')
+            self.tab.wait_for_function('() => !%s.isOpen || document.querySelector("#v2d.viewing")' % ann)
+            self.tab.mouse.move(2, 500)
+            self.tab.wait_for_timeout(200)
+            look.update(self.tab.evaluate(self.LOOK, [['the Comment button', self.BUTTON[name], True]]))
+            look['on the Comment button'] = self.tab.inner_html(self.BUTTON[name])
+            seen[name] = look
+        self.same(seen)
+        self.no_errors()
+
+    def test_the_comment_button_turns_it_on_and_off(self):
+        state = '(sel) => { const b = document.querySelector(sel); return [b.classList.contains("on"), b.getAttribute("aria-pressed")]; }'
+        for name, ann in self.pages(comment=False):
+            button = self.BUTTON[name]
+            self.assertEqual(self.tab.evaluate(state, button), [False, 'false'])
+            self.tab.click(button)
+            self.assertEqual(self.tab.evaluate(state, button), [True, 'true'])
+            self.tab.click(button)                                    # nothing drawn: off at once
+            self.assertEqual(self.tab.evaluate(state, button), [False, 'false'])
+            self.tab.click(button)
+            x, y = self.spot()
+            self.tab.mouse.move(x - 30, y)
+            self.tab.mouse.down()
+            self.tab.mouse.move(x + 30, y, steps=4)
+            self.tab.mouse.up()
+            self.tab.click(button)                                    # a mark: asks first
+            self.tab.wait_for_selector('#ask[open]')
+            self.tab.click('#ask .primary')
+            self.assertEqual(self.tab.evaluate(state, button), [True, 'true'])
+            self.assertEqual(self.tab.evaluate(ann + '.marks.length'), 1)
+
+    def test_a_text_stays_where_it_was_typed(self):
+        # Its box closes and the words are drawn on the picture: they must not hop.
+        def shot():
+            r = self.tab.locator('.paper').bounding_box()
+            return 'data:image/png;base64,' + base64.b64encode(self.tab.screenshot(clip={
+                'x': r['x'], 'y': r['y'], 'width': r['width'], 'height': r['height']})).decode()
+
+        def ink(empty):
+            """The box around the green that wasn't on the picture before, in screen px."""
+            return self.tab.evaluate("""async (urls) => {
+              const [was, now] = await Promise.all(urls.map(async (u) => { const i = new Image(); i.src = u; await i.decode();
+                const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+                const g = c.getContext('2d'); g.drawImage(i, 0, 0); return { w: c.width, d: g.getImageData(0, 0, c.width, c.height).data }; }));
+              const green = (d, p) => d[p] < 110 && d[p + 1] > 120 && d[p + 2] < 120;
+              let b = [1e9, 1e9, -1, -1];
+              for (let p = 0; p < now.d.length; p += 4) if (green(now.d, p) && !green(was.d, p)) { const q = p / 4, u = q % now.w, v = (q - u) / now.w;
+                b = [Math.min(b[0], u), Math.min(b[1], v), Math.max(b[2], u), Math.max(b[3], v)]; }
+              return b; }""", [empty, shot()])
+        for name, ann in self.pages():
+            self.tab.add_style_tag(content='.atext{caret-color:transparent!important;border-color:transparent!important}')
+            self.tab.click('.abar .color[data-color="#2f9e44"]')
+            for width in ('2', '4', '8'):
+                self.tab.click('.abar .width[data-width="%s"]' % width)
+                self.tab.click('.abar .tool[data-tool=text]')
+                x, y = self.spot()
+                empty = shot()
+                self.tab.mouse.click(x - 120, y + 60)
+                self.tab.wait_for_selector('.atext')
+                self.tab.keyboard.type('Hxg')
+                self.tab.keyboard.press('Shift+Enter')
+                self.tab.keyboard.type('Two')
+                self.tab.wait_for_timeout(80)
+                typed = ink(empty)
+                self.assertGreater(typed[3], 0, 'the words are on screen')
+                self.tab.keyboard.press('Enter')
+                self.tab.wait_for_selector('.atext', state='detached')
+                self.tab.wait_for_timeout(80)
+                kept = ink(empty)
+                for a, b in zip(typed, kept):
+                    self.assertLessEqual(abs(a - b), 1, '%s, width %s: typed at %s, kept at %s' % (name, width, typed, kept))
+                self.tab.keyboard.press('ControlOrMeta+z')
+                self.assertEqual(self.tab.evaluate(ann + '.marks'), [])
+
+    def test_the_wheel_zooms_about_the_pointer(self):
+        for name, ann in self.pages():
+            x, y = self.spot()
+            self.tab.mouse.move(x - 30, y - 60)
+            self.tab.mouse.down()
+            self.tab.mouse.move(x + 30, y - 60, steps=4)
+            self.tab.mouse.up()
+            for marks in ((True, False) if name == 'picture' else (True,)):    # the 3D page's own wheel moves its camera
+                if not marks:
+                    self.tab.keyboard.press('ControlOrMeta+z')
+                    self.assertFalse(self.tab.evaluate(ann + '.locked'))
+                    self.tab.evaluate(ann + '.fitPaper()')
+                at = '([x, y]) => { const r = document.querySelector(".paper").getBoundingClientRect(); return [(x - r.x) / r.width, (y - r.y) / r.height, r.width]; }'
+                p = [x + 80, y + 50]
+                self.tab.mouse.move(*p)
+                before = self.tab.evaluate(at, p)
+                self.tab.mouse.wheel(0, -400)
+                self.tab.wait_for_function('w => document.querySelector(".paper").getBoundingClientRect().width > w * 1.2', arg=before[2])
+                after = self.tab.evaluate(at, p)
+                self.assertAlmostEqual(after[2] / before[2], 1.822, 2)
+                for a, b in zip(before[:2], after[:2]):
+                    self.assertAlmostEqual(a, b, 2, 'the point under the pointer stays (marks: %s)' % marks)
+
+    def test_fit_by_its_key(self):
+        for name, ann in self.pages():
+            if name == '3D page':
+                continue                                              # its view's own Fit: test_viewer
+            self.tab.evaluate(ann + '.zoomAt(100, 100, 3)')
+            self.assertEqual(self.tab.evaluate(ann + '.zoom'), 3)
+            self.tab.keyboard.press('ControlOrMeta+Shift+v')
+            self.assertEqual(self.tab.evaluate(ann + '.zoom'), 1)
+
+    def test_a_save_says_the_same(self):
+        said = {}
+        for name, ann in self.pages():
+            sent = []
+            self.tab.route('**/notes', lambda r: (sent.append(r.request.post_data_json), r.fulfill(json={'ok': True})))
+            x, y = self.spot()
+            self.tab.mouse.move(x - 30, y)
+            self.tab.mouse.down()
+            self.tab.mouse.move(x + 30, y, steps=4)
+            self.tab.mouse.up()
+            self.tab.click('.abar .exit .primary')
+            self.tab.wait_for_function('() => !document.querySelector("#toast").hidden')
+            said[name] = {'words': self.tab.inner_text('#toast').split('\n')[0], 'notes': len(sent),
+                          'mark': sorted(set(sent[0]['marks'][0]) - {'parts'})}     # only a model has parts under a mark
+            self.tab.unroute('**/notes')
+            self.tab.route('**/notes', lambda r: r.fulfill(status=500, json={'error': 'the disk is full'}))
+            self.tab.click(self.BUTTON[name])
+            self.tab.mouse.move(x - 30, y)
+            self.tab.mouse.down()
+            self.tab.mouse.move(x + 30, y, steps=4)
+            self.tab.mouse.up()
+            self.tab.click('.abar .exit .primary')
+            self.tab.wait_for_function('() => !["", "Saving…"].includes(document.querySelector(".amsg").textContent)')
+            said[name]['not saved'] = [self.tab.inner_text('.amsg'), self.tab.get_attribute('.amsg', 'class')]
+            self.tab.unroute('**/notes')
+        self.same(said)
 
 
 class Paper(TwoD):

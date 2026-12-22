@@ -12,7 +12,7 @@
 // Its notes carry a "design" block, and it looks at /design.json.
 
 import { startUnseen } from './unseen.js';
-import { httpWhy } from './words.js';
+import { TOAST_FOR, postNote, saved } from './post-note.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -31,8 +31,6 @@ const FILTERS = {
   'Not confirmed': (p) => !p.confirmed,
   'With notes': (p) => p.notes > 0,
 };
-const SAVED = 'Note saved for your agent.';
-const TOAST_FOR = 12000;               // ms, as on the 3D page
 const POLL = 2000;                     // ms between looks at /research.json, as the 3D page's at scene.json
 
 let data = read();
@@ -144,23 +142,16 @@ function toast(text, bad = false) {
 }
 
 // A note with no picture (D3): the block's words, Confirm, or Tell my agent.
-async function sendWords(body) {
-  const res = await fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ time: new Date().toISOString(), ...body }) });
-  const answer = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));
-}
-
 async function words(body, done) {
   try {
-    await sendWords(body);
+    await postNote({ time: new Date().toISOString(), ...body });
   } catch (e) {
     toast(`Not saved: ${e.message}`, true);
     return;
   }
   done?.();
   await refresh();
-  toast(SAVED);
+  toast(saved());
 }
 
 // The page again from the server, so the blocks show the new note, match or check. What the person

@@ -35,6 +35,12 @@ the git history.
 - **A double-click on a text opens it to type in, whatever the tool**, Crop included. The caret goes
   where you clicked, and no words are picked, so you change the text instead of typing over it. A
   double-click inside the open box picks all its words.
+- **A text stays where you typed it.** Before, its words moved up a little when the box closed.
+- **In the project viewer the picture no longer moves at your first mark.** A yellow line about the
+  locked view came up in the bar and pushed the picture down, under the pen. The line is gone.
+- **Commenting is the same in the 3D viewer and the project viewer:** one set of tools, looks and
+  messages for both, so a change to one is a change to both. The project viewer's Fit has its key
+  too, ⇧⌘V (Ctrl+Shift+V).
 - **⌘C (Ctrl+C) copies the picture with all its marks**, as Save makes it, cropped if there is a
   crop and without the pick's handles. With a text picked, it copies the text's words.
 - **A box or an ellipse is picked only by its edge, whatever the tool.** Inside a big box you can

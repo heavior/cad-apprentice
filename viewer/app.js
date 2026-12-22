@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
-import { Annotate } from './annotate.js';
+import { Annotate, commentTool } from './annotate.js';
 import { MEASURE_LOCKED, MOVE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { TOAST_FOR, postNote, saved } from './post-note.js';
 import { KEYS, MAC, isKey, keyName, fillTips } from './keys.js';
 import { openMenu, menuOpen } from './menu.js';
 import { startSpaceMouse } from './spacemouse.js';
@@ -114,10 +115,10 @@ view.canvas.addEventListener('pointerup', (e) => {
 });
 // The tooltips have no place while measuring: the panel says what's under the pointer (D16).
 $('t-measure').addEventListener('click', () => { if (measure.on) hideTip(); });
-// The Comment tool turns commenting on and off (D33): off with marks asks first, as Esc does.
 // The parts list ends above the tool bar and the scale, whatever their height.
 new ResizeObserver(() => document.documentElement.style.setProperty('--corner', `${$('corner').offsetHeight}px`)).observe($('corner'));
-$('t-comment').onclick = () => (notes.isOpen ? notes.cancel(true) : openComments());
+// The Comment tool turns commenting on and off (D33).
+const showComment = commentTool($('t-comment'), notes, () => notes.isOpen, () => openComments());
 $('fold-all').onclick = () => foldList($('parts').hidden);
 function foldList(open) {
   $('parts').hidden = !open;
@@ -274,7 +275,7 @@ function toast(text) {
   t.textContent = text;
   t.hidden = false;
   clearTimeout(t.timer);
-  t.timer = setTimeout(() => { t.hidden = true; }, 12000);
+  t.timer = setTimeout(() => { t.hidden = true; }, TOAST_FOR);
 }
 
 // ----- the scale bar -----
@@ -371,8 +372,7 @@ new ResizeObserver(() => { if (notes.isOpen) setBar($('annotate').offsetHeight);
 function openComments() {
   if (notes.isOpen) return;
   document.body.classList.add('commenting');
-  $('t-comment').classList.add('on');
-  $('t-comment').setAttribute('aria-pressed', 'true');
+  showComment(true);
   hideTip();
   // Measure keeps its picks and marks for the picture, but picks nothing more (D13).
   measure.pause(true);
@@ -395,8 +395,7 @@ function openComments() {
 
 function closeComments() {
   document.body.classList.remove('commenting');
-  $('t-comment').classList.remove('on');
-  $('t-comment').setAttribute('aria-pressed', 'false');
+  showComment(false);
   setBar(0);
   custom.resume();
   measure.pause(false);
@@ -480,7 +479,7 @@ function noteState() {
 }
 
 async function saveNote(r, s) {
-  const body = {
+  await postNote({
     time: s.time,
     title,
     image: { width: r.width, height: r.height, mm_per_px: s.mm_per_px },
@@ -495,11 +494,8 @@ async function saveNote(r, s) {
     measure: s.measure,
     png: r.png,
     svg: r.svg,
-  };
-  const res = await fetch('notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const answer = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));
-  toast(r.copied ? 'Note saved for your agent. The picture is on the clipboard too.' : 'Note saved for your agent.');
+  });
+  toast(saved(r.copied));
 }
 
 // The camera as a string, to tell when the free view moved while commenting.

@@ -13,8 +13,10 @@
 // the agent's sketches: each shows alone, paper is blank, grid or a picture faded under the pen, and
 // the note carries a "design" block instead.
 
-import { Annotate } from './annotate.js';
-import { VIEW_LOCKED, httpWhy } from './words.js';
+import { Annotate, commentTool } from './annotate.js';
+import { KEYS, isKey, tip } from './keys.js';
+import { postNote, saved } from './post-note.js';
+import { VIEW_LOCKED } from './words.js';
 
 const MAX_SIDE = 1600;                 // px on a picture's long side, each half of side by side too
 const PAPER = [1600, 1000];            // blank and grid paper
@@ -127,13 +129,12 @@ export class Viewer2D {
     this.layer = el('div');
     this.where = el('span', { className: 'where' });
     this.modes = el('div', { className: 'papers' });
-    this.lockNote = el('span', { className: 'vlock', textContent: VIEW_LOCKED, hidden: true });
     this.prev = el('button', { className: 'navbtn prev', title: 'Previous (←)', textContent: '‹' });
     this.next = el('button', { className: 'navbtn next', title: 'Next (→)', textContent: '›' });
     this.prev.onclick = () => this.step(-1);
     this.next.onclick = () => this.step(1);
     this.zoomChip = el('span', { className: 'chip' });
-    const fitButton = el('button', { className: 'plain', textContent: 'Fit', title: 'Show the whole picture' });
+    const fitButton = el('button', { className: 'plain', textContent: 'Fit', title: tip('Show the whole picture', KEYS.fit) });
     fitButton.onclick = () => { this.ann.fitPaper(); this.ann.draw(); };
     // The lines' names, on or off; any line under the pointer shows its name either way.
     this.names = true;
@@ -159,10 +160,7 @@ export class Viewer2D {
           ann.place();
         },
         letGo: () => { this.pan = null; },
-        wheel: (e) => {
-          const r = this.layer.getBoundingClientRect();
-          ann.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.0015)));
-        },
+        wheel: (e) => ann.wheel(e),
       },
       lock: (locked) => this.lock(locked),
       // Discard and Save end the comment and leave the picture open, as on the 3D page; paper has
@@ -177,7 +175,7 @@ export class Viewer2D {
     const [row1, row2] = this.bar.querySelector('.abar').children;
     row2.prepend(row1.firstElementChild);
     row1.prepend(this.where);
-    row2.append(this.modes, this.lockNote);
+    row2.append(this.modes);
     // Until Comment: the picture alone, and an easy way out (Close, Esc, a click beside the picture).
     this.closeButton = el('button', { className: 'plain vclose', textContent: 'Close', title: 'Close the picture (Esc)' });
     this.closeButton.onclick = () => this.leave();
@@ -185,8 +183,8 @@ export class Viewer2D {
     // The tools as on the 3D page: a card with Comment, which turns the pens on and off.
     this.commentButton = el('button', { className: 'tb', type: 'button', title: 'Draw and comment on the picture',
       innerHTML: '<svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment' });
-    this.commentButton.setAttribute('aria-pressed', 'false');
-    this.commentButton.onclick = () => (this.commenting ? ann.cancel(true) : this.comment());
+    this.showComment = commentTool(this.commentButton, ann, () => this.commenting, () => this.comment());
+    this.showComment(false);
     const tools = el('div', { className: 'vtools' }, this.commentButton);
     tools.setAttribute('role', 'toolbar');
     tools.setAttribute('aria-label', 'Tools');
@@ -210,7 +208,9 @@ export class Viewer2D {
     this.token = 0;
     window.addEventListener('keydown', (e) => {
       if (this.box.hidden || ann.locked || document.querySelector('dialog[open]')) return;
-      if (e.target.closest?.('textarea, input') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest?.('textarea, input')) return;
+      if (isKey(e, KEYS.fit)) { e.preventDefault(); ann.fitPaper(); ann.draw(); return; }    // as the 3D page's; with marks, Annotate's own
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape' && !this.commenting) { e.preventDefault(); this.leave(); return; }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); this.step(e.key === 'ArrowLeft' ? -1 : 1); }
     });
@@ -278,8 +278,7 @@ export class Viewer2D {
   setComment(on) {
     this.ann.viewing = !on;
     this.box.classList.toggle('viewing', !on);
-    this.commentButton.classList.toggle('on', on);
-    this.commentButton.setAttribute('aria-pressed', String(on));
+    this.showComment(on);
     this.ann.stage.style.cursor = 'default';
     // The pens' bar changes the stage's size: a picture shown whole stays whole.
     if (this.ann.W && this.ann.fitButton.hidden) { this.ann.fitPaper(); this.ann.draw(); }
@@ -594,7 +593,6 @@ export class Viewer2D {
     this.next.title = 'Next (→)';
     this.film.classList.remove('locked');
     this.film.title = '';
-    this.lockNote.hidden = true;
     if (this.ann.locked) this.greyed();
   }
 
@@ -735,20 +733,17 @@ export class Viewer2D {
     else { this.paintBar(); this.paintFilm(); this.paintSide(); }
   }
 
+  // The marks lock the view. Nothing here may change the bar's height: the picture would jump under the pen.
   greyed() {
     for (const b of [...this.modes.children, this.prev, this.next]) { b.disabled = true; b.title = VIEW_LOCKED; }
     this.film.classList.add('locked');
     this.film.title = VIEW_LOCKED;
-    this.lockNote.hidden = false;
   }
 
   async send(r, s) {
-    const body = { time: s.time, image: { width: r.width, height: r.height }, crop: r.crop, marks: r.marks,
-      text: s.text, [this.key]: s[this.key], png: r.png, svg: r.svg };
-    const res = await fetch('/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const answer = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(answer.error ?? httpWhy(res.status));
-    this.saved(r.copied ? 'Note saved for your agent. The picture is on the clipboard too.' : 'Note saved for your agent.');
+    await postNote({ time: s.time, image: { width: r.width, height: r.height }, crop: r.crop, marks: r.marks,
+      text: s.text, [this.key]: s[this.key], png: r.png, svg: r.svg });
+    this.saved(saved(r.copied));
   }
 }
 

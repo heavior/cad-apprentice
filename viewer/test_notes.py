@@ -973,7 +973,10 @@ class TextTest(Note):
         n, = note['marks']
         self.assertEqual((n['type'], n['text'], n['px']), ('text', 'hello there', list(A)))
         t, = list(root)
-        self.assertEqual((t.get('x'), t.get('y'), t.get('font-size'), t.get('dominant-baseline'), words_of(t)), ('400', '150', '18', 'hanging', 'hello there'))
+        self.assertEqual((t.get('x'), t.get('font-size'), words_of(t)), ('400', '18', 'hello there'))
+        # y is the line its letters stand on, in the first line of 1.15 × 18 px: no other setting moves it.
+        self.assertTrue(150 + 14 < float(t.get('y')) < 150 + 18, t.get('y'))
+        self.assertIsNone(t.get('dominant-baseline'))
 
     def test_unicode_saved_as_typed(self):
         words = 'Привет 世界 ✓ 🙂'

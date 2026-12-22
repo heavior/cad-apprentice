@@ -777,7 +777,7 @@ To go back to jsDelivr, delete the copies.
 | `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |
 | `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
 | `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |
-| `index.html` | The page and its styles |
+| `index.html` | The page and its styles, but for commenting's |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
 | `move.js` | The Move tool: drag a part that moves to turn or slide it on its joints |
@@ -785,7 +785,8 @@ To go back to jsDelivr, delete the copies.
 | `part-color.js` | The color picked from a part's square in the list: the picker, the save and what happens when a save fails |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |
-| `annotate.js` | The drawing tools |
+| `annotate.js`, `annotate-css.js` | Commenting, the same for the 3D page and the 2D viewer: the drawing tools and marks, and how they look |
+| `post-note.js` | Sends a note to the agent, and the words once it's saved, for every page |
 | `research.js` | The research page as the server sends it: the switch to the 3D page, the filters, a pen on each picture, the note boxes |
 | `photo2d.js` | The 2D viewer of the research and design pages: a picture or paper to look at, and Comment for the pens |
 | `unseen.js` | The notes badge on both pages: notes no agent has taken yet |

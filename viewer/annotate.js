@@ -26,6 +26,7 @@ const TEXT = { 2: 14, 4: 18, 8: 24 };
 const SMOOTH = 0.4;                         // how far the pen's tip moves toward the pointer each step
 import { KEYS, isKey, tip } from './keys.js';
 import { VIEW_LOCKED } from './words.js';
+import { CSS } from './annotate-css.js';
 
 const ACCENT = '#1971c2';
 const GLOW = 1800;                          // ms Discard and Save glow after a try to move a locked view
@@ -48,8 +49,10 @@ const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: '
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const r1 = (v) => Math.round(v * 10) / 10;
+const r2 = (v) => Math.round(v * 100) / 100;     // a text's place: on a small photo a tenth of a picture px is a whole one on screen
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+document.head.append(el('style', { textContent: CSS }));
 const FONT = (size) => `600 ${size}px Helvetica, Arial, sans-serif`;
 const measure = document.createElement('canvas').getContext('2d');
 // Text is measured at one size and scaled: at a few px, as on a small photo, the browser's measure is
@@ -68,7 +71,7 @@ const LEAST = 15;    // letters: a text breaks its lines at the picture's edge, 
 // where the box did. The copy has the box's size before any zoom: k, the text's picture px per screen
 // px then (some letters, as Chinese or emoji, don't grow in step with the size, so a copy at another
 // size would break them elsewhere). Spaces at a line's end hang past it, as in the box, and are dropped.
-let ruler;
+let ruler, foot;
 const wrapped = new Map();       // the lines of the texts seen last: asked for on every draw, key and hover
 function rule(px, width, text) {
   makeRuler();
@@ -85,7 +88,28 @@ function makeRuler() {             // before a box is typed in: put in while typ
       whiteSpace: 'pre-wrap', overflowWrap: 'break-word', padding: '0', border: '0', margin: '0', boxSizing: 'content-box' });
     ruler.append('');                             // one text node, its words changed in place: a node taken out or put in
     document.body.append(ruler);                  // while typing ends Chrome's undo step, so ⌘Z took back one letter
+    // One line of the box, with a mark of no size standing on the line its letters stand on.
+    foot = el('div', { ariaHidden: 'true', textContent: 'x' }, el('span'));
+    foot.style.cssText = ruler.style.cssText;
+    foot.lastChild.style.display = 'inline-block';
+    document.body.append(foot);
   }
+}
+// How far under a line's top its letters stand, in picture px. Asked of the browser, which sets the
+// box's letters by rules of its own (whole px, the font's own heights), so a kept text stands exactly
+// where it was typed.
+const feet = new Map();          // by size on screen, and by the browser's own zoom
+function footOf(size, k) {
+  const px = k > 0 ? size / k : 18;
+  const key = `${px} ${window.devicePixelRatio}`;
+  if (feet.has(key)) return feet.get(key) * size / px;
+  makeRuler();
+  foot.style.font = FONT(px);
+  foot.style.lineHeight = String(LINE);
+  const down = foot.lastChild.getBoundingClientRect().bottom - foot.getBoundingClientRect().top;
+  if (feet.size > 200) feet.clear();
+  feet.set(key, down);
+  return down * size / px;
 }
 function wrapLines(text, size, wrap, k) {
   const px = k > 0 ? size / k : 18;
@@ -157,7 +181,7 @@ function markSvg(m) {
   if (m.type === 'ellipse') return `<ellipse cx="${r1(x + bw / 2)}" cy="${r1(y + bh / 2)}" rx="${r1(bw / 2)}" ry="${r1(bh / 2)}" ${line}/>`;
   if (m.type === 'text') {
     // A white edge keeps the words readable over any part.
-    return `<text x="${r1(m.at[0])}" y="${r1(m.at[1])}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke" dominant-baseline="hanging">${wrapLines(m.text, m.size, m.wrap, m.k).map((l, i) => `<tspan x="${r1(m.at[0])}" dy="${i ? r1(m.size * LINE) : 0}">${esc(l.trim() ? l : '\u00a0')}</tspan>`).join('')}</text>`;
+    return `<text x="${r2(m.at[0])}" y="${r2(m.at[1] + footOf(m.size, m.k))}" font-family="Helvetica, Arial, sans-serif" font-weight="600" font-size="${r1(m.size)}" fill="${c}" stroke="#fff" stroke-width="${r1(m.size * 0.18)}" paint-order="stroke">${wrapLines(m.text, m.size, m.wrap, m.k).map((l, i) => `<tspan x="${r2(m.at[0])}" dy="${i ? r2(m.size * LINE) : 0}">${esc(l.trim() ? l : '\u00a0')}</tspan>`).join('')}</text>`;
   }
   return '';
 }
@@ -584,6 +608,16 @@ function reshaped(m, h, p, W) {
   return { ...m, from: [r.x1, r.y1], to: [r.x2, r.y2] };
 }
 
+// The Comment tool's button: pressed, it turns commenting on, and off again (off with marks asks first,
+// as Esc does). Returns what shows it on or off.
+export function commentTool(button, notes, isOn, start) {
+  button.onclick = () => (isOn() ? notes.cancel(true) : start());
+  return (on) => {
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  };
+}
+
 export class Annotate {
   // root: the toolbar's box, over the top of the page. layer: an empty box over the 3D view, under its
   // cards, for the picture and the marks.
@@ -674,8 +708,7 @@ export class Annotate {
       e.preventDefault();
       if (!this.locked) { this.nav.wheel(e); return; }
       this.commitText();
-      const r = s.getBoundingClientRect();
-      this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.0015)));
+      this.wheel(e);
     }, { passive: false });
     // The keys work wherever the focus is, a part's eye button included, but never while typing.
     window.addEventListener('keydown', (e) => {
@@ -911,6 +944,12 @@ export class Annotate {
     this.k = 1 / s;
     Object.assign(this.paper.style, { left: `${this.ox}px`, top: `${this.oy}px`, width: `${this.W * s}px`, height: `${this.H * s}px` });
     this.fitButton.hidden = this.zoom === 1 && this.ox === this.fitAt[0] && this.oy === this.fitAt[1];
+  }
+
+  // The wheel, or a pinch on a trackpad, zooms about the pointer.
+  wheel(e) {
+    const r = this.stage.getBoundingClientRect();
+    this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.0015)));
   }
 
   // Zooms by f about the point (x, y) of the stage, which stays put.
