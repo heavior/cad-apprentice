@@ -167,6 +167,7 @@ export class View3D {
   // it follows the spot where the view's middle line meets the plate (the target's own x, y when
   // looking almost level), so it reaches past the screen's edges at any zoom. Its lines
   // stay on whole steps from the origin, so they don't slide while the view moves.
+  // Seen from below it isn't drawn: it would lie over the model. Level counts as above.
   updateGrid() {
     if (this.bounds.isEmpty()) {
       if (this.grid) { this.scene.remove(this.grid); this.grid.dispose(); this.grid = null; this.gridKey = ''; }
@@ -183,12 +184,13 @@ export class View3D {
       mx += t * look.x; my += t * look.y;
     }
     const x = Math.round(mx / hop) * hop, y = Math.round(my / hop) * hop;
-    const key = [step, x, y, z].join();
-    if (key === this.gridKey) return;
+    const key = [step, x, y, z].join(), above = look.z < 1e-6;
+    if (key === this.gridKey) { this.grid.visible = above; return; }
     if (this.grid) { this.scene.remove(this.grid); this.grid.dispose(); }
     this.grid = new THREE.GridHelper(GRID_CELLS * step, GRID_CELLS, 0xdde1e5, 0xdde1e5);
     this.grid.rotation.x = Math.PI / 2;
     this.grid.position.set(x, y, z);
+    this.grid.visible = above;
     this.scene.add(this.grid);
     this.gridStep = step;
     this.gridKey = key;
@@ -260,7 +262,7 @@ export class View3D {
   // Drag turns about the point under the mouse; right-drag, middle-drag or shift-drag moves;
   // the wheel (or a trackpad pinch) zooms toward the mouse. No glide after letting go.
   // The comment layer over the view hands its presses here too, until the first mark.
-  // onPress(e) sees each press first: true when it takes it (a part dragged by the Move tool).
+  // onPress(e) sees each press first: true when it takes it (a part being moved, move.js).
   mouse() {
     const el = this.canvas;
     el.addEventListener('contextmenu', (e) => e.preventDefault());

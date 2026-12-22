@@ -5,7 +5,7 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate, commentTool } from './annotate.js';
-import { MEASURE_LOCKED, MOVE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { MEASURE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
 import { TOAST_FOR, postNote, saved } from './post-note.js';
 import { KEYS, MAC, isKey, keyName, fillTips } from './keys.js';
 import { openMenu, menuOpen } from './menu.js';
@@ -42,12 +42,10 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked,
   pose: (values) => parts.pose(values) });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
-measure.onToggle = (on) => { custom.setDocked(on); if (on) move.setOn(false); };
-// Moving parts by dragging them (README § What the person can do, Move parts): on with its tool or M, or
-// Option-drag with no tool on. Turning it on turns Measure off, and Measure it; Comment grays it out, as
-// it does Measure.
+measure.onToggle = (on) => { custom.setDocked(on); if (on) move.hover(null); };
+// Moving parts by dragging them (README § What the person can do, Move parts): always, except while
+// measuring, when a drag turns the view so the picks stay, or commenting.
 const move = new Move(view, parts, {
-  button: $('t-move'),
   drive: (name, v, end, exact) => custom.slide(name, v, end, exact) ?? (parts.pose({ ...parts.values, [name]: v }), v),
   about: (name) => custom.rows.get(name)?.p,
   tip: (text, x, y) => {
@@ -56,9 +54,8 @@ const move = new Move(view, parts, {
     tip.textContent = text;
     placeTip(x, y);
   },
-  free: () => !measure.on && !notes.isOpen,
+  free: () => !measure.on,
 });
-move.onToggle = (on) => { if (on && measure.on) measure.setOn(false); if (on) hideTip(); };
 measure.onGrow = () => custom.fitMeasure();
 // Measure alone floats over the model on a wide window: it ends above the view cube.
 new ResizeObserver(() => document.documentElement.style.setProperty('--cube', `${$('cubebox').offsetHeight}px`)).observe($('cubebox'));
@@ -98,7 +95,7 @@ view.canvas.addEventListener('pointerup', (e) => {
   const r = view.canvas.getBoundingClientRect();
   measure.pickAt(e.clientX - r.left, e.clientY - r.top);
 });
-// Right-click a part for Isolate, as in Fusion (R22): a press and release under 4 px apart, so a
+// Right-click a part for Isolate, as in Fusion (R22), and Hide: a press and release under 4 px apart, so a
 // right-drag still moves the view. On a Mac a Ctrl-click is a right-click. See-through parts count.
 let menuAt = null;
 view.canvas.addEventListener('pointerdown', (e) => {
@@ -111,6 +108,7 @@ view.canvas.addEventListener('pointerup', (e) => {
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top, true);
   hideTip();
+  move.hover(null);
   openMenu(e.clientX, e.clientY, parts.viewMenu(h?.leaf ?? null));
 });
 // The tooltips have no place while measuring: the panel says what's under the pointer (D16).
@@ -141,7 +139,6 @@ addEventListener('keydown', (e) => {
     if (isKey(e, KEYS.stop) && [...document.querySelectorAll('#parts .row.picked')].some((r) => r.offsetParent)
         && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); parts.unpick(); return; }
     if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
-    if (isKey(e, KEYS.move) && !e.repeat && move.available()) { e.preventDefault(); move.setOn(!move.on); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
       e.preventDefault();
       if (measure.state().picks.length) measure.clear(); else measure.setOn(false);
@@ -282,7 +279,7 @@ function toast(text) {
 function scale() {
   const k = view.mmPerPx();
   const len = niceStep(80 * k);
-  return { len, px: len / k, grid: view.grid ? ` · grid ${length(view.gridStep)}` : '' };
+  return { len, px: len / k, grid: view.grid?.visible ? ` · grid ${length(view.gridStep)}` : '' };
 }
 
 let shownScale = '';
@@ -315,16 +312,16 @@ const tip = $('tip');
 let tipAt = null;
 // Its rows in the parts list get a dotted underline while the tip shows.
 function hideTip() { tip.hidden = true; parts.trace(null); }
-view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt && !move.grab) hideTip(); });
+view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt && !move.grab) { hideTip(); move.hover(null); } });
 view.canvas.addEventListener('pointerleave', () => { tipAt = null; if (!move.grab) hideTip(); });
 function drawTip() {
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
-  if (menuOpen()) return hideTip();  // the menu names what it's for; a tip beside it is in the way
+  if (menuOpen()) { move.hover(null); return hideTip(); }  // the menu names what it's for; a tip beside it is in the way
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
-  const moving = move.hover(h);      // with Move on: the mechanism lights up, and the tip names its driver
+  const moving = move.hover(h);      // over a part to drag: the hand, and the tip names its driver
   if (!h) return hideTip();
   tip.hidden = false;
   parts.trace(h.leaf.path);
@@ -379,8 +376,6 @@ function openComments() {
   $('t-measure').disabled = true;
   $('t-measure').title = MEASURE_LOCKED;
   move.pause(true);
-  $('t-move').disabled = true;
-  $('t-move').title = MOVE_LOCKED;
   notes.open((x, y) => {
     const hit = view.hitNdc(new THREE.Vector2((x / notes.W) * 2 - 1, -(y / notes.H) * 2 + 1));
     return hit ? { part: hit.leaf.path, point: vec(hit.point) } : null;
@@ -403,8 +398,6 @@ function closeComments() {
   b.disabled = false;
   b.title = `${b.dataset.tip} (${keyName(KEYS.measure)})`;
   move.pause(false);
-  $('t-move').disabled = false;
-  $('t-move').title = `${$('t-move').dataset.tip} (${keyName(KEYS.move)})`;
 }
 
 // The cube's place on the view, in screen px. Kept at the lock: a window resized later moves the

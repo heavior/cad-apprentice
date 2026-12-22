@@ -149,7 +149,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     means the viewer stopped mid-rebuild: run a normal round.
   - A design with moving parts has one slider per mechanism (its drivers, in Moving parts). Moving
     one builds nothing, unless the round marked it `rebuild`: the page turns the parts at once, and
-    the person can also drag a part with the Move tool (M). A note carries the drivers' values
+    the person can also drag a part in the view. A note carries the drivers' values
     like any other.
   - A note with `fix` (the panel's **Tell my agent**): the person asked, so fix what it names (`error`
     has the whole message, `all_values` the values it failed with), run a round, and say in the chat

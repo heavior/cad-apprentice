@@ -1161,6 +1161,19 @@ class MouseTest(Shared):
         hop = 10 * g[3]
         self.assertNear(g[:2], [0, round(10 / hop) * hop], 1e-9)
 
+    def test_no_grid_from_below(self):
+        """The grid is the ground: from below it would lie over the model, and the scale says nothing of it."""
+        for frm, want in (((0, 0, 1), True), ((1, -1, 1), True), ((0, -1, 0), True), ((1, 0, 0), True),
+                          ((0, -1, -0.05), False), ((1, -1, -1), False), ((0, 0, -1), False), ((1, -1, 0.05), True)):
+            self.look_from(frm)
+            self.page.evaluate(RAF2)
+            self.assertEqual(self.ev('() => { T.draw(); return viewer.view.grid.visible; }'), want, frm)
+            self.assertEqual(bool(self.ev('() => T.bar()')['grid']), want, frm)
+        # A new grid made while looking from below (a zoom, a part that changed) is hidden too.
+        self.look_from((1, -1, -1))
+        self.ev('() => { viewer.view.half *= 20; viewer.view.partsChanged(); T.draw(); }')
+        self.assertFalse(self.ev('() => viewer.view.grid.visible'))
+
     def test_grid_does_not_move_for_small_pans(self):
         self.look_from((0, 0, 1))
         g0 = self.ev('() => { T.draw(); return viewer.view.gridKey; }')

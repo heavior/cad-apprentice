@@ -237,16 +237,17 @@ export class Parts {
     this.fromMemory = new Set();       // parts the last apply() gave their state from before a reload
     // Fusion's Isolate (R22): the paths isolated, and each part it changed: [state before, state it set].
     this.isolation = null;             // { targets: [path], changed: Map path → [before, after] }
+    this.looks = new Map();              // parts set with Hide or Make Transparent in the menu, for Unisolate All: path → [before, after]
     this.picks = new Set();            // rows picked with ⌘-click (Ctrl-click on a PC), to isolate together
     this.colors = new PartColors({ paint: (key) => this.recolor(key), toast });     // colors picked in the list
     list.addEventListener('click', (e) => { if (!e.target.closest('.row')) this.unpick(); });
-    // The panel outside the rows, its title above all: Unisolate All while isolated, as the top of
-    // Fusion's tree. Not on its links, which keep the browser's own menu.
+    // The panel outside the rows, its title above all: Unisolate All while isolated or something is set with
+    // Hide or Make Transparent, as the top of Fusion's tree. Not on its links, which keep the browser's own menu.
     (list.parentElement ?? list).addEventListener('contextmenu', (e) => {
-      if (e.target.closest('.row, a') || !this.isolation) return;
+      if (e.target.closest('.row, a') || !this.canUnisolateAll()) return;
       e.preventDefault();
       this.unpick();
-      openMenu(e.clientX, e.clientY, [{ label: 'Unisolate All', run: () => this.unisolate() }]);
+      openMenu(e.clientX, e.clientY, [{ label: 'Unisolate All', run: () => this.unisolateAll() }]);
     });
   }
 
@@ -271,7 +272,7 @@ export class Parts {
     }
     // The isolation as a whole: a target or a part it hid may be inside a STEP file not read yet.
     const isolation = this.isolation && { targets: [...this.isolation.targets], changed: Object.fromEntries(this.isolation.changed) };
-    return { states, folded: [...this.folded].filter(here), seen: [...this.seen].filter(here), seenRead: [...this.seenRead].filter(here), isolation };
+    return { states, folded: [...this.folded].filter(here), seen: [...this.seen].filter(here), seenRead: [...this.seenRead].filter(here), isolation, looks: Object.fromEntries(this.looks) };
   }
 
   // Before the first parts: what memory() kept. A part keeps its state when it comes back.
@@ -282,12 +283,10 @@ export class Parts {
     for (const p of paths(m?.seen)) this.seen.add(p);
     for (const p of paths(m?.seenRead)) this.seenRead.add(p);
     const iso = m?.isolation, ok = (v) => ['shown', 'ghost', 'hidden'].includes(v);
+    const records = (o) => new Map(Object.entries(o).filter(([, r]) => Array.isArray(r) && r.length === 2 && ok(r[0]) && ok(r[1])).map(([path, r]) => [path, [...r]]));
     const targets = paths(iso?.targets);
-    if (targets.length && iso.changed && typeof iso.changed === 'object') {
-      const changed = new Map();
-      for (const [path, r] of Object.entries(iso.changed)) if (Array.isArray(r) && r.length === 2 && ok(r[0]) && ok(r[1])) changed.set(path, [...r]);
-      this.isolation = { targets, changed };
-    }
+    if (targets.length && iso.changed && typeof iso.changed === 'object') this.isolation = { targets, changed: records(iso.changed) };
+    if (m?.looks && typeof m.looks === 'object') this.looks = records(m.looks);
   }
 
   // A new part's state: as before the reload, else what the project says.
@@ -380,6 +379,7 @@ export class Parts {
     for (const [path, leaf] of old) if (!this.leaves.has(path)) this.drop(leaf);
     this.applyDecals(data.decals ?? []);
     if (this.isolation) this.keepIsolated(fresh);
+    this.splitRecords(this.looks);
     const nodes = this.nodes();
     for (const p of this.picks) if (!nodes.has(p)) this.picks.delete(p);
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
@@ -744,6 +744,8 @@ export class Parts {
     this.justHid = state === 'hidden' ? new Set(leaves.map((l) => l.path)) : null;
     // A STEP file not read yet: its parts take its new state, not the ones they had before a reload.
     for (const leaf of leaves) if (leaf.step) for (const p of this.kept.keys()) if (p.startsWith(`${leaf.path} / `)) this.kept.delete(p);
+    // The eye has the last word: what the menu did to these parts before is no longer there to undo.
+    for (const leaf of leaves) for (const p of [...this.looks.keys()]) if (p === leaf.path || (leaf.step && p.startsWith(`${leaf.path} / `))) this.looks.delete(p);
     for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();
@@ -780,6 +782,7 @@ export class Parts {
   // Isolate hides every part outside the targets with the real eye states, as Fusion does, and keeps
   // what it changed. Unisolate puts back what it changed, unless the eye changed it since: a part hidden
   // before stays hidden. One isolation at a time; a new one replaces it. Kept across a reload.
+  // Unisolate All also brings back what Hide and Make Transparent in the menu changed, and is there while either has something to undo.
 
   // Every row's node by path: groups, parts and decals.
   nodes() {
@@ -805,11 +808,11 @@ export class Parts {
     return null;
   }
 
-  // What Unisolate would set: { states: path → state for parts here, kept: path → state for parts
+  // What undoing these records (path → [before, after]) would set: { states: path → state for parts here, kept: path → state for parts
   // inside a STEP file not read yet, to apply when it's read }.
-  undoPlan() {
+  undoPlan(changed) {
     const states = new Map(), kept = new Map(), files = new Map();
-    for (const [path, [before, after]] of this.isolation.changed) {
+    for (const [path, [before, after]] of changed) {
       const leaf = this.leaves.get(path);
       if (leaf) { if (leaf.state === after) states.set(path, before); continue; }
       const f = this.unreadFileOf(path);
@@ -857,7 +860,7 @@ export class Parts {
     if (!targets.length) { this.draw(); return; }
     // Worked out from the states as Unisolate would leave them, and set once: a part in both the old
     // isolation and the new one never shows for a moment, and a hidden STEP file isn't read for nothing.
-    const undo = this.isolation ? this.undoPlan() : { states: new Map(), kept: new Map() };
+    const undo = this.isolation ? this.undoPlan(this.isolation.changed) : { states: new Map(), kept: new Map() };
     const base = (l) => undo.states.get(l.path) ?? l.state;
     const states = new Map(undo.states), changed = new Map(), inside = new Set();
     for (const t of targets) {
@@ -885,18 +888,29 @@ export class Parts {
 
   unisolate() {
     if (!this.isolation) return;
-    const undo = this.undoPlan();
+    const undo = this.undoPlan(this.isolation.changed);
     this.isolation = null;
     this.picks.clear();
     this.change(undo.states, undo.kept);
   }
 
-  // After apply(), while isolated. A STEP file read: what Isolate recorded for it goes to its parts,
-  // which took its state. A part new to the tree outside the targets is hidden too, or hidden again if
-  // it was before (a Customizer preview dropped it for a while). Parts back from a reload keep the
-  // states they were saved with. A target not here is waited for, never dropped.
-  keepIsolated(fresh) {
-    const { changed } = this.isolation;
+  canUnisolateAll() {
+    if (this.isolation) return true;
+    const { states, kept } = this.undoPlan(this.looks);
+    return states.size + kept.size > 0;
+  }
+
+  // The isolation first: a part hidden with Hide and then isolated goes back to hidden, and then shows.
+  unisolateAll() {
+    this.unisolate();
+    const undo = this.undoPlan(this.looks);
+    this.looks.clear();
+    this.picks.clear();
+    this.change(undo.states, undo.kept);
+  }
+
+  // After apply(): a STEP file was read, so what was recorded for it goes to its parts, which took its state.
+  splitRecords(changed) {
     const nodes = this.nodes();
     const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
     for (const [path, r] of [...changed]) {
@@ -905,6 +919,14 @@ export class Parts {
       for (const l of leavesOf(node)) if (!changed.has(l.path)) changed.set(l.path, [...r]);
       changed.delete(path);
     }
+  }
+
+  // After apply(), while isolated. A part new to the tree outside the targets is hidden too, or hidden again if
+  // it was before (a Customizer preview dropped it for a while). Parts back from a reload keep the
+  // states they were saved with. A target not here is waited for, never dropped.
+  keepIsolated(fresh) {
+    const { changed } = this.isolation;
+    this.splitRecords(changed);
     for (const path of fresh) {
       const leaf = this.leaves.get(path);
       if (!leaf || this.fromMemory.has(path)) continue;
@@ -926,6 +948,43 @@ export class Parts {
     return !!l.step && [...changed].some(([p, r]) => p.startsWith(`${l.path} / `) && by(r));
   }
 
+  // Hide and Make Transparent in the right-click menus: what the eye does, straight to that state, with
+  // the eye's picture of it. The eye in the list brings a part back, and so does Unisolate All.
+  // Transparent only changes parts that are shown: one hidden in a group stays hidden. No item when it would change nothing.
+  lookItems(paths) {
+    const leaves = () => {
+      const nodes = this.nodes();
+      const leavesOf = (node) => (node.children ? node.children.flatMap(leavesOf) : [node]);
+      return [...new Set(paths.flatMap((p) => (nodes.has(p) ? leavesOf(nodes.get(p)) : [])))];
+    };
+    const now = leaves(), items = [];
+    if (now.some((l) => l.state !== 'hidden')) items.push({ label: 'Hide', icon: EYE.hidden, run: () => this.look(leaves(), 'hidden') });
+    if (now.some((l) => l.state === 'shown')) items.push({ label: 'Make Transparent', icon: EYE.ghost, run: () => this.look(leaves().filter((l) => l.state === 'shown'), 'ghost') });
+    return items;
+  }
+
+  // Sets these parts to a state from the menu, and records what Unisolate All goes back to.
+  look(leaves, to) {
+    this.picks.clear();
+    const was = new Map();
+    const record = (path, state) => {
+      const old = this.looks.get(path);
+      const before = old?.[1] === state ? old[0] : state;      // made transparent, then hidden: back to how it was first
+      if (before !== to) was.set(path, [before, to]);
+    };
+    for (const l of leaves) {
+      if (l.state === to) { if (this.looks.has(l.path)) was.set(l.path, this.looks.get(l.path)); continue; }
+      // A part only Isolate shows goes back to hidden with it.
+      const r = this.isolation?.changed.get(l.path);
+      record(l.path, r?.[1] === l.state ? r[0] : l.state);
+      // A STEP file not read yet: set, it drops the states kept for its parts.
+      if (l.step) for (const [p, s] of this.kept) if (p.startsWith(`${l.path} / `)) record(p, s);
+    }
+    this.set(leaves, to);
+    for (const [p, r] of was) this.looks.set(p, r);
+    this.changed();
+  }
+
   // The commands for a row's right-click. The paths are looked up when one is clicked: the rows are
   // drawn again on each load.
   rowMenu(path) {
@@ -934,8 +993,9 @@ export class Parts {
     const paths = part && this.picks.has(path) ? [...this.picks] : [path];
     const items = [];
     if (part && !this.wholeIsolation(paths)) items.push({ label: 'Isolate', run: () => this.isolate(paths) });
+    if (part) items.push(...this.lookItems(paths));
     if (part && this.inTarget(path)) items.push({ label: 'Unisolate', run: () => this.unisolate() });
-    if (this.isolation) items.push({ label: 'Unisolate All', run: () => this.unisolate() });
+    if (this.canUnisolateAll()) items.push({ label: 'Unisolate All', run: () => this.unisolateAll() });
     return items;
   }
 
@@ -943,7 +1003,8 @@ export class Parts {
   viewMenu(leaf) {
     const items = [];
     if (leaf && this.leaves.get(leaf.path) === leaf && !this.wholeIsolation([leaf.path])) items.push({ label: 'Isolate', run: () => this.isolate([leaf.path]) });
-    if (this.isolation) items.push({ label: 'Unisolate All', run: () => this.unisolate() });
+    if (leaf) items.push(...this.lookItems([leaf.path]));
+    if (this.canUnisolateAll()) items.push({ label: 'Unisolate All', run: () => this.unisolateAll() });
     return items;
   }
 

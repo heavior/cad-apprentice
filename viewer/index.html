@@ -119,9 +119,11 @@
   #unseen-cmd { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
   #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
-  /* the right-click menu (menu.js): Isolate, Unisolate, Unisolate All */
+  /* the right-click menu (menu.js): Isolate, Hide, Unisolate, Unisolate All */
   .menu { position: fixed; z-index: 30; padding: 4px; display: flex; flex-direction: column; min-width: 140px; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
-  .menu button { font: inherit; text-align: left; border: 0; background: none; color: var(--ink); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+  .menu button { display: flex; align-items: center; gap: 8px; font: inherit; text-align: left; border: 0; background: none; color: var(--ink); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
+  .menu .pic { width: 18px; height: 16px; flex: none; }
+  .menu .pic svg { width: 18px; height: 16px; display: block; }
   .menu button:focus { background: #f1f3f5; outline: none; }
   #tip { position: fixed; max-width: calc(100vw - 16px); pointer-events: none; background: var(--ink); color: #fff; padding: 3px 7px; border-radius: 4px; font-size: 12px; }
   [hidden] { display: none !important; }
@@ -358,7 +360,6 @@
     <div id="tools" class="card" role="toolbar" aria-label="Tools" aria-orientation="vertical">
       <button id="t-comment" class="tb" type="button" aria-pressed="false" title="Draw and comment on the snapshot of the view"><svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment</button>
       <button id="t-measure" class="tb" type="button" aria-pressed="false" data-tip="Measure: sizes of a corner, an edge or a face, and the distance between two" data-key="measure"><svg viewBox="0 0 20 20"><path d="M2.5 13.5L13.5 2.5l4 4L6.5 17.5z M6 10l1.5 1.5 M8.5 7.5l2 2 M11 5l1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>Measure</button>
-      <button id="t-move" class="tb" type="button" aria-pressed="false" hidden data-tip="Move: drag a part that moves to turn or slide it on its joints" data-key="move"><svg viewBox="0 0 20 20"><path d="M10 2v16M2 10h16M7.5 4.5L10 2l2.5 2.5M7.5 15.5L10 18l2.5-2.5M4.5 7.5L2 10l2.5 2.5M15.5 7.5L18 10l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>Move</button>
       <button id="t-custom" class="tb" type="button" aria-pressed="false" aria-controls="cz" hidden title="Customize design parameters"><svg viewBox="0 0 20 20"><path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h6M13 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Customize</button>
     </div>
     <div id="scale" class="card">

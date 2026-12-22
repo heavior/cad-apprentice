@@ -52,7 +52,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
   values you like into the design, and the viewer builds the parts from them.
 - **Joints / moving parts.** In an OpenSCAD design, open a lid, a door or a drawer with its slider
-  or the Move tool (M). It moves right away, with no new render.
+  or by dragging it in the view. It moves right away, with no new render.
 - **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
   arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
   Claude Code the moment you save it, in Codex and other agents at the start of their next turn.

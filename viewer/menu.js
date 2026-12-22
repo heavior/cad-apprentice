@@ -5,7 +5,7 @@
 
 let open = null;          // { el, done } while a menu is open
 
-// items: [{ label, run }]. Nothing opens for none.
+// items: [{ label, run, icon }], the icon an SVG's text or none. Nothing opens for none.
 export function openMenu(x, y, items) {
   closeMenu();
   if (!items.length) return;
@@ -14,11 +14,19 @@ export function openMenu(x, y, items) {
   el.setAttribute('role', 'menu');
   el.tabIndex = -1;
   el.oncontextmenu = (e) => e.preventDefault();       // not the browser's own menu over this one
+  const icons = items.some((it) => it.icon);          // then every label starts in line, icon or not
   for (const it of items) {
     const b = document.createElement('button');
     b.setAttribute('role', 'menuitem');
     b.tabIndex = -1;
-    b.textContent = it.label;
+    if (icons) {
+      const pic = document.createElement('span');
+      pic.className = 'pic';
+      pic.setAttribute('aria-hidden', 'true');
+      pic.innerHTML = it.icon ?? '';
+      b.append(pic);
+    }
+    b.append(it.label);
     b.onclick = () => { closeMenu(); it.run(); };
     b.onpointerenter = () => b.focus({ preventScroll: true });
     b.onpointerleave = () => el.focus({ preventScroll: true });   // one item lit at a time: the focused one

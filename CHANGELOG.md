@@ -13,8 +13,16 @@ the git history.
   (`"chassis / tire_fl"`), so a color kept under the part's old name needs moving.
 - **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
   Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
-  part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
+  part you hid with its eye stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
   several parts together. The isolation is kept when the page reloads.
+- **Hide and Make Transparent:** the same menu hides a part that's in the way or makes it see-through,
+  or every row picked in the list. Its eye in the list brings it back, and so does Unisolate All, which
+  is in the menu while anything is changed this way. Unisolate leaves it as it is.
+- **Parts that move can always be dragged:** the Move tool and its key M are gone. Drag a lid or a
+  drawer and it moves; drag anything else and the view turns. Option-drag (Alt-drag) now turns the
+  view, also over a part that moves. While Measure is on, every drag turns the view. The parts that
+  would move light up under the pointer.
+- **No grid from below:** seen from below, the 3D viewer doesn't draw the grid over the model.
 - **Change a part's color in the 3D viewer:** click the colored square in its row and pick one. The
   part changes as you pick, and the color is saved in the project's `view-style.json`, so it's there
   after a reload. It doesn't change the color the part prints in. A double-click on the square no

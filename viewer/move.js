@@ -1,7 +1,8 @@
-// The Move tool (README § What the person can do, Move parts): drag a part that moves to turn or slide
-// it on its joints, as Fusion's Move does. Grabbing a part moves its grip driver, the driver of the
-// outermost joint in its chain, and every part that moves with that driver follows. Option-drag (Alt on
-// a PC) does the same with no tool on. A drag anywhere else turns the view as always.
+// Moving parts (README § What the person can do, Move parts): drag a part that moves to turn or slide
+// it on its joints. Always on, except while Measure or Comment is. Grabbing a part moves its grip driver,
+// the driver of the outermost joint in its chain, and every part that moves with that driver follows. A
+// drag anywhere else turns the view, and so does an Option-drag (Alt on a PC) that starts on such a part.
+// A press moves nothing until the mouse has gone START px, so a click or a double-click leaves the part be.
 //
 // One method for every joint: the point grabbed stays in the part's own frame, and each move of the
 // mouse looks for the driver value that puts that point, posed (the part's place · pose), closest to
@@ -10,24 +11,22 @@
 // The page hands over drive(driver, value, end, exact), which moves the driver as its slider does and
 // gives back the value as shown (exact: put it back at that value, not rounded to the slider's step);
 // about(driver), the panel's parameter for it; tip(text, x, y), null text hiding it; and free(),
-// whether Option-drag may move a part (not while Measure or Comment is on).
+// whether a drag may move a part (not while Measure is on).
 import * as THREE from 'three';
 import { poseOf } from './parts.js';
 
 const EDGE_ON = 0.3;        // px the grabbed point moves on screen per step, under which the drag goes by travel
 const PX_PER_STEP = 4;      // px of mouse travel per step when it does
+const START = 4;            // px from the press before the part moves, as for a click elsewhere on the view
 const REFINE = 30;          // rounds narrowing in between the best step's neighbors
-const LIGHT = 0x1c3f66;     // the glow of the mechanism under the mouse
+const LIGHT = 0x1c3f66;     // the glow of the mechanism under the mouse, and of the one being dragged
 
 export class Move {
-  constructor(view, parts, { button, drive, about, tip, free }) {
-    Object.assign(this, { view, parts, button, drive, about, tip, free });
-    this.on = false;
+  constructor(view, parts, { drive, about, tip, free }) {
+    Object.assign(this, { view, parts, drive, about, tip, free });
     this.paused = false;            // while commenting
     this.grab = null;               // the drag in progress
-    this.lit = new Set();           // the parts lit: the mechanism under the mouse
-    this.litDriver = null;
-    button.onclick = () => this.setOn(!this.on);
+    this.lit = new Set();           // the parts lit: the mechanism under the mouse, or being dragged
     view.onPress = (e) => this.press(e);
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => this.drag(e));
@@ -45,37 +44,18 @@ export class Move {
     }, true);
   }
 
-  // Shown only for a design with drivers.
   get table() { return this.parts.table; }
-  available() { return !!this.table && Object.keys(this.table.drivers ?? {}).length > 0; }
-
-  setOn(on) {
-    this.on = on && this.available();
-    this.paint();
-    if (!this.on) this.hover(null);
-    this.onToggle?.(this.on);
-  }
-
-  // While commenting the tool stays on underneath, but its button looks off: it moves nothing then.
-  paint() {
-    const lit = this.on && !this.paused;
-    this.button.classList.toggle('on', lit);
-    this.button.setAttribute('aria-pressed', String(lit));
-  }
 
   // Commenting: a drag in progress goes back to where it began.
   pause(paused) {
     this.paused = paused;
     if (paused) { this.cancel(); this.hover(null); }
-    this.paint();
   }
 
-  // The joint table changed (a new scene): the tool shows when the design has drivers.
+  // The joint table changed (a new scene).
   tableChanged() {
-    this.button.hidden = !this.available();
-    if (this.on && !this.available()) this.setOn(false);
     if (this.grab && !this.table?.moving?.[this.grab.leaf.part]) this.cancel();
-    this.hover(null);
+    if (!this.grab) this.hover(null);
   }
 
   // The driver a part's drag moves, and whether it may: null for a part on no joint.
@@ -96,12 +76,13 @@ export class Move {
   }
 
   // ----- the hover -----
-  // The page asks with the hit under the mouse (or null): the mechanism lights up, and the words for
-  // the tip come back (null: the page's own words).
+  // The page asks with the hit under the mouse (or null): the hand shows over a part to drag, every
+  // part that would move with it lights up, and the words for the tip come back (null: the page's own words).
   hover(hit) {
-    const g = this.on && !this.paused && hit ? this.gripOf(hit.leaf) : null;
-    this.light(g ? g.name : null);
-    this.view.canvas.style.cursor = g && !g.rebuild ? 'grab' : '';
+    const g = hit && !this.paused && this.free() ? this.gripOf(hit.leaf) : null;
+    const drags = !!g && !g.rebuild;
+    this.light(drags ? g.name : null);
+    this.view.canvas.style.cursor = drags ? 'grab' : '';
     if (!g) return null;
     if (g.rebuild) return `${hit.leaf.path} changes shape with ${this.label(g.name)}, so it moves on the slider only`;
     return `${hit.leaf.path} · ${this.label(g.name)}: ${this.say(g.name, this.valueOf(g))}`;
@@ -117,7 +98,7 @@ export class Move {
   }
 
   light(driver) {
-    this.litDriver = driver;
+    if (!driver && !this.lit.size) return;
     const now = driver ? this.mechanism(driver) : new Set();
     for (const leaf of this.parts.leaves.values()) {
       if (!leaf.obj) continue;
@@ -138,23 +119,20 @@ export class Move {
   }
 
   // ----- the drag -----
-  // A press with Move on, or an Option-drag with no tool on, over a part that can move: true takes it,
-  // and the view doesn't turn.
+  // A press on a part that can move: true takes it, and the view doesn't turn.
   press(e) {
-    if (e.button !== 0 || this.paused || this.grab || e.shiftKey || e.ctrlKey || e.metaKey) return false;
-    if (!(this.on || (e.altKey && this.free()))) return false;
+    if (e.button !== 0 || this.paused || this.grab || !this.free()) return false;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
     const r = this.view.canvas.getBoundingClientRect();
     const h = this.view.hit(e.clientX - r.left, e.clientY - r.top);
     const g = h && this.gripOf(h.leaf);
     if (!g || g.rebuild) return false;
+    this.view.stopLook();
     const leaf = h.leaf;
     leaf.obj.updateMatrixWorld(true);
     const local = h.point.clone().applyMatrix4(leaf.obj.matrixWorld.clone().invert());
     const value = this.valueOf(g);
-    this.grab = { leaf, local, grip: g, start: value, value, at: [e.clientX - r.left, e.clientY - r.top] };
-    this.light(g.name);
-    this.view.canvas.style.cursor = 'grabbing';
-    this.showValue(e);
+    this.grab = { leaf, local, grip: g, start: value, value, at: [e.clientX - r.left, e.clientY - r.top], going: false };
     return true;
   }
 
@@ -173,6 +151,12 @@ export class Move {
     if (!G) return;
     const r = this.view.canvas.getBoundingClientRect();
     const at = [e.clientX - r.left, e.clientY - r.top];
+    if (!G.going) {
+      if (Math.hypot(at[0] - G.at[0], at[1] - G.at[1]) < START) return;
+      G.going = true;
+      this.light(G.grip.name);
+      this.view.canvas.style.cursor = 'grabbing';
+    }
     const { min, max } = G.grip, step = G.grip.step > 0 ? G.grip.step : (max - min) / 100;
     const clamp = (v) => Math.min(max, Math.max(min, v));
     const v0 = G.value;
@@ -224,7 +208,7 @@ export class Move {
 
   letGo() { this.end(false); }
 
-  // Esc, the tool paused for a comment, or the part gone: the value goes back to where the drag began,
+  // Esc, a comment opened, or the part gone: the value goes back to where the drag began,
   // as it was then, not rounded to the slider's step.
   cancel() { this.end(true); }
 
@@ -236,8 +220,9 @@ export class Move {
       if (back) this.drive(G.grip.name, G.start, true, true);
       else this.drive(G.grip.name, G.value, true);
     }
-    this.view.canvas.style.cursor = this.on && !this.paused ? 'grab' : '';
-    if (!this.on) this.light(null);       // an Option-drag's glow goes with it
-    this.tip(null);
+    const over = !this.paused && this.free();      // still over the part: lit until the mouse goes elsewhere
+    if (!over) this.light(null);
+    this.view.canvas.style.cursor = over ? 'grab' : '';
+    if (G.going) this.tip(null);
   }
 }

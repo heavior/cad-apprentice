@@ -13,7 +13,6 @@ export const KEYS = {
   update: 'F5',             // OpenSCAD: Preview
   stop: 'Escape',           // Fusion: Esc stops a command
   measure: 'D',             // OpenSCAD: Measure Distance
-  move: 'M',                // Fusion: Move
   undo: 'Mod+Z',
 };
 
