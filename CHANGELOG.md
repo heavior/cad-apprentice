@@ -97,6 +97,10 @@ the git history.
   the page's scripts that are in its folder now, so a module added by an update loads. When the
   server's own code changes while it runs, the page asks you to have it restarted and reload, and
   the agent gets a note to restart it.
+- **A detail on a curved skin stays on its outside (DESIGN-34):** a rib or trim strip follows the
+  skin or ends where it goes under it, and reaches into the skin less than the skin is thick, so it
+  never comes out through the back. The look before a round (TEST-8) now checks the hidden side of
+  every surface that carries details.
 - **No false 404 for the 3D mouse library:** with no offline copy, the viewer now goes straight to
   jsDelivr, so the browser's console no longer shows a red 404 that looks like a fault.
 - **Hinges on a filament pin (PRINT-19):** a printed hinge turns on a piece of 1.75 mm filament or a

@@ -68,3 +68,6 @@ outside source.
 DESIGN-44 and DESIGN-45: from the same model and the kit author's rules of 2026-12-21, with the
 helper's own log of its hours, runs and file size; the 300 lines are from that one model. Not
 verified against an outside source.
+
+DESIGN-34's detail on the skin: from the same model, 2026-12-21, where the person found ribs hanging
+below a running board; the 0.3 mm is from that one model. Not verified against an outside source.

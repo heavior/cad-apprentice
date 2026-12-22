@@ -120,8 +120,9 @@ These rules come from fixing that.
   miss. So before the round goes out, ask: what would the person see from there that isn't meant to
   be? Gaps you can see through, a bottom meant for the bed that isn't on one plane, a part reaching
   into another, facets or sharp edges on a surface meant to be smooth, slivers and steps where two
-  shapes almost meet: these are examples of that look, not a list to tick off. Fix each through the
-  part it belongs to (rule DESIGN-43). The person should only see a round that has had this look.
+  shapes almost meet, a detail coming out through the back of the skin it sits on: these are
+  examples of that look, not a list to tick off. Fix each through the part it belongs to (rule
+  DESIGN-43). The person should only see a round that has had this look.
   - **Gaps you can see through have a tool:** `uv run --with numpy --with scipy --with pillow python3
     <kit>/tools/holes.py STL_FOLDER --plugs holes.json --pictures pictures/holes` looks at the
     viewer's STLs (OpenSCAD: `stl/view`) from 26 sides, names each place with a hole by x, y, z and

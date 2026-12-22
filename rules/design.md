@@ -272,6 +272,14 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   person turns it close up in the viewer. A few slabs joined by hulls, or circles with 48 sides,
   look low-poly and are not enough. Lifting surfaces such as wings, fins and blades get real airfoil
   sections and rounded tips. Look at it close up in the viewer before showing it.
+  - **A detail on the skin stays on its outside.** A rib, bead, step or trim strip on a curved skin
+    follows the skin, or ends where its top goes under it, and reaches into the skin less than the
+    skin is thick (0.3 mm into it held on one model), never centred on the surface. Where the skin
+    bends away under a straight detail, ask: where does this detail come out on the other side? Look
+    at the hidden side of every surface that carries details, and write the depth into the skin as one
+    of the design's checks (rule TEST-7). Why: on a model of an RC truck body, 2026-12, five straight
+    ribs on a running board passed through it where it climbed into the wheel arch and hung below it
+    as loose ends; the mesh checks and the clash check passed, since it was one connected body.
 - DESIGN-35. **Details come from close-ups too.** An instrument panel, a dashboard, a control
   layout: each item comes from a picture that shows it, placed where the picture puts it (measured
   against something of known size), and the set of items matches the real one. A flat dial or screen
