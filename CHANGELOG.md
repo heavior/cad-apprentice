@@ -42,49 +42,34 @@ the git history.
   the box.
 - **A click inside the text box being typed in places the caret there.** Before, it closed the box.
 - **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
-  before building it, one module per real part, and fixes a note by changing that part's own shape:
-  its profile, path, thickness or place. No filler blocks, wedges or cuts that hide one spot. A
-  region patched about three times is rebuilt from clean shapes.
+  before drawing it, one module or component per real part, and fixes a fault by changing that part's
+  own shape, not with a filler or a cut that hides one spot.
 - **Look at a round as you will (TEST-8):** before a round is shown, the agent looks at it from every
-  side, from below and inside, for gaps, a bottom that isn't flat, parts reaching into each other,
-  facets and slivers. A new tool, `tools/holes.py`, finds the gaps you can see through on the
-  model's STLs from 26 sides and says where each is and which parts are round it. A hole that is
-  meant gets a named plug with its reason.
-- **Notes fixed where you drew them (BASIC-11):** the agent looks from your note's own camera before
-  changing anything, shows the same view before and after, and takes it again every round, so a
-  fix that comes undone shows up. A helper agent gets your note's picture and camera, not a
-  retelling. The agent tells you which notes a round takes and that notes you add now go to the
-  next plan. A short list of the design's own rules sits at the top of its
-  README and is checked every round.
-- **What you approved stays (BASIC-12):** a part you approve is logged with its commit and pictures,
-  compared with them each round, and changed on purpose only with your yes.
-- **Notes planned before building (BASIC-13):** your notes go on a list in `plan.md`, each with a
-  status you can read (planned, in work, built, checked). Before anything is built, the agent plans
-  them by part, finds notes that clash with each other or with a part you approved, asks about an
-  unclear note first, and hands one plan item at a time to a fresh helper.
-- **Each part's note history (BASIC-14):** every checked note joins its part's history in
-  `history/PART.md`, with what was wrong, what changed and a line that must stay true. Each check of a
-  part takes every past note's picture again, and an old note that comes back fails the part.
-- **A skeleton and a file per part (DESIGN-44):** a model too large for one file is split into a
-  skeleton (the main sizes, shared outlines, joints defined once) and a file per real part. Each place
-  two parts meet is a written interface with checks that must stay true. In OpenSCAD the lint now
-  reads the design's own included files, so a parameter or color used only there counts as used.
-- **One keep-out body (DESIGN-45):** everything the parts must never enter, every pose of a wheel and
-  the fixed parts round it, is one shape, built once and again only when a measurement changes. A new
-  tool, `scad_keepout.py`, builds it and checks each part against it in one run. The round's check
-  of two parts sharing space now says where they meet.
-- **Fast and slow checks (TEST-1):** quick checks run after every edit; the slow ones run once per
-  plan item, in the background while the pictures are made, and only for parts whose shape changed.
-- **Faster as it goes (BASIC-15):** after a session of work over 45 minutes, the agent doing it
-  looks at where the time went (checks run too often, slow tests, a part that went back and forth)
-  and writes in `plan.md` what it changes to make the next session faster.
+  side, from below, inside and up close, for anything that isn't meant to be there. A new tool,
+  `tools/holes.py`, finds the gaps you can see through on the model's STLs from 26 sides and says
+  where each is and which parts are round it. You can list the holes that are meant.
+- **Notes fixed where you drew them (BASIC-11):** the agent reads all your open notes together, looks
+  from each note's own camera before changing anything, and shows the same view before and after. What
+  you say holds everywhere goes in the README's spec and is checked every round.
+- **What you approved stays (BASIC-12):** a part you approve is noted in `decisions.md` and compared
+  after work near it. The agent asks before it changes one for another fix.
+- **Parts that meet share one definition (DESIGN-44):** the sizes, outlines and joints two parts share
+  are defined once and read there by both. A design too large to keep in mind gets a file per part. In
+  OpenSCAD the lint now reads the design's own included files, so a parameter or color used only
+  there counts as used.
+- **A keep-out body for things that move (DESIGN-27):** when a part must clear a wheel or a lever, all
+  its poses are joined into one shape and the part is checked against that. A new tool,
+  `scad_keepout.py`, builds it, again only when a measurement changes, and checks each part. The
+  round's check of two parts sharing space now says where they meet.
+- **Quick and slow checks (TEST-1):** in each round, quick checks run after every edit, slower ones
+  once before you see it, on the parts that changed.
 - **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
-  apart and how they join are settled and logged before the details.
-- **No G-code of its own in a print project (BAMBU-19):** a `.3mf` holds only Bambu Studio's own
-  presets, unless you ask for custom G-code or a custom filament. The kit's scripts refuse to build,
-  save or make a template from settings with changed G-code, or with a filament named after one
-  preset but built on another. `settings_3mf.py --standard` puts the presets back and keeps your
-  colours and other changes. `--custom-approved` keeps what you asked for.
+  apart and how they join are settled in the spec before the details.
+- **No G-code of its own in a print project (BAMBU-19):** the agent never adds custom G-code or a
+  made-up filament to a `.3mf` unless you ask, and the kit's scripts refuse to. What you saved in the
+  project yourself stays through every update. `settings_3mf.py --standard` puts Bambu Studio's
+  presets back and keeps your colours. `--custom-approved` lets in what you asked
+  for.
 - **Filament slots from the slicer's presets, not your old projects (BAMBU-14):** `build_3mf.py
   --slots "PLA Basic=#C12E1F,PETG HF=#D6EEFF"` builds from the kit's template with exactly the
   filaments the parts print in, each Bambu Studio's preset as installed with its colour, and a purge
@@ -97,18 +82,12 @@ the git history.
   the page's scripts that are in its folder now, so a module added by an update loads. When the
   server's own code changes while it runs, the page asks you to have it restarted and reload, and
   the agent gets a note to restart it.
-- **A detail on a curved skin stays on its outside (DESIGN-34):** a rib or trim strip follows the
-  skin or ends where it goes under it, and reaches into the skin less than the skin is thick, so it
-  never comes out through the back. The look before a round (TEST-8) now checks the hidden side of
-  every surface that carries details.
 - **No false 404 for the 3D mouse library:** with no offline copy, the viewer now goes straight to
   jsDelivr, so the browser's console no longer shows a red 404 that looks like a fault.
-- **Hinges on a filament pin (PRINT-19):** a printed hinge turns on a piece of 1.75 mm filament or a
-  steel rod, never a printed peg or snap. The hole is about 0.2 mm over the pin so it turns free in
-  the moving part, and a small crush rib in the fixed part holds it. Holes are teardrops pointing up
-  as each part prints, knuckles are wide along the pin and loaded along their layers, and there is
-  room to slide the pin in and a stop for the swing. The agent offers a hinge test print cut from
-  the real parts, with a README table of which setting to change for each fault.
+- **Small hinges on a separate pin (PRINT-19):** a small printed hinge turns on a piece of filament, a
+  metal rod or a screw, since a thin printed pin breaks. The pin turns free in one part and is held in
+  the other, each part lies so the load runs along its layers, and the fit gauge picks the holes and
+  gaps. The agent offers a hinge test print cut from the real parts.
 
 ## 1.1.0 2026-12-18
 

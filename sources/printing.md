@@ -145,12 +145,12 @@ wide-mouth mason jar thread, an Onshape forum lid that shook loose, Prusa's page
 and the seam, all3dp.com and MakerWorld.
 
 - [3D printed hinges: design rules and tolerances](https://www.snapmaker.com/blog/3d-printed-hinges/): Snapmaker, a pin of raw filament, a screw or a printed pin; 0.2–0.3 mm between pin and barrel; a hinge printed standing up snaps along its layers, so lay it flat. Rule PRINT-19.
-- [Fix loose pivot points in 3D printed hinges](https://ca.qidi3d.com/blogs/print-lab/fix-loose-3d-printed-hinge-pivot-points): QIDI, a pivot hole about 0.1–0.4 mm over the pin by plastic (0.2 mm for ABS and ASA); ears printed standing up peel apart along their layers. Rule PRINT-19.
+- [Fix loose pivot points in 3D printed hinges](https://ca.qidi3d.com/blogs/print-lab/fix-loose-3d-printed-hinge-pivot-points): QIDI, a pivot hole about 0.1–0.4 mm over an 8 mm pin by plastic (0.2 mm for ABS and ASA); ears printed standing up peel apart along their layers. Rule PRINT-19.
 - [Snapping parts without breakage](https://hackaday.com/2022/11/11/oh-snap-3d-printing-snapping-parts-without-breakage): Hackaday, a printed snap is only as good as its print orientation and plastic (PLA stretches about 8% before it breaks, PETG 24%). Rules PRINT-13, PRINT-19.
 
 ## From practice
 
 Rules PRINT-3 and PRINT-4, and PRINT-2's fixes other than the teardrop top, vertical holes and sacrificial layers, come from building designs with a person, so they have no outside source. Where a
 rule gives a number from "once" or a named design, that was seen on that design. Rule PRINT-19's
-crush rib, its 7 mm knuckles, its 2.5 mm ring wall, its 0.4 mm gap and its hinge test print come
-from one hood hinge, printed and tested in December 2026.
+pin held in one part, and its test print cut from the real parts, come from one hinge, printed and
+tested in December 2026.

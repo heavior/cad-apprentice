@@ -157,15 +157,9 @@ Follow the workflow in the kit's README.md and the rules:
    Until the person approves the shape, a round is a build at the defaults, plus at most a quick
    check of the changed parameter across a narrow range (rule TEST-4).
    Keep the person's own edits.
-   Build each part as the real thing it is, and fix a note through that part's own definition (rule
-   DESIGN-43). Before a round goes out, look at it from every side, below and inside, as the person
-   will; `uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py` on the
-   viewer's STLs finds the gaps you can see through (rule TEST-8). A note is fixed where the person
-   drew it, and a part they approved stays as it was (rules BASIC-11, BASIC-12).
-   Plan the notes before building, grouped by part, and keep each part's note history (rules
-   BASIC-13, BASIC-14). A large model is a skeleton and a component per part (rule DESIGN-44); what
-   the parts must never enter is one keep-out body (rule DESIGN-45). After a session of work over 45
-   minutes, find where the time went and make the next session faster (rule BASIC-15).
+   Build each part as the real thing it is (rule DESIGN-43). Fix a note where the person drew it, and
+   leave a part they approved as it was (rules BASIC-11, BASIC-12). Before a round goes out, look at it
+   as the person will: from below, inside and up close (rule TEST-8).
 4. When the person asks for the parameter test, use the cad-apprentice-test skill.
 
 A model of a real object is run like a software project (rule DESIGN-30): research, make sense of

@@ -96,7 +96,7 @@ range for the fit gauge (rule PRINT-7), never the value itself.
   - Often: a heat-set insert (rule PRINT-10).
   - By hand, no tools: a snap (rule PRINT-13), magnets (rule PRINT-16) or a large thread (rule
     PRINT-18).
-  - Never, but it turns: a hinge on a filament pin (rule PRINT-19).
+  - It turns: a hinge (rule PRINT-19).
   - Printed threads only in big sizes (M6 and up); smaller ones strip or split. From 20 mm across,
     rule PRINT-18 takes over.
   - A screw hole runs with its axis vertical when it can, so the layers wrap around it. A hole along
@@ -230,33 +230,17 @@ range for the fit gauge (rule PRINT-7), never the value itself.
 
 ## Hinges
 
-- PRINT-19. **A hinge turns on a bought pin: a piece of filament or a steel rod.** A printed peg or
-  a snap-in pin under about 2 mm breaks (rule PRINT-17), and a knuckle loaded across its layers
-  splits along them. Before drawing a hinge, ask where it would break and how the pin goes in; the
-  points below are starting values, set from a test print.
-  - **The pin and its holes.** 1.75 mm filament is the usual pin. The hole is about 0.2 mm over the
-    pin on the diameter (1.95 mm for 1.75 mm filament; guides give 0.1–0.4 mm by plastic), so the
-    pin turns free in the moving part. In the fixed part a crush rib grips it: a ridge about 0.6 mm
-    wide at the bottom of the hole that reaches about 0.15 mm into the pin, in the outer half of
-    that part's length only, so the pin pushes in firm and stays put. A hole that lies along the
-    layers is a teardrop with its 45° point up as that part prints (rule PRINT-2); two parts that
-    print in different poses each get their own point.
-  - **Knuckles wide along the pin, and loaded along their layers.** Lay each part so the hinge's
-    load runs along its layers (rule PRINT-5): a knuckle or bracket standing on a thin web peels
-    apart. Give the bracket a web that leans with the load, a 45° gusset and a short foot, so it
-    prints with no support. Make the knuckles wide along the pin: on one design 2.4 mm looked
-    weak to the person and 7 mm held. Leave at least about 2.5 mm of ring wall round the hole.
-  - **Room to move and to put it together.** Leave a gap between the knuckles (about 0.4 mm; try
-    0.2–0.8). The pin is as long as the knuckles it passes plus their gaps, plus about 1 mm. Leave
-    room to slide the pin in from its end: at least its length plus 2 mm clear beside the hinge.
-    Give the swing a stop that the shapes make, such as one part's round end meeting the other's
-    web, and say the angle.
-  - **Check it in the model and on the printer.** The design's own checks assert the pin's
-    length, the room to slide it in, and the rib against the hole (rule TEST-7); the hinge test
-    sweeps the whole swing for clashes (rule DESIGN-39). Offer a hinge test print cut from the real
-    parts, not a separate sample, so its hinge is the full print's (rule TEST-2). Its README steps
-    say how to cut and push in the pins, what to check (sits flat when shut, swings to its stop with
-    no rubbing, the pins stay put), and which setting to change for each fault: the pin hard to push
-    in or falling out, the rib; the pin binding, the hole's room; the knuckles rubbing, the gap.
-  - A hinge printed in place (pin and barrel in one print) suits a small, light part; its gap
-    comes from the gauge (rule PRINT-7), and guides start at 0.2–0.3 mm.
+- PRINT-19. **A small hinge turns on a separate pin:** a piece of filament, a metal rod or a screw. A
+  printed pin under about 2 mm breaks (rule PRINT-17). Before you draw the hinge, ask where it would
+  break and how the pin goes in.
+  - **The pin turns free in one part and is held in the other.** The gauge picks both holes (rule
+    PRINT-7); for the free one, start 0.1–0.4 mm over the pin, on the diameter (from a guide's
+    8 mm pin, not verified for a thin one). A hole on its side is a teardrop that points up as that
+    part prints (rule PRINT-2).
+  - **Lay each part so the hinge's load runs along its layers** (rule PRINT-5). Ears that stand up
+    from the plate, with the hole on its side, can split between layers.
+  - **Leave a gap between the knuckles,** which the gauge picks too, and a way to put the pin in. Give
+    the swing a stop if it needs one, and check the whole swing for clashes (rule DESIGN-39).
+  - Offer a test print of the hinge cut from the real parts (rule TEST-2).
+  - A pin and barrel can also print as one, on a small, light part. Guides start that gap at
+    0.2–0.3 mm, and the gauge picks it.

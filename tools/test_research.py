@@ -1479,7 +1479,7 @@ class Rules(unittest.TestCase):
             self.assertIn(words, trace)
 
     def test_the_index_the_audit_and_the_sources(self):
-        self.assertIn("the feature's tests and the full test, the research keeping every detail, each part built and fixed as the real thing, a skeleton and a file per part, one keep-out body | DESIGN-1–45 |",
+        self.assertIn("the feature's tests and the full test, the research keeping every detail, each part built and fixed as the real thing, one definition for what parts share | DESIGN-1–44 |",
                       self.read('rules.md'))
         audit = self.read('rules', 'audit.md')
         rows = ('| DESIGN-29 |', '| DESIGN-30–31 |', '| DESIGN-32 |', '| DESIGN-33 |', '| DESIGN-34–37 |',

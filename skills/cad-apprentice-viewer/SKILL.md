@@ -118,10 +118,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
   numbers. Look from the note's camera before you change anything, and keep that view (rule BASIC-11). In
   OpenSCAD it becomes a saved picture: `scad_pictures.py out/scene.scad --shot-from-note
-  notes/NAME.json --name gallery/NAME`; after the fix, take it again and show both side by side. A
-  helper agent that takes the note gets the note's `.json` and picture, and says what it sees at
-  that spot before it edits. Then put it on the notes list and plan it with the others before
-  building (rules BASIC-13, BASIC-14). Don't tell the person to tell you about the note.
+  notes/NAME.json --name gallery/NAME`; keep a copy of it, take it again after the fix, and show both
+  side by side. Don't tell the person to tell you about the note.
 - **The Research side:** the page's switch, 3D model | Project, opens the project viewer: the research page of the
   project's `research/` folder on the same server, at `/research`. Notes the person leaves there are research notes, filed by part: `(research, P09,
   photo S15-01.jpg)` on the `--watch` line for a note on a picture (`note NAME` on an earlier note's picture,
@@ -184,7 +182,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 - **When the kit changes under a running viewer** (a note of kind `server_old`; the page says "The
   viewer was updated while it ran"): the server still runs the old code, and its page can stop
   loading. Stop that server, start it again with the same command, and ask the person to reload the
-  page. Do the same when you update the kit, or switch its branch, while a viewer runs.
+  page. Do the same when you update the kit while a viewer runs.
 - **When the server stops** (it prints "stopped" after an hour with no page open), `--watch` prints
   `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
   with the next round.

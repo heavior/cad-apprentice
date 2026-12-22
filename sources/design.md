@@ -61,13 +61,6 @@ verified against an outside source.
 
 DESIGN-42: from the kit author's words of 2026-12-18; not verified against an outside source.
 
-DESIGN-43, and the print plan in DESIGN-19: from a model of an RC truck body, 2026-12, and the kit author's
-lessons from it of 2026-12-21; the three patches are from that one model. Not verified against an
+DESIGN-43, DESIGN-44, the print plan in DESIGN-19 and the keep-out body in DESIGN-27: from practice, on
+one model of a vehicle body in 2026-12, and the kit author's lessons from it. Not verified against an
 outside source.
-
-DESIGN-44 and DESIGN-45: from the same model and the kit author's rules of 2026-12-21, with the
-helper's own log of its hours, runs and file size; the 300 lines are from that one model. Not
-verified against an outside source.
-
-DESIGN-34's detail on the skin: from the same model, 2026-12-21, where the person found ribs hanging
-below a running board; the 0.3 mm is from that one model. Not verified against an outside source.

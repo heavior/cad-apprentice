@@ -1127,8 +1127,8 @@ class HttpRoutesTest(HttpBase):
             self.assertEqual(body, (here / serve.page_file(path)).read_bytes(), path)
 
     def test_a_script_added_after_the_server_started_is_served(self):
-        # An RC truck project's viewer, 2026-12-21: a kit update added menu.js, app.js imported it, and a
-        # server started before the update answered 404, so the page didn't load at all.
+        # A kit update added a module that app.js imports, and a server started before the update answered
+        # 404, so the page didn't load at all.
         folder = self.root / 'viewer'
         folder.mkdir()
         with mock.patch.object(serve, 'HERE', folder):

@@ -12,6 +12,6 @@ rule or updating it.
 ## From practice
 
 Rules TEST-1, TEST-2, TEST-5 and the rest of TEST-4 come from building and testing designs with a
-person, so they have no outside source. Rules TEST-6 and TEST-7 have no outside source either. Rule TEST-8 comes from a model of an RC truck
-body, 2026-12, and the kit author's lessons from it of 2026-12-21; so does TEST-1's split of fast and
-slow checks, with the hours from the helper's own log.
+person, so they have no outside source. Rules TEST-6 and TEST-7 have no outside source either. Rule
+TEST-8, and TEST-1's quick and slow checks, come from one model of a vehicle body in 2026-12 and the
+kit author's lessons from it.

@@ -1,9 +1,9 @@
-"""The keep-out check (rule DESIGN-45): every printed part against one shape of all the space it must
+"""The keep-out check (rule DESIGN-27): every printed part against one shape of all the space it must
 never enter, in one run per part.
 
-The keep-out body is a design of its own (KEEPOUT.scad): every pose of each moving thing joined (each
-steering angle with each suspension height), the fixed things beside them, and the room round each, built
-from the measured sizes only. It is built to out/keepout.stl beside it once, and built again only when
+The keep-out body is a design of its own (KEEPOUT.scad): every pose of each moving thing joined (a
+wheel at each steering angle, a lever along its swing), the fixed things beside them, and the room round
+each, built from the measured sizes only. It is built to out/keepout.stl beside it once, and built again only when
 its text, the text of its own included files or a -D value changes; out/keepout.json keeps the stamp.
 
 Then each part's STL in STL_FOLDER (the viewer's, OpenSCAD: stl/view, where the parts sit on the model)

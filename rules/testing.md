@@ -16,12 +16,8 @@ the rules that win and the map of rule IDs are in [rules.md](../rules.md).
   never saves.
   - **The full set takes a while, so it doesn't run on every iteration.** A normal build only builds,
     saves and exports.
-  - **Fast checks after every edit, slow ones once per plan item.** The checks that take seconds run
-    after each edit. The slow ones (on a large model: every pair of parts, the keep-out body, the holes,
-    all the shots) run once per plan item (rule BASIC-13), before the person sees it, in the background
-    while the pictures are made, and only for the parts whose shape changed (after a change to the
-    skeleton, rule DESIGN-44, all of them). Why: on a model of an RC truck body, 2026-12, about 2 of the
-    helper's 27 hours of work went to waiting on slow checks.
+  - **Within an iteration, quick checks run after each edit.** Its slower ones, such as parts running
+    into each other or new pictures, run once before the person sees it, on the parts that changed.
 
 ## Test prints
 
@@ -111,27 +107,19 @@ These rules come from fixing that.
 - TEST-7. **A design states its own checks.** Write the relations that must hold into the build
   script: a lid's inside is the box's outside plus two gaps, a peg is shorter than its hole, a wall is
   at least one printed line. Write each in the design's own parameters, never a copied number, so it
-  still holds when a value changes. A failed check stops the run with a message that names it (rule
-  BASIC-7). In Fusion the checks run on each build, not yet in each trial of the parameter test, which
-  changes values without running the script: so set the ranges inside what the checks allow (rule
+  still holds when a value changes. A fix that must stay true, such as a gap the person asked for,
+  becomes one of these checks when it can be measured. A failed check stops the run with a message that
+  names it (rule BASIC-7). In Fusion the checks run on each build, not yet in each trial of the
+  parameter test, which changes values without running the script: so set the ranges inside what the checks allow (rule
   TEST-5).
-- TEST-8. **Before a round is shown, look at it the way the person will.** The person turns the model
-  in the viewer, looks from below, into the open bays and up close, and finds what the standard views
-  miss. So before the round goes out, ask: what would the person see from there that isn't meant to
-  be? Gaps you can see through, a bottom meant for the bed that isn't on one plane, a part reaching
-  into another, facets or sharp edges on a surface meant to be smooth, slivers and steps where two
-  shapes almost meet, a detail coming out through the back of the skin it sits on: these are
-  examples of that look, not a list to tick off. Fix each through the part it belongs to (rule
-  DESIGN-43). The person should only see a round that has had this look.
-  - **Gaps you can see through have a tool:** `uv run --with numpy --with scipy --with pillow python3
-    <kit>/tools/holes.py STL_FOLDER --plugs holes.json --pictures pictures/holes` looks at the
-    viewer's STLs (OpenSCAD: `stl/view`) from 26 sides, names each place with a hole by x, y, z and
-    the parts round it, and draws them. In `holes.json`, hide the objects beside the part (rule
-    DESIGN-27) and add a pass with each lid, hood or door off, to look inside. A hole that is meant
-    gets a plug there with its name and why, the size of its opening: the plugs are the list of every
-    hole and its job. The round goes out with no hole
-    left that has no plug. It doesn't see pockets with a bottom, steps or a poor fit: those still need
-    the look.
-  Why: on a model of an RC truck body, 2026-12, most of the person's 111 notes in three days were
-  defects of this kind, found from below, inside the engine bay and up close: "another hole in the
-  fender", "No corners! make it smooth".
+- TEST-8. **Before a round is shown, look at it the way the person will:** from every side, from
+  below, inside and up close. What would they see that isn't meant to be there? A gap, a sliver, a
+  facet on a smooth surface, a bottom that isn't flat on the bed, one part reaching into another, or
+  a detail that comes through the back of the wall it sits on are examples. Fix each in the part it
+  belongs to (rule DESIGN-43).
+  - **For a body that is meant to be closed,** a tool finds the gaps you can see through: `uv run --with
+    numpy --with scipy --with pillow python3 <kit>/tools/holes.py STL_FOLDER` looks at the viewer's
+    STLs (OpenSCAD: `stl/view`) from 26 sides and names each place and the parts round it. Leave
+    out objects that aren't printed with `--hide '*do_not_print*'`, or they block the gaps. A `--plugs`
+    file lists the holes that are meant, so the next run skips them (the format is at the top of the
+    script). It doesn't see a pocket with a bottom, a step or a poor fit.

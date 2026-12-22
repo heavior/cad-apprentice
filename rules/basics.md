@@ -116,74 +116,20 @@ of a job, the person's decisions, sourced numbers and no silent failures. The in
 
 ## The person's notes, and what they approved
 
-- BASIC-11. **Fix a note where the person drew it, and keep looking at that spot.** Before changing
-  anything for a note, look from the note's own camera: make its view a picture (OpenSCAD:
-  `scad_pictures.py out/scene.scad --shot-from-note notes/NAME.json --name gallery/NAME`) and find
-  the spot its marks point at. A helper agent that takes the note gets the note's `.json` and
-  picture, not only a retelling, and says what it sees at that spot from that camera before it
-  changes the model. After the fix, show the same view before and after, side by side. The shot
-  stays in the gallery, and every round takes all of them again (`--shots pictures/shots.json`), so
-  a fix that comes undone shows up before the person sees it. Do this from the first note.
-  - **Plan the notes before building them** (rule BASIC-13). Tell the person which notes the round
-    takes, that the model in the viewer is the one from before, and that notes they add now go to the
-    next plan.
-  - **Keep a short list of the design's own rules** at the top of the project README's spec: what
-    the person said holds everywhere, such as "smooth everywhere, no sharp corners" or "every hole has
-    a job". Every round checks the model against each one, not only against the newest notes.
-
-  Why: on a model of an RC truck body, 2026-12, notes passed to a helper in words were fixed in the
-  wrong place; "No sharp corners" had to be said three times; fixes came undone ("Not fixed - still
-  here"); and the person kept reviewing a model that was already being changed, with notes coming in
-  mid-round. The shots from the person's own cameras caught more than the standard views, from round
-  16; they should start at round 1.
-- BASIC-12. **A part the person approved is frozen.** When the person says a part is right, log it in
-  `decisions.md` with the commit and its pictures. After that, each round compares the part with
-  those pictures, from the same views, side by side, and its size and volume with the approved ones
-  (rule TEST-6). A change to it as a side effect is a defect. Changing it on purpose needs the
-  person's yes first, with the reason. Why: on a model of an RC truck body, 2026-12, the person liked
-  the grille of round 15; fixes round it changed it a little each round, and the person: "The grill
-  was really nice a few iterations ago, and since then - worse and worse."
-- BASIC-13. **Plan the notes before anything is built.** Each note goes on a notes list as it comes:
-  the person's words, its picture and camera, and a status the person can read (planned, in work,
-  built, checked). Before building, the session that talks with the person turns the list into a plan
-  grouped by real part (rule DESIGN-43), not one job per note. Planning answers in writing what each
-  note asks of its part; finds notes that clash with each other, with a frozen part (rule BASIC-12) or
-  with the part's history (rule BASIC-14); and sets the order, what blocks printing first. A note
-  whose meaning isn't clear gets a question to the person before it is planned. Notes that come in a
-  burst are planned together. Keep the list and the plan in `plan.md` in the project.
-  - **The planner plans; a helper builds one plan item.** Each item goes to a fresh helper with the
-    item, its notes' `.json` and pictures, the part's history and the design's own rules (rule
-    BASIC-11). It builds that item only. Then the item is checked, and its notes' status changes.
-  - **A fresh helper only once what the old one knew lives in files:** the design's own rules, the
-    shots retaken each round, the automatic checks (rule TEST-7), `decisions.md` and the histories.
-    Until then, keep the one helper.
-
-  Why: on a model of an RC truck body, 2026-12, the helper's 45 hours were 18 waiting for the person
-  and 27 of work: about 14 of thinking, 5.5 running OpenSCAD, 2 waiting on slow checks. Its memory of
-  the chat was squeezed 123 times, and it forgot fixes it had made. Six notes in one afternoon were all
-  one problem, with a fender's edge.
-- BASIC-14. **Each part keeps the history of every note on it.** Once a note is checked, it joins its
-  part's history in `history/PART.md`: the person's words, the picture and its camera, what was wrong,
-  what changed, and one line that must stay true from then on ("the arch clears the tire at full
-  lock"). The planner reads the whole history and flags a new note that goes against it. The helper
-  gets the whole history with each job. The check of a part takes every past note's picture again
-  from its own camera, compares it with the picture after that fix, and checks each must-stay-true
-  line. An old note that comes back fails the part. Why: on a model of an RC truck body, 2026-12,
-  fixes came undone in later rounds (rule BASIC-11), and the person: "validating agent should also
-  check for history".
-
-## Going faster as it goes
-
-- BASIC-15. **After a session of work over 45 minutes, find where the time went, and make the next
-  one faster.** Whichever agent did the work, the main one or a helper, takes a quick pass over it: the
-  time spent thinking, running the CAD tool, waiting on checks and waiting for the person (in
-  OpenSCAD, each round's `out/run.log` ends with the time of each step). Then one open question: what
-  would make the next session faster? For example: a check that ran more often than its answer could
-  change; a slow test that a smaller or quicker one could stand in for (rule TEST-1); a part or a spot
-  that went back and forth between two shapes, which needs a decision from the person or a written
-  interface (rule DESIGN-44), not another try; a run repeated pose by pose that one shape could
-  replace (rule DESIGN-45). Write what it found and what it changes in two or three lines at the end
-  of the plan item in `plan.md` (rule BASIC-13), so the next helper starts from it, and make the change
-  before the next session. Why: the kit author, 2026-12-21: "Whichever agent is working on the
-  implementation, it needs to learn and accelerate as it goes"; on a model of an RC truck body, the
-  tire check ran 186 times and the car fit check 173 times.
+- BASIC-11. **Fix a note where the person drew it.** Read all the open notes together first: several
+  can be one problem, and two can clash. Ask about one you can't make out. Then, for each, look from
+  the note's own camera and find what its marks point at before you change anything (OpenSCAD:
+  `scad_pictures.py out/scene.scad --shot-from-note notes/NAME.json --name gallery/NAME`; Fusion: a
+  view in `gallery_shots.py` with the note's `position` as `eye`, its `target`, and `extent` near
+  its `view_height_mm`). A note on a photo or in words has no camera: open its picture, or take a
+  view that shows the spot. Show that view before and after the fix (keep a copy of the first
+  picture, since the second is drawn over it), and look from it again when later work touches that
+  part. Whoever does the work gets the note's file and picture, not a retelling. When there are more
+  notes than one round can take, keep a list of them in the project with what's done and what's
+  left, so none is lost.
+  - **What the person says holds everywhere** ("no sharp corners") goes in the README's spec, and each
+    round is checked against it, not only against the newest notes.
+- BASIC-12. **A part the person approved stays as it was.** Note the approval in `decisions.md`,
+  with the part's size, volume and pictures, and compare it with them after work near that part. A
+  change nobody asked for is a defect. If another fix needs the part to change, ask first, unless it
+  is a print fix that rule PRINT-4 leaves to you.
