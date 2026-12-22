@@ -50,7 +50,8 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 - **Give every part a view color in `PROJECT_DIR/view-style.json`,** picked for seeing the
   shapes, and keep it: no runner overwrites that file. Windows, glass and clear parts get
   `"see_through": true`. Don't ask the person about colors and don't mention them; change one only
-  when asked (`viewer/README.md`, "View colors").
+  when asked. The person can change a part's color in the page, which writes it to the same file:
+  read the file before you change it, and keep their colors (`viewer/README.md`, "View colors").
 - **Markings go in `PROJECT_DIR/decals.json`** with their SVG files in `decals/` (rule DESIGN-38;
   `viewer/README.md`, "Decals"). No runner touches that file. The list shows them in a
   **Decals** group at its end, one row each, `Name · on Part`, with its own eye; a row with `!`

@@ -14,6 +14,7 @@ import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { httpWhy } from './words.js';
 import { MAC } from './keys.js';
 import { openMenu } from './menu.js';
+import { PartColors } from './part-color.js';
 
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
 const EDGE = 0x1d232a;
@@ -210,7 +211,7 @@ function decalGeometry(geom, e) {
 }
 
 export class Parts {
-  constructor(view, list, { changed }) {
+  constructor(view, list, { changed, toast }) {
     this.view = view;
     this.list = list;                  // the panel element the tree goes in
     // A row made new under the mouse never hears it leave, and nor does the list then: the page does.
@@ -237,6 +238,7 @@ export class Parts {
     // Fusion's Isolate (R22): the paths isolated, and each part it changed: [state before, state it set].
     this.isolation = null;             // { targets: [path], changed: Map path → [before, after] }
     this.picks = new Set();            // rows picked with ⌘-click (Ctrl-click on a PC), to isolate together
+    this.colors = new PartColors({ paint: (key) => this.recolor(key), toast });     // colors picked in the list
     list.addEventListener('click', (e) => { if (!e.target.closest('.row')) this.unpick(); });
     // The panel outside the rows, its title above all: Unisolate All while isolated, as the top of
     // Fusion's tree. Not on its links, which keep the browser's own menu.
@@ -333,7 +335,7 @@ export class Parts {
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
             const memo = !!old.get(path)?.step && [...this.kept.keys()].some((k) => k.startsWith(`${path} / `));
-            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
+            const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v, colors: p.colors }, old.get(path)?.step ? old.get(path).state : null, see, part, memo),
               loading: f.busy && 'reading STEP…', error: f.error };
             f.size = p.size;
             if (f.v !== p.v) reread.push([path, p.step, p.v, node]);
@@ -346,9 +348,15 @@ export class Parts {
           this.leaves.set(path, leaf);
           return leaf;
         }
-        if (p.children) return { path, name, children: walk(p.children, path, hide, at, file, start, see, part, memo) };
+        // view-style.json's color for a part inside a STEP file, or for a group of them: the nearer one wins.
+        const inner = file?.colors?.[path];
+        if (p.children) return { path, name, children: walk(p.children, path, hide, at, inner ? { ...file, color: inner } : file, start, see, part, memo) };
         let color, vcol = false;
-        if (typeof p.color === 'string') color = new THREE.Color(p.color).getHex();
+        const given = inner ?? file?.color ?? p.color;
+        if (typeof given === 'string') {
+          color = new THREE.Color(given).getHex();
+          if (p.palette) n++;          // only view-style.json colors it: the parts after it keep their colors
+        }
         else if (p.shape) { color = new THREE.Color().setRGB(...p.shape.main, THREE.LinearSRGBColorSpace).getHex(); vcol = true; }
         else color = PALETTE[n++ % PALETTE.length];
         // loadedV: the last version tried; meshV: the one the mesh came from.
@@ -356,7 +364,10 @@ export class Parts {
         if (!(prev && !prev.step) && (start == null || (memo && !this.kept.has(path)))) fresh.push(path);
         const leaf = prev && !prev.step ? prev : { path, name, state: this.first(path, start ?? first), obj: null, loadedV: null, meshV: null };
         Object.assign(leaf, file ? { shape: p.shape, file: file.rel, v: file.v } : { stl: p.stl, v: p.v, size: p.size });
-        Object.assign(leaf, { color, vcol, place: at ?? null, part });
+        // key: the part's path in view-style.json; none for a part only the Customizer's preview has.
+        const key = data.preview ? p.saved_as ?? null : path;
+        Object.assign(leaf, { base: { color, vcol }, key, styled: file ? !!inner : !!p.styled, place: at ?? null, part });
+        Object.assign(leaf, this.colors.look(key) ?? leaf.base);
         if (leaf.obj) { leaf.obj.userData.leaf = leaf; this.put(leaf); }
         this.leaves.set(path, leaf);
         return leaf;
@@ -709,6 +720,23 @@ export class Parts {
     this.view.dirty = true;
   }
 
+  // The part kept under this path in view-style.json has another color (part-color.js).
+  recolor(key) {
+    for (const leaf of this.leaves.values()) {
+      if (leaf.key !== key) continue;
+      Object.assign(leaf, this.colors.look(key) ?? leaf.base);
+      this.paint(leaf);
+      // By its square: a part named "A / B" has the path of a part or group B in a group A.
+      const square = [...this.list.children].find((r) => r.dataset.path === leaf.path && r.querySelector('.swatch'))?.querySelector('.swatch');
+      if (square) this.dye(square, leaf);
+    }
+  }
+
+  dye(square, leaf) {
+    square.style.background = hex(leaf.color);
+    if (leaf.key != null) square.title = `Color ${hex(leaf.color)}. Click: change it.`;
+  }
+
   set(leaves, state) {
     // Parts hidden with the eye stay hidden while the mouse is still on their row.
     this.justHid = state === 'hidden' ? new Set(leaves.map((l) => l.path)) : null;
@@ -972,9 +1000,11 @@ export class Parts {
         if (!node.given) pic.src = fileUrl(node.image, node.v);
         el.append(pic);
       } else if (!node.children) {
-        const sw = document.createElement('span');
+        // A STEP file not read yet has no color to change: the parts inside it have their own.
+        const sw = document.createElement(node.key != null ? 'button' : 'span');
         sw.className = 'swatch';
-        sw.style.background = hex(node.color);
+        this.dye(sw, node);
+        if (node.key != null) sw.onclick = (e) => { if (!(MAC ? e.metaKey : e.ctrlKey)) this.colors.open(node, sw); };
         el.append(sw);
       }
       const name = document.createElement('span');
@@ -1009,8 +1039,9 @@ export class Parts {
       el.classList.toggle('picked', this.picks.has(node.path));
       // ⌘-click (Ctrl-click on a PC) picks rows to isolate together, as in Fusion; a plain click lets go.
       el.onclick = (e) => {
-        if (e.target.closest('button')) return;
-        if (!(MAC ? e.metaKey : e.ctrlKey) || this.isDecal(node)) { this.unpick(); return; }
+        const add = MAC ? e.metaKey : e.ctrlKey;
+        if (e.target.closest(add ? 'button:not(.swatch)' : 'button')) return;
+        if (!add || this.isDecal(node)) { this.unpick(); return; }
         if (this.picks.has(node.path)) this.picks.delete(node.path); else this.picks.add(node.path);
         this.draw();
       };

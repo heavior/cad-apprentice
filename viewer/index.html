@@ -42,7 +42,12 @@
   .eye:hover { background: #e3e7eb; }
   .eye svg { width: 20px; height: 18px; display: block; }
   .eye.hidden, .eye.mixed { color: var(--soft); }
-  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .swatch { width: 10px; height: 10px; border: 0; padding: 0; border-radius: 3px; flex: none; }
+  /* a part's square opens the color picker (part-color.js): as tall to the mouse as the eye, and the row stays as it was */
+  button.swatch { position: relative; }
+  button.swatch::after { content: ''; position: absolute; inset: -6px -3px; }
+  button.swatch:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--soft); }
+  .color-pick { position: fixed; border: 0; padding: 0; opacity: 0; pointer-events: none; }
   .thumb { width: 14px; height: 14px; object-fit: contain; flex: none; }
   .name { overflow: hidden; text-overflow: ellipsis; }
   .name.hidden { color: var(--soft); }

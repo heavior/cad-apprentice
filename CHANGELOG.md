@@ -10,6 +10,16 @@ the git history.
   Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
   part you hid yourself stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
   several parts together. The isolation is kept when the page reloads.
+- **Change a part's color in the 3D viewer:** click the colored square in its row and pick one. The
+  part changes as you pick, and the color is saved in the project's `view-style.json`, so it's there
+  after a reload. It doesn't change the color the part prints in. A double-click on the square no
+  longer fits the part in the view; a double-click on its name still does.
+- **Two parts with one name have their own entries in `view-style.json`:** `Lid` and `Lid (2)`, as
+  the parts list shows them. Before, an entry for `Lid` colored or hid both, so a project that
+  counted on that needs a second entry.
+- **A color in `view-style.json` no longer changes the colors of other parts.** A part with no color
+  of its own takes the viewer's next one, and now keeps it when another part gets an entry. In a
+  project with both kinds of parts, those without a color change once with this update.
 - **Text on a picture breaks its lines at the picture's right edge**, in the 3D viewer and in the
   project viewer, while you type and in the saved note. Close to the edge the box starts where you
   click, and as you type it moves left so it still ends at the edge, until it is fifteen letters

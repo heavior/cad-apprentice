@@ -19,7 +19,7 @@ const POLL = 2000;                 // ms between looks at the project
 const MAX_PICTURE = 1600;          // px on the picture's long side
 
 const view = new View3D($('stage'));
-const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); } });
+const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); }, toast });
 const cube = new Cube($('cube'), view);
 const notes = new Annotate($('annotate'), $('layer'), {
   save: saveNote,
@@ -183,6 +183,7 @@ async function poll() {
 async function readScene(now) {
   if (view.locked) return;
   try {
+    const asked = performance.now();
     const r = await fetch('scene.json', { cache: 'no-store' });
     const text = await r.text();
     if (view.locked) { /* a mark came meanwhile: take it next time */ }
@@ -194,8 +195,8 @@ async function readScene(now) {
       // The kit's viewer changed under a running server (serve.py's server_old): its agent has a note.
       banner(r.headers.get('X-Server-Old') ? 'The viewer was updated while it ran. Ask your agent to restart it, '
         + 'then reload this page.' : '');
-      if (text === applied) pending = null;
-      else if (now || applied === null || text === pending) apply(text);
+      if (text === applied) { pending = null; parts.colors.settle(asked); }
+      else if (now || applied === null || text === pending) { apply(text); parts.colors.settle(asked); }
       else pending = text;
     }
   } catch {

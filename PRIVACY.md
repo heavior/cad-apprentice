@@ -53,7 +53,7 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
 ## What stays on your computer
 
 The kit writes only on your computer: your design's scripts, pictures and STL files in your project
-folder, and the viewer's notes there; `kit.txt`, `preferences.json` (the program and the slicer you chose; an older kit's `cad.txt` is still read), run requests, logs, the key the viewer marks your notes with and, if you set them up, the viewer's offline copies in
+folder, and the viewer's notes and the part colors you pick there; `kit.txt`, `preferences.json` (the program and the slicer you chose; an older kit's `cad.txt` is still read), run requests, logs, the key the viewer marks your notes with and, if you set them up, the viewer's offline copies in
 `~/Library/Application Support/cad-apprentice/`; in agents with no way to watch the viewer, if you let the agent add it, a short block in your project's `AGENTS.md` or `GEMINI.md` with the command that reads your viewer notes; in the Claude desktop app, the viewer's entry in
 `.claude/launch.json` in the folder your agent works in; the picture of a viewer note on the clipboard; a
 folder for each design in Fusion's Scripts folder (its entry file, its last run's log, pictures and
@@ -63,8 +63,8 @@ place.
 
 While the viewer runs, only your computer can reach it (`127.0.0.1`), and web pages can't. Any
 program on your computer can, including one run by another user of the Mac. Such a program could
-read the project the viewer shows, its research photos included, add notes to it or change the
-design's parameters. The viewer stops an hour after its last page closes.
+read the project the viewer shows, its research photos included, add notes to it or change its
+parts' colors in the viewer or the design's parameters. The viewer stops an hour after its last page closes.
 
 ## Contributing back
 

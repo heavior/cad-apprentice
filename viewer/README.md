@@ -16,9 +16,10 @@ python3 viewer/serve.py PROJECT_DIR
 
 It prints the address (`http://127.0.0.1:8770/`, or the next free port). Open it in the browser,
 or in the agent app's panel (below).
-The server listens on this computer only. In the project it reads only `view.json`, `.stl`,
-`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`
-and, for the Customizer's previews, `PROJECT_DIR/out/preview/`. It stops after an hour
+The server listens on this computer only. In the project it reads only `view.json`, `view-style.json`, `.stl`,
+`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`,
+`PROJECT_DIR/view-style.json` (a color the person picks for a part) and, for the Customizer's
+previews, `PROJECT_DIR/out/preview/`. It stops after an hour
 with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
 three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), and
 works offline. The STEP reader and the 3D mouse library come from jsDelivr when needed, or from
@@ -69,6 +70,10 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   mouse rests on its row a moment (a STEP file is read then), unless its file is over 50 MB.
   Hovering a part in the view names it and puts a dotted underline under its row and the rows of
   the groups it's in (a folded group is as far as it goes).
+- **Part colors:** click the colored square in a part's row to change its color. The part changes
+  as you move in the color picker, and the color is saved in the project (`view-style.json`, below),
+  so it's there after a reload. It's the color in the view, not the color it prints in. A part
+  inside a STEP file takes one color for all its faces.
 - **Decals:** the pictures laid on the parts (`decals.json`, below) sit in a group of their own at
   the end of the list, **Decals**, one row each with a small picture, a "decal" tag and the part it
   is on: `Roundel left · on Body / Red`. Its eye switches it from shown to see-through to hidden,
@@ -378,7 +383,8 @@ with its colors as children when it has more than one (`openscad/README.md`).
 
 ### View colors: `view-style.json`
 
-**Every design gets fixed view colors, picked by you and kept in `PROJECT_DIR/view-style.json`.**
+**Every design gets fixed view colors, picked by you and kept in `PROJECT_DIR/view-style.json`.** The
+person can change a part's color in the page, and the server writes it to the same file.
 A runner makes `view.json` again each round; no runner touches `view-style.json`, so the colors stay
 the same from round to round and the parts never change color under the person's eyes. Keep it in
 git with the design.
@@ -392,7 +398,8 @@ git with the design.
 }
 ```
 
-- Each key is a part's path as the list shows it: names joined by ` / `. Each entry has any of
+- Each key is a part's path as the list shows it: names joined by ` / `, and the second of two
+  parts with one name is `Lid (2)`. Each entry has any of
   `color`, `see_through`, `hidden` and `lighten`. The server lays it over `view.json` (or over `stl/` when
   there's no `view.json`); the nearer entry wins.
 - A group's `color` goes to each part under it that has no entry of its own: one entry colors a
@@ -404,8 +411,11 @@ git with the design.
 - **Don't ask about colors and don't bring them up.** Write them once, when the design first shows
   in the viewer, and give each new part a color when it's added. Change one only when the person
   asks; then change it in `view-style.json`, so it stays.
+- **Keep the colors the person picked.** Read the file again right before you change it, and change
+  only the entries you mean to: a color you didn't write there is theirs.
 - A part from another program (a board, a bought module) shown from its STEP file keeps the
-  file's own colors: give it no `color`.
+  file's own colors: give it no `color`. A color the person picks for one part inside it is kept
+  under that part's own path (`Board / PCB / Socket`), and goes with that name when the file changes.
 - **The OpenSCAD runner lifts dark print colors** in `view.json` and in the pictures, so a part
   printed in black shows dark grey (`#4c4c4c`) with its edges, slots and holes. White shows a little
   grey, so it stands out from the white page. `"lighten": false` on a part, or on a group for all its
@@ -421,8 +431,7 @@ to load.
 **Paint, stickers, numbers, stripes, logos, printed text, flat screens and instrument faces are
 decals** ([rules/design.md](../rules/design.md)): an SVG file in `PROJECT_DIR/decals/`, its text
 turned into paths, laid on a part's skin by an entry in `PROJECT_DIR/decals.json`. Like
-`view-style.json`, it is the agent's own file: no runner writes it. Keep both in git with the
-design.
+`view-style.json`, no runner writes it. Keep both in git with the design.
 
 ![The decals demo in the viewer: a roundel on each side of the body and a number on a fin, each a row of its own under Decals](../demos/decals-openscad/pictures/viewer.png)
 
@@ -764,6 +773,7 @@ To go back to jsDelivr, delete the copies.
 | `testkey.py` | Imported by the viewer's tests: the notes key goes in a temporary home, so a test run never makes or reads yours |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
+| `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |
 | `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
 | `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |
 | `index.html` | The page and its styles |
@@ -771,6 +781,7 @@ To go back to jsDelivr, delete the copies.
 | `view3d.js` | The 3D view, the camera and the mouse controls |
 | `move.js` | The Move tool: drag a part that moves to turn or slide it on its joints |
 | `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn`, a moving part's pose, the decals |
+| `part-color.js` | The color picked from a part's square in the list: the picker, the save and what happens when a save fails |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
 | `cube.js` | The view cube |
 | `annotate.js` | The drawing tools |

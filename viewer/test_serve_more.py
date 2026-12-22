@@ -6,6 +6,7 @@ Nothing here touches the network or this computer's data folder: LIBS points at 
 and every file goes into a temp folder.
 """
 import base64
+import concurrent.futures
 import contextlib
 import hashlib
 import html.parser
@@ -236,6 +237,37 @@ class StyleTest(Base):
     def test_no_style_file_changes_nothing(self):
         self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl', 'color': 'white'}]})
         self.assertEqual(serve.scene(self.project)['parts'][0]['color'], 'white')
+
+    def test_twins_have_their_own_entries_named_as_the_list_shows_them(self):
+        lid = {'name': 'Lid', 'stl': 'stl/deck.stl'}
+        self.view({'parts': [lid, lid, dict(lid, name='Lid (2)'), {'name': 'G', 'children': [lid]}, {'name': 'G', 'children': [lid]}]})
+        self.style({'Lid': {'color': '#111111', 'hidden': True}, 'Lid (3)': {'color': '#333333'}, 'Lid (2)': {'color': '#222222'},
+                    'G (2)': {'color': '#444444'}})
+        a, b, c, g, h = serve.scene(self.project)['parts']
+        self.assertEqual([p.get('color') for p in (a, b, c, g['children'][0], h['children'][0])],
+                         ['#111111', '#333333', '#222222', None, '#444444'])
+        self.assertEqual([p.get('hidden') for p in (a, b, c)], [True, None, None])
+
+    def test_what_the_page_is_told_about_a_color(self):
+        part = {'stl': 'stl/deck.stl', 'styled': True, 'palette': True, 'colors': {'a': 'b'}}      # view.json can't say it
+        self.view({'parts': [dict(part, name='plain'), dict(part, name='given', color='red'), dict(part, name='own'),
+                             dict(part, name='both', color='red'), {'name': 'G', 'children': [dict(part, name='in')]}]})
+        self.style({'own': {'color': '#111111'}, 'both': {'color': '#222222'}, 'G': {'color': '#333333'}, 'plain': {'hidden': True}})
+        plain, given, own, both, g = serve.scene(self.project)['parts']
+        said = [(p.get('styled'), p.get('palette'), 'colors' in p) for p in (plain, given, own, both, g['children'][0])]
+        self.assertEqual(said, [(None, None, False), (None, None, False), (True, True, False), (True, None, False), (None, True, False)])
+
+    def test_colors_of_the_parts_inside_a_step_file(self):
+        self.view({'parts': [{'name': 'Board', 'step': 'stl/board.step'}, {'name': 'Board 2', 'step': 'stl/board.step'}]})
+        self.style({'Board / PCB': {'color': '#111111'}, 'Board / R / R1': {'color': '#222222'}, 'Board / U1': {'hidden': True},
+                    'Board 2': {'color': '#333333'}})
+        one, two = serve.scene(self.project)['parts']
+        self.assertEqual(one['colors'], {'Board / PCB': '#111111', 'Board / R / R1': '#222222'})
+        self.assertNotIn('colors', two)
+        self.assertEqual(two['color'], '#333333')
+        self.view({'parts': [{'name': 'G', 'children': [{'name': 'Board', 'step': 'stl/board.step'}]}]})
+        self.style({'G / Board / PCB': {'color': '#111111'}, 'Board / PCB': {'color': '#222222'}})
+        self.assertEqual(serve.scene(self.project)['parts'][0]['children'][0]['colors'], {'G / Board / PCB': '#111111'})
 
     def test_bad_style_files(self):
         self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl'}]})
@@ -1642,6 +1674,175 @@ REFUSED_PATHS = {
     'decals_encoded_dot_dot': '/project/decals/%2e%2e/logo.svg',
     'decals_encoded_slashes': '/project/decals/..%2F..%2Foutside.svg',
 }
+
+
+class ColorTest(HttpBase):
+    """POST /color: a color the person picked for a part, kept in view-style.json."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.project / 'view-style.json'
+        self.n = 0
+
+    def pick(self, path='Lid', color='#112233', page='p', n=None, **kw):
+        self.n += 1
+        code, _, body = self.post('/color', dict({'path': path, 'color': color, 'page': page, 'n': self.n if n is None else n}, **kw))
+        return code, json.loads(body)
+
+    def kept(self):
+        return json.loads(self.file.read_text(encoding='utf-8'))
+
+    def test_a_color_makes_the_file_and_the_scene_has_it(self):
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl', 'color': 'red'}]})
+        self.assertEqual(self.pick(), (200, {'saved': 'view-style.json'}))
+        self.assertEqual(self.file.read_text(encoding='utf-8'), '{\n  "Lid": { "color": "#112233" }\n}\n')
+        self.assertEqual(json.loads(self.get('/scene.json')[2])['parts'][0]['color'], '#112233')
+        self.assertEqual([f.name for f in self.project.iterdir() if f.name.endswith('.part')], [])
+
+    def test_the_rest_of_the_file_stays_in_its_order(self):
+        self.file.write_text('{"Gone {x}": {"color": "red"}, "Ø / é": {"see_through": true, "color": "blue", "lighten": false}, "Z": {}}',
+                             encoding='utf-8')
+        self.pick('Ø / é')
+        self.pick('New')
+        self.assertEqual(self.file.read_text(encoding='utf-8'),
+                         '{\n  "Gone {x}": { "color": "red" },\n  "Ø / é": { "see_through": true, "color": "#112233", "lighten": false },\n'
+                         '  "Z": {},\n  "New": { "color": "#112233" }\n}\n')
+
+    def test_null_takes_the_color_out(self):
+        self.file.write_text('{"Lid": {"color": "red"}, "Case": {"color": "red", "hidden": true}}')
+        self.pick('Lid', None)
+        self.pick('Case', None)
+        self.assertEqual(self.kept(), {'Case': {'hidden': True}}, 'an entry with nothing left goes')
+        self.file.unlink()
+        self.assertEqual(self.pick('Case', None)[0], 200)
+        self.assertFalse(self.file.exists(), 'nothing to take out: no file is made')
+
+    def test_the_last_color_out_leaves_a_file_that_reads(self):
+        self.pick()
+        self.pick(color=None)
+        self.assertEqual(serve.read_style(self.project), {})
+        self.assertEqual(self.pick()[0], 200)
+
+    def test_the_same_color_again_writes_nothing(self):
+        text = '{"Lid":{"color":"#112233"}}'
+        self.file.write_text(text)
+        self.assertEqual(self.pick()[0], 200)
+        self.assertEqual(self.file.read_text(), text)
+
+    def test_an_older_save_that_comes_late_is_dropped(self):
+        self.pick(color='#222222', n=2)
+        self.assertEqual(self.pick(color='#111111', n=1)[0], 200)
+        self.assertEqual(self.kept()['Lid']['color'], '#222222')
+        self.pick('Case', '#333333', n=1)
+        self.pick(color='#444444', page='another', n=1)
+        self.assertEqual(self.kept(), {'Lid': {'color': '#444444'}, 'Case': {'color': '#333333'}}, 'each part and page counts its own')
+
+    def test_bad_bodies(self):
+        for change, words in (({'path': ''}, 'the part has no name'), ({'path': 'x' * 2001}, 'too long'), ({'path': 5}, 'expected'),
+                              ({'path': None}, 'expected'), ({'path': '\ud800'}, 'expected'), ({'path': ['a']}, 'expected'),
+                              ({'color': 'red'}, 'a color is written'), ({'color': '#fff'}, 'a color is written'),
+                              ({'color': '#AABBCC'}, 'a color is written'), ({'color': '#112233\n'}, 'a color is written'),
+                              ({'color': 5}, 'a color is written'), ({'page': 5}, '"page"'), ({'page': 'x' * 65}, '"page"'),
+                              ({'n': '1'}, '"page"'), ({'n': True}, '"page"'), ({'n': 1.5}, '"page"')):
+            code, said = self.pick(**change)
+            self.assertEqual(code, 400, change)
+            self.assertIn(words, said['error'], change)
+        for body in (b'{', b'[]', b'5', b'null', b'{"path": "Lid"}', ('[' * 30000 + ']' * 30000).encode()):
+            self.assertEqual(self.post('/color', body)[0], 400, body[:20])
+        self.assertFalse(self.file.exists())
+
+    def test_only_this_viewers_own_pages(self):
+        body = {'path': 'Lid', 'color': '#112233', 'page': 'p', 'n': 1}
+        self.assertEqual(self.post('/color', body, {'Origin': 'http://evil.example'})[0], 403)
+        self.assertEqual(self.post('/color', body, {'Origin': '', 'Sec-Fetch-Site': 'cross-site'})[0], 403)
+        self.assertNotEqual(self.post('/color', body, {'Content-Type': 'text/plain'})[0], 200)
+        self.assertFalse(self.file.exists())
+
+    def test_a_broken_file_or_a_link_is_never_written_over(self):
+        self.file.write_text('{"Lid": ')
+        code, said = self.pick()
+        self.assertEqual(code, 400)
+        self.assertIn('view-style.json is not valid JSON', said['error'])
+        self.assertEqual(self.file.read_text(), '{"Lid": ')
+        self.file.unlink()
+        other = self.root / 'other.json'
+        other.write_text('{}')
+        self.file.symlink_to(other)
+        self.assertEqual(self.pick()[0], 400)
+        self.assertEqual((other.read_text(), self.file.is_symlink()), ('{}', True))
+
+    def test_a_link_where_the_new_file_is_written_isnt_followed(self):
+        other = self.root / 'other.json'
+        other.write_text('mine')
+        (self.project / '.view-style.json.part').symlink_to(other)
+        self.assertEqual(self.pick()[0], 200)
+        self.assertEqual((other.read_text(), self.file.is_symlink()), ('mine', False))
+
+    def test_a_read_only_file_stays_and_a_files_mode_is_kept(self):
+        self.file.write_text('{}')
+        self.file.chmod(0o600)
+        self.assertEqual(self.pick()[0], 200)
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        self.file.chmod(0o400)
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, said = self.pick(color='#445566')
+        self.assertEqual((code, said['error']), (500, "can't write view-style.json"))
+        self.assertEqual(self.kept(), {'Lid': {'color': '#112233'}})
+
+    def test_half_a_surrogate_pair_in_the_file_stays_as_it_came(self):
+        self.file.write_text('{"Lid \\ud83d": {"color": "red"}, "Ø": {"color": "red"}}', encoding='utf-8')
+        self.assertEqual(self.pick()[0], 200)
+        self.assertEqual(self.file.read_text(encoding='utf-8'),
+                         '{\n  "Lid \\ud83d": { "color": "red" },\n  "Ø": { "color": "red" },\n  "Lid": { "color": "#112233" }\n}\n')
+
+    def test_a_folder_that_cant_be_written(self):
+        with mock.patch.object(serve.os, 'replace', side_effect=OSError('disk full')), contextlib.redirect_stderr(io.StringIO()):
+            code, said = self.pick(n=5)
+        self.assertEqual(code, 500)
+        self.assertIn("can't write view-style.json", said['error'])
+        self.assertEqual([f.name for f in self.project.iterdir() if 'view-style' in f.name], [])
+        self.assertEqual(self.pick(n=5)[0], 200, 'a save that failed can be sent again')
+        self.assertEqual(self.kept(), {'Lid': {'color': '#112233'}})
+
+    def test_picks_at_once_all_land(self):
+        with concurrent.futures.ThreadPoolExecutor(12) as pool:
+            codes = list(pool.map(lambda i: self.pick('Part %d' % i, n=1)[0], range(40)))
+        self.assertEqual(set(codes), {200})
+        self.assertEqual(len(self.kept()), 40)
+
+    def test_a_preview_says_where_each_parts_color_is_kept(self):
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/deck.stl'}, {'name': 'Lid', 'stl': 'stl/deck.stl'},
+                             {'name': 'Board', 'step': 'stl/board.step'}]})
+        h = self.srv.RequestHandlerClass
+        self.addCleanup(h.customizer.close)
+        h.customizer = mock.Mock()
+
+        def swap(data):                     # the first Lid is gone, a new part came
+            data['parts'] = data['parts'][1:] + [{'name': 'New', 'stl': 'stl/deck.stl'}]
+            data['preview'] = True
+        h.customizer.swap.side_effect = swap
+        parts = json.loads(self.get('/scene.json')[2])['parts']
+        self.assertEqual([p.get('saved_as') for p in parts], ['Lid (2)', None, None])
+        h.customizer.swap.side_effect = None
+        self.assertFalse(any('saved_as' in p for p in json.loads(self.get('/scene.json')[2])['parts']))
+
+    def test_a_real_preview_with_a_group_and_a_dropped_twin(self):
+        preview = self.project / 'out' / 'preview'
+        preview.mkdir(parents=True)
+        files = []
+        for name in ('deck', 'arm', 'new'):
+            for f in (preview / (name + '.stl'), *([self.project / 'stl' / (name + '.stl')] if name != 'new' else [])):
+                f.write_bytes(STL)
+            files.append({'stl': str(preview / (name + '.stl')), 'part': name, 'color': ''})
+        (self.project / 'stl' / 'gone.stl').write_bytes(STL)
+        self.view({'parts': [{'name': 'Lid', 'stl': 'stl/gone.stl'}, {'name': 'Lid', 'stl': 'stl/deck.stl'},
+                             {'name': 'Arm', 'children': [{'name': 'Bar', 'stl': 'stl/arm.stl'}]}]})
+        c = self.srv.RequestHandlerClass.customizer
+        self.addCleanup(c.close)
+        c.files, c.shown = files, {}
+        parts = json.loads(self.get('/scene.json')[2])['parts']
+        self.assertEqual([p.get('saved_as') for p in parts], ['Lid (2)', None, None])
+        self.assertEqual(parts[1]['children'][0]['saved_as'], 'Arm / Bar')
 
 
 class HttpCustomizeTest(HttpBase):

@@ -206,10 +206,6 @@ class SampleListTest(SharedPage):
             self.assertEqual(self.ev('() => getSelection().toString()'), '', path)
             self.wait_look()
 
-    def test_double_click_on_the_swatch_fits_too(self):
-        self.at(POST).locator('.swatch').dblclick()
-        self.assert_fitted_to(LEAVES[1][3])
-
     def test_double_click_a_part_hidden_with_its_eye_still_frames_it(self):
         self.set_states({'Arm / Bar': 'hidden'})
         self.at('Arm / Bar').locator('.name').dblclick()

@@ -15,6 +15,7 @@ PROJECT_DIR/stl/), the model files, the decals (PROJECT_DIR/decals.json) and the
 from jsDelivr (/vendor/<jsDelivr's path>, from this computer's folder that --lib-folder prints). Saves each picture the person takes into PROJECT_DIR/notes/ as a PNG, an SVG of
 the marks and a JSON, and prints the JSON's path. Keeps which messages the page has opened by
 itself in notes/.told.json (/told.json, POST /told), so each opens once per project, not on every visit.
+Keeps a color the person picks for a part in PROJECT_DIR/view-style.json (POST /color).
 
 The Customizer (customize.py): /customize.json lists the design's parameters and the state of the
 preview; POST /customize sends the person's values, /customize/cancel stops a render, /customize/tell
@@ -58,7 +59,7 @@ offline"). The server only reads it; the page checks each file's hash (pins.js).
 Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, .svg and .png
 files from its decals/ folder, and the research page's files from research/ (its text files and the
 pictures in references/, renders/ and figures/). Writes into
-notes/, and the Customizer's previews into out/preview/; it draws no renders; the saved parts are never written. The
+notes/, a part's color into view-style.json, and the Customizer's previews into out/preview/; it draws no renders; the saved parts are never written. The
 design file (and, for OpenSCAD, view.json's "customize.built_with") is written only by the
 Customizer's Save, on the person's yes in its dialog (save_values.py).
 Stops after an hour with no request (--idle). Python's standard library only.
@@ -323,8 +324,9 @@ STYLE_KEYS = {'color': str, 'see_through': bool, 'hidden': bool, 'lighten': bool
 
 
 def read_style(project):
-    """view-style.json: the agent's own view colors and starting states, by part path ("Case / Lid").
-    No runner writes it, so it stays when view.json is made again."""
+    """view-style.json: the view colors and starting states, by part path ("Case / Lid"), written by the
+    agent and, when the person picks a color in the page, by save_color. No runner writes it, so it
+    stays when view.json is made again."""
     f = project / 'view-style.json'
     if not os.path.lexists(f):
         return {}
@@ -341,6 +343,69 @@ def read_style(project):
                 raise BadInput('view-style.json: "%s": "%s" must be %s' % (
                     path, k, 'a color, such as "#b9bec4"' if k == 'color' else 'true or false'))
     return style
+
+
+_style_lock = threading.Lock()
+
+
+def save_color(project, body, taken):
+    """Keeps the color the person picked for a part in view-style.json: {"path", "color": "#rrggbb", or
+    null for none of its own, "page", "n"}. The rest of the file stays; a broken one, or a link, is
+    never written over. taken: (page, path) -> the last n taken, so a save sent as the page went away
+    isn't undone by an older one that comes in after it."""
+    try:
+        d = strict_json(body)
+        path, color, page, n = (d[k] for k in ('path', 'color', 'page', 'n'))
+        path.encode('utf-8')           # half of a surrogate pair is no text a file can hold
+    except (ValueError, RecursionError, TypeError, KeyError, AttributeError):
+        raise BadInput('expected {"path", "color", "page", "n"}')
+    if not 0 < len(path) <= 2000:
+        raise BadInput("the part's path is too long to keep" if path else 'the part has no name')
+    if color is not None and not (isinstance(color, str) and re.match(r'#[0-9a-f]{6}\Z', color)):
+        raise BadInput('a color is written "#b9bec4"')
+    if not isinstance(page, str) or len(page) > 64 or not isinstance(n, int) or isinstance(n, bool):
+        raise BadInput('"page" must be a short string and "n" a whole number')
+    with _style_lock:
+        if taken.get((page, path), n) > n:
+            return
+        style = read_style(project)
+        entry = style.get(path, {})
+        if entry.get('color') != color:
+            if color is not None:
+                style.setdefault(path, entry)['color'] = color
+            else:
+                del entry['color']
+                if not entry:
+                    del style[path]
+            write_style(project, style)
+        taken[(page, path)] = n
+
+
+def write_style(project, style):
+    """One part per line, so git shows which part changed."""
+    def text(x):
+        s = json.dumps(x, ensure_ascii=False)
+        try:
+            s.encode('utf-8')
+        except UnicodeEncodeError:      # half of a surrogate pair in the file: written as it came, "\\ud83d"
+            s = json.dumps(x)
+        return s
+
+    f = project / 'view-style.json'
+    there = f.exists()
+    if there and not os.access(f, os.W_OK):
+        raise PermissionError(errno.EACCES, 'read-only', str(f))      # a rename would replace it all the same
+    lines = ['  %s: %s' % (text(k), '{ %s }' % text(v)[1:-1] if v else '{}') for k, v in style.items()]
+    part = project / '.view-style.json.part'
+    try:
+        customize.write_part(part, '{\n%s\n}\n' % ',\n'.join(lines) if lines else '{}\n')
+        if there:
+            shutil.copymode(f, part)
+        os.replace(part, f)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        raise
 
 
 DECAL_KEYS = ('name', 'image', 'part', 'at', 'normal', 'up', 'size', 'depth', 'mirror')
@@ -432,20 +497,48 @@ def numbers(v, count):
         isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)
 
 
+def listed(parts, prefix=''):
+    """Each part or group with its path as the page lists it: twins get "Lid (2)"."""
+    own, taken = {p['name'] for p in parts}, set()
+    for p in parts:
+        name = research_page.twin_name(p['name'], own, taken)
+        yield p, '%s / %s' % (prefix, name) if prefix else name
+
+
+def saved_paths(parts, prefix=''):
+    """Each STL part with its path, to find it again once a preview has dropped and added parts."""
+    for p, path in listed(parts, prefix):
+        if 'children' in p:
+            yield from saved_paths(p['children'], path)
+        elif not p.get('step'):
+            yield p, path
+
+
 def style_parts(parts, style, prefix='', color=None):
     """Lays view-style.json over the tree. A group's color goes to each part under it that has none
-    in view-style.json; see_through and hidden pass down in the viewer."""
-    for p in parts:
-        path = '%s / %s' % (prefix, p['name']) if prefix else p['name']
+    in view-style.json; see_through and hidden pass down in the viewer. For the page: "styled", the
+    part has a color of its own there; "palette", it has one only from there, so without it the page
+    would give it its next palette color; "colors", those of the parts inside a STEP file, by path."""
+    for p, path in listed(parts, prefix):
         s = {k: v for k, v in style.get(path, {}).items() if k != 'lighten'}
         own = s.get('color', color)
         if 'children' in p:
             p.update({k: v for k, v in s.items() if k != 'color'})
             style_parts(p['children'], style, path, own)
         else:
+            for k in ('styled', 'palette', 'colors'):
+                p.pop(k, None)             # the server's words, not view.json's
+            if own is not None and not isinstance(p.get('color'), str):
+                p['palette'] = True
             p.update(s)
             if own is not None:
                 p['color'] = own
+            if 'color' in s:
+                p['styled'] = True
+            if p.get('step'):
+                inside = {k: v['color'] for k, v in style.items() if k.startswith(path + ' / ') and 'color' in v}
+                if inside:
+                    p['colors'] = inside
 
 
 def stamp(part, f):
@@ -1827,8 +1920,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"})
             if self.customizer:
                 saved = json.loads(json.dumps({k: data[k] for k in customize.TABLE_KEYS if k in data}))
+                before = list(saved_paths(data.get('parts') or []))
                 self.customizer.swap(data)
                 if data.get('preview'):
+                    for p, kept_as in before:  # a color picked in a preview is kept for the saved part
+                        p['saved_as'] = kept_as
                     try:
                         check_table(data, 'the preview')
                     except BadInput as e:
@@ -2046,7 +2142,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.ours():
             return
         path = urlsplit(self.path).path
-        if path not in ('/notes', '/told', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
+        if path not in ('/notes', '/told', '/color', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
             return self.send_error(404)
         if not self.own_page():
             return self.send_json(403, {'error': "only this viewer's own pages may do that"})
@@ -2068,6 +2164,9 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if path == '/told':
                 return self.send_json(200, add_told(self.project, body))
+            if path == '/color':
+                save_color(self.project, body, self.server.__dict__.setdefault('colors_taken', {}))
+                return self.send_json(200, {'saved': 'view-style.json'})
             if path.startswith('/customize'):
                 return self.send_json(200, self.customize_post(path, body))
             f = save_note(self.project, body, self.customizer.shown_values() if self.customizer else None)
@@ -2079,7 +2178,8 @@ class Handler(SimpleHTTPRequestHandler):
             print('could not save: %s' % e, file=sys.stderr, flush=True)
             return self.send_json(500, {'error': str(e)})
         except OSError as e:             # the disk, not the request: notes/ is a file, or can't be written
-            what = "can't write the design file" if path == '/customize/save' else "can't write to the notes folder"
+            what = {'/customize/save': "can't write the design file",
+                    '/color': "can't write view-style.json"}.get(path, "can't write to the notes folder")
             print('%s: %s' % (what, e), file=sys.stderr, flush=True)
             return self.send_json(500, {'error': what})
         rel = f.relative_to(self.project).as_posix()
