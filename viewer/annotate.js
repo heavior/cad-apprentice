@@ -30,6 +30,7 @@ import { VIEW_LOCKED } from './words.js';
 const ACCENT = '#1971c2';
 const GLOW = 1800;                          // ms Discard and Save glow after a try to move a locked view
 const PUSHED = 300;                         // ms of 3D mouse push before they glow
+const SAID = 3000;                          // ms a passing word stays in the bar
 const LOCKED = VIEW_LOCKED;
 const MAX_ZOOM = 10;
 const TOOLS = [
@@ -651,7 +652,7 @@ export class Annotate {
     this.stage.className = 'astage';
     this.stage.hidden = true;
     this.stage.append(this.paper, this.fitButton);
-    // The bar's messages (the lock, saving, a failed save) hang under it, below the buttons, so a
+    // The bar's messages (the lock, saving, a failed save, a copy) hang under it, below the buttons, so a
     // narrow window never cuts them off.
     this.root.append(el('div', { className: 'abar' }, row1, row2), this.msg);
 
@@ -689,9 +690,11 @@ export class Annotate {
       else if (isKey(e, KEYS.undo)) { e.preventDefault(); this.undo(); }
       else if (isKey(e, `Shift+${KEYS.undo}`.replace('Shift+Mod', 'Mod+Shift'))) e.preventDefault();   // redo, which there isn't
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.remove(); }
-      else if (isKey(e, 'Mod+C') && this.marks[this.sel]?.type === 'text' && !String(getSelection())) {   // a picked text: its words
+      else if (isKey(e, 'Mod+C') && !String(getSelection())) {     // ⌘C, Ctrl+C on a PC
         e.preventDefault();
-        navigator.clipboard?.writeText(this.marks[this.sel].text).catch(() => {});
+        if (e.repeat) return;                                       // held down: once
+        if (this.marks[this.sel]?.type === 'text') navigator.clipboard?.writeText(this.marks[this.sel].text).catch(() => {});   // a picked text: its words
+        else this.copyPicture();                                                       // else the picture
       }
       else if (isKey(e, KEYS.fit) && this.locked) { e.preventDefault(); this.fitPaper(); this.draw(); }   // unlocked, the view's Fit
     });
@@ -708,6 +711,7 @@ export class Annotate {
     this.msg.className = 'amsg';
     this.saveButton.disabled = false;
     this.saveButton.title = 'Save the picture and notes for your agent';
+    getSelection()?.removeAllRanges();      // words picked on the page before are not what ⌘C copies now
     this.root.hidden = false;
     this.stage.hidden = false;
     this.paintBar();
@@ -813,13 +817,24 @@ export class Annotate {
       if (now - this.push.start < PUSHED) return;
     }
     this.exit.classList.add('glow');
-    if (!this.msg.textContent || this.msg.classList.contains('lock')) {
+    if (!this.msg.textContent || this.msg.classList.contains('lock') || this.msg.classList.contains('said')) {
       this.msg.textContent = words;
       this.msg.className = 'amsg lock';
     }
     if (at) { this.bubble.textContent = words; this.showBubble(at); }
     clearTimeout(this.glowTimer);
     this.glowTimer = setTimeout(() => this.unglow(), GLOW);
+  }
+
+  // A word in the bar that goes by itself, unless something else says more first.
+  say(words, bad = false) {
+    this.unglow();
+    this.msg.textContent = words;
+    this.msg.className = bad ? 'amsg bad said' : 'amsg said';
+    clearTimeout(this.sayTimer);
+    this.sayTimer = setTimeout(() => {
+      if (this.msg.classList.contains('said')) { this.msg.textContent = ''; this.msg.className = 'amsg'; }
+    }, SAID);
   }
 
   unglow() {
@@ -1362,9 +1377,9 @@ export class Annotate {
     }
   }
 
-  // The picture goes on the clipboard too, to paste anywhere. The copy starts inside the Save click,
-  // with the picture still being made, since browsers let a page write the clipboard only right after
-  // a click. Resolves true or false, and never waits more than 3 s.
+  // The picture goes on the clipboard too, to paste anywhere. The copy starts inside the Save click (or
+  // the ⌘C press), with the picture still being made, since browsers let a page write the clipboard
+  // only right after a click or a key. Resolves true or false, and never waits more than 3 s.
   copy(made) {
     try {
       if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return Promise.resolve(false);
@@ -1376,9 +1391,19 @@ export class Annotate {
     }
   }
 
-  // The picture with its marks, cropped, plus the marks as SVG and as a list.
-  async result() {
-    this.commitText();
+  // ⌘C with no text picked: the picture with all its marks, as Save makes it.
+  async copyPicture() {
+    let ok = false;
+    try { ok = await this.copy(this.picture().drawn.then((out) => ({ png: out.toDataURL('image/png') }))); } catch { /* said below */ }
+    if (!this.isOpen || this.saveButton.disabled) return;                   // closed, or saving: the bar says that
+    if (this.msg.textContent && !/\b(said|lock)\b/.test(this.msg.className)) return;   // a failed save's reason stays
+    this.say(ok ? 'Copied the picture with its marks.' : 'The picture wasn\u2019t copied. This window may not let the page use the clipboard.', !ok);
+  }
+
+  // The picture as Save makes it: the view with the cube and the scale, cropped, and the marks over it,
+  // without the pick's frame and handles. The canvas is made at once; drawn resolves to it once the
+  // marks are on it.
+  picture() {
     const c = this.crop ?? { x: 0, y: 0, w: this.W, h: this.H };
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" width="${c.w}" height="${c.h}">${this.marks.map(markSvg).join('')}</svg>`;
 
@@ -1392,6 +1417,16 @@ export class Annotate {
     out.width = c.w; out.height = c.h;
     const g = out.getContext('2d');
     g.drawImage(full, -c.x, -c.y);
+    const marks = new Image();
+    marks.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const drawn = marks.decode().then(() => { g.drawImage(marks, 0, 0); return out; });
+    return { c, svg, drawn };
+  }
+
+  // The picture with its marks, cropped, plus the marks as SVG and as a list.
+  async result() {
+    this.commitText();
+    const { c, svg, drawn } = this.picture();
     // The list before the wait, so it is of the marks and the parts as they were at Save.
     const inCrop = ([x, y]) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h;
     const meetsCrop = (b) => b.x <= c.x + c.w && b.x + b.w >= c.x && b.y <= c.y + c.h && b.y + b.h >= c.y;
@@ -1433,11 +1468,7 @@ export class Annotate {
       list.push(item);
     });
 
-    const marks = new Image();
-    marks.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    await marks.decode();
-    g.drawImage(marks, 0, 0);
-
+    const out = await drawn;
     return {
       png: out.toDataURL('image/png'), svg,
       crop: this.crop ? { x: c.x, y: c.y, width: c.w, height: c.h, full_width: this.W, full_height: this.H } : null,

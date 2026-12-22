@@ -25,7 +25,8 @@ the git history.
 - **A double-click on a text opens it to type in, whatever the tool**, Crop included. The caret goes
   where you clicked, and no words are picked, so you change the text instead of typing over it. A
   double-click inside the open box picks all its words.
-- **⌘C (Ctrl+C) copies a picked text's words.**
+- **⌘C (Ctrl+C) copies the picture with all its marks**, as Save makes it, cropped if there is a
+  crop and without the pick's handles. With a text picked, it copies the text's words.
 - **A box or an ellipse is picked only by its edge, whatever the tool.** Inside a big box you can
   write, draw or pick the marks in it. Before, with Select or Text, a click anywhere inside picked
   the box.

@@ -54,6 +54,24 @@ EDGE = (400, 200)                       # on the standard box and ellipse's stro
 spot_on = lambda kind: EDGE if kind in ('box', 'ellipse') else MID
 CROP = {'x': 400, 'y': 150, 'w': 160, 'h': 140}
 GLOWS = '() => document.querySelector("#annotate .exit").classList.contains("glow")'
+COPIED = 'Copied the picture with its marks.'
+# The picture on the clipboard: its size, a hash of its pixels and the colour at each of the given
+# picture points; null when the clipboard holds no picture.
+CLIP_PNG = '''async (pts) => {
+  const item = (await navigator.clipboard.read()).find((i) => i.types.includes('image/png'));
+  if (!item) return null;
+  const bmp = await createImageBitmap(await item.getType('image/png'));
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d');
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let hash = 0;
+  for (let i = 0; i < d.length; i++) hash = (hash * 31 + d[i]) >>> 0;
+  return { w: c.width, h: c.height, hash, at: pts.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]) };
+}'''
+PC_PAGE = '''Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
+  Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined });'''
 
 
 def r1(v):
@@ -1342,11 +1360,59 @@ class TextTest(Note):
         self.key('Escape')
         self.ev('() => navigator.clipboard.writeText("before")')
         self.key('ControlOrMeta+c')
-        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'before', 'nothing picked: nothing copied')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+        self.assertEqual(self.ev(CLIP_PNG, [])['w'], self.W, 'nothing picked: the picture')
         self.click((405, 158))                       # words picked on the page after the text: the browser copies them
         self.ev('() => getSelection().selectAllChildren(document.querySelector("#annotate .exit"))')
         self.key('ControlOrMeta+c')
         self.assertNotEqual(self.ev('() => navigator.clipboard.readText()'), 'one two\nthree')
+
+    def test_cmd_c_on_any_other_mark_or_none_copies_the_picture_with_its_marks(self):
+        red = (0xe0, 0x31, 0x31)
+        self.draw('box')
+        self.write((600, 350), 'with words')
+        self.tool('select')
+        self.click(EDGE)
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.key('ControlOrMeta+c')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+        clip = self.ev(CLIP_PNG, [list(A), [A[0] - 4, A[1] - 4]])
+        self.assertEqual((clip['w'], clip['h']), (self.W, self.H), 'the whole picture')
+        self.assertEqual(clip['at'][0], list(red), "the box's corner, not the white handle on it")
+        self.assertNotEqual(clip['at'][1], list(red))
+        self.assertEqual(self.n('sel'), 0, 'the box stays picked')
+        self.assertEqual(len(self.marks()), 2, 'nothing else happens')
+        self.until('() => !document.querySelector("#annotate .amsg").textContent')   # the words go by themselves
+        self.done().click()                                                         # Save copies its picture too
+        self.until('() => !viewer.notes.isOpen')
+        self.assertEqual(self.ev(CLIP_PNG, [])['hash'], clip['hash'], "the same picture as Save's")
+        self.ev('() => getSelection().selectAllChildren(document.querySelector("#parts"))')   # words picked before the note
+        self.fresh()
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.key('ControlOrMeta+c')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+        self.assertEqual(self.ev(CLIP_PNG, [])['w'], self.W, 'no marks yet: the picture as it is')
+
+    def test_cmd_c_after_a_failed_save_keeps_its_reason(self):
+        self.draw('box')
+        self.page.route('**/notes', lambda r: r.fulfill(status=500, content_type='application/json', body='{"error": "disk full"}'))
+        self.assertEqual(self.fail_save(), 'Not saved: disk full')
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.key('ControlOrMeta+c')
+        self.until('() => navigator.clipboard.read().then((c) => c.some((i) => i.types.includes("image/png")))')
+        self.page.wait_for_timeout(100)
+        self.assertEqual(self.msg(), 'Not saved: disk full')
+
+    def test_cmd_c_copies_the_crop(self):
+        self.draw('box')
+        self.tool('crop')
+        self.stroke((CROP['x'], CROP['y']), (CROP['x'] + CROP['w'], CROP['y'] + CROP['h']))
+        self.tool('select')
+        self.click(EDGE)
+        self.key('ControlOrMeta+c')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+        clip = self.ev(CLIP_PNG, [])
+        self.assertEqual((clip['w'], clip['h']), (CROP['w'], CROP['h']))
 
     def test_short_words_keep_a_snug_box(self):
         self.write(A, 'hi', enter=False)
@@ -2875,5 +2941,33 @@ class WindowTest(Note):
         self.assertEqual(self.n('crop'), {'x': js_round(400 * sx), 'y': js_round(150 * sy), 'w': js_round(160 * sx), 'h': js_round(140 * sy)})
 
 
+# ---------------------------------------------------------------------------------------------
+class PcKeysTest(Note):
+    """The page as a PC sees it, on any machine: Ctrl is ⌘."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.ctx.add_init_script(PC_PAGE)
+
+    def test_ctrl_c_copies_and_the_windows_key_does_not(self):
+        self.assertFalse(self.ev("async () => (await import(new URL('keys.js', location.href))).MAC"))
+        self.draw('box')
+        self.write((600, 350), 'words')
+        self.tool('select')
+        self.click(EDGE)
+        self.ev('() => navigator.clipboard.writeText("before")')
+        self.key('Meta+c')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'before', 'the Windows key is not Ctrl')
+        self.key('Control+c')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+        self.assertEqual((self.ev(CLIP_PNG, [])['w']), self.W)
+        self.click((605, 358))
+        self.assertEqual(self.n('sel'), 1)
+        self.key('Control+c')
+        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'words')
+
+
 if __name__ == '__main__':
     unittest.main()
+
