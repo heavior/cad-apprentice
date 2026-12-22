@@ -1092,7 +1092,38 @@ class HttpRoutesTest(HttpBase):
                            ('/three/three.module.min.js', 'text/javascript')):
             code, h, body = self.get(path)
             self.assertEqual((code, h['content-type'].split(';')[0], h['cache-control']), (200, kind, 'no-store'), path)
-            self.assertEqual(body, (here / (serve.PAGE[path])).read_bytes(), path)
+            self.assertEqual(body, (here / serve.page_file(path)).read_bytes(), path)
+
+    def test_a_script_added_after_the_server_started_is_served(self):
+        # An RC truck project's viewer, 2026-12-21: a kit update added menu.js, app.js imported it, and a
+        # server started before the update answered 404, so the page didn't load at all.
+        folder = self.root / 'viewer'
+        folder.mkdir()
+        with mock.patch.object(serve, 'HERE', folder):
+            self.assertEqual(self.get('/new-module.js')[0], 404)
+            (folder / 'new-module.js').write_text('export const x = 1;\n')
+            (folder / 'notes.py').write_text('x = 1\n')
+            (folder / 'sub').mkdir()
+            (folder / 'sub' / 'deep.js').write_text('x\n')
+            code, h, body = self.get('/new-module.js')
+            self.assertEqual((code, h['content-type'].split(';')[0], body), (200, 'text/javascript', b'export const x = 1;\n'))
+            for path in ('/notes.py', '/sub/deep.js', '/New-Module.js', '/.js'):
+                self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_a_server_older_than_its_code_says_so_and_tells_the_agent_once(self):
+        code, h, _ = self.get('/scene.json')
+        self.assertEqual((code, h.get('x-server-old')), (200, None))
+        self.assertFalse(self.notes().exists() and list(self.notes().glob('*.json')))
+        start = self.srv.code
+        self.srv.code = {**start, next(iter(start)): (0, 0)}      # as if serve.py changed since
+        for _ in range(2):
+            code, h, _ = self.get('/scene.json')
+            self.assertEqual((code, h.get('x-server-old')), (200, '1'))
+        notes = list(self.notes().glob('*.json'))
+        self.assertEqual(len(notes), 1, 'one note per run of the server')
+        note = json.loads(notes[0].read_text())
+        self.assertEqual(note['kind'], 'server_old')
+        self.assertIn('serve.py', note['text'])
 
     def test_head_is_405_with_no_body(self):
         for path in ('/', '/scene.json', '/project/stl/deck.stl'):

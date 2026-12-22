@@ -31,8 +31,8 @@ class PageFilesTest(unittest.TestCase):
     def test_every_page_script_is_served(self):
         # A module the page imports but the server won't send stops the whole page loading.
         here = Path(serve.__file__).resolve().parent
-        served = set(serve.PAGE.values())
-        self.assertEqual(sorted(f.name for f in here.glob('*.js') if f.name not in served), [])
+        self.assertEqual([f.name for f in sorted(here.glob('*.js')) if serve.page_file('/' + f.name) != f.name], [])
+        self.assertEqual([p for p, n in serve.PAGE.items() if not (here / n).is_file()], [])
 
 
 class ServerTest(unittest.TestCase):

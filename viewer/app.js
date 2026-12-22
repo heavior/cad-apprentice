@@ -191,7 +191,9 @@ async function readScene(now) {
       try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
       banner(`Can't load the project: ${why}. Showing the last version.`);
     } else {
-      banner('');
+      // The kit's viewer changed under a running server (serve.py's server_old): its agent has a note.
+      banner(r.headers.get('X-Server-Old') ? 'The viewer was updated while it ran. Ask your agent to restart it, '
+        + 'then reload this page.' : '');
       if (text === applied) pending = null;
       else if (now || applied === null || text === pending) apply(text);
       else pending = text;

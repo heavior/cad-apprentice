@@ -137,16 +137,44 @@ PNG_START = 'data:image/png;base64,'
 BIG_STL = 50 * 1024 * 1024           # in the stl/ fallback, a file this big starts hidden
 MODELS = {'.stl': ('stl', 'model/stl'), '.step': ('step', 'model/step'), '.stp': ('step', 'model/step')}
 PAGE = {'/': 'index.html', '/index.html': 'index.html', **{'/' + n: n for n in (
-    'app.js', 'view3d.js', 'parts.js', 'cube.js', 'annotate.js', 'spacemouse.js', 'step-worker.js', 'customize.js',
-    'keys.js', 'words.js', 'measure.js', 'measure-core.js', 'move.js',
-    'pins.js', 'research.js', 'photo2d.js', 'unseen.js', 'menu.js', 'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
+    'three/three.module.min.js', 'three/addons/loaders/STLLoader.js',
     'three/addons/geometries/DecalGeometry.js', 'occt/occt-import-js.js')}}
+# And every script beside this file, looked for when asked: a kit update that adds a module the page
+# imports works on a server started before it (page_file).
+PAGE_SCRIPT = re.compile(r'/([a-z0-9][a-z0-9-]*\.js)\Z')
 # The decals' pictures (decals.json), served from the project's decals/ folder only.
 DECAL_TYPES = {'.svg': 'image/svg+xml', '.png': 'image/png'}
 # The research's pictures (references/, renders/ and figures/) and the notes' pictures. No SVG: an SVG can hold a script.
 RESEARCH_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
                   '.gif': 'image/gif'}
 PICTURE_TYPES = {**DECAL_TYPES, **RESEARCH_TYPES}     # each sent with DECAL_POLICY
+
+
+def page_file(path):
+    """The viewer's file a page path names (as do_GET serves it), or None: index.html, the libraries
+    in PAGE, and any script in this folder, there now."""
+    if path in PAGE:
+        return PAGE[path]
+    m = PAGE_SCRIPT.match(path)
+    return m.group(1) if m and (HERE / m.group(1)).is_file() else None
+
+
+def code_files():
+    """The kit's Python this server runs: this file and what it imports from the kit."""
+    return [Path(m.__file__) for m in (sys.modules[__name__], customize, save_values, customize.scad_params,
+                                        research_page, design_page)]
+
+
+def code_times():
+    """Each code file's time and size, None when it's gone: a server compares them with its start's."""
+    out = {}
+    for f in code_files():
+        try:
+            st = f.stat()
+            out[str(f)] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            out[str(f)] = None
+    return out
 
 
 def importmap_hash(html):
@@ -1756,9 +1784,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')   # a file runs only as what it says it is
         super().end_headers()
 
-    def send_json(self, code, data):
+    def send_json(self, code, data, headers=()):
         body = json.dumps(data).encode()
         self.send_response(code)
+        for k, v in headers:
+            self.send_header(k, v)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         if code >= 400:            # as send_error does: a body we didn't read may still be coming
@@ -1801,7 +1831,8 @@ class Handler(SimpleHTTPRequestHandler):
                         except BadInput:
                             for k in customize.TABLE_KEYS:
                                 data.pop(k, None)
-            return self.send_json(200, data)
+            # The page shows a banner while this server's own code is older than the kit's.
+            return self.send_json(200, data, [('X-Server-Old', '1')] if self.server_old() else [])
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.
             if not self.own_page(typed=True):
@@ -1911,14 +1942,15 @@ class Handler(SimpleHTTPRequestHandler):
         # The page's own files and the offline copies; nothing else in this folder.
         if path.startswith('/vendor/'):
             return self.send_lib(path[len('/vendor/'):])
-        if path not in PAGE:
+        name = page_file(path)
+        if not name:
             return self.send_error(404)
-        if PAGE[path] == 'index.html':
+        if name == 'index.html':
             # Research or a design page and no model yet: the 3D page would have nothing to show.
             side = self.model_less()
             if side:
                 return self.redirect(side)
-        self.path = '/' + PAGE[path]
+        self.path = '/' + name
         super().do_GET()
 
     def redirect(self, where):
@@ -1937,6 +1969,29 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         return '/research' if data.get('research') else '/design'
 
+
+    def server_old(self):
+        """The kit's code changed since this server started (an update, a branch switched): its page
+        files are read when asked, so they can need a server it isn't. Tells the agent once, in a note."""
+        start = self.server.__dict__.get('code')
+        if start is None or code_times() == start:
+            return False
+        if not self.server.__dict__.get('told_old'):
+            self.server.told_old = True
+            changed = sorted(Path(f).name for f, t in code_times().items() if start.get(f) != t)
+            print("the kit's viewer code changed since this server started (%s): restart it" % ', '.join(changed),
+                  flush=True)
+            try:
+                f = customize.write_note(self.project, {
+                    'kind': 'server_old',
+                    'text': "The viewer's server started before the kit's viewer code changed (%s), so its page "
+                            "may stop working." % ', '.join(changed),
+                    'what_to_do': 'See "When the kit changes under a running viewer" in the '
+                                  'cad-apprentice-viewer skill.'})
+                print('note saved: %s' % f, flush=True)
+            except OSError as e:
+                print('note not written: %s' % e, flush=True)
+        return True
 
     def tell_driver_hung(self):
         """Leaves the agent one note, once per run of this server, that the 3D mouse driver is not
@@ -2120,6 +2175,7 @@ def make_server(project, port):
         except OSError:
             continue
         srv.last_request = time.monotonic()
+        srv.code = code_times()          # Handler.server_old compares with it
         return srv
     raise SystemExit('No free port from %d to %d' % (port, port + 20))
 

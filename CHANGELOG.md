@@ -82,6 +82,10 @@ the git history.
   template's own filaments the same way. A colour changed with `ranges_3mf.py` gets its purges
   worked out again. The template's PLA Basic and PETG HF hold their presets' cost and temperatures
   again; they had drifted.
+- **A kit update no longer breaks a viewer that's already open:** the viewer's server sends any of
+  the page's scripts that are in its folder now, so a module added by an update loads. When the
+  server's own code changes while it runs, the page asks you to have it restarted and reload, and
+  the agent gets a note to restart it.
 
 ## 1.1.0 2026-12-18
 

@@ -1130,6 +1130,15 @@ class ProjectChangesTest(Base):
         self.project.start()
         self.until('() => document.getElementById("banner").hidden')
 
+    def test_a_server_older_than_its_code_shows_a_banner(self):
+        self.open()
+        start = self.project.srv.code
+        self.project.srv.code = {**start, next(iter(start)): (0, 0)}     # as if serve.py changed since
+        self.until('() => document.getElementById("banner").textContent.includes("updated while it ran")')
+        self.assertIn('restart it, then reload this page', self.page.inner_text('#banner'))
+        self.project.srv.code = start
+        self.until('() => document.getElementById("banner").hidden')
+
     def test_part_that_wont_load_gets_a_mark(self):
         self.open()
         mesh = self.ev('() => T.leaf("%s").obj.uuid' % PLATE)

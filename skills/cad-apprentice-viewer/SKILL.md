@@ -180,6 +180,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   /Applications/3Dconnexion/3DxNLServer/3DxNLServer.app`, the viewer finds the driver again by itself within a minute. If you do nothing for 3 minutes, the
   viewer shows the person the same command.
   Elsewhere, tell them to restart the computer. The note's text never gives a command.
+- **When the kit changes under a running viewer** (a note of kind `server_old`; the page says "The
+  viewer was updated while it ran"): the server still runs the old code, and its page can stop
+  loading. Stop that server, start it again with the same command, and ask the person to reload the
+  page. Do the same when you update the kit, or switch its branch, while a viewer runs.
 - **When the server stops** (it prints "stopped" after an hour with no page open), `--watch` prints
   `stopped: …` and ends; stop a `--next-note` watcher yourself. Start the server and the watch again
   with the next round.
