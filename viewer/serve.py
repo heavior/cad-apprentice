@@ -130,6 +130,18 @@ design_page.rp = research_page               # one copy of the research page's h
 # The offline copies of the STEP reader and the 3D mouse library, under jsDelivr's own paths.
 # One folder, outside the kit; a tuple so tests can point it elsewhere.
 LIBS = (data_folder() / 'vendor',)
+
+
+def lib_file(rel):
+    """The offline copy at rel (jsDelivr's path) in a LIBS folder, or None."""
+    for lib in LIBS:
+        try:
+            f = (lib / rel).resolve()
+        except (ValueError, OSError, RuntimeError):    # a null byte in the name, a link loop (RuntimeError on 3.9)
+            break
+        if f.is_file() and f.is_relative_to(lib.resolve()):
+            return f
+    return None
 MAX_NOTE = 40 * 1024 * 1024          # one note, PNG included
 MAX_TOLD = 4096                      # one POST /told
 MAX_VALUES = 64 * 1024               # one POST /customize
@@ -1942,6 +1954,10 @@ class Handler(SimpleHTTPRequestHandler):
         # The page's own files and the offline copies; nothing else in this folder.
         if path.startswith('/vendor/'):
             return self.send_lib(path[len('/vendor/'):])
+        # pins.js asks first, so with no offline copy the page goes straight to jsDelivr and the
+        # browser's console shows no 404 that looks like a fault.
+        if path.startswith('/vendor-has/'):
+            return self.send_json(200, {'has': lib_file(path[len('/vendor-has/'):]) is not None})
         name = page_file(path)
         if not name:
             return self.send_error(404)
@@ -2013,20 +2029,15 @@ class Handler(SimpleHTTPRequestHandler):
         return since
 
     def send_lib(self, rel):
-        for lib in LIBS:
-            try:
-                f = (lib / rel).resolve()
-            except (ValueError, OSError, RuntimeError):    # a null byte in the name, a link loop (RuntimeError on 3.9)
-                break
-            if f.is_file() and f.is_relative_to(lib.resolve()):
-                data = f.read_bytes()
-                self.send_response(200)
-                self.send_header('Content-Type', self.guess_type(str(f)))
-                self.send_header('Content-Length', str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
-        self.send_error(404)
+        f = lib_file(rel)
+        if f is None:
+            return self.send_error(404)
+        data = f.read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type', self.guess_type(str(f)))
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_HEAD(self):
         self.send_error(405)     # the page never needs it, and the parent's would skip ours()

@@ -251,6 +251,14 @@ class ServerTest(unittest.TestCase):
                 h.send_error.assert_called_once_with(404)
                 h.send_response.assert_not_called()
                 h.wfile.write.assert_not_called()
+            # vendor-has/ says the same, as words, so the page asks for no file that isn't there.
+            self.assertEqual(self.req('GET', '/vendor-has/occt-import-js@0.0.23/dist/occt-import-js.wasm'), (200, b'{"has": true}'))
+            for path in ['/vendor-has/@3dconnexion/3dconnexionjs@0.8.1/build/3dconnexion.module.min.js',  # not there
+                         '/vendor-has/up.js', '/vendor-has/out/secret.txt', '/vendor-has/occt-import-js@0.0.23/dist/',
+                         '/vendor-has/a%00.js', '/vendor-has/' + str(self.project / 'secret.txt')]:
+                self.assertEqual(self.req('GET', path), (200, b'{"has": false}'), path)
+            for path in ['/vendor-has/../lib/up.js', '/vendor-has/%2e%2e/proj/secret.txt', '/vendor-has']:
+                self.assertEqual(self.req('GET', path)[0], 404, path)    # cleaned up to another path
         # The kit has no copy of its own: viewer/vendor/ is never looked at.
         self.assertEqual(serve.LIBS, (serve.data_folder() / 'vendor',))
 

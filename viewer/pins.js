@@ -33,7 +33,12 @@
   // to do; it starts in lower case, to follow "Can't open x.step: ". An offline copy with other
   // bytes is an error: whoever put it there wants that copy, so it doesn't quietly fall back to jsDelivr.
   async function get(pin) {
-    const local = await fetch(`vendor/${pin.path}`, { cache: 'no-store' }).catch(() => null);
+    // The viewer's server says whether it has an offline copy, so a missing one is no 404 in the
+    // console. A server that can't say (an older one) is asked for the copy itself, as before.
+    const has = await fetch(`vendor-has/${pin.path}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const local = has?.has === false ? null
+      : await fetch(`vendor/${pin.path}`, { cache: 'no-store' }).catch(() => null);
     if (local?.ok) {
       let bytes = null;
       try {

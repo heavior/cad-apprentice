@@ -865,11 +865,12 @@ class StatusTest(Base):
         self.addCleanup(shutil.rmtree, serve.LIBS[0], True)
 
     def open_status(self, lib='offline', driver=NO_DRIVER, connect=True, answer=True, speed=True,
-                    told=None, told_status=None, init=None):
+                    told=None, told_status=None, init=None, old_server=False):
         """lib: where the stand-in library is: 'offline' (the offline copy; jsDelivr is out of reach),
         'jsdelivr' (no offline copy), 'abort' or '404' (neither), 'other' (other bytes from jsDelivr),
         'bad-copy' (an offline copy with other bytes); driver: the version the driver answers with
-        ('unreadable': not JSON), or NO_DRIVER; init: a script to run first in the page."""
+        ('unreadable': not JSON), or NO_DRIVER; init: a script to run first in the page; old_server: the
+        server can't say whether it has an offline copy (404 for vendor-has/), as before it could."""
         if told is not None:
             self.told().parent.mkdir(exist_ok=True)
             self.told().write_text(json.dumps(told))
@@ -879,7 +880,7 @@ class StatusTest(Base):
         page.on('pageerror', lambda e: self.errors.append(str(e)))
         self.console = []
         page.on('console', lambda m: self.console.append(m.text))
-        self.asked = {'driver': 0, 'vendor': [], 'cdn': [], 'told': []}
+        self.asked = {'driver': 0, 'has': [], 'vendor': [], 'cdn': [], 'told': []}
         page.route('**/pins.js', tv.pins_with(mouse=FAKE))
         self.lib = lib
 
@@ -887,6 +888,11 @@ class StatusTest(Base):
             self.asked['vendor'].append(r.request.url)
             r.fallback()
         page.route('**/vendor/**', vendor)
+
+        def has(r):                                     # the server says whether it has a copy
+            self.asked['has'].append(r.request.url)
+            r.fulfill(status=404, body='') if old_server else r.fallback()
+        page.route('**/vendor-has/**', has)
 
         def cdn(r):
             self.asked['cdn'].append(r.request.url)
@@ -942,7 +948,7 @@ class StatusTest(Base):
         return json.loads(self.told().read_text()) if self.told().exists() else None
 
     def library_asks(self):
-        return len(self.asked['vendor']) + len(self.asked['cdn'])
+        return len(self.asked['vendor']) + len(self.asked['cdn'])        # the library itself, not vendor-has/
 
     # ----- no driver: no dot, no library -----
     def test_no_driver_no_dot_and_no_library_asked_for(self):
@@ -950,7 +956,8 @@ class StatusTest(Base):
         self.wait_for(lambda: self.asked['driver'] >= 3)
         self.assertFalse(self.shown())
         self.assertFalse(self.pop_open())
-        self.assertEqual((self.asked['vendor'], self.asked['cdn']), ([], []), 'the library only once the driver answers')
+        self.assertEqual((self.asked['has'], self.asked['vendor'], self.asked['cdn']), ([], [], []),
+                         'the library only once the driver answers')
         self.assertIsNone(self.told_now())
         self.assertEqual(self.ev('() => FAKE.connects'), 0)
 
@@ -960,7 +967,7 @@ class StatusTest(Base):
         self.assertEqual(self.library_asks(), 0)
         self.driver = '1.5.1'
         self.until_title('3D mouse: ready')
-        self.assertEqual(self.library_asks(), 2, 'the offline copy, then jsDelivr, once')
+        self.assertEqual(self.library_asks(), 1, 'jsDelivr once: no offline copy to ask for')
 
     # ----- connecting and ready -----
     def test_connecting_while_the_driver_has_not_answered(self):
@@ -988,6 +995,17 @@ class StatusTest(Base):
     def test_the_library_from_jsdelivr_with_no_offline_copy(self):
         self.open_status(lib='jsdelivr', driver='1.5.1')
         self.until_title('3D mouse: ready')
+        self.assertEqual([u.split('/vendor-has/')[1] for u in self.asked['has']], [PINS['mouse'][0]], 'the server asked first')
+        self.assertEqual(self.asked['vendor'], [], 'no offline copy asked for, so no 404 in the console')
+        self.assertEqual([m for m in self.console if '404' in m], [])
+        self.assertEqual(self.asked['cdn'], ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]])
+
+    def test_a_server_that_cant_say_is_asked_for_the_copy_itself(self):
+        # A viewer's server started before the kit could answer vendor-has/: as before, the offline
+        # copy first, then jsDelivr.
+        self.open_status(lib='jsdelivr', driver='1.5.1', old_server=True)
+        self.until_title('3D mouse: ready')
+        self.assertEqual(len(self.asked['has']), 1)
         self.assertEqual(len(self.asked['vendor']), 1, 'the offline copy first')
         self.assertEqual(self.asked['cdn'], ['https://cdn.jsdelivr.net/npm/' + PINS['mouse'][0]])
 
@@ -1119,7 +1137,7 @@ class StatusTest(Base):
         self.until_title(NO_LIB)
         n = self.asked['driver']
         self.wait_for(lambda: self.asked['driver'] >= n + 3)      # it keeps looking for the driver
-        self.assertEqual(self.library_asks(), 2, 'but asks for the library only once')
+        self.assertEqual(self.library_asks(), 1, 'but asks for the library only once')
         self.lib = 'jsdelivr'                                     # jsDelivr is back
         self.page.reload()
         self.page.wait_for_function(LOADED, timeout=30000)
