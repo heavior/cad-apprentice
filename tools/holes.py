@@ -9,25 +9,25 @@ them. A hole is background the silhouette closes round: wholly inside it, or a s
 opens to its edge. A part's colour can't hide a hole, and the drawing is exact, so an overlap of two faces
 can't make one.
 
-A view is named for where it looks from, by the axes: front from -y, left from +x, above from +z, so on a
-model drawn along x the front view shows its side.
+A view is named for where it looks from, by the axes, as on the viewer's cube: front from -y, right
+from +x, above from +z.
 
 Each place that has a hole comes back once, with every view that sees it: a point on the model at its rim
 (x, y, z, in mm), the parts round its rim, most first, and its size. That says which real part to fix.
 
-A hole that is meant (a window, a hole for a post) gets a plug in the plugs file: a name, why the hole is
+A hole that is meant (a window, a hole for a screw) can get a plug in the plugs file: a name, why the hole is
 there, and a box or an STL that fills the opening. Plugs are drawn only here. A plug that fills no hole, or
-sticks out past the model, is a problem too, so the plugs stay the true list of every meant hole.
+sticks out past the model, is a problem too, so the plugs stay true.
 
 holes.json:
-  {"hide": ["car"],                                   parts left out of every pass (objects beside the part)
+  {"hide": ["phone"],                                 parts left out of every pass (objects beside the part)
    "passes": [{"name": "closed", "hide": []},          one run of 26 views each; default: one pass, all parts
-              {"name": "hood off", "hide": ["hood"]}],  a lid, hood or door off, to look into the bays
-   "plugs": [{"name": "front left post", "why": "the car's post goes through here",
+              {"name": "lid off", "hide": ["lid"]}],    a lid or a door off, to look inside
+   "plugs": [{"name": "cable hole", "why": "the charging cable goes through here",
               "box": [x0, y0, z0, x1, y1, z1]},
-             {"name": "side window", "why": "glass is a part of its own", "stl": "checks/side_window.stl"}]}
+             {"name": "window", "why": "glass is a part of its own", "stl": "checks/window.stl"}]}
 
-A part's name is its STL's file name without .stl; --hide and "hide" take names or patterns such as tire_*.
+A part's name is its STL's file name without .stl; --hide and "hide" take names or patterns such as foot_*.
 It doesn't see pockets with a bottom, steps, two heights or a poor fit: those need the pictures.
 Exit 0 with no hole and no bad plug, 1 with any, 2 when it can't run. Needs numpy and scipy; pillow for
 --pictures.
@@ -45,11 +45,12 @@ LONG = 700            # px across the model's longest side when --px isn't given
 MAX_PX = 4000         # a picture wider than this is refused: ask for a bigger --px
 SLOT_PX = 3           # default --slot, in px: a slot this wide at the edge counts as a hole
 MIN_PX = 6            # default --min, in px: smaller patches are left out as noise
-SAME_MM = 3.0         # holes from two views this close (or a few px) are the same place
+SAME_MM = 3.0         # holes from two views this close (or a few px) are the same place,
+SAME_SHARE = 0.02     # and on a small model this share of its size, so two small holes side by side stay two
 CHUNK = 4000000       # samples drawn at once
 RIM_POINTS = 400      # points kept on each patch's rim
 
-# The model's frame: forward is -y, left +x, up +z. A view is named by where its camera sits.
+# The model's frame, as on the viewer's cube: front is -y, right +x, up +z. A view is named by where its camera sits.
 
 
 class HoleError(Exception):
@@ -61,8 +62,8 @@ def views():
     out = []
     for c in itertools.product((-1, 0, 1), repeat=3):
         if c != (0, 0, 0):
-            # c is where the camera sits: x +1 on the model's left, y -1 in front of it, z +1 above it.
-            words = [w for s, w in ((c[1], ('front', 'back')), (c[0], ('right', 'left')), (c[2], ('below', 'above')))
+            # c is where the camera sits: x +1 on its right, y -1 in front of it, z +1 above it.
+            words = [w for s, w in ((c[1], ('front', 'back')), (c[0], ('left', 'right')), (c[2], ('below', 'above')))
                      for w in [w[s > 0]] if s]
             d = -np.array(c, float)
             out.append(('-'.join(words), d / np.linalg.norm(d)))
@@ -342,7 +343,7 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
             holes.extend(found)
             if pictures and found:
                 picture(pictures, ps['name'], vname, cover, plugged, left, found, px)
-    places = group(holes, max(SAME_MM, 4 * px))
+    places = group(holes, max(min(SAME_MM, SAME_SHARE * 2 * radius), 4 * px))
     bad = []
     for pl in plugs:
         if not used[pl['name']]:
@@ -425,7 +426,7 @@ def text(res):
              % (len(res['holes']), '' if len(res['holes']) == 1 else 's', res['views'], '' if res['views'] == 1 else 's',
                 '%g mm' % res['px_mm'], len(res['plugs']))]
     if res['holes']:
-        lines.append('(a view is named for where it looks from: front from -y, left from +x, above from +z)')
+        lines.append('(a view is named for where it looks from: front from -y, right from +x, above from +z)')
     for h in res['holes']:
         lines.append('HOLE at x %g, y %g, z %g, %s, by %s: %g mm², %g mm across; seen from %s'
                      % (h['at'][0], h['at'][1], h['at'][2], h['kind'], ', '.join(h['parts'][:3]),

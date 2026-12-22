@@ -72,10 +72,11 @@ class Holes(unittest.TestCase):
     def test_views(self):
         v = dict(H.views())
         self.assertEqual(len(v), 26)
-        # Straight below looks up; the front camera sits at -y and looks along +y.
+        # Straight below looks up; the front camera sits at -y and looks along +y, and right is +x, as on
+        # the viewer's cube.
         np.testing.assert_allclose(v['below'], [0, 0, 1])
         np.testing.assert_allclose(v['front'], [0, 1, 0])
-        np.testing.assert_allclose(v['left'], [-1, 0, 0])
+        np.testing.assert_allclose(v['right'], [-1, 0, 0])
         self.assertIn('back-right-above', v)
 
     def test_a_solid_has_no_hole(self):
@@ -97,6 +98,13 @@ class Holes(unittest.TestCase):
         self.assertIn('front', h['seen_from'])
         self.assertIn('back', h['seen_from'])
         self.assertNotIn('left', h['seen_from'])
+
+    def test_two_small_holes_side_by_side_on_a_small_part_stay_two(self):
+        # A 20 mm plate with two 3 mm windows and 1.5 mm between them.
+        plate = boxes([0, 0, 0, 20, 1, 5], [0, 0, 8, 20, 1, 13], [0, 0, 5, 5, 1, 8], [8, 0, 5, 9.5, 1, 8],
+                      [12.5, 0, 5, 20, 1, 8])
+        res = H.run([('plate', self.stl('plate', plate))], px=0.05)
+        self.assertEqual(len(res['holes']), 2, res['holes'])
 
     def test_a_gap_between_two_parts_names_both(self):
         # Two halves of a plate with a 2 mm gap between them, closed at the top and the bottom by a bar.
