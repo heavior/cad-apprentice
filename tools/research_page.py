@@ -1087,8 +1087,8 @@ def notes_of(folder, notes_dir=None, key='research'):
 
 def model_words(note):
     """What a note the person left in the 3D viewer says, in the person's terms; None for a note that
-    isn't theirs to see: the viewer's own (a rebuild, a driver that hangs) and the Customizer's values
-    noted on their own while the person tries them. A drawing on the model says its words, or ''."""
+    isn't theirs to see: the viewer's own (a rebuild, a driver that hangs) and the values the
+    Customizer of version 1.1 and older noted on their own. A drawing on the model says its words, or ''."""
     if note.get('picture'):
         return note['text'] if isinstance(note.get('text'), str) else ''
     if note.get('kind') != 'customizer' or note.get('asked') is not True:

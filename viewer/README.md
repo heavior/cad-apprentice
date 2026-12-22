@@ -291,8 +291,8 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   says what to do in a few words; hovering it shows the whole message. The model stays at the last
   values that built. When the person can fix it (other values, open Fusion, try again), the box
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
-  doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box says what to do, with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix and the full
-  error at once. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
+  doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box says what to do, with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix, the full
+  error and the values it failed with. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
   box says "A step is slow in Fusion.", whose note names the slow steps and the
   values that made them slow. Stopping a Fusion build says
   "Finishing the last Fusion build first": Fusion can't stop mid-build, so the next one waits for it.
@@ -305,11 +305,11 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   (3 min). Then the preview starts." and the warning that asks whether Fusion is open stays off.
 - **While commenting,** the values are locked. A note saved over a preview says so and lists the
   values (`customizer_values` in its `.json`).
-- **The agent hears of it.** 30 s after a preview builds and the values rest, the viewer writes a
-  note of kind `customizer` with the changed values to `notes/`; **Tell my agent** writes it at once,
-  and Save writes one with what it saved.
-  A failed build writes one with the error. The agent gets them from `--next-note` like any note
-  (the cad-apprentice-viewer skill).
+- **The agent hears only what the person sends.** Values the person tries and doesn't save write no
+  note, and neither does a preview that fails. The agent gets a note when the person presses **Save**
+  (a `customizer` note with what it saved), saves a drawing (its note carries the values on screen) or
+  presses **Tell my agent**. It gets them from `--next-note` like any note (the cad-apprentice-viewer
+  skill).
 
 **OpenSCAD** builds with `openscad/tools/scad_preview.py`: each part and color as in a round, with the
 values given as `-D`, up to 2 minutes per part, several parts at a time.
@@ -586,8 +586,9 @@ python3 viewer/serve.py PROJECT_DIR --unread
 
 It starts no server and doesn't wait. It prints the `--watch` line of each note no listener has
 handed out yet, hands them out, then lists the ones handed out earlier that you haven't marked read,
-and exits; `no new note` when there are none. Older automatic Customizer notes for
-one design fold into one line, since only the newest values still count. The agent runs it at the
+and exits; `no new note` when there are none. The automatic values
+notes that version 1.1 and older wrote fold into one line for each design, since only the newest
+values still count. The agent runs it at the
 start of each of its turns while the viewer is open. It ends with `stopped: …` when no viewer
 runs for the project.
 
@@ -663,8 +664,8 @@ the page shows it under the note. Then the agent marks the note read with `--rea
 
 The notes the person left in the 3D viewer show on the page too, in a block of their own, **From the
 3D viewer**, with the agent's answers: a drawing on the model, and what the person did in the
-Customizer (the values they set, saved into the design, or a fix they asked for). The viewer's own
-notes don't: a rebuild, a 3D mouse driver that hangs, the Customizer's values noted on their own.
+Customizer (values saved into the design, or a fix they asked for). The viewer's own
+notes don't: a rebuild, a 3D mouse driver that hangs, the values version 1.1 and older noted on their own.
 
 ## The project viewer: design
 

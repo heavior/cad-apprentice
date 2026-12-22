@@ -190,8 +190,6 @@ class Panel(unittest.TestCase):
         p.idle()
         p.c.set_values(BASE)
         p.idle()
-        with p.c.cv:
-            p.c.note_due = None        # the last test's "all back to the built values" note
         shutil.rmtree(p.dir / 'notes', ignore_errors=True)
         if self.page:
             self.page.close()
@@ -1029,11 +1027,11 @@ class Panel(unittest.TestCase):
                 last = self.project.renders()[-1]
                 self.assertEqual((last['width'], last['delay']), (66, 0), 'the newest values rendered last')
 
-    def test_error_keeps_the_last_model_and_tells_the_agent(self):
+    def test_error_keeps_the_last_model_and_writes_no_note(self):
         for size in WIDTHS:
             with self.at(size):
                 pg = self.page
-                w = 50 + list(WIDTHS).index(size)     # the same error is noted once
+                w = 50 + list(WIDTHS).index(size)
                 self.set_number('width', str(w))
                 self.chip_is('Preview')
                 self.wait_body(w)
@@ -1046,10 +1044,9 @@ class Panel(unittest.TestCase):
                 self.assertIn('the body broke at width %d' % w, pg.inner_text('#cz-status .cz-error'))
                 self.assertIn('The model shows the last parameters that worked.', self.says())
                 self.wait_body(w)
-                notes = [n for n in self.project.notes() if n.get('error')]
-                self.assertEqual(len(notes), 1)
-                self.assertEqual(notes[0]['kind'], 'customizer')
-                self.assertEqual(notes[0]['values'], {'width': w, 'fail': True})
+                # Other values fix it, so it stays between the person and the panel.
+                self.assertEqual(self.project.notes(), [], 'a failed preview was noted for the agent')
+                self.assertEqual(pg.locator('#cz button:text-is("Tell my agent")').count(), 0)
                 # The error box fits inside the panel, however long the message.
                 ok = self.ev('''() => { const e = document.querySelector('#cz-status .cz-error'), p = document.getElementById('cz');
                   return e.getBoundingClientRect().right <= p.getBoundingClientRect().right; }''')
@@ -1271,6 +1268,8 @@ class Panel(unittest.TestCase):
                 fixes = [n for n in self.project.notes() if n.get('fix')]
                 self.assertEqual(len(fixes), 1)
                 self.assertEqual((fixes[0]['fix'], fixes[0]['asked']), ('Add a preview mode', True))
+                self.assertEqual(fixes[0]['all_values']['width'], 77)
+                self.assertEqual(len(self.project.notes()), 1, 'the failed preview wrote a note of its own')
                 self.assertIn('never calls cad_apprentice.preview()', fixes[0]['text'])
 
     def test_a_slow_step_shows_the_model_and_asks_for_the_agent(self):
@@ -1294,24 +1293,6 @@ class Panel(unittest.TestCase):
                 self.set_number('width', '45')
                 self.chip_is('Preview')
                 pg.wait_for_selector(box, state='detached')
-
-    def test_the_agent_hears_of_resting_values(self):
-        old = customize.NOTE_AFTER
-        customize.NOTE_AFTER = 1
-        self.addCleanup(setattr, customize, 'NOTE_AFTER', old)
-        for size in WIDTHS:
-            with self.at(size):
-                w = 35 + list(WIDTHS).index(size)     # the same values are noted once
-                self.set_number('width', str(w))
-                self.chip_is('Preview')
-                end = time.time() + 10
-                while not self.project.notes():
-                    self.assertLess(time.time(), end, 'no note came')
-                    time.sleep(0.1)
-                n = self.project.notes()[0]
-                self.assertEqual((n['asked'], n['values']), (False, {'width': w}))
-                time.sleep(1.5)
-                self.assertEqual(len(self.project.notes()), 1, 'the same values were noted twice')
 
     def test_commenting_locks_the_values_at_the_first_mark(self):
         for size in WIDTHS:
@@ -1633,8 +1614,6 @@ class Joints(Near, unittest.TestCase):
         self.idle()
         self.c.set_values(self.base)
         self.idle()
-        with self.c.cv:
-            self.c.note_due = None
         shutil.rmtree(self.dir / 'notes', ignore_errors=True)
         self.page = pg = self.ctx.new_page()
         pg.on('pageerror', lambda e: self.errors.append(str(e)))
@@ -1732,8 +1711,6 @@ class Joints(Near, unittest.TestCase):
         self.assertTrue(s['last']['ok'], s['last'])
 
     def test_the_driver_value_stays_and_is_saved(self):
-        customize.NOTE_AFTER, old = 1, customize.NOTE_AFTER
-        self.addCleanup(setattr, customize, 'NOTE_AFTER', old)
         pg = self.page
         self.slide('lid_angle', 60)
         lid = lambda: self.where('lid', [[0, 10, 32]])[0]
@@ -1742,12 +1719,7 @@ class Joints(Near, unittest.TestCase):
         polls(pg, 3)                             # looks at the server after the value went out
         self.assertEqual(pg.input_value('#czp-lid_angle'), '60')
         self.assertNear([lid()], [posed], msg='a look at the server moved the lid')
-        # A values note once they rest, as for any value.
-        end = time.time() + 10
-        while not self.notes():
-            self.assertLess(time.time(), end, 'no values note')
-            time.sleep(0.1)
-        self.assertEqual(self.notes()[-1]['values'], {'lid_angle': 60})
+        self.assertEqual(self.notes(), [], 'a value only tried was noted for the agent')
         # A reload: the server's values, posed.
         pg.reload()
         pg.wait_for_function(LOADED, timeout=30000)

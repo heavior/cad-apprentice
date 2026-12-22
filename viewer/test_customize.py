@@ -442,8 +442,6 @@ class Engine(unittest.TestCase):
         self.assertIn('it broke at 70', s['last']['error'])
         self.assertEqual(s['shown']['width'], 60)                 # still the last good one
         self.assertTrue(s['stale'])
-        # The note is written just after the state turns idle, outside the lock: wait for it.
-        wait_for(lambda: any('it broke at 70' in f.read_text() for f in self.notes()), 'a note telling the agent of the error', 5)
 
     def test_busy_answer_is_not_a_note(self):
         self.c.set_values({'busy': True})
@@ -479,15 +477,8 @@ class Engine(unittest.TestCase):
         with self.assertRaisesRegex(customize.BadValues, 'expected'):
             self.c.set_values({'width': 150}, [3])
         self.assertEqual(self.c.asked, 0)
-        with mock.patch.object(customize, 'NOTE_AFTER', 0.3):
-            self.c.set_values({'width': 150}, ['width'])
-            s = self.idle()
-            self.assertEqual(s['shown']['width'], 150)
-            wait_for(lambda: self.notes(), 'the values note', 5)
-        n = json.loads(self.notes()[-1].read_text())
-        self.assertEqual((n['values'], n['outside']), ({'width': 150}, {'width': 'at most 100'}))
-        self.assertTrue(n['text'].endswith(" Outside the design's limits, by the person's choice: "
-                                           "width (the design wants at most 100)."), n['text'])
+        self.c.set_values({'width': 150}, ['width'])
+        self.assertEqual(self.idle()['shown']['width'], 150)
         # The page sends the yes with each POST: another change still builds with it, and a name with
         # no yes is checked as before.
         self.c.set_values({'width': 150, 'shape': 'square'}, ['width'])
@@ -507,34 +498,38 @@ class Engine(unittest.TestCase):
         self.c.set_values({'width': 50})
         self.assertEqual(self.idle()['allow'], [])
 
-    def test_tell_writes_a_note_now(self):
+    def test_values_the_person_only_tries_write_no_note(self):
+        # Small things don't distract the agent: a preview, a move back, a failed preview and a new
+        # try after the design changed all stay between the person and the panel.
         self.c.set_values({'width': 45, 'shape': 'square'})
         self.idle()
-        f = self.c.tell()
-        n = json.loads(Path(f).read_text())
-        self.assertEqual(n['kind'], 'customizer')
-        self.assertTrue(n['asked'])
-        self.assertTrue(n['rendered'])
-        self.assertEqual(n['values'], {'width': 45, 'shape': 'square'})
+        with self.assertRaisesRegex(customize.BadValues, 'nothing here needs your agent'):
+            self.c.tell()
+        self.touch_design()
+        self.c.status()
+        self.idle()
+        self.c.set_values({'width': 70, 'fail': True})
+        self.assertFalse(self.idle()['last']['ok'])
+        self.c.set_values(dict(self.c.design()['baseline']))
+        self.idle()
+        time.sleep(0.3)
+        self.assertEqual(self.notes(), [])
+
+    def test_tell_sends_the_values_a_preview_failed_with(self):
+        self.c.set_values({'width': 71})
+        self.idle()
+        self.c.set_values({'width': 70, 'fail': True})
+        self.assertFalse(self.idle()['last']['ok'])
+        n = json.loads(Path(self.c.tell()).read_text())
+        self.assertEqual((n['kind'], n['asked'], n['error']), ('customizer', True, self.c.status()['last']['error']))
+        self.assertEqual((n['all_values']['width'], n['all_values']['fail']), (70, True))
+        self.assertEqual(len(self.notes()), 1)
 
     def test_tell_with_no_design(self):
         (self.p / 'box.scad').unlink()
         with self.assertRaisesRegex(customize.BadValues, 'no design to customize'):
             self.c.tell()
         self.assertEqual(self.notes(), [])
-
-    def test_a_design_change_alone_writes_no_note(self):
-        # The design's own change renders the person's values again (D17), but they were told of
-        # already: no second values note.
-        with mock.patch.object(customize, 'NOTE_AFTER', 0.2):
-            self.c.set_values({'width': 47})
-            self.idle()
-            wait_for(lambda: self.notes(), 'the values note', 5)
-            self.touch_design()
-            self.c.status()
-            self.idle()
-            time.sleep(0.6)
-        self.assertEqual(len(self.notes()), 1)
 
     def test_scene_names_the_values_it_shows(self):
         self.c.set_values({'width': 52})
@@ -549,15 +544,6 @@ class Engine(unittest.TestCase):
         self.c.close()
         self.c.close()                                           # the idle timer and the shutdown
         self.assertIsNotNone(proc.poll())
-
-    def test_note_after_the_values_rest(self):
-        with mock.patch.object(customize, 'NOTE_AFTER', 0.3):
-            self.c.set_values({'width': 47})
-            self.idle()
-            wait_for(lambda: self.notes(), 'the values note', 5)
-        n = json.loads(self.notes()[-1].read_text())
-        self.assertEqual(n['values'], {'width': 47})
-        self.assertFalse(n['asked'])
 
     def test_preview_folders_are_pruned(self):
         for w in (11, 12, 13, 14):
@@ -638,24 +624,6 @@ class Engine(unittest.TestCase):
             self.c.stop_render()
             s = self.idle(5)
         self.assertEqual(s['last']['error'], 'stopped before it started')
-
-    def test_note_waits_for_the_newest_values(self):
-        with mock.patch.object(customize, 'NOTE_AFTER', 0.5):
-            self.c.set_values({'width': 47})
-            self.idle()
-            self.c.set_values({'width': 48, 'delay': 1.5})       # the person moved on: no note for 47
-            time.sleep(1)
-            self.assertEqual(self.notes(), [])
-            self.idle()
-            wait_for(lambda: self.notes(), 'the note for 48', 5)
-        self.assertEqual(json.loads(self.notes()[-1].read_text())['values'], {'width': 48, 'delay': 1.5})
-
-    def test_error_noted_once(self):
-        for w in (70, 71, 70):
-            self.c.set_values({'width': w, 'fail': w == 70})
-            self.idle()
-        errs = [n for n in map(lambda f: json.loads(f.read_text()), self.notes()) if 'error' in n]
-        self.assertEqual(len(errs), 1)
 
     def test_a_broken_design_is_read_once(self):
         count = self.p / 'count'
@@ -742,7 +710,6 @@ class Engine(unittest.TestCase):
         s = self.idle()
         self.assertIn('without a result: out of memory', s['last']['error'])
         self.assertEqual(s['shown']['width'], 61)
-        wait_for(lambda: any('error' in json.loads(n.read_text()) for n in self.notes()), 'the error note', 5)
 
     def test_a_slow_step_builds_and_goes_to_the_agent(self):
         # A Fusion preview goes on past a step's time limit (fusion/rules.md § Speed): the model shows,
@@ -759,12 +726,14 @@ class Engine(unittest.TestCase):
         self.assertIn('Hanger web: took 9.0 s', n['error'])
         self.assertIn('b.allow(seconds, why)', n['error'])
         self.assertEqual(n['all_values']['width'], 63)
-        # The next preview with no slow step clears it: Tell my agent is the values note again.
+        # The next preview with no slow step clears it: nothing is left to tell.
         self.worker.write_text(FAKE % repr(PARAMS))
         self.c.set_values({'width': 64})
         s = self.idle()
         self.assertNotIn('slow', s['last'])
-        self.assertNotIn('fix', json.loads(Path(self.c.tell()).read_text()))
+        with self.assertRaisesRegex(customize.BadValues, 'nothing here needs your agent'):
+            self.c.tell()
+        self.assertEqual(len(self.notes()), 1)
 
     def test_params_that_are_not_json(self):
         self.worker.write_text('print("Warning: something")\nprint("[1, 2]")\n')

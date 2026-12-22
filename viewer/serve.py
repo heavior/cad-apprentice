@@ -19,7 +19,7 @@ Keeps a color the person picks for a part in PROJECT_DIR/view-style.json (POST /
 
 The Customizer (customize.py): /customize.json lists the design's parameters and the state of the
 preview; POST /customize sends the person's values, /customize/cancel stops a render, /customize/tell
-writes the values note now, /customize/save writes values into the design file (with {"check": true},
+writes a note with the problem that stops the Customizer, /customize/save writes values into the design file (with {"check": true},
 what it would write: 409 when the file moved since). While the values differ from the built ones, /scene.json lists the
 preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
 
@@ -1546,9 +1546,10 @@ def mark_read(project, names):
 
 
 def superseded(paths):
-    """The Customizer's automatic values notes that a later one for the same design replaces: the
-    person moved on from those values. Only the newest of each design's still matters. Only notes
-    made here count: one from elsewhere keeps its own line, so the agent asks about it."""
+    """The Customizer's automatic values notes, which version 1.1 and older wrote, that a later one for
+    the same design replaces: the person moved on from those values. Only the newest of each design's
+    still matters. Only notes made here count: one from elsewhere keeps its own line, so the agent
+    asks about it."""
     newest, old = {}, set()
     for p in paths:
         try:
@@ -2198,10 +2199,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/customize/cancel':
             return self.customizer.stop_render()
         if path == '/customize/tell':
-            f = self.customizer.tell()
-            if f is None:
-                raise OSError("couldn't write the note to notes/")
-            return {'saved': f.relative_to(self.project).as_posix()}
+            return {'saved': self.customizer.tell().relative_to(self.project).as_posix()}
         if path == '/customize/save':
             # {"check": true, "values"}: what Save would write, for its dialog; {"values", "expect"}: write them.
             if data.get('check'):

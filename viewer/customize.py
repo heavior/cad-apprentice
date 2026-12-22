@@ -14,10 +14,12 @@ worker, a program that takes the design, an out folder and the values:
 
 The newest values win: a change while a render runs stops the worker (SIGTERM, then SIGKILL after
 3 s) and the next one starts. Previews go to PROJECT/out/preview/<n>/; the last two are kept. The
-values live in this process only; the notes it writes to notes/ (kind "customizer") keep them for the
-agent. The design is written only by Save, on the person's yes in its dialog (save_values.py): the
-values they tick become the design file's defaults, and OpenSCAD's view.json keeps the values the saved
-parts were built with ("customize.built_with") until the agent's next round builds them again.
+values live in this process only. The agent hears of them when the person saves them, saves a drawing
+over them (serve.py puts them in its note) or presses Tell my agent; values only tried write no note,
+so small things don't distract the agent. The design is written only by Save, on the person's yes in
+its dialog (save_values.py): the values they tick become the design file's defaults, and OpenSCAD's
+view.json keeps the values the saved parts were built with ("customize.built_with") until the agent's
+next round builds them again.
 """
 import hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import unicodedata
@@ -29,7 +31,6 @@ import scad_params                    # noqa: E402  (save_values put openscad/to
 KIT = Path(__file__).resolve().parent.parent
 WORKERS = {'openscad': KIT / 'openscad' / 'tools' / 'scad_preview.py',
            'fusion': KIT / 'fusion' / 'tools' / 'fusion_preview.py'}
-NOTE_AFTER = 30          # seconds the values rest after a good render before the note is written
 KILL_AFTER = 3           # seconds from SIGTERM to SIGKILL
 PREVIEW_ID = 'preview.'  # how the viewer's own Fusion runs start their id (fusion_outputs.PREVIEW)
 FUSION_GIVE_UP = 600     # seconds the panel waits for a Fusion preview (rule D22 of the plan)
@@ -624,17 +625,12 @@ class Customizer:
         self.tab_open = False      # a Fusion preview tab may be open: set when a Fusion worker starts,
                                    # cleared only when a close worker ends well. A Cancel or a give-up
                                    # leaves no files on screen, but may leave the tab.
-        self.dirty = False         # the person sent values no values note has told about yet: a render
-                                   # the design's own change starts (D17) writes no note of its own
         self.params_lock = threading.Lock()
         self.seq = 0               # goes up whenever what the scene shows, or the status, changes
         self.shown = None          # the values the preview files on screen were built with
         self.files = None          # those files: [{"stl": absolute path, "part", "color"}]
         self.table = {}            # their joint table (joints, moving, drivers, not_together), when the design has one
         self.last = None           # the last render's outcome: {ok, error, seconds, cancelled}
-        self.noted = None          # the values of the last values note
-        self.note_due = None       # (time, values) for the next values note
-        self.errors_noted = set()
         self.closed = False
         self.thread = None
         self.n = self.first_folder()
@@ -719,7 +715,6 @@ class Customizer:
             # though the page and the render thread both ask.
             if self.stamp is not None and self.stamp != key and self.want is not None:
                 self.asked += 1
-                self.note_due = None
                 self.start()
                 self.cv.notify_all()
             self.stamp = key
@@ -859,28 +854,17 @@ class Customizer:
             before = self.current(d['baseline'])
             merged = {**before, **new}
             self.want = {k: v for k, v in merged.items() if v != d['baseline'][k]}
-            self.dirty = True
             if unposed(d, merged) == unposed(d, before):
                 # Only drivers the page poses: nothing to build, and nothing waits for the agent's round.
-                # The model on screen is now at these values; the note waits for them to rest.
+                # The model on screen is now at these values.
                 if self.files is not None:
                     self.shown.update({k: merged[k] for k in d['poses']})
-                if self.asked == self.handled:
-                    self.note_due = self.note_after(d, merged)
                 self.cv.notify_all()
                 return self.status()
             self.asked += 1
-            self.note_due = None       # the note waits for these values to rest
             self.start()
             self.cv.notify_all()
         return self.status()
-
-    def note_after(self, d, values):
-        # Under the lock: the values note once these values rest. One back at the built values only
-        # says so after a note told of others.
-        if self.dirty and values != self.noted and (values != d['baseline'] or self.noted is not None):
-            return (time.time() + NOTE_AFTER, dict(values))
-        return None
 
     def posed(self, d, values):
         # Under the lock: values with the drivers the page poses at the person's values now, which a
@@ -909,21 +893,19 @@ class Customizer:
         return None
 
     def tell(self):
-        """Tell my agent: the problem to fix, when one stops the Customizer; else the values note, now."""
+        """Tell my agent: the problem that stops the Customizer, with the values that met it. With no
+        problem there is nothing to tell: values the person didn't save aren't noted for the agent."""
         d = self.design()
         with self.cv:
-            problem = self.problem(d)
-        if not problem and 'why' in d:     # nothing to tell: no design here
-            raise BadValues(d['why'])
-        if problem:
-            with self.cv:
-                shown = dict(self.shown) if self.shown and self.last and self.last.get('slow') else None
-            return self.fix_note(d, *problem, values=shown)
-        with self.cv:
-            values = self.current(d['baseline'])
-            self.note_due = None
-        f = self.values_note(d, values, asked=True)
-        return f
+            problem, values = self.problem(d), None
+            if problem and 'why' not in d:
+                if self.last.get('ok'):                # a slow step: the values on screen
+                    values = dict(self.shown) if self.shown else None
+                elif self.asked == self.handled:       # a failed preview: the values it failed with
+                    values = self.current(d['baseline'])
+        if not problem:
+            raise BadValues(d.get('why') or 'nothing here needs your agent now')
+        return self.fix_note(d, *problem, values=values)
 
     # ---- Save (D37)
 
@@ -1017,8 +999,6 @@ class Customizer:
                 # The design's new stamp, so the Save's own change starts no render: the screen stays
                 # the preview, now of the design's own values, until the agent's round builds them.
                 self.stamp = self.key_of(d)
-                current = self.current(d['baseline'])
-                self.noted, self.note_due, self.dirty = dict(current), None, False
                 self.seq += 1
                 spawn = self.start_rebuild(d, spawn=False) if rebuild else False
         if changed:
@@ -1306,26 +1286,10 @@ class Customizer:
         while True:
             with self.cv:
                 while self.asked == self.handled and not self.closed:
-                    due = self.note_due
-                    if due and time.time() >= due[0]:
-                        break
-                    self.cv.wait(max(0.05, due[0] - time.time()) if due else None)
+                    self.cv.wait()
                 if self.closed:
                     return
-                if self.asked == self.handled:
-                    due, self.note_due = self.note_due, None
-                    values = None
-                else:
-                    due = None
-                    n, values, allow = self.asked, dict(self.want), set(self.allow)
-            if due:
-                try:
-                    d = self.design()
-                    if 'why' not in d:
-                        self.values_note(d, due[1])
-                except Exception as e:     # a lost note, but the thread lives on
-                    print('customizer note not written: %s: %s' % (type(e).__name__, e), flush=True)
-                continue
+                n, values, allow = self.asked, dict(self.want), set(self.allow)
             try:
                 self.handle(n, values, allow)
             except Exception as e:     # never let the thread die: the panel would wait forever
@@ -1372,7 +1336,6 @@ class Customizer:
                 self.table = {}
                 self.last = None
                 self.handled, self.seq = n, self.seq + 1
-                self.note_due = self.note_after(d, values)
             if had and d['kind'] == 'fusion':
                 self.close_fusion_tab(d)
             return
@@ -1476,13 +1439,10 @@ class Customizer:
         trash = []                     # folders to delete once the lock is let go
         try:
             with self.cv:
-                error = self.finish(n, d, values, out, proc, stopped, err, trash)
+                self.finish(n, d, values, out, proc, stopped, err, trash)
         finally:
             for f in trash:
                 shutil.rmtree(f, ignore_errors=True)
-        if error and error not in self.errors_noted:
-            self.errors_noted.add(error)
-            self.error_note(d, values, error)
 
     def stage(self, d):
         # Where a Fusion render is, from its worker's OUTDIR/stage and the build's log (fusion_preview.py):
@@ -1507,7 +1467,7 @@ class Customizer:
         return {'step': what, 'for': round(max(0.0, time.time() - since), 1), 'now': now}
 
     def finish(self, n, d, values, out, proc, stopped, err, trash):
-        # Under the lock: the worker ended; what the panel and the scene show now. Returns an error to note.
+        # Under the lock: the worker ended; what the panel and the scene show now.
         self.proc = None
         self.out = None
         self.busy_why = ''
@@ -1522,7 +1482,7 @@ class Customizer:
             self.state, self.started, self.handled = 'idle', None, n
             self.seq += 1
             trash.append(out)
-            return None
+            return
         if stopped == 'slow':
             r = {'ok': False, 'short': 'Fusion took too long', 'error': 'Fusion hasn\'t finished after %d minutes. The viewer stopped waiting; '
                  'Fusion may still be working on it.' % (FUSION_GIVE_UP // 60)}
@@ -1548,7 +1508,6 @@ class Customizer:
             slow = [str(x) for x in r.get('slow') or []][:10]
             if slow:
                 self.last['slow'] = slow
-            self.note_due = (time.time() + NOTE_AFTER, dict(values)) if self.dirty and values != self.noted else None
             trash.extend(self.old_folders(out))
         else:
             self.last = {'ok': False, 'short': r.get('short'), 'you': bool(r.get('you')), 'error': str(r.get('error') or 'the render failed'), 'seconds': seconds}
@@ -1557,7 +1516,6 @@ class Customizer:
             trash.append(out)
         self.seq += 1
         self.cv.notify_all()
-        return None if r.get('ok') or r.get('busy') else self.last['error']
 
     def give_up(self, n):
         # Called under the lock: a newer change or a cancel came while waiting for the agent's round.
@@ -1779,39 +1737,6 @@ class Customizer:
 
     # ---- notes
 
-    def changed(self, d, values):
-        # Changed from the design file's values (D6).
-        return {k: v for k, v in values.items() if d['defaults'].get(k) != v}
-
-    def values_note(self, d, values, asked=False):
-        changed = self.changed(d, values)
-        by = {p['name']: p for p in d['params']}
-        # Values the person chose to try outside the design's limits: the agent may widen them.
-        out = {k: outside(by[k], v) for k, v in changed.items() if k in by and outside(by[k], v)}
-        note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'],
-                'values': changed, 'all_values': values, 'outside': out,
-                'rendered': self.shown_values() == values,
-                'asked': asked,
-                'text': ('The person asked to tell you these values. ' if asked else
-                         'The person set these values in the viewer\'s Customizer and left them for %d s. '
-                         % NOTE_AFTER) +
-                ("All values are back to the design file's." if not changed else
-                 "Changed from the design file's values: %s." % ', '.join('%s = %s' % (k, json.dumps(v)) for k, v in changed.items())) +
-                ('' if not out else " Outside the design's limits, by the person's choice: %s." %
-                 ', '.join('%s (the design wants %s)' % (k, w) for k, w in out.items())),
-                'what_to_do': 'See the cad-apprentice-viewer skill: take these notes quietly until the '
-                              'person speaks. Saving is theirs: the panel has a Save button.'}
-        try:
-            f = write_note(self.project, note)
-        except OSError as e:
-            print('customizer note not written: %s' % e, flush=True)
-            return None
-        with self.cv:
-            self.noted = dict(values)
-            self.dirty = False
-        print('note saved: %s' % f, flush=True)
-        return f
-
     def fix_note(self, d, short, detail, values=None):
         note = {'kind': 'customizer', 'design': d.get('design'), 'engine': d.get('kind'), 'asked': True,
                 'fix': short, 'error': detail, **({'all_values': values} if values else {}),
@@ -1825,16 +1750,3 @@ class Customizer:
             raise BadValues('the note could not be written: %s' % e)
         print('note saved: %s' % f, flush=True)
         return f
-
-    def error_note(self, d, values, error):
-        note = {'kind': 'customizer', 'design': d['design'], 'engine': d['kind'], 'error': error,
-                'values': self.changed(d, values), 'all_values': values,
-                'text': 'A preview in the viewer\'s Customizer failed with these values: %s' % error,
-                'what_to_do': 'Look at whether the design should handle these values (a range too wide, a '
-                              'missing check) and tell the person what you found; change nothing unasked.'}
-        try:
-            f = write_note(self.project, note)
-        except OSError as e:
-            print('customizer note not written: %s' % e, flush=True)
-            return
-        print('note saved: %s' % f, flush=True)

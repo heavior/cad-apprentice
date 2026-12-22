@@ -1901,8 +1901,8 @@ class HttpCustomizeTest(HttpBase):
         self.c.stop_render.assert_called_once_with()
         self.c.tell.return_value = self.project / 'notes' / 'a.json'
         self.assertEqual(self.answer(self.post('/customize/tell', {})), (200, {'saved': 'notes/a.json'}))
-        self.c.tell.return_value = None
-        self.assertEqual(self.post('/customize/tell', {})[0], 500)
+        self.c.tell.side_effect = serve.customize.BadValues('nothing here needs your agent now')
+        self.assertEqual(self.answer(self.post('/customize/tell', {})), (400, {'error': 'nothing here needs your agent now'}))
 
     def test_save(self):
         self.c.save_rows.return_value = {'rows': [], 'design': 'd.scad', 'busy': '', 'unbuilt': False}

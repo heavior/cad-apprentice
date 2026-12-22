@@ -95,8 +95,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
 
   **Before you start the viewer, and again before you stop it, go through the notes one more
   time:** run `--unread` and settle each note it lists. Act on it, ask the person about it, or
-  mark it read when it is done or no longer counts (an older Customizer note a newer one
-  replaced, a note you already acted on). Say in one line what you did with each. The badge
+  mark it read when it is done or no longer counts (a note you already acted on). Say in one line what you did with each. The badge
   counts a note by when it was made, so a note left unread there keeps nagging the person.
 
   However you listen, every round's log (and `fusion_outputs.py collect`) ends with the notes you
@@ -105,8 +104,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   cad-apprentice-viewer skill: read my notes in the 3D viewer for the project in PATH, and keep listening
   for new ones." When it comes, run `--unread` for that PATH, then listen as above: `--watch` if you
   can run it in the background, else offer `--remember-in` once (run it on their yes) and
-  `--unread` each turn. `--unread` folds older automatic Customizer notes for one design into a
-  line: only the newest values count.
+  `--unread` each turn.
 
   Read each `.json` first: the camera and each mark with its text, the part and point it points
   at, and its `parts`: an arrow's `from` and `to` part, the parts a line or stroke is `touching`,
@@ -136,12 +134,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   redrawn sketch in `design/sketches/`, then `design_page.py` again.
   The person's own notes from the 3D page (a drawing on the model, what they did in the Customizer)
   show on the project viewer too, with your answers: answer them with `--answer NAME` as well.
-- **Customizer notes** (`"kind": "customizer"`): the person moved the design's parameters in the
-  viewer's Customizer panel (`viewer/README.md`, "Customize"). `values` holds what they changed
-  from the built ones.
-  - The first one in a stretch: say in one line what they changed. Saving is theirs: the panel's
-    **Save** writes the values into the design file. Take later customizer notes quietly, without
-    asking again, until the person speaks.
+- **Customizer notes** (`"kind": "customizer"`): the person did something for you to know in the
+  viewer's Customizer panel (`viewer/README.md`, "Customize"). Values they only try there write no
+  note: saving is theirs, with the panel's **Save**. When they save a drawing over a preview, its note
+  has the values on screen (`customizer_values`, and `customizer_changed` for what they changed).
   - A note with `saved`: the person pressed Save and the panel wrote those values into the design
     file. Put the change in `decisions.md` with their words, and don't change the saved values back.
     When every value was written, the viewer rebuilds the saved parts itself and then leaves a
@@ -153,17 +149,15 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     means the viewer stopped mid-rebuild: run a normal round.
   - A design with moving parts has one slider per mechanism (its drivers, in Moving parts). Moving
     one builds nothing, unless the round marked it `rebuild`: the page turns the parts at once, and
-    the person can also drag a part with the Move tool (M). The note carries the drivers' values
+    the person can also drag a part with the Move tool (M). A note carries the drivers' values
     like any other.
-  - `"asked": true` means they clicked **Tell my agent**: answer that one in the chat.
-  - A note with `error`: the build failed with those values. Look at why (a range too wide, a check
-    the design lacks) and tell the person what you found. Change nothing unasked.
-  - A note with `asked: true` and `fix` (the panel's **Fix it**): the person asked, so fix what it
-    names, run a round, and say what changed.
-  - A note with `slow`: some steps went over their time limit in the preview. Say which, and offer
-    to speed them up or give them more time (fusion/rules.md § Speed).
-  - A note whose values are the built ones: the person went back to the design as it is. Nothing to
-    do.
+  - A note with `fix` (the panel's **Tell my agent**): the person asked, so fix what it names (`error`
+    has the whole message, `all_values` the values it failed with), run a round, and say in the chat
+    what changed.
+  - A `fix` note about a slow step: some steps went over their time limit in the preview. Say which,
+    and offer to speed them up or give them more time (fusion/rules.md § Speed).
+  - A note with `values`, from version 1.1 or older of the viewer: values the person only tried. Mark
+    it read; nothing to do.
   - Until a round writes `stl/params.json`, a Fusion design's panel says to build it once in Fusion.
     An older Fusion script needs the preview mode first (rule FUSION-55); the panel says so.
 - **Notes are the person's words:** a size or a shape they settle in a note goes into `decisions.md`
