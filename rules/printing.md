@@ -1,7 +1,7 @@
 # Rules: Design for 3D printing
 
 How to shape a part so it prints well: the edges on the build plate, overhangs and supports, the
-print problems the agent fixes on its own, strength, fits, joining parts, and small details. Read
+print problems the agent fixes on its own, strength, fits, joining parts, small details, large threads and hinges. Read
 this file only when the part will be 3D printed (rule DESIGN-18). Every rule in [design.md](design.md) still holds. Getting a finished design into a slicer
 project is a separate step: [3dprinting/rules.md](../3dprinting/rules.md), for the slicer. Each
 rule's ID is PRINT and a number. The index, the rules that win and the map of rule IDs are in
@@ -96,6 +96,7 @@ range for the fit gauge (rule PRINT-7), never the value itself.
   - Often: a heat-set insert (rule PRINT-10).
   - By hand, no tools: a snap (rule PRINT-13), magnets (rule PRINT-16) or a large thread (rule
     PRINT-18).
+  - Never, but it turns: a hinge on a filament pin (rule PRINT-19).
   - Printed threads only in big sizes (M6 and up); smaller ones strip or split. From 20 mm across,
     rule PRINT-18 takes over.
   - A screw hole runs with its axis vertical when it can, so the layers wrap around it. A hole along
@@ -136,7 +137,8 @@ range for the fit gauge (rule PRINT-7), never the value itself.
 - PRINT-12. **Alignment pins.** A printed pin lies on its side, never standing up, with a flat along
   it (a D or a square) so it prints flat and can't turn; a fin in a slot is a stronger option. A
   bought steel pin, or a piece of 1.75 mm filament glued in (the gauge from about 1.9 mm), works
-  when the pin must be thin; under about 2 mm a printed pin breaks (rule PRINT-17). The pin's tip
+  when the pin must be thin; under about 2 mm a printed pin breaks (rule PRINT-17). A hinge's pin
+  is rule PRINT-19. The pin's tip
   and the hole's mouth get a chamfer (one guide uses the first 1–2 mm). A hole for a pin that must be exact runs with its axis vertical
   (rule PRINT-2).
 - PRINT-13. **A snap fit bends along the layers.** Print the snap arm lying flat, never standing up.
@@ -225,3 +227,36 @@ range for the fit gauge (rule PRINT-7), never the value itself.
   - **Not tested by any source we found:** where the parts stop when tight, a lock against shaking
     loose, and where the slicer's seam falls. When the design needs one of these, offer a test print
     (rule TEST-3) and mark it "not verified" in the README.
+
+## Hinges
+
+- PRINT-19. **A hinge turns on a bought pin: a piece of filament or a steel rod.** A printed peg or
+  a snap-in pin under about 2 mm breaks (rule PRINT-17), and a knuckle loaded across its layers
+  splits along them. Before drawing a hinge, ask where it would break and how the pin goes in; the
+  points below are starting values, set from a test print.
+  - **The pin and its holes.** 1.75 mm filament is the usual pin. The hole is about 0.2 mm over the
+    pin on the diameter (1.95 mm for 1.75 mm filament; guides give 0.1–0.4 mm by plastic), so the
+    pin turns free in the moving part. In the fixed part a crush rib grips it: a ridge about 0.6 mm
+    wide at the bottom of the hole that reaches about 0.15 mm into the pin, in the outer half of
+    that part's length only, so the pin pushes in firm and stays put. A hole that lies along the
+    layers is a teardrop with its 45° point up as that part prints (rule PRINT-2); two parts that
+    print in different poses each get their own point.
+  - **Knuckles wide along the pin, and loaded along their layers.** Lay each part so the hinge's
+    load runs along its layers (rule PRINT-5): a knuckle or bracket standing on a thin web peels
+    apart. Give the bracket a web that leans with the load, a 45° gusset and a short foot, so it
+    prints with no support. Make the knuckles wide along the pin: on one design 2.4 mm looked
+    weak to the person and 7 mm held. Leave at least about 2.5 mm of ring wall round the hole.
+  - **Room to move and to put it together.** Leave a gap between the knuckles (about 0.4 mm; try
+    0.2–0.8). The pin is as long as the knuckles it passes plus their gaps, plus about 1 mm. Leave
+    room to slide the pin in from its end: at least its length plus 2 mm clear beside the hinge.
+    Give the swing a stop that the shapes make, such as one part's round end meeting the other's
+    web, and say the angle.
+  - **Check it in the model and on the printer.** The design's own checks assert the pin's
+    length, the room to slide it in, and the rib against the hole (rule TEST-7); the hinge test
+    sweeps the whole swing for clashes (rule DESIGN-39). Offer a hinge test print cut from the real
+    parts, not a separate sample, so its hinge is the full print's (rule TEST-2). Its README steps
+    say how to cut and push in the pins, what to check (sits flat when shut, swings to its stop with
+    no rubbing, the pins stay put), and which setting to change for each fault: the pin hard to push
+    in or falling out, the rib; the pin binding, the hole's room; the knuckles rubbing, the gap.
+  - A hinge printed in place (pin and barrel in one print) suits a small, light part; its gap
+    comes from the gauge (rule PRINT-7), and guides start at 0.2–0.3 mm.

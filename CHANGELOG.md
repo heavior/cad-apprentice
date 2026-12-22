@@ -86,6 +86,12 @@ the git history.
   the page's scripts that are in its folder now, so a module added by an update loads. When the
   server's own code changes while it runs, the page asks you to have it restarted and reload, and
   the agent gets a note to restart it.
+- **Hinges on a filament pin (PRINT-19):** a printed hinge turns on a piece of 1.75 mm filament or a
+  steel rod, never a printed peg or snap. The hole is about 0.2 mm over the pin so it turns free in
+  the moving part, and a small crush rib in the fixed part holds it. Holes are teardrops pointing up
+  as each part prints, knuckles are wide along the pin and loaded along their layers, and there is
+  room to slide the pin in and a stop for the swing. The agent offers a hinge test print cut from
+  the real parts, with a README table of which setting to change for each fault.
 
 ## 1.1.0 2026-12-18
 
