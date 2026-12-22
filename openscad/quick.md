@@ -64,11 +64,11 @@ A part that moves stands on a `hinge()` or a `slide()`, with one driver for each
 - **Choices are dropdowns of words** (`style = "round"; // [round, square]`, `// [yes, no]`), so
   the Customize sites show them.
 - **`!`, `*` and `%` change what gets exported.** The check stops on them.
-- **Hulls of a few slabs look low-poly on a curved body.** A plane's fuselage built as hulls of
-  ovals with 48 sides showed facets and steps in the viewer (a jet trainer, 2026-12-17). Loft it instead:
-  one `polyhedron()` through 100 or more sections of 96 or more points, the stations smoothed
-  between with a spline, and the same for wings with an airfoil and a rounded tip (rule DESIGN-34).
-  It renders fast with `--backend=manifold`.
+- **Hulls of a few slabs look low-poly on a curved body.** Hulls of ovals with 48 sides still show
+  facets and steps on a plane's fuselage in the viewer. Loft it instead: one `polyhedron()` through
+  100 or more sections of 96 or more points, the stations smoothed between with a spline, and the
+  same for wings with an airfoil and a rounded tip (rule DESIGN-34). It renders fast with
+  `--backend=manifold`.
 
 ## The tools
 

@@ -88,6 +88,8 @@ the git history.
   metal rod or a screw, since a thin printed pin breaks. The pin turns free in one part and is held in
   the other, each part lies so the load runs along its layers, and the fit gauge picks the holes and
   gaps. The agent offers a hinge test print cut from the real parts.
+- **The rules for copying a real object are shorter (DESIGN-30 to DESIGN-42):** the same steps, without
+  the stories of the projects they came from.
 
 ## 1.1.0 2026-12-18
 

@@ -189,8 +189,7 @@ builder never reads a body size off a photo by eye.
    the fit's largest miss in `shape.md`. Then ask of each traced edge whether it makes sense on the real
    object. An outline has a notch only where the background shows through it: a shadow line
    inside the body is not an edge, however the mask took it. Look at a notch in the photo itself:
-   can you see sky, ground or hangar through it? One aircraft's rear outline had two notches
-   up beside the belly that followed shadows; they were wrong.
+   can you see the background through it?
 7. **Write `shape.md`:** the tables (or a pointer to `trace/shape.scad` and the config that made
    it), the scale of each picture, what was bridged or guessed, the overlays' file names, the lines
    of each curved region (§ Read the surface) and the close-ups. It is the review spec: every detail
@@ -281,9 +280,7 @@ those.
 
 Once the building starts, the research page is where the person confirms the model part by part:
 each part shows its reference photos and, beside them, the latest renders of that part, stamped
-with the time they were made. The person asked for it: "together with each part reference photos,
-we need a column with latest render (timestamped) of the same part. this way user can go through
-the researched spec and confirm one by one" (2026-12-17).
+with the time they were made.
 
 - **After each change to a part,** render that part again into `research/renders/`, named by its
   part id and view (`P01-side.png`, `P01-3q.png`), with the camera of its main reference photo where

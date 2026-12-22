@@ -185,17 +185,14 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
 
 - DESIGN-30. **A copy of a real object is run like a software project: research, make sense, write
   the tasks, build each with its tests, then the full test.** The research collects what the object
-  is: its sources, pictures, frames and sizes, its parts and features, on the research page.
-  Making sense comes next, as a pass of its own: the object taken apart into its parts and small
-  parts, its symmetry, what each part does and how it is made (rule DESIGN-31), and every
-  reference photo read with the tracer for its outlines, sections and lines (rules DESIGN-32,
-  DESIGN-33). Its outcome is the shape spec: the review spec a builder works from, with the
-  close-ups, the traces and every detail the builder needs to know, split into tasks, a part or a
-  region each. Then the build, one task at a time, each tested as it lands: its photos matched and
-  checked (rule DESIGN-40); and when the work and the feedback in hand are all done, the full test
-  of every photo (rule DESIGN-41). Why: the kit author, on 2026-12-18: "we treat this as similar to
-  a software project. We plan, we do research, we do plan, we write task, then we execute. And as
-  we execute, we test every execution step. And at the end, we run full test."
+  is: its sources, pictures, frames and sizes, its parts and features, on the research page. Making
+  sense comes next, as a pass of its own: the object taken apart into its parts and small parts, its
+  symmetry, what each part does and how it is made (rule DESIGN-31), and every reference photo read
+  with the tracer for its outlines, sections and lines (rules DESIGN-32, DESIGN-33). Its outcome is
+  the shape spec: the review spec a builder works from, with the close-ups, the traces and every
+  detail the builder needs to know, split into tasks, a part or a region each. Then the build, one
+  task at a time, each tested as it lands: its photos matched and checked (rule DESIGN-40); and when
+  the work and the feedback in hand are all done, the full test of every photo (rule DESIGN-41).
 - DESIGN-31. **Make sense of the object first, then of every part, and keep that sense at every
   step.** Before tracing or modelling, understand the object as a physical thing: what it is for,
   what its parts are and what each one does, how each is made, joined and held, what is mirrored,
@@ -206,11 +203,9 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   piece of the real object: what it does, how it was made, what holds it, how it meets what's around
   it. "Does a broken line make sense here? Is the piece solid? Should it be connected?" are examples
   of that look, not a list to tick off; the question is open. Whatever wouldn't make sense on the
-  real object is fixed, or asked about, never left. Why: on 2026-12-18 that look found, on a real
-  aircraft's model, a strip between flap and aileron that doesn't exist, a step in the flap's edge
-  and a bracket hanging in the air; and the kit author: "remaining function-aware at each step of
-  the replicator skill is crucial: only when you make sense of the real object (parts, symmetrics,
-  curves) - only then you have a chance of designing something useful."
+  real object is fixed, or asked about, never left. Why: a shape that fits the pixels can still be a
+  shadow, a reflection or a part that isn't there, and a model can hold a piece that nothing
+  supports. Knowing what the object is helps catch both.
 - DESIGN-32. **Trace the shape before modelling, as a stage of its own.** Between the research and
   the first line of the model comes the shape spec: the cad-apprentice-research skill's § Trace the
   shape. A script traces the outlines from the square-on side and top photos, and the front by hand
@@ -227,19 +222,15 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   the shape spec. An outline has a notch only where the background shows through it: a shadow line
   inside the body is not an edge, whatever the mask made of it. Before tracing, the scale is
   checked: the photo's perspective (the camera's distance), the scale anchored on centreline
-  features (a near wing tip is magnified), and at least two features measured in both the side and
-  plan views and agreeing. Sizes come only from the exact object the model builds, an airframe or a
-  car's year (each photo is tagged by it; another model's photos give topology only). The trace ends
-  exactly at the last measured station and holds no value past its data. A disagreement noted
-  between sources (plan against side length) blocks modelling that region until it is resolved.
-  Section shapes are checked in an end-on view (front or rear), not only the profiles. The kit's
-  `tools/trace.py` does the tracing, the tables and the overlays from a small per-project config.
-  Why: on 2026-12-17 a whole night went into a jet trainer with cockpits, stickers and gear, built
-  on an outline never checked against one photo; the person found "not a single accurate detail" and
-  all of it was rebuilt. On 2026-12-18 a real aircraft's wing edges, traced point by point, wobbled
-  20-30 mm on a wing with straight edges; its rear outline from one photo had two notches up beside
-  the belly that followed shadows, not the background; and arcs fitted to the same aircraft's belly
-  fairings missed where they flattened and turned.
+  features (what is nearer the camera, like a near wing tip, is magnified), and at least two
+  features measured in both the side and plan views and agreeing. Sizes come only from the exact
+  object the model builds, such as one year of a car or one airframe (each photo is tagged by it;
+  another version's photos give topology only). The trace ends exactly at the last measured station
+  and holds no value past its data. A disagreement noted between sources (plan against side length)
+  blocks modelling that region until it is resolved. Section shapes are checked in an end-on view
+  (front or rear), not only the profiles. The kit's `tools/trace.py` does the tracing, the tables
+  and the overlays from a small per-project config. Why: details built on an outline never checked
+  against a photo are built again when the outline turns out wrong.
 - DESIGN-33. **A curved surface is read off the photos as lines, each with how sure it is.** Before
   a curved region is modelled, the photos that show it get lines drawn over them: the outlines,
   creases, blends and turns of the surface, the panel and paint lines, each one an edge of a named
@@ -263,16 +254,12 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   marked so, and one that doesn't is moved, lowered or marked false, never forced into the model.
   The kit's `tools/curves.py` finds the edges, fits the lines, keeps them with their confidence in
   `research/lines/<photo>.svg` and checks that every picture is traced (the research skill, § Read
-  the surface). Why: the kit author, on 2026-12-18: "confidence for the lines is not 100% and when
-  modelling, agent should challenge specific curves to better match at different angles. And some
-  curves are false positive", and "it's good to save confidence measure for each line, so that later
-  modeller can take this into account." And, looking at the lines of a real aircraft's research:
-  "Every picture should have traces", and of its underside, "like 10x more traces".
+  the surface).
 - DESIGN-34. **A curved body is one smooth surface.** A fuselage, a car body, a hull or an animal is
   a skin lofted through many sections, with enough points that no facet or step shows when the
-  person turns it close up in the viewer. A few slabs joined by hulls, or circles with 48 sides,
-  look low-poly and are not enough. Lifting surfaces such as wings, fins and blades get real airfoil
-  sections and rounded tips. Look at it close up in the viewer before showing it.
+  person turns it close up in the viewer. A few slabs joined by hulls, or circles whose flat sides
+  show up close, look low-poly and are not enough. Lifting surfaces such as wings, fins and blades
+  get real airfoil sections and rounded tips. Look at it close up in the viewer before showing it.
 - DESIGN-35. **Details come from close-ups too.** An instrument panel, a dashboard, a control
   layout: each item comes from a picture that shows it, placed where the picture puts it (measured
   against something of known size), and the set of items matches the real one. A flat dial or screen
@@ -285,19 +272,19 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   at the same scale as the photos and lays it over them; the person sees those overlays with the
   round (`tools/trace.py model` draws the side and top ones and scores them; each photo's own match
   is rule DESIGN-40). Side and top are not enough: ask of each region which views would show it
-  wrong, such as a rear or front view or a 3/4 view (an intake, a nozzle and a tail length can look
-  right in side and top and be wrong there), and build each detail only when two views agree. After
-  any cut or decal, a close-up of the face it sits on shows it stays inside that face. The loop is
-  fast close-up renders of one region (the model cut to a box, a few fixed cameras, seconds); the
-  full export comes only at the end. A long run the person doesn't watch builds the shape and shows
-  its overlays before it spends time on anything inside or small (a cockpit, gear, instruments,
-  stickers), and skips slow checks the goal doesn't need, such as wall thickness on a model they
-  said won't be printed.
+  wrong, such as a rear or front view or a 3/4 view (a recess, an opening or the curve of an end can
+  look right in side and top and be wrong there), and build each detail only when two views agree.
+  After any cut or decal, a close-up of the face it sits on shows it stays inside that face. The
+  loop is fast close-up renders of one region (the model cut to a box, a few fixed cameras,
+  seconds); the full export comes only at the end. A long run the person doesn't watch builds the
+  shape and shows its overlays before it spends time on anything inside or small (an interior,
+  instruments, small moving parts, markings), and skips slow checks the goal doesn't need, such as
+  wall thickness on a model they said won't be printed.
 - DESIGN-37. **The agent that hands out the work checks it early.** When one agent (or the person's
   session) gives a build to another agent or to a long unattended run, it reads the first rendered
   overlay itself, as soon as it exists, against the photos and the shape spec. A model that is
-  low-poly, off the traced outline, or missing the spec's details is sent back at once, with what
-  is wrong, before the builder goes on. Waiting for the end to look is how a night is lost.
+  low-poly, off the traced outline, or missing the spec's details is sent back at once, with what is
+  wrong, before the builder goes on. A wrong shape found only at the end costs the whole build.
 
 ## Markings
 
@@ -308,28 +295,24 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   a thin colored body. What comes from how the object is built is not a marking: a seam, a panel
   line, a rivet or a hatch's edge is structure, geometry in the model (an engraved seam, raised
   rivets) or left out when it is too small to show. Raised or engraved lettering is geometry too.
-  When the person asks for the object in colored pieces, those pieces are parts, and so is a
-  marking that must show on the print, such as a logo in another filament: a decal shows only in
-  the viewer. On a copy of a real
-  object, each marking is found, sized, placed on the object and drawn as its SVG while making sense
-  of it (rule DESIGN-31), before the model; only its place in `decals.json` waits for the model's
-  skin. Why: thin bodies of color cost modelling time, flicker in the view where they meet the skin,
-  and print as slivers. And the kit author, on 2026-12-18: "Identifying decals should definitely
-  happen before modeling, right?" and "Decals are art, prints, but things like seams or rivets are
-  not decals." and "Flat information (screen, instruments) could be decals".
+  When the person asks for the object in colored pieces, those pieces are parts, and so is a marking
+  that must show on the print, such as a logo in another filament: a decal shows only in the viewer.
+  On a copy of a real object, each marking is found, sized, placed on the object and drawn as its
+  SVG while making sense of it (rule DESIGN-31), before the model; only its place in `decals.json`
+  waits for the model's skin. Why: thin bodies of color cost modelling time, flicker in the view
+  where they meet the skin, and print as slivers.
 
 ## Parts that move
 
-- DESIGN-39. **Every part that moves on the object is a joint, and the hinge test passes.** A
-  door, a lid, a drawer, a canopy, a control surface, landing gear and its doors, a wheel that
-  steers: each turns on a hinge or slides on a rail in the model, moved by a parameter with the
-  object's range. In OpenSCAD that is rule SCAD-34, and each round runs the hinge test; Fusion has
-  no hinge test yet. A clash at an end pose is a modelling error: give the parts room, move a pivot,
-  or fix a shape. Never narrow the range to pass, unless the object's range is narrower; then
-  the range is the object's, and the decisions give its source. A state the object never takes
-  (a gear leg down with its door shut) is declared, not tested (rule SCAD-34). Why: parts drawn in
-  one pose hide the clashes of every other, like a gear leg and its door that meet when both stand
-  at 90°.
+- DESIGN-39. **Every part that moves on the object is a joint, and the hinge test passes.** A door,
+  a lid, a drawer, a canopy, a control surface, landing gear and its doors, a wheel that steers:
+  each turns on a hinge or slides on a rail in the model, moved by a parameter with the object's
+  range. In OpenSCAD that is rule SCAD-34, and each round runs the hinge test; Fusion has no hinge
+  test yet. A clash at an end pose is a modelling error: give the parts room, move a pivot, or fix a
+  shape. Never narrow the range to pass, unless the object's range is narrower; then the range is
+  the object's, and the decisions give its source. A state the object never takes (a gear leg down
+  with its door shut) is declared, not tested (rule SCAD-34). Why: parts drawn in one pose hide the
+  clashes of every other.
 
 ## Checking a copy of a real object
 
@@ -337,33 +320,31 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   differs.** For a model of a real object, each photo in the research gets a render of the model
   from the same camera, of the same thing, in the same configuration. The same camera: perspective
   with the photo's lens, from where the photo was taken, inside the object when it was taken inside;
-  a drawing's view gets the orthographic render of that view at its scale. The same thing: the
-  airframe or version the model builds, in any paint; a photo of another one gets no render, is
-  filed with why and isn't checked. The same configuration: every moving part set to what the photo
-  shows (a cockpit photo with the canopy open gets a render with the canopy open; a flight photo,
-  the gear up), not the defaults when the photo shows otherwise. Then the agent puts each photo beside its render, one at a time, and asks what differs between
-  the two, and why: the outline, the proportions, a part's place or size, a moving part's position, a
-  colour or a marking, or anything else, such as a missing antenna. A
-  difference only in this photo or this render, not in the object (shades and light in a flat
-  render, a person, a stand), isn't an inconsistency; the agent settles it and says so. Every
-  inconsistency is fixed, in the model, or in the camera or the pose when they are what is wrong,
-  and the photo is matched and checked again. One the agent can't fix (say, the sources disagree,
-  the photo is unclear, a trusted size would change, or it came back after two fixes) is written
-  down and asked about, and the part waits. A part is done only when every photo of it that shows
-  the airframe the model builds has passed on the current model; a change that shows in a photo
-  makes its check old. Each check's result, with each inconsistency and what fixed or settled it, is
-  kept beside the photo's camera in `research/cameras.json`, and the research page shows it under
-  the pair. A photo with nothing of the model in it (a test rig, a hangar, the real object's inside
-  structure) has no render either, and says why. The tools are `tools/trace.py fit`, `match` and
-  `verdict` (the research skill, § The model beside the photos). On the research page each photo
-  then stands as three pictures: the photo, the photo with its lines (rule DESIGN-33), and the
-  render from its camera, stamped with the time it was drawn; and under them the check: whether they
-  match, how sure the check is, and what is missing or different. Each part also keeps its latest
-  render, stamped with its time, beside its reference photos, so the person goes down the spec and
-  confirms the parts one by one. Why: the kit author, on 2026-12-18: "after implementation, the
-  researcher has original reference photo, traced reference photo, and render at the same angle that
-  matches. And the summary of the match, right? Does it match? What's the confidence level? What's
-  missing?"
+  a drawing's view gets the orthographic render of that view at its scale. The same thing: the exact
+  object or version the model builds, in any paint (each photo's `airframe` in
+  `research/cameras.json` says which version it shows, whatever the object is); a photo of another
+  one gets no render, is filed with why and isn't checked. The same configuration: every moving part
+  set to what the photo shows (a cockpit photo with the canopy open gets a render with the canopy
+  open; a flight photo, the gear up), not the defaults when the photo shows otherwise. Then the
+  agent puts each photo beside its render, one at a time, and asks what differs between the two, and
+  why: the outline, the proportions, a part's place or size, a moving part's position, a colour or a
+  marking, or anything else, such as a missing antenna. A difference only in this photo or this
+  render, not in the object (shades and light in a flat render, a person, a stand), isn't an
+  inconsistency; the agent settles it and says so. Every inconsistency is fixed, in the model, or in
+  the camera or the pose when they are what is wrong, and the photo is matched and checked again.
+  One the agent can't fix (say, the sources disagree, the photo is unclear, a trusted size would
+  change, or it came back after two fixes) is written down and asked about, and the part waits. A
+  part is done only when every photo of it that shows the version the model builds has passed on the
+  current model; a change that shows in a photo makes its check old. Each check's result, with each
+  inconsistency and what fixed or settled it, is kept beside the photo's camera in
+  `research/cameras.json`, and the research page shows it under the pair. A photo with nothing of
+  the model in it (a test rig, a hangar, the real object's inside structure) has no render either,
+  and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the research skill, § The
+  model beside the photos). On the research page each photo then stands as three pictures: the
+  photo, the photo with its lines (rule DESIGN-33), and the render from its camera, stamped with the
+  time it was drawn; and under them the check: whether they match, how sure the check is, and what
+  is missing or different. Each part also keeps its latest render, stamped with its time, beside its
+  reference photos, so the person goes down the spec and confirms the parts one by one.
 - DESIGN-41. **Test as software is tested: the feature's checks while working on it, the full test
   when the work is done.** While a part or a region is being built or fixed, only its photos are
   matched and checked, after each change, so each step is tested as it lands. When all the work and
@@ -371,21 +352,16 @@ pictures in the research folder (the cad-apprentice-research skill), not from me
   full test. Each new render is compared with the one its last check was made on. One that hasn't
   visibly changed keeps its check without a new look. One that has is looked at beside the render
   before it and the photo: better, worse, or only different. A worse one, and any old difference
-  that is back, is fixed before the work is called done. Why: the kit author, on 2026-12-18: "after
-  a bunch of features is complete and before merging, we run full tests. And so here it's the same",
-  and "If the render noticeably changed compared to the previous render, then we need to make sure
-  if it got better, if it got worse".
-- DESIGN-42. **The research keeps every detail the model learns.** For a model of a real
-  object, whenever the build finds a new detail or gets new feedback (a close-up that settles a
-  shape, a size read off another photo, a person's note, a part seen for the first time), the agent
-  goes back to the research and records it there: the part's entry in `spec.md`, the photo or a
-  close-up of it in `references/` and the part's `closeup`, its source, and the page rebuilt. Every
-  detail the model has, however small, is in the research with what shows it, and a new photo or
-  close-up gets its camera and its match like the others (rule DESIGN-40). The research is the
-  reference each later render is checked against: a detail that is only in the model can break in
-  a later change with nothing to show it. Why: on 2026-12-18 the kit author: "everything must be
-  documented in the research - every single small detail. this is the only way you will have a
-  reference to check if new renders broke old parts."
+  that is back, is fixed before the work is called done.
+- DESIGN-42. **The research keeps every detail the model learns.** For a model of a real object,
+  whenever the build finds a new detail or gets new feedback (a close-up that settles a shape, a
+  size read off another photo, a person's note, a part seen for the first time), the agent goes back
+  to the research and records it there: the part's entry in `spec.md`, the photo or a close-up of it
+  in `references/` and the part's `closeup`, its source, and the page rebuilt. Every detail the
+  model has, however small, is in the research with what shows it, and a new photo or close-up gets
+  its camera and its match like the others (rule DESIGN-40). The research is the reference each
+  later render is checked against: a detail that is only in the model can break in a later change
+  with nothing to show it.
 
 ## How each part is built
 

@@ -1342,7 +1342,7 @@ class Skills(unittest.TestCase):
             self.assertIn(words, text)
 
 
-# The real-object rules as the kit author asked for them on 2026-12-18: a copy run as a software project
+# The real-object rules: a copy run as a software project
 # (DESIGN-30), its sense kept at every step (DESIGN-31), lines with their confidence (DESIGN-33), the
 # photo, its lines and the render with the check (DESIGN-40), and the feature's tests then the full test (DESIGN-41).
 DESIGN_30 = (
@@ -1356,27 +1356,22 @@ DESIGN_30 = (
     ' works from, with the close-ups, the traces and every detail the builder needs to know, '
     'split into tasks, a part or a region each. Then the build, one task at a time, each tested '
     'as it lands: its photos matched and checked (rule DESIGN-40); and when the work and the '
-    'feedback in hand are all done, the full test of every photo (rule DESIGN-41). Why: the kit '
-    'author, on 2026-12-18: "we treat this as similar to a software project. We plan, we do '
-    'research, we do plan, we write task, then we execute. And as we execute, we test every '
-    'execution step. And at the end, we run full test."')
+    'feedback in hand are all done, the full test of every photo (rule DESIGN-41).')
 DESIGN_31 = (
     '- DESIGN-31. **Make sense of the object first, then of every part, and keep that sense at '
     'every step.** Before tracing or modelling, understand the object as a physical thing: what '
     'it is for, what its parts are and what each one does, how each is made, joined and held, '
-    'what is mirrored, what moves and how, and what is painted or printed on it (rule DESIGN-38). The trace, the lines, the model and every check '
-    'are read through that, step by step: a line, a section or a part that would make no sense on'
-    ' the real object is wrong, however well it fits the pixels. Before a part counts as done, '
-    "look at it with an engineer's common sense and ask whether it makes sense as a piece of the "
-    "real object: what it does, how it was made, what holds it, how it meets what's around it. "
-    '"Does a broken line make sense here? Is the piece solid? Should it be connected?" are '
-    "examples of that look, not a list to tick off; the question is open. Whatever wouldn't make "
-    'sense on the real object is fixed, or asked about, never left. Why: on 2026-12-18 that look '
-    "found, on a real aircraft's model, a strip between flap and aileron that doesn't exist, a "
-    'step in the flap\'s edge and a bracket hanging in the air; and the kit author: "remaining '
-    'function-aware at each step of the replicator skill is crucial: only when you make sense of '
-    'the real object (parts, symmetrics, curves) - only then you have a chance of designing '
-    'something useful."')
+    'what is mirrored, what moves and how, and what is painted or printed on it (rule DESIGN-38).'
+    ' The trace, the lines, the model and every check are read through that, step by step: a '
+    'line, a section or a part that would make no sense on the real object is wrong, however well'
+    " it fits the pixels. Before a part counts as done, look at it with an engineer's common "
+    'sense and ask whether it makes sense as a piece of the real object: what it does, how it was'
+    ' made, what holds it, how it meets what\'s around it. "Does a broken line make sense here? Is'
+    ' the piece solid? Should it be connected?" are examples of that look, not a list to tick '
+    "off; the question is open. Whatever wouldn't make sense on the real object is fixed, or "
+    'asked about, never left. Why: a shape that fits the pixels can still be a shadow, a '
+    "reflection or a part that isn't there, and a model can hold a piece that nothing supports. "
+    'Knowing what the object is helps catch both.')
 DESIGN_33 = (
     '- DESIGN-33. **A curved surface is read off the photos as lines, each with how sure it is.**'
     ' Before a curved region is modelled, the photos that show it get lines drawn over them: the '
@@ -1385,52 +1380,47 @@ DESIGN_33 = (
     "side), found from the photo's own edges, joined by what the part is, and fitted as rule "
     'DESIGN-32 says. Every picture of the object gets its lines, not only the outside views: '
     'close-ups, the inside (a cockpit, a cabin), drawings and renders of the real object, and '
-    'pictures with no camera yet; and each gets every edge it shows, an underside\'s panels, doors '
-    'and fairings as much as its outline. Making sense of the object (rule DESIGN-31) isn\'t done '
-    'while a picture has none, or while an edge of the object it shows is left: each long edge is '
-    'traced, or set aside with why when it isn\'t the object\'s (the background, a person, the '
-    'ground). A soft, low-contrast edge counts as much as a sharp one. Each line is read from the '
-    'object, not copied off its edges: named for the edge it is on its part, with a confidence '
+    "pictures with no camera yet; and each gets every edge it shows, an underside's panels, doors"
+    " and fairings as much as its outline. Making sense of the object (rule DESIGN-31) isn't done"
+    ' while a picture has none, or while an edge of the object it shows is left: each long edge '
+    "is traced, or set aside with why when it isn't the object's (the background, a person, the "
+    'ground). A soft, low-contrast edge counts as much as a sharp one. Each line is read from the'
+    ' object, not copied off its edges: named for the edge it is on its part, with a confidence '
     'weighed on its own. One edge has one name, and so one colour, in every picture that shows '
     'it, so the same edge seen from two angles reads as one, to the builder and the person. A '
-    'mirrored part is '
-    'evidence of the shape, but each side is traced on its own edges: a photo is seldom '
-    'square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside how '
-    'much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of '
-    'another part). A false line is marked false and kept, so no one draws it again. The person '
+    'mirrored part is evidence of the shape, but each side is traced on its own edges: a photo is'
+    ' seldom square-on. No line is certain: each carries its confidence, 0 to 1, with why, beside'
+    ' how much of it the photo shows, and some lines are false (a shadow, a reflection, a seam of'
+    ' another part). A false line is marked false and kept, so no one draws it again. The person '
     'looks at the lines before the region is modelled. The builder weighs each line by its '
     'confidence and challenges the curves it builds on: matched against the other photos, at '
     "their angles, a line that holds is marked so, and one that doesn't is moved, lowered or "
     "marked false, never forced into the model. The kit's `tools/curves.py` finds the edges, fits"
-    ' the lines, keeps them with their confidence in `research/lines/<photo>.svg` and checks that '
-    'every picture is traced (the research skill, § Read the surface). Why: the kit author, on 2026-12-18: "confidence for the'
-    ' lines is not 100% and when modelling, agent should challenge specific curves to better '
-    'match at different angles. And some curves are false positive", and "it\'s good to save '
-    'confidence measure for each line, so that later modeller can take this into account." And, '
-    'looking at the lines of a real aircraft\'s research: "Every picture should have traces", and '
-    'of its underside, "like 10x more traces".')
+    ' the lines, keeps them with their confidence in `research/lines/<photo>.svg` and checks that'
+    ' every picture is traced (the research skill, § Read the surface).')
 DESIGN_40 = (
     '- DESIGN-40. **Every reference photo has its match, and the agent checks the pair and fixes '
     'what differs.** For a model of a real object, each photo in the research gets a render of '
     'the model from the same camera, of the same thing, in the same configuration. The same '
     "camera: perspective with the photo's lens, from where the photo was taken, inside the object"
     " when it was taken inside; a drawing's view gets the orthographic render of that view at its"
-    ' scale. The same thing: the airframe or version the model builds, in any paint; a photo of '
-    "another one gets no render, is filed with why and isn't checked. The same configuration: "
-    'every moving part set to what the photo shows (a cockpit photo with the canopy open gets a '
-    'render with the canopy open; a flight photo, the gear up), not the defaults when the photo '
-    'shows otherwise. Then the agent puts each photo beside its render, one at a time, and asks '
-    "what differs between the two, and why: the outline, the proportions, a part's place or size, a "
-    "moving part's position, a colour or a marking, or anything else, such as a missing antenna. "
-    'A difference only in this photo or this '
-    'render, not in the object (shades and light in a flat render, a person, a stand), '
-    "isn't an inconsistency; the agent settles it and says so. Every inconsistency is fixed, in the model, or in the camera or the pose when "
-    "they are what is wrong, and the photo is matched and checked again. One the agent can't fix "
-    '(say, the sources disagree, the photo is unclear, a trusted size would change, or it came back after'
-    ' two fixes) is written down and asked about, and the part waits. A part is done only when '
-    'every photo of it that shows the airframe the model builds has passed on the current model; '
-    "a change that shows in a photo makes its check old. Each check's result, with each "
-    "inconsistency and what fixed or settled it, is kept beside the photo's camera in "
+    ' scale. The same thing: the exact object or version the model builds, in any paint (each '
+    "photo's `airframe` in `research/cameras.json` says which version it shows, whatever the "
+    "object is); a photo of another one gets no render, is filed with why and isn't checked. The "
+    'same configuration: every moving part set to what the photo shows (a cockpit photo with the '
+    'canopy open gets a render with the canopy open; a flight photo, the gear up), not the '
+    'defaults when the photo shows otherwise. Then the agent puts each photo beside its render, '
+    'one at a time, and asks what differs between the two, and why: the outline, the proportions,'
+    " a part's place or size, a moving part's position, a colour or a marking, or anything else, "
+    'such as a missing antenna. A difference only in this photo or this render, not in the object'
+    " (shades and light in a flat render, a person, a stand), isn't an inconsistency; the agent "
+    'settles it and says so. Every inconsistency is fixed, in the model, or in the camera or the '
+    'pose when they are what is wrong, and the photo is matched and checked again. One the agent '
+    "can't fix (say, the sources disagree, the photo is unclear, a trusted size would change, or "
+    'it came back after two fixes) is written down and asked about, and the part waits. A part is'
+    ' done only when every photo of it that shows the version the model builds has passed on the '
+    "current model; a change that shows in a photo makes its check old. Each check's result, with"
+    " each inconsistency and what fixed or settled it, is kept beside the photo's camera in "
     '`research/cameras.json`, and the research page shows it under the pair. A photo with nothing'
     " of the model in it (a test rig, a hangar, the real object's inside structure) has no render"
     ' either, and says why. The tools are `tools/trace.py fit`, `match` and `verdict` (the '
@@ -1439,10 +1429,7 @@ DESIGN_40 = (
     ' its camera, stamped with the time it was drawn; and under them the check: whether they '
     'match, how sure the check is, and what is missing or different. Each part also keeps its '
     'latest render, stamped with its time, beside its reference photos, so the person goes down '
-    'the spec and confirms the parts one by one. Why: the kit author, on 2026-12-18: "after '
-    'implementation, the researcher has original reference photo, traced reference photo, and '
-    'render at the same angle that matches. And the summary of the match, right? Does it match? '
-    'What\'s the confidence level? What\'s missing?"')
+    'the spec and confirms the parts one by one.')
 DESIGN_41 = (
     "- DESIGN-41. **Test as software is tested: the feature's checks while working on it, the "
     'full test when the work is done.** While a part or a region is being built or fixed, only '
@@ -1452,10 +1439,7 @@ DESIGN_41 = (
     "check was made on. One that hasn't visibly changed keeps its check without a new look. One "
     'that has is looked at beside the render before it and the photo: better, worse, or only '
     'different. A worse one, and any old difference that is back, is fixed before the work is '
-    'called done. Why: the kit author, on 2026-12-18: "after a bunch of features is complete and '
-    'before merging, we run full tests. And so here it\'s the same", and "If the render noticeably'
-    ' changed compared to the previous render, then we need to make sure if it got better, if it '
-    'got worse".')
+    'called done.')
 
 
 class Rules(unittest.TestCase):
@@ -1488,14 +1472,17 @@ class Rules(unittest.TestCase):
             self.assertLess(audit.index(a), audit.index(b))
         self.assertIn('not by a fixed list', audit)
         sources = self.read('sources', 'design.md')
-        for n in (30, 33, 38, 39, 41, 42):
-            self.assertIn('DESIGN-%d: from the kit author' % n, sources)
-        self.assertIn("DESIGN-31 and DESIGN-32's fitting: from the kit author's words of 2026-12-18 in a real "
-                      "aircraft's audit", sources)
+        self.assertIn('DESIGN-30 to DESIGN-42: from practice', sources)
+
+    def test_the_rules_tell_no_story_of_one_project(self):
+        # The rules are for anyone's project: no quote of a person, no dated event.
+        text = self.read('rules', 'design.md')
+        self.assertNotIn('kit author', text)
+        self.assertIsNone(re.search(r'\b20\d\d-\d\d-\d\d\b', text))
 
 
 class KeepTheResearch(unittest.TestCase):
-    """DESIGN-42 (his words of 2026-12-18): every detail the model learns goes back into the research, and the
+    """DESIGN-42: every detail the model learns goes back into the research, and the
     research and OpenSCAD skills say so."""
 
     def read(self, *path):
@@ -1505,8 +1492,7 @@ class KeepTheResearch(unittest.TestCase):
     def test_the_rule_and_where_it_is_told(self):
         text = self.read('rules', 'design.md')
         self.assertLess(text.index('- DESIGN-41.'), text.index('- DESIGN-42.'))
-        self.assertIn('this is the only way you will have a reference to check if new renders broke old parts', text)
-        self.assertIn("DESIGN-42: from the kit author's words of 2026-12-18", self.read('sources', 'design.md'))
+        self.assertIn('The research is the reference each later render is checked against', text)
         for skill in ('cad-apprentice-research', 'cad-apprentice-openscad'):
             words = self.read('skills', skill, 'SKILL.md')
             self.assertIn('(rule DESIGN-42)', words, skill)
