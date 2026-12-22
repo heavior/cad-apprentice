@@ -19,7 +19,8 @@ Usage:
                    filament N. All --range of one part replace that part's old ranges.
 --clear PART       takes all of PART's ranges away.
 --custom-approved "..."  the person's words asking for G-code or a filament preset of their own; without
-                   it, a project whose settings aren't the slicer's own presets is not saved (rule BAMBU-19).
+                   it, a save that would add one is refused; what the project already has is kept
+                   (rule BAMBU-19).
 
 - PART is the object's name as the slicer shows it.
 - Refuses while a slicer is running (any the kit knows, and the saved one), and backs the file up first (as update_3mf.py).

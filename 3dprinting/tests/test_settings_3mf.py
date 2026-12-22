@@ -4,12 +4,13 @@
 The functions run in this process on a copy, so they run with a slicer open; the command line
 refuses while one runs.
 """
-import json, os, shutil, sys, unittest, zipfile
+import contextlib, io, json, os, shutil, sys, unittest, zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
 sys.path.insert(0, PRINT)
+import build_3mf as B
 import settings_3mf as S
 from update_3mf import read_3mf, save_3mf
 
@@ -220,8 +221,7 @@ TPU = 'Bambu TPU for AMS @BBL X1C'
 
 
 def off_preset(cfg, n=1):
-    """Filament n named Bambu PLA Basic but built on TPU, with TPU's type and its own start G-code:
-    what an RC truck project held (2026-12-21)."""
+    """Filament n named Bambu PLA Basic but built on TPU, with TPU's type and its own start G-code."""
     count = len(cfg['filament_settings_id'])
     cfg['inherits_group'] = [''] * (count + 2)
     cfg['inherits_group'][n] = TPU
@@ -236,9 +236,9 @@ def off_preset(cfg, n=1):
 
 
 class Presets(Case):
-    """Rule BAMBU-19: no G-code and no filament other than the slicer's own presets goes into a .3mf
-    unless the person asks for it. custom_presets finds them, every writer refuses them,
-    --standard puts the presets back."""
+    """Rule BAMBU-19: the kit adds no G-code and no filament other than the slicer's own presets
+    unless the person asks for it, and keeps the ones their project already has. custom_presets
+    finds them, every writer refuses to add them, --standard puts the presets back."""
 
     @classmethod
     def setUpClass(cls):
@@ -294,10 +294,63 @@ class Presets(Case):
         self.assertEqual(cfg['filament_colour'], colour)
         self.assertEqual(cfg['filament_settings_id'], ids)
 
-    def test_saving_custom_presets_needs_the_persons_words(self):
-        path = self.custom_copy('save')
+    def save(self, path, change):
+        """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""
+        order, files = read_3mf(path)
+        cfg = json.loads(files[S.SETTINGS])
+        change(cfg)
+        files[S.SETTINGS] = json.dumps(cfg, indent=4)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            save_3mf(path, order, files)
+        return said.getvalue()
+
+    def test_what_the_project_already_has_is_kept(self):
+        path = self.custom_copy('kept')
+        found = S.custom_presets(json.loads(read_3mf(path)[1][S.SETTINGS]))
+        said = self.save(path, lambda cfg: None)
+        self.assertIn('kept as the project had them', said)
+        self.assertIn(found[0], said)
+        self.assertEqual(S.custom_presets(json.loads(read_3mf(path)[1][S.SETTINGS])), found)
+
+    def test_other_gcode_than_the_projects_is_refused(self):
+        path = self.custom_copy('other')
+        before = open(path, 'rb').read()
+        def change(cfg):
+            cfg['filament_start_gcode'][0] = '; not theirs'
+        with self.assertRaises(SystemExit) as e:
+            self.save(path, change)
+        self.assertIn('BAMBU-19', str(e.exception.code))
+        self.assertEqual(open(path, 'rb').read(), before)
+
+    def test_one_more_custom_preset_beside_theirs_is_refused(self):
+        path = self.custom_copy('more')
+        def change(cfg):
+            m = S.marks(cfg)
+            m[-1].add('machine_start_gcode')
+            cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        with self.assertRaises(SystemExit) as e:
+            self.save(path, change)
+        self.assertIn('machine_start_gcode', str(e.exception.code))
+        self.assertNotIn(TPU, str(e.exception.code))
+
+    def test_their_filament_in_another_slot_is_not_new(self):
+        cfg = off_preset(self.cfg())
+        ids = cfg['filament_settings_id']
+        if len(ids) < 2:
+            self.skip_part('one filament only')
+        two = off_preset(json.loads(json.dumps(cfg)), 2)
+        two['filament_settings_id'][1] = ids[0]
+        two['inherits_group'][1] = TPU
+        self.assertEqual(B.added_custom(two, cfg)[0], [])
+        self.assertEqual(len(B.added_custom(two, None)[0]), 2)
+
+    def test_adding_custom_presets_needs_the_persons_words(self):
+        path = os.path.join(workdir('presets-save'), 'plain.3mf')
+        shutil.copy(self.base, path)
         before = open(path, 'rb').read()
         order, files = read_3mf(path)
+        files[S.SETTINGS] = json.dumps(off_preset(self.cfg()), indent=4)
         with mock.patch('builtins.print'):
             with self.assertRaises(SystemExit) as e:
                 save_3mf(path, order, files)

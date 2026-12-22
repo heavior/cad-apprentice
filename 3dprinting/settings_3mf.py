@@ -18,14 +18,14 @@ KEY=VALUE      one setting, by Bambu Studio's name for it (brim_width=5, sparse_
 --filament N   a filament setting (a bed or nozzle temperature, a flow ratio) goes to filament N only
                (from 1); without it, to every filament.
 --approved     the person's words asking for these settings, as in build_3mf.py. Required for a change.
---standard     puts back the slicer's own preset wherever the project isn't on it (rule BAMBU-19): a
+--standard     only when the person asks for it: puts back the slicer's own preset wherever the project isn't on it (rule BAMBU-19): a
                filament named after one preset but built on another gets every setting of the preset
                it is named after, its colour kept, and is built on that preset again; G-code changed
                from a preset loses its mark, so the slicer reads the preset's G-code back on open.
                Other settings the person changed stay. Needs --approved and Bambu Studio's profiles.
 --custom-approved  the person's words asking for G-code or a filament preset of their own. Without it,
-               a project whose settings aren't the slicer's own presets is not saved (rule BAMBU-19);
-               a *_gcode KEY=VALUE needs it too.
+               a save that would add one, a *_gcode KEY=VALUE too, is refused; what the project
+               already has is kept (rule BAMBU-19).
 
 - Which entry a setting belongs to (process, filament, printer) comes from the slicer's own profiles;
   one in neither the filament nor the printer profiles is a process setting. A name the project

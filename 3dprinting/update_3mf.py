@@ -9,9 +9,9 @@ Usage:
 
 --approved "..."  the person's OK on the changed design, in their words, as in build_3mf.py. Required.
 
---custom-approved "..."  the person's words asking for G-code or a filament preset of their own in
-                  the project. Without it, a project whose settings aren't the slicer's own presets
-                  is not saved (3dprinting/rules.md, rule BAMBU-19).
+--custom-approved "..."  the person's words asking for G-code or a filament preset of their own.
+                  Without it, a save that would add one is refused; what the project already has is
+                  kept (3dprinting/rules.md, rule BAMBU-19).
 
 --down PART=FACE  for a new part only: the face that goes on the plate, as in build_3mf.py. A part
                   already in the project keeps the turn it was given. PART must be one of the STLs.
@@ -233,13 +233,15 @@ def save_3mf(path, order, files, custom=''):
     """Backs the project up, then writes the files in this order. Returns the backup's path.
     The backup is taken just before the file changes, and only when it does. It goes in a
     .backups/ folder next to the project, so it lasts until the person deletes it.
-    Every script that changes a .3mf saves through here, so none writes G-code or a custom filament
-    the person didn't ask for (custom: their words asking for it; rule BAMBU-19)."""
-    try:
-        cfg = json.loads(files.get('Metadata/project_settings.config') or '')
-    except (ValueError, RecursionError, TypeError):
-        cfg = None
-    no_custom(cfg, path + ', not saved', custom)
+    Every script that changes a .3mf saves through here, so none adds G-code or a custom filament
+    the person didn't ask for (custom: their words asking for it; rule BAMBU-19). What the file on
+    disk already holds is kept."""
+    def settings(held):
+        try:
+            return json.loads(held.get('Metadata/project_settings.config') or '')
+        except (ValueError, RecursionError, TypeError):
+            return None
+    no_custom(settings(files), path + ', not saved', custom, settings(read_3mf(path)[1]))
     backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
     if os.path.islink(backups):     # a project from elsewhere could aim the copy at another folder
         sys.exit("%s is a link, so the backup isn't made there and %s isn't changed. Delete the link "

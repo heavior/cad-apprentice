@@ -234,9 +234,9 @@ project.
 - BAMBU-14. **Build a new project from the kit's template, not from the person's other projects.**
   `build_3mf.py --slots "PLA Basic=#C12E1F,PETG HF=#D6EEFF"` gives it exactly the filaments its parts
   print in, each the slicer's preset with its colour, and works out the purge table from the colours
-  as Bambu Studio does. An RC truck body's agent went through the person's older projects for its
-  filament slots; the person said "it should build from a kit template, don't go into my old
-  files" (2026-12-21). `--settings-from` is for a project the person names for it.
+  as Bambu Studio does. `--slots` needs Bambu Studio installed; without it, leave it out and tell the
+  person which filament and colour to pick for each slot. Use `--settings-from` only for a project the person names for it. For a
+  printer other than the template's, ask for one they saved for that printer.
   **When the person tunes settings they want kept,** remake the template from that project once they
   have saved and quit the slicer:
   `python3 <kit>/3dprinting/make_template.py <project>/<p>.3mf`
@@ -272,7 +272,9 @@ project.
   `Metadata/project_settings.config`. `--settings-from` brings the other project's filaments with
   its settings, and they can contradict the choice: a pendant test print came out in black, green
   and white PLA while its README said white, black and clear PETG (2026-12-09). When they differ,
-  build with the right presets (`--slots`, rule BAMBU-14); never keep the wrong ones. But filaments the person picked and saved in the slicer win over both the table and any
+  build it again with the right presets (`--slots`, rule BAMBU-14), or, if the person has already tuned
+  the file, ask them to pick the filament in the slicer; never keep the wrong ones. But filaments the
+  person picked and saved in the slicer win over both the table and any
   reference project. Before writing a `.3mf` again, check whether they saved it since the agent last
   wrote it (the file's time, or a diff against the last commit). If they changed a filament, keep
   their choice in the new file and change the table to match; never "correct" their file back to the
@@ -281,22 +283,15 @@ project.
   filament 1's two values, then filament 2's. Bambu Studio has no clear or translucent PETG profile
   for the X1C (not verified), so a clear slot uses PETG HF with a pale colour swatch; say so in the
   table.
-- BAMBU-19. **Hard rule: no G-code and no filament of your own in a `.3mf` unless the person asks for
-  it.** Every slot is one of the slicer's own system presets, built on the preset it is named after,
-  and no G-code differs from those presets. Only the person's explicit request for custom G-code
-  or a custom filament makes an exception, and only for what they asked. An RC truck body's project
-  had slots named Bambu PLA Basic that were built on Bambu TPU for AMS, with TPU's bed, fan and type
-  settings and its own filament start G-code. Bambu Studio warned of modified G-code when it opened
-  the file (2026-12-21). The person's words were: "no g-code without explicit user command is a hard
-  rule". The kit's scripts enforce it: `build_3mf.py --settings-from`, `make_template.py` and every
-  script that saves a `.3mf` refuse settings that a preset's marks
-  (`different_settings_to_system`) or base (`inherits_group`) show are not the slicer's own.
-  `settings_3mf.py PROJECT.3mf` lists them. To put the presets back, run
-  `settings_3mf.py PROJECT.3mf --standard --approved "<their words>"`; it keeps each slot's colour
-  and the other settings the person changed. When the person did ask, pass
-  `--custom-approved "<their words asking for it>"`. Without the kit's scripts, look for `_gcode`
-  names in `different_settings_to_system` and for `inherits_group` entries that differ from the slot's
-  name.
+- BAMBU-19. **Hard rule: never add G-code or a filament of your own to a `.3mf` unless the person asks
+  for it.** G-code moves the machine, and a made-up filament can print too hot or too cold. Every slot
+  you set up is one of the slicer's own presets, as installed. What the person saved in their project
+  is theirs and stays through every update (rule BAMBU-18).
+  - The kit's scripts refuse to add any, and `--settings-from` and `make_template.py` stop to ask when
+    the source holds some. When the person asked for it, pass `--custom-approved "<their words>"`.
+  - `settings_3mf.py PROJECT.3mf` lists what isn't the slicer's own. `settings_3mf.py PROJECT.3mf
+    --standard --approved "<their words>"` puts the presets back and keeps each slot's colour. A slot built on
+    another filament loses its own changed settings too. Run it only when the person asks.
 
 The script: `<kit>/3dprinting/build_3mf.py`.
 
@@ -306,8 +301,8 @@ python3 <kit>/3dprinting/build_3mf.py <project>/<p>.3mf --approved "<their words
 
 Settings come from the template folder (above), with the filaments `--slots` names (rule
 BAMBU-14). `--settings-from OTHER.3mf` takes them from a project the person names for it, its
-filaments too: check them against the project's choice (rule BAMBU-18). It refuses settings that
-aren't the slicer's own presets (rule BAMBU-19).
+filaments too: check them against the project's choice (rule BAMBU-18). It refuses custom G-code and
+filaments until the person's words are passed (rule BAMBU-19).
 
 What it does, and why:
 

@@ -187,20 +187,43 @@ def custom_presets(cfg):
     return out
 
 
-def no_custom(cfg, where, words):
-    """Stops unless the settings are the slicer's own presets, or the person asked for custom ones
-    (--custom-approved, their words)."""
-    found = custom_presets(cfg)
+def gcode_values(cfg):
+    """Each G-code setting's texts in a project, as {name: {texts}}."""
+    return {k: set(v if isinstance(v, list) else [v]) for k, v in cfg.items()
+            if k.endswith('_gcode') and isinstance(v, (str, list)) and all(isinstance(x, str) for x in v)}
+
+
+def added_custom(cfg, before):
+    """(what of custom_presets(cfg) the project didn't have before, what it already had). What it had
+    is the person's: they saved it in the slicer. The slot's number doesn't count, so their filament
+    copied to another slot isn't new; a G-code text that wasn't in the file is."""
+    said = lambda line: re.sub(r'^filament \d+ ', '', line)
+    had = {said(line) for line in custom_presets(before)}
+    texts = gcode_values(before) if isinstance(before, dict) else {}
+    new, kept = [], []
+    for line in custom_presets(cfg):
+        keys = line.partition('G-code changed from its preset: ')[2].split(', ')
+        same = all(gcode_values(cfg).get(k, set()) <= texts.get(k, set()) for k in keys if k)
+        (kept if said(line) in had and same else new).append(line)
+    return new, kept
+
+
+def no_custom(cfg, where, words, before=None):
+    """Stops when the settings hold G-code or a filament that isn't the slicer's own preset, unless
+    the person asked for it (--custom-approved, their words) or the project had it before."""
+    found, kept = added_custom(cfg, before)
+    if kept:
+        print('kept as the project had them, not the slicer\'s own presets:\n  %s' % '\n  '.join(kept))
     if not found:
         return
     if words.strip():
         print('custom presets kept, as the person asked: %s\n  %s' % (words.strip(), '\n  '.join(found)))
         return
     sys.exit('%s: settings that are not the slicer\'s own presets:\n  %s\nNo G-code and no custom filament '
-             'goes into a .3mf unless the person asks for it (3dprinting/rules.md, rule BAMBU-19). Set those '
-             'back to their presets: python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf --standard '
-             '--approved "<their words>". Or, if the person asked for them, pass --custom-approved '
-             '"<their words asking for them>"' % (where, '\n  '.join(found)))
+             'goes into a .3mf unless the person asks for it (3dprinting/rules.md, rule BAMBU-19). Ask whether '
+             'they are theirs. If so, pass --custom-approved "<their words>". If not, put the presets back: '
+             'python3 <kit>/3dprinting/settings_3mf.py PROJECT.3mf --standard --approved "<their words>"'
+             % (where, '\n  '.join(found)))
 
 
 def part_names(stls):
