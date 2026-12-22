@@ -476,7 +476,7 @@ async function saveNote(r, s) {
   await postNote({
     time: s.time,
     title,
-    image: { width: r.width, height: r.height, mm_per_px: s.mm_per_px },
+    image: { width: r.width, height: r.height, mm_per_px: round(s.mm_per_px / r.scale, 5) },
     crop: r.crop,
     camera: s.camera,
     parts: s.parts,

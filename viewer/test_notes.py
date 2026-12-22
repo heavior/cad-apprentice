@@ -1741,7 +1741,7 @@ class TextTest(Note):
                     self.assertGreater(box['rows'], 1)
 
     def test_small_text_breaks_alike(self):
-        self.ev('() => { viewer.notes.k0 = 0.15; }')            # a small photo: letters of a few px
+        self.ev('() => { viewer.notes.k = 0.15; }')             # a small photo: letters of a few px
         self.write(A, self.LONG, enter=False)
         box = self.box()
         self.key('Enter')
@@ -1987,15 +1987,10 @@ class ZoomTest(Note):
         self.assertGreater(spot[0] + box['width'], view + 2, 'there was too little room at the click')
         self.assertNear(box['right'], view, 2, 'so it moved left to end at the view\'s edge')
         self.assertEqual(box['slid'], 0, 'and the picture never slid')
-        b, f = self.ev('''() => { const b = viewer.notes.textInput.getBoundingClientRect(), f = viewer.notes.textFrame.getBoundingClientRect();
-          return [[b.left, b.top, -b.right, -b.bottom], [f.left, f.top, -f.right, -f.bottom]]; }''')
-        for side, x, y in zip(['left', 'top', 'right', 'bottom'], b, f):
-            self.assertTrue(0 <= x - y <= 3, 'the frame is just round the box, at its %s: %s' % (side, (b, f)))
         ox = self.n('ox')
         self.key('Enter')
         self.assertEqual([self.n('stage.scrollLeft'), self.n('stage.scrollTop')], [0, 0])
         self.assertEqual(self.n('ox'), ox, 'the picture is where it was')
-        self.assertEqual(self.ev('() => viewer.notes.paper.querySelectorAll(":scope > div").length'), 0, 'and the frame is gone')
         TextTest.assertTyped(self, box, TextTest.lines(self))
 
     def test_zoomed_in_a_word_wider_than_the_view_breaks_at_its_edges(self):
@@ -2092,6 +2087,75 @@ class ZoomTest(Note):
         m = self.marks()[1]
         self.assertEqual(m['width'], 4, 'as wide in the picture as at any zoom')
         self.assertNear(m['from'] + m['to'], [500, 300, 560, 340], 0.5 / z)
+
+    def test_a_text_typed_zoomed_in_has_letters_as_large_on_screen(self):
+        fit = self.n('k0')
+        self.tool('text')
+        for i, zoom in enumerate([1, 3, 10]):
+            with self.subTest(zoom=zoom):
+                self.ev('(z) => { const n = viewer.notes, s = n.fitScale; n.fitPaper(); n.zoomAt(600 * s, 225 * s, z); }', zoom)
+                self.assertNear(self.n('zoom'), zoom, 1e-9)
+                spot = self.screen_of((600, 225))
+                self.fresh_press(spot)
+                self.page.mouse.click(*spot)
+                self.page.keyboard.type('here')
+                self.assertNear(self.ev('() => parseFloat(getComputedStyle(viewer.notes.textInput).fontSize)'), 18, 0.01, 'in the box')
+                self.key('Enter')
+                m = self.marks()[-1]
+                self.assertNear(m['size'], 18 * fit / zoom, 1e-6)
+                self.assertNear(m['size'] / self.n('k'), 18, 1e-6, 'and kept')
+                self.key('ControlOrMeta+z')
+
+    def test_a_text_typed_at_another_zoom_is_changed_at_the_size_it_shows(self):
+        self.write((600, 225), 'some words to break ' * 6)
+        lines = TextTest.lines(self, 0)
+        self.page.mouse.move(*self.s(600, 225))
+        self.page.mouse.wheel(0, -600)
+        self.until('() => viewer.notes.zoom > 2')
+        self.tool('select')
+        m = self.marks()[1]
+        self.page.mouse.dblclick(*self.screen_of((m['at'][0] + 8, m['at'][1] + 8)))
+        self.until('() => !!viewer.notes.textInput')
+        TextTest.assertTyped(self, TextTest.box(self), lines)
+        b, f = self.ev('''() => { const b = viewer.notes.textInput.getBoundingClientRect(), f = viewer.notes.textFrame.getBoundingClientRect();
+          return [[b.left, b.top, -b.right, -b.bottom], [f.left, f.top, -f.right, -f.bottom]]; }''')
+        for side, x, y in zip(['left', 'top', 'right', 'bottom'], b, f):
+            self.assertTrue(0 <= x - y <= 3, 'the frame is just round the box, at its %s: %s' % (side, (b, f)))
+        self.key('Enter')
+        self.assertEqual(self.ev('() => viewer.notes.paper.querySelectorAll(":scope > div").length'), 0, 'and the frame is gone')
+        self.assertEqual(self.marks()[1], m, 'a look changes nothing')
+
+    def test_small_letters_make_the_saved_picture_larger(self):
+        self.page.mouse.move(*self.s(600, 225))
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 3')
+        at = self.screen_of((600, 225))
+        self.tool('text')
+        self.fresh_press(at)
+        self.page.mouse.click(*at)
+        self.page.keyboard.type('here')
+        self.key('Enter')
+        m, half = self.marks()[1], self.camera()['half']
+        f = min(8 / m['size'], 4000 / max(self.W, self.H))
+        self.assertGreater(f, 1.2)
+        file, note, root = self.save()
+        w, h = round(self.W * f), round(self.H * f)
+        self.assertEqual(png_size(file.with_suffix('.png')), (w, h))
+        self.assertEqual((note['image']['width'], note['image']['height']), (w, h))
+        self.assertEqual((root.get('width'), root.get('height')), (str(w), str(h)))
+        self.assertNear(note['image']['mm_per_px'], 2 * half / h, 2e-4, 'one px of the saved picture in mm')
+        line, text = note['marks']
+        self.assertNear(line['from'] + line['to'], [v * f for v in A + B], 1.1, 'its marks are in the saved picture\'s px')
+        self.assertNear(text['px'], [v * f for v in m['at']], 1.1)
+
+    def test_small_letters_and_a_crop(self):
+        self.tool('crop')
+        self.stroke((400, 150), (560, 290))
+        self.ev('''() => { const n = viewer.notes; n.marks.push({ ...n.marks[0], type: 'text', text: 'tiny', at: [450, 200], size: 4, width: 1, k: 0.2 }); n.draw(); }''')
+        file, note, _ = self.save()
+        self.assertEqual(png_size(file.with_suffix('.png')), (320, 280), 'twice as large, for letters of 8 px')
+        self.assertEqual(note['crop'], {'x': 800, 'y': 300, 'width': 320, 'height': 280, 'full_width': 2 * self.W, 'full_height': 2 * self.H})
+        self.assertEqual(note['marks'][1]['px'], [100, 100])
 
     def test_handles_keep_their_size_on_screen(self):
         self.page.mouse.move(*self.s(*MID))

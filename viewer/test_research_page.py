@@ -1017,6 +1017,24 @@ class Commenting(TwoD):
                 for a, b in zip(before[:2], after[:2]):
                     self.assertAlmostEqual(a, b, 2, 'the point under the pointer stays (marks: %s)' % marks)
 
+    def test_letters_typed_zoomed_in_are_as_large_on_screen(self):
+        for name, ann in self.pages():
+            x, y = self.spot()
+            self.tab.mouse.move(x - 30, y - 60)
+            self.tab.mouse.down()                                     # a mark: both pages now zoom the picture
+            self.tab.mouse.move(x + 30, y - 60, steps=4)
+            self.tab.mouse.up()
+            for zoom in (1, 4, 10):
+                self.tab.evaluate(ann + '.fitPaper()')
+                self.tab.evaluate('([x, y, z]) => { const a = %s, r = a.stage.getBoundingClientRect(); a.zoomAt(x - r.left, y - r.top, z); }' % ann, [x, y, zoom])
+                self.tab.click('.abar .tool[data-tool=text]')
+                self.tab.mouse.click(x, y)
+                self.tab.keyboard.type('here')
+                self.tab.keyboard.press('Enter')
+                m = self.tab.evaluate('(() => { const a = %s, m = a.marks.at(-1); return [m.type, m.size / a.k, a.zoom]; })()' % ann)
+                self.assertEqual((m[0], round(m[1], 6), round(m[2], 6)), ('text', 18, zoom), name)
+                self.tab.keyboard.press('ControlOrMeta+z')
+
     def test_fit_by_its_key(self):
         for name, ann in self.pages():
             if name == '3D page':

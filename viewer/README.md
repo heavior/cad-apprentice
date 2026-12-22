@@ -542,7 +542,8 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     marks that meet only outside the crop still name each other;
   - the crop, when there is one, with the whole picture's `full_width` and `full_height`.
 - `.svg`: the marks alone, small. Read it when the JSON isn't enough.
-- `.png`: the picture with the marks. Open it only when you need to see the model.
+- `.png`: the picture with the marks, drawn larger when the letters of a text typed zoomed in would be too small to read.
+  The JSON's pixels are this picture's. Open it only when you need to see the model.
 
 The viewer marks each note it writes. `viewer_mark` in the JSON is a code made from the note, its
 picture, its SVG, its name and the project's folder, with a key kept only on this computer

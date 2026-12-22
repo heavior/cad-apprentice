@@ -34,6 +34,8 @@ const PUSHED = 300;                         // ms of 3D mouse push before they g
 const SAID = 3000;                          // ms a passing word stays in the bar
 const LOCKED = VIEW_LOCKED;
 const MAX_ZOOM = 10;
+const READ = 8;                            // px: letters smaller than this in the picture make the saved one larger,
+const SAVE_SIDE = 4000;                    // up to this on the whole picture's long side
 const TOOLS = [
   ['select', 'Select', 'M5 2l10 9-5 1 3 6-2 1-3-6-3 4z', 'Click a mark to select it, then drag it or its handles'],
   ['pen', 'Pen', 'M3 17c3-1 4-6 7-9s5-4 7-5', 'Draw freehand'],
@@ -925,8 +927,9 @@ export class Annotate {
   }
 
   // ----- the picture on screen -----
-  // k0: picture px per screen px when the whole picture fits; new marks are sized with it, so they
-  // come out the same in the picture at any zoom. k: the same at the zoom now, for the mouse.
+  // k0: picture px per screen px when the whole picture fits; what's drawn is sized with it, so it
+  // comes out the same in the picture at any zoom. k: the same at the zoom now, for the mouse and for
+  // a text, whose letters are as large on screen at any zoom.
   fitPaper() {
     if (!this.W) return;
     const sw = this.stage.clientWidth, sh = this.stage.clientHeight;
@@ -1236,7 +1239,7 @@ export class Annotate {
   // ----- text -----
   newText(p) {
     this.select(null);
-    this.askText({ type: 'text', text: '', at: p, color: this.color, size: TEXT[this.width] * this.k0, width: this.width * this.k0, k: this.k0 }, null);
+    this.askText({ type: 'text', text: '', at: p, color: this.color, size: TEXT[this.width] * this.k, width: this.width * this.k, k: this.k }, null);
   }
 
   editText(i, e) {                     // e: the press that opened it; the caret goes there
@@ -1440,36 +1443,40 @@ export class Annotate {
   }
 
   // The picture as Save makes it: the view with the cube and the scale, cropped, and the marks over it,
-  // without the pick's frame and handles. The canvas is made at once; drawn resolves to it once the
+  // without the pick's frame and handles. A text typed zoomed in has small letters: the picture is then
+  // f times as large, so they can be read. The canvas is made at once; drawn resolves to it once the
   // marks are on it.
   picture() {
     const c = this.crop ?? { x: 0, y: 0, w: this.W, h: this.H };
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" width="${c.w}" height="${c.h}">${this.marks.map(markSvg).join('')}</svg>`;
+    const least = Math.min(...this.marks.filter((m) => m.type === 'text').map((m) => m.size));     // none: Infinity
+    const f = clamp(READ / least, 1, Math.max(1, SAVE_SIDE / Math.max(this.W, this.H))), w = Math.round(c.w * f), h = Math.round(c.h * f);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" width="${w}" height="${h}">${this.marks.map(markSvg).join('')}</svg>`;
 
     // The whole picture first, with the cube and the scale on it, then the crop out of it.
     const full = document.createElement('canvas');
     full.width = this.W; full.height = this.H;
-    const f = full.getContext('2d');
-    f.drawImage(this.img, 0, 0, this.W, this.H);
-    this.decorate(f);
+    const all = full.getContext('2d');
+    all.drawImage(this.img, 0, 0, this.W, this.H);
+    this.decorate(all);
     const out = document.createElement('canvas');
-    out.width = c.w; out.height = c.h;
+    out.width = w; out.height = h;
     const g = out.getContext('2d');
-    g.drawImage(full, -c.x, -c.y);
+    if (f > 1) { g.imageSmoothingQuality = 'high'; g.drawImage(full, c.x, c.y, c.w, c.h, 0, 0, w, h); } else g.drawImage(full, -c.x, -c.y);
     const marks = new Image();
     marks.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    const drawn = marks.decode().then(() => { g.drawImage(marks, 0, 0); return out; });
-    return { c, svg, drawn };
+    const drawn = marks.decode().then(() => { g.drawImage(marks, 0, 0, w, h); return out; });
+    return { c, f, w, h, svg, drawn };
   }
 
   // The picture with its marks, cropped, plus the marks as SVG and as a list.
   async result() {
     this.commitText();
-    const { c, svg, drawn } = this.picture();
+    const { c, f, w, h, svg, drawn } = this.picture();
     // The list before the wait, so it is of the marks and the parts as they were at Save.
     const inCrop = ([x, y]) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h;
     const meetsCrop = (b) => b.x <= c.x + c.w && b.x + b.w >= c.x && b.y <= c.y + c.h && b.y + b.h >= c.y;
-    const rel = (p) => [Math.round(p[0] - c.x), Math.round(p[1] - c.y)];
+    const px = (v) => Math.round(v * f);              // the note's px are the saved picture's
+    const rel = (p) => [px(p[0] - c.x), px(p[1] - c.y)];
     const list = [];
     // The part seen at each pixel, for the marks' parts.
     // A map that fails leaves the marks' parts out; the note saves anyway.
@@ -1496,7 +1503,7 @@ export class Annotate {
       if (m.from) { item.from = rel(m.from); item.to = rel(m.to); }
       if (m.type === 'box' || m.type === 'ellipse' || m.type === 'pen') {
         const b = bbox(m);
-        item.box = [...rel([b.x, b.y]), Math.round(b.w), Math.round(b.h)];
+        item.box = [...rel([b.x, b.y]), px(b.w), px(b.h)];
       }
       item.on = this.locate(a[0], a[1]);
       let parts = null;
@@ -1510,8 +1517,8 @@ export class Annotate {
     const out = await drawn;
     return {
       png: out.toDataURL('image/png'), svg,
-      crop: this.crop ? { x: c.x, y: c.y, width: c.w, height: c.h, full_width: this.W, full_height: this.H } : null,
-      width: c.w, height: c.h, marks: list,
+      crop: this.crop ? { x: px(c.x), y: px(c.y), width: w, height: h, full_width: px(this.W), full_height: px(this.H) } : null,
+      width: w, height: h, scale: f, marks: list,
     };
   }
 }

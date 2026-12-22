@@ -26,6 +26,8 @@ the git history.
 - **Switching between 3D model and Project no longer reloads them:** each page loads once, at the first
   switch to it, and stays in memory. The parts, the camera, the scroll and a note half typed are as
   you left them. A reload of the tab opens the page you were on.
+- **Text typed on a zoomed picture** has letters of the usual size on screen, in both viewers, not
+  enlarged with the picture. When they'd be too small to read in the saved picture, it is saved larger.
 - **Change a part's color in the 3D viewer:** click the colored square in its row and pick one. The
   part changes as you pick, and the color is saved in the project's `view-style.json`, so it's there
   after a reload. It doesn't change the color the part prints in. A double-click on the square no
