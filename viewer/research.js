@@ -13,6 +13,7 @@
 
 import { startUnseen } from './unseen.js';
 import { TOAST_FOR, postNote, saved } from './post-note.js';
+import { pages } from './pages.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -196,10 +197,15 @@ async function refresh() {
 
 // The agent's trace.py match and verdict write each file whole (write_atomic), so a change is taken
 // at first sight, not on the second look as the 3D page does. Not while a picture is open large: its
-// box would close; the change shows when it is closed.
+// box would close; the change shows when it is closed. Nor while the 3D page is shown over this one
+// (pages.js): the server works the whole research out for each look, so the next is when it shows again.
+let looking = false, lookTimer = 0;
 async function look() {
+  if (looking) return;
+  looking = true;
+  clearTimeout(lookTimer);
   try {
-    if (!$('input.pick:checked') && !$('#big')) {
+    if (pages.shown && !$('input.pick:checked') && !$('#big')) {
       const res = await fetch(BASE + '.json', { cache: 'no-store' });
       if (res.ok) {
         const text = await res.text();
@@ -208,8 +214,10 @@ async function look() {
       }
     }
   } catch { /* the server stopped: the page stays as it was */ }
-  setTimeout(look, POLL);
+  looking = false;
+  lookTimer = setTimeout(look, POLL);
 }
+pages.onShow(look);
 
 async function open2d() {
   if (!viewer) {

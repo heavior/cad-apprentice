@@ -10,6 +10,7 @@
 // shows "!" and says what to do, and the page works without a 3D mouse.
 import * as THREE from 'three';
 import './pins.js';
+import { pages } from './pages.js';
 
 const DRIVER_URL = 'https://127.51.68.120:8181/3dconnexion/nlproxy';
 // The driver's server version this was tested with: NLServer 1.5.1, from 3DxWare 10 for macOS 10.8.14.
@@ -66,7 +67,7 @@ export function makeNavModel(view) {
       const to = new THREE.Matrix4().fromArray(m);
       const step = to.clone().multiply((seen ?? now).clone().invert());
       seen = to;
-      if (!view.free(true)) return;                   // a picture with marks: the view stays put
+      if (!pages.shown || !view.free(true)) return;   // behind the project page, or a picture with marks: the view stays put
       const pos = new THREE.Vector3();
       step.multiply(now).decompose(pos, view.camera.quaternion, new THREE.Vector3());
       if (view.keepZUp) view.level();                  // each frame, so Z never leaves the top
@@ -84,7 +85,7 @@ export function makeNavModel(view) {
       const h = (e[4] - e[1]) / 2, was = seenHalf ?? view.half;
       if (!(h > 0 && Number.isFinite(h))) return;
       seenHalf = h;
-      if (view.free(true)) view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
+      if (pages.shown && view.free(true)) view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
     },
     getModelExtents() { const b = box(); return [...b.min.toArray(), ...b.max.toArray()]; },
     getPivotPosition: () => (view.pivot ?? box().getCenter(new THREE.Vector3())).toArray(),

@@ -14,6 +14,7 @@ import { Customize } from './customize.js';
 import { Measure } from './measure.js';
 import { Move } from './move.js';
 import { startUnseen } from './unseen.js';
+import { pages } from './pages.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL = 2000;                 // ms between looks at the project
@@ -209,7 +210,7 @@ function apply(text) {
   title = data.title;
   params = data.params ?? {};
   shownValues = data.preview ? data.customizer_values ?? null : null;
-  document.title = `${title} · viewer`;
+  pages.title(`${title} · viewer`);
   // The agent's latest version doesn't render (serve.py's behind, D7): the parts are the last that did.
   const b = data.behind;
   $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
@@ -643,6 +644,9 @@ addEventListener('pagehide', () => keep(true));
 document.addEventListener('visibilitychange', () => keep(document.visibilityState === 'hidden'));
 
 recall().catch(() => {}).finally(poll);
+
+// Shown again after the project page (pages.js): one new frame, whatever the browser kept of the last.
+pages.onShow(() => { hideTip(); view.dirty = true; });
 
 // ----- notes no agent has taken yet (unseen.js) -----
 startUnseen();

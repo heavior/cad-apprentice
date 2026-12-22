@@ -254,9 +254,11 @@ class ServedPage(Served):
         self.assertEqual(self.tab.inner_text('#top .seg a.on'), 'Project')
         self.tab.click('#top .seg a:text("3D model")')
         self.tab.wait_for_url(self.url + '/')
-        self.tab.wait_for_selector('#unseen:not([hidden])')
-        self.assertEqual(self.tab.inner_text('.seg a.on'), '3D model')
-        self.tab.click('.seg a:text("Project")')
+        # The 3D page is in a frame over this one, which stays as it was (test_pages.py).
+        model = self.tab.frame_locator('iframe[data-page="/"]')
+        model.locator('#unseen:not([hidden])').wait_for()
+        self.assertEqual(model.locator('.seg a.on').inner_text(), '3D model')
+        model.locator('.seg a:text("Project")').click()
         self.tab.wait_for_url(self.url + '/research')
         self.tab.wait_for_selector('#unseen:not([hidden])')
         # With a model, Open in 3D beside Print goes there too.

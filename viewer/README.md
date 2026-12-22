@@ -647,6 +647,13 @@ With a model, **Open in 3D** beside Print goes to the 3D page too. A project wit
 model yet opens straight on the research, with the 3D model switch greyed. The cad-apprentice-research
 skill writes the research and says what the page shows.
 
+Both pages stay loaded in the tab once they have been opened. The first switch to a page loads it, and
+after that a switch only shows it, as it was left: the parts, the camera, an open comment, the scroll,
+a note half typed. While the project page is shown, the 3D page goes on loading parts the agent
+changes, and the 3D mouse doesn't move it. The project page looks for changes when it is shown again.
+The address goes with the page shown, so a reload or a copied link opens that page, and Back goes to
+the one before. A reload loads the shown page again and drops the other until the next switch.
+
 Every picture on the page opens large in the same 2D viewer, to look at: a photo, a render, a
 document's figure, a decal, a sketch the person drew. Its **Comment** button, as on the 3D page,
 brings the pens, and the pen on a picture opens it with them. Close, Esc or a click beside the picture
@@ -779,6 +786,7 @@ To go back to jsDelivr, delete the copies.
 | `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |
 | `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
 | `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |
+| `test_pages.py` | Browser tests of the switch between the 3D page and the project page, run as `test_research_page` is |
 | `index.html` | The page and its styles, but for commenting's |
 | `app.js` | Wires the parts together: the poll, the scale bar, the picture, saving a note |
 | `view3d.js` | The 3D view, the camera and the mouse controls |
@@ -792,6 +800,7 @@ To go back to jsDelivr, delete the copies.
 | `research.js` | The research page as the server sends it: the switch to the 3D page, the filters, a pen on each picture, the note boxes |
 | `photo2d.js` | The 2D viewer of the research and design pages: a picture or paper to look at, and Comment for the pens |
 | `unseen.js` | The notes badge on both pages: notes no agent has taken yet |
+| `pages.js` | The switch between the 3D page and the project page: keeps both loaded, one shown |
 | `spacemouse.js` | The 3D mouse |
 | `three/` | three.js 0.170.0, MIT License, shipped unchanged; its README says how to update it |
 | `pins.js` | The two files the page gets from jsDelivr, each with its version and hash, and how it gets them: the offline copy first, then jsDelivr |
