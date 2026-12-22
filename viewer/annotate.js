@@ -83,18 +83,20 @@ function rule(px, width, text) {
   ruler.firstChild.data = text;
   return ruler;
 }
+// Not in the body: the project page rebuilds that after each save (research.js, refresh), and a ruler that
+// is out of the page measures nothing, so no line would break.
 function makeRuler() {             // before a box is typed in: put in while typing, it ends Chrome's undo step
   if (!ruler) {
     ruler = el('div', { ariaHidden: 'true' });
     Object.assign(ruler.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none',
       whiteSpace: 'pre-wrap', overflowWrap: 'break-word', padding: '0', border: '0', margin: '0', boxSizing: 'content-box' });
     ruler.append('');                             // one text node, its words changed in place: a node taken out or put in
-    document.body.append(ruler);                  // while typing ends Chrome's undo step, so ⌘Z took back one letter
+    document.documentElement.append(ruler);       // while typing ends Chrome's undo step, so ⌘Z took back one letter
     // One line of the box, with a mark of no size standing on the line its letters stand on.
     foot = el('div', { ariaHidden: 'true', textContent: 'x' }, el('span'));
     foot.style.cssText = ruler.style.cssText;
     foot.lastChild.style.display = 'inline-block';
-    document.body.append(foot);
+    document.documentElement.append(foot);
   }
 }
 // How far under a line's top its letters stand, in picture px. Asked of the browser, which sets the

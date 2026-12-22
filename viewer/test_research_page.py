@@ -994,6 +994,27 @@ class Commenting(TwoD):
                 self.tab.keyboard.press('ControlOrMeta+z')
                 self.assertEqual(self.tab.evaluate(ann + '.marks'), [])
 
+    def test_a_long_text_keeps_its_line_breaks_after_a_save(self):
+        # The project page rebuilds its body after each save: what measures the breaks must live through it.
+        said = 'note %d is ' + 'long enough to break its lines a few times before it comes to its end, ' * 3
+        for name, ann in self.pages():
+            for i in range(3):
+                with self.subTest(name, saved=i):
+                    if i:                                              # Save turned the pens off
+                        self.tab.click(self.BUTTON[name])
+                        self.tab.wait_for_function('() => %s.isOpen && %s.W > 0' % (ann, ann))
+                    x, y = self.spot()
+                    self.tab.click('.abar .tool[data-tool=text]')
+                    self.tab.mouse.click(x + 60, y)
+                    self.tab.keyboard.type(said % i)
+                    rows = self.tab.evaluate(ann + '.textInput.rows')
+                    self.tab.keyboard.press('Enter')
+                    self.assertGreater(rows, 2)
+                    self.assertEqual(self.tab.locator('.paper svg text tspan').count(), rows)
+                    self.tab.click('.abar .exit .primary')
+                    self.tab.wait_for_function('(b) => !document.querySelector(b).classList.contains("on")', arg=self.BUTTON[name])
+                    self.tab.wait_for_timeout(700)                    # the page rebuilt
+
     def test_the_wheel_zooms_about_the_pointer(self):
         for name, ann in self.pages():
             x, y = self.spot()
