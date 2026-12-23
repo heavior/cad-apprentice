@@ -1219,6 +1219,8 @@ class HttpRoutesTest(HttpBase):
             start = serve.code_times()
             os.utime(f, (1, 1))
             self.assertEqual(serve.changed_code(start), [])
+            with mock.patch.object(serve.hashlib, 'sha1', side_effect=AssertionError('read again')):
+                self.assertEqual(serve.changed_code(start), [])       # the same text is read once
             f.write_text('x = 2')
             self.assertEqual(serve.changed_code(start), ['code.py'])
             f.unlink()

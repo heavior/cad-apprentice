@@ -36,8 +36,10 @@ export function openMenu(x, y, items) {
   }
   document.body.append(el);
   // Below and right of the pointer, kept 8 px inside the window; near an edge it goes the other way.
+  // In a window shorter than the menu its top stays in the window and the menu scrolls (the style's
+  // max-height).
   const { width: w, height: h } = el.getBoundingClientRect();
-  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+  const clamp = (v, a, b) => Math.max(Math.min(v, b), a);
   el.style.left = `${clamp(x + w <= innerWidth - 8 ? x : x - w, 8, innerWidth - w - 8)}px`;
   el.style.top = `${clamp(y + h <= innerHeight - 8 ? y : y - h, 8, innerHeight - h - 8)}px`;
   const was = document.activeElement;

@@ -901,7 +901,9 @@ class Customizer:
             if problem and 'why' not in d:
                 if self.last.get('ok'):                # a slow step: the values on screen
                     values = dict(self.shown) if self.shown else None
-                elif self.asked == self.handled:       # a failed preview: the values it failed with
+                elif self.last.get('values') is not None:     # a failed preview: the values it failed with,
+                    values = self.current_from(self.last['values'], d['baseline'])   # whatever came since
+                elif self.asked == self.handled:
                     values = self.current(d['baseline'])
         if not problem:
             raise BadValues(d.get('why') or 'nothing here needs your agent now')
@@ -1298,6 +1300,9 @@ class Customizer:
                     self.state, self.started = 'idle', None
                     self.handled = max(self.handled, n)
                     self.seq += 1
+            with self.cv:              # the values this outcome came from, for Tell my agent
+                if self.last is not None and not self.last.get('ok'):
+                    self.last.setdefault('values', values)
 
     def newer(self, n):
         return self.asked != n or self.closed or self.cancel >= n

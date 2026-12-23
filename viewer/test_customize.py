@@ -527,10 +527,12 @@ class Engine(unittest.TestCase):
         self.assertEqual((n['all_values']['width'], n['all_values']['fail']), (70, True))
         self.assertIn('check that a preview renders', n['what_to_do'])
         self.assertEqual(len(self.notes()), 1)
-        # While a newer preview runs, the panel's values aren't the ones that failed: the note has none.
-        with mock.patch.object(self.c, 'state', 'rendering'), mock.patch.object(self.c, 'asked', self.c.asked + 1):
+        # While a newer preview runs, the panel's values aren't the ones that failed: the note has those
+        # that failed, not the new ones.
+        with mock.patch.object(self.c, 'state', 'rendering'), mock.patch.object(self.c, 'asked', self.c.asked + 1), \
+                mock.patch.object(self.c, 'want', {'width': 33}):
             n = json.loads(Path(self.c.tell()).read_text())
-        self.assertEqual((n['fix'], 'all_values' in n), ('Preview failed', False))
+        self.assertEqual((n['fix'], n['all_values']['width'], n['all_values']['fail']), ('Preview failed', 70, True))
 
     def test_tell_with_no_design(self):
         (self.p / 'box.scad').unlink()

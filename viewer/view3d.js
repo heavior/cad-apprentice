@@ -271,8 +271,9 @@ export class View3D {
     const up = (e) => { if (e.pointerId === down) { down = null; this.letGo(); } };
     el.addEventListener('pointerdown', (e) => {
       if (down !== null && down !== e.pointerId) return;
+      // A pointer already gone can't be captured; then this press is over before it starts.
+      try { el.setPointerCapture(e.pointerId); } catch { return; }
       down = e.pointerId;
-      el.setPointerCapture(down);
       if (!this.onPress?.(e)) this.grab(e);
     });
     el.addEventListener('pointermove', (e) => { if (e.pointerId === down) this.drag(e); });

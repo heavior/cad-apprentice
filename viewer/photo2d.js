@@ -310,7 +310,7 @@ export class Viewer2D {
   // Opens it again as memory() left it; false when its picture is gone.
   async recall(part, m) {
     const it = m.item, str = (v) => typeof v === 'string';
-    this.loose = m.loose && str(m.loose.kind) && str(m.loose.file) && /^\/(?!\/)/.test(m.loose.src) ? m.loose : null;
+    this.loose = m.loose && str(m.loose.kind) && str(m.loose.file) && /^\/(?![/\\])/.test(m.loose.src) ? m.loose : null;
     const at = it ? this.items(part).findIndex((x) => x.kind === it.kind && x.file === it.file) : null;
     if (at === -1 || (at == null && m.on !== 'paper')) { this.loose = null; return false; }
     Object.assign(this, { part, at, on: m.on === 'paper' ? 'paper' : it.kind, mode: null, paper: null });

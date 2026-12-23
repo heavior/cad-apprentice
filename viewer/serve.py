@@ -206,6 +206,8 @@ def changed_code(start):
             if was and (st.st_mtime_ns, st.st_size) == was[:2]:
                 continue
             same = was and hashlib.sha1(Path(f).read_bytes()).hexdigest() == was[-1]
+            if same:                   # the same text: not read again on the next ask
+                start[f] = (st.st_mtime_ns, st.st_size, was[-1])
         except OSError:
             same = was is None
         if not same:

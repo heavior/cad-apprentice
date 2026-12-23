@@ -874,6 +874,15 @@ class MouseTest(Shared):
         self.drag(xy, (xy[0] - 60, xy[1] + 30))
         self.assertNear(self.screen(mid), s, 1e-3)
 
+    def test_a_press_that_cannot_be_captured_leaves_the_mouse_working(self):
+        # A pointer already gone (a quick tap) can't be captured; it must not hold the view for good.
+        self.ev('''() => viewer.view.canvas.dispatchEvent(new PointerEvent('pointerdown',
+            { pointerId: 4242, bubbles: true, button: 0, buttons: 1, isPrimary: true }))''')
+        st0 = self.state()
+        x, y = self.empty_spot()
+        self.drag((x, y), (x - 100, y))
+        self.assertNotEqual(self.state()['q'], st0['q'])
+
     def test_drag_on_empty_space_keeps_the_last_pivot(self):
         xy = self.spot([-20, 0, 50])
         p = self.hit(xy)['point']

@@ -122,7 +122,7 @@
   #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
   #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
   /* the right-click menu (menu.js): Isolate, Hide, Unisolate, Unisolate All */
-  .menu { position: fixed; z-index: 30; padding: 4px; display: flex; flex-direction: column; min-width: 140px; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
+  .menu { position: fixed; z-index: 30; padding: 4px; display: flex; flex-direction: column; min-width: 140px; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
   .menu button { display: flex; align-items: center; gap: 8px; font: inherit; text-align: left; border: 0; background: none; color: var(--ink); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
   .menu .pic { width: 18px; height: 16px; flex: none; }
   .menu .pic svg { width: 18px; height: 16px; display: block; }
