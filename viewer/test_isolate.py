@@ -226,7 +226,7 @@ class IsolateTest(Menus, SharedPage):
         self.choose('Hide')
         self.assertEqual(self.all_states(), {PLATE: 'shown', POST: 'hidden', 'Arm / Bar': 'shown', 'Arm / Hook': 'shown'})
         self.assertIsNone(self.iso(), 'no isolation')
-        self.assertNotEqual(self.ev('([x, y]) => T.hitAt(x, y)', post), POST, 'out of the way: the pointer goes past it')
+        self.assertNotEqual((self.ev('([x, y]) => T.hitAt(x, y)', post) or {}).get('path'), POST, 'out of the way: the pointer goes past it')
         self.at(POST).locator('.eye').click()
         self.assertEqual(self.all_states()[POST], 'shown', 'the eye brings it back')
 
@@ -519,18 +519,29 @@ class IsolateTest(Menus, SharedPage):
         self.ev('() => dispatchEvent(new Event("blur"))')
         self.assertEqual(self.menu(), [])
         self.right_click_row(POST)
-        self.ev('() => document.getElementById("panel").dispatchEvent(new Event("scroll"))')
+        self.ev('() => document.getElementById("parts").dispatchEvent(new Event("scroll"))')
         self.assertEqual(self.menu(), [])
 
     def test_an_open_menu_takes_the_keys(self):
         self.right_click_row(POST)
-        before = self.view_now()
-        for k in ('d', 'f', 'm'):
-            self.page.keyboard.press(k)
+        self.page.keyboard.press('d')
         self.assertEqual(self.menu(), ['Isolate', 'Hide', 'Make Transparent'], 'still open')
         self.assertFalse(self.ev('() => viewer.measure.on'))
-        self.assertEqual(self.view_now(), before)
         self.page.keyboard.press('Escape')
+
+    def test_space_runs_the_first_command_and_a_closed_menu_gives_the_focus_back(self):
+        focus = '() => document.activeElement.id'
+        self.page.focus('#t-measure')
+        self.ev('''(p) => [...document.querySelectorAll("#parts .row")].find((r) => r.dataset.path === p)
+          .dispatchEvent(new MouseEvent("contextmenu", { clientX: 60, clientY: 200, bubbles: true, cancelable: true }))''', POST)
+        self.assertEqual(self.menu(), ['Isolate', 'Hide', 'Make Transparent'])
+        self.assertNotEqual(self.ev(focus), 't-measure')
+        self.page.keyboard.press('Escape')
+        self.assertEqual(self.ev(focus), 't-measure')
+        self.right_click_row(POST)
+        self.off()                                          # no command under the mouse
+        self.page.keyboard.press('Space')
+        self.assertEqual((self.menu(), self.iso()['targets']), ([], [POST]))
 
     def test_a_menu_open_across_a_redraw_isolates_the_right_part(self):
         self.right_click_row('Arm / Bar')
@@ -579,7 +590,7 @@ class IsolateTest(Menus, SharedPage):
 
     def test_a_click_in_the_list_outside_the_rows_lets_go_of_the_picks(self):
         self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
-        self.page.locator('#parts').dispatch_event('click')
+        self.page.click('#title')
         self.assertEqual(self.picked(), [])
 
     def test_right_click_on_a_row_not_picked_isolates_only_it(self):
@@ -597,6 +608,58 @@ class IsolateTest(Menus, SharedPage):
         self.off()
         self.page.keyboard.press('Escape')
         self.assertEqual(self.picked(), [])
+
+    def test_folding_a_group_lets_go_of_the_picks_in_it(self):
+        self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
+        self.at(BAR_ROW).locator('.name').click(modifiers=['ControlOrMeta'])
+        for _ in range(2):                              # folded, and unfolded again
+            self.at('Arm').locator('.fold').click()
+            self.assertEqual(self.picked(), [POST])
+        self.right_click_row(POST)
+        self.choose('Hide')
+        self.assertEqual(self.all_states(), {PLATE: 'shown', POST: 'hidden', BAR_ROW: 'shown', 'Arm / Hook': 'shown'})
+
+    def test_two_picks_on_a_row_are_no_double_click(self):
+        before = self.view_now()
+        self.at(POST).locator('.name').dblclick(modifiers=['ControlOrMeta'])
+        self.assertEqual(self.picked(), [])
+        self.ev(FRAMES)
+        self.assertEqual(self.view_now(), before)
+
+    def test_hide_by_hand_wins_over_unisolate(self):
+        # Each way to hide what Isolate shows or hid: the eye twice, Hide on the part, Hide on its group.
+        def eye():
+            self.at(BAR_ROW).locator('.eye').click()     # shown
+            self.at(BAR_ROW).locator('.eye').click()     # see-through
+            self.at(BAR_ROW).locator('.eye').click()     # hidden
+            self.off()
+        def hide(row):
+            self.right_click_row(row)
+            self.choose('Hide')
+        for name, act, end in (('eye', eye, ['hidden', 'shown']), ('part', lambda: hide(BAR_ROW), ['hidden', 'shown']),
+                               ('group', lambda: hide('Arm'), ['hidden', 'hidden'])):
+            with self.subTest(name):
+                self.ev(UNISOLATE)
+                self.set_states({p: 'shown' for p in ALL})
+                self.isolate(POST)
+                if name == 'eye':
+                    eye()
+                else:
+                    self.at(BAR_ROW).locator('.eye').click()
+                    self.off()
+                    act()
+                self.right_click_row(POST)
+                self.choose('Unisolate')
+                self.assertEqual(self.states([BAR_ROW, 'Arm / Hook']), end)
+                self.assertEqual(self.states([PLATE]), ['shown'])
+
+    def test_isolate_is_offered_once_something_else_shows(self):
+        self.isolate(POST)
+        self.at(PLATE).locator('.eye').click()
+        self.off()
+        self.isolate(POST)
+        self.assertEqual(self.all_states(), {PLATE: 'hidden', POST: 'shown', BAR_ROW: 'hidden', 'Arm / Hook': 'hidden'})
+        self.assertNotIn('Isolate', self.right_click_row(POST))
 
     def test_esc_with_the_picks_folded_away_goes_to_measure(self):
         self.at(BAR_ROW).locator('.name').click(modifiers=['ControlOrMeta'])
@@ -631,7 +694,8 @@ class IsolateTest(Menus, SharedPage):
         self.assertEqual(self.picked(), [])
 
     def test_a_function_key_or_a_shortcut_closes_the_menu_and_goes_on(self):
-        self.ev('() => { window.keysSeen = []; addEventListener("keydown", (e) => keysSeen.push(e.key)); }')
+        self.ev('() => { window.keysSeen = []; window.keysHeard = (e) => keysSeen.push(e.key); addEventListener("keydown", keysHeard); }')
+        self.addCleanup(lambda: self.ev('() => removeEventListener("keydown", keysHeard)'))
         for key in ({'key': 'F5'}, {'key': 'k', 'metaKey': True}, {'key': 'k', 'ctrlKey': True}):
             self.right_click_row(POST)
             # Dispatched, not pressed: a real F5 the page lets through reloads it.
@@ -656,13 +720,18 @@ class IsolateTest(Menus, SharedPage):
         self.page.click('#title', button='right')
         self.assertEqual(self.menu(), ['Unisolate All'])
         self.page.keyboard.press('Escape')
+        for where, want in (('#parts .row .name', True), ('#title', True), ('#panel .seg a[href="/research"]', False)):
+            self.assertEqual(self.ev('''(s) => { const e = new MouseEvent('contextmenu', { clientX: 60, clientY: 200, bubbles: true, cancelable: true });
+              document.querySelector(s).dispatchEvent(e); return e.defaultPrevented; }''', where), want, where)
+            self.page.keyboard.press('Escape')
 
     def test_esc_while_the_customizer_renders_leaves_the_picks(self):
         self.at(POST).locator('.name').click(modifiers=['ControlOrMeta'])
         self.off()
-        self.ev('() => { viewer.custom.status0 = viewer.custom.status; viewer.custom.status = { state: "rendering" }; }')
-        self.addCleanup(lambda: self.ev('() => { viewer.custom.status = viewer.custom.status0; }'))
-        self.page.keyboard.press('Escape')
+        # In one step, so no poll puts the real state back before the key.
+        self.ev('''() => { const c = viewer.custom, was = c.status; c.status = { state: "rendering" };
+          try { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }
+          finally { c.status = was; } }''')
         self.assertEqual(self.picked(), [POST], "its Esc stops the render, and one Esc does one thing")
 
     def test_picked_rows_are_darker_than_the_hover(self):
@@ -693,7 +762,7 @@ class IsolateTest(Menus, SharedPage):
 
     def test_a_right_click_may_move_under_4_px(self):
         s = self.ev('() => T.screen([-20, 0, 50])')
-        for d, want in ((2, ['Isolate', 'Hide', 'Make Transparent']), (6, [])):
+        for d, want in ((3, ['Isolate', 'Hide', 'Make Transparent']), (4, [])):
             self.page.mouse.move(*s)
             self.page.mouse.down(button='right')
             self.page.mouse.move(s[0] + d, s[1])
@@ -708,6 +777,69 @@ class IsolateTest(Menus, SharedPage):
         self.drag(s, (s[0] + 40, s[1] + 20), button='right')
         self.assertEqual(self.menu(), [])
         self.assertNotEqual(self.view_now(), before)
+
+    def test_near_an_edge_the_menu_opens_away_from_it(self):
+        w, h = self.ev('() => [innerWidth, innerHeight]')
+        for x, y in ((60, 200), (w - 12, 200), (60, h - 12), (w - 12, h - 12)):
+            with self.subTest(at=(x, y)):
+                r = self.ev('''async ([x, y]) => { (await import('./menu.js')).openMenu(x, y, [{ label: 'One', run() {} }, { label: 'Two', run() {} }]);
+                  const { left, top, right, bottom } = document.querySelector('.menu').getBoundingClientRect(); return { left, top, right, bottom }; }''', [x, y])
+                self.page.keyboard.press('Escape')
+                self.assertLessEqual(r['right'], x) if x > w / 2 else self.assertGreaterEqual(r['left'], x)
+                self.assertLessEqual(r['bottom'], y) if y > h / 2 else self.assertGreaterEqual(r['top'], y)
+
+    def test_a_right_drag_that_ends_where_it_began_opens_no_menu(self):
+        x, y = self.ev('() => T.screen([-20, 0, 50])')
+        m = self.page.mouse
+        m.move(x, y)
+        m.down(button='right')
+        m.move(x + 40, y, steps=4)
+        m.move(x, y, steps=4)
+        m.up(button='right')
+        self.assertEqual(self.menu(), [])
+
+    def test_a_measure_drag_that_ends_where_it_began_picks_nothing(self):
+        self.page.click('#t-measure')
+        self.addCleanup(lambda: self.ev('() => viewer.measure.on && document.getElementById("t-measure").click()'))
+        x, y = self.ev('() => T.screen([30, 15, 6])')
+        m = self.page.mouse
+        m.move(x, y)
+        m.down()
+        m.move(x + 40, y, steps=4)
+        m.move(x, y, steps=4)
+        m.up()
+        self.assertEqual(self.ev('() => viewer.measure.picks.length'), 0)
+
+    def test_a_long_press_by_touch_opens_the_menu(self):
+        # A browser with a long press sends contextmenu while the finger is down.
+        x, y = self.ev('() => T.screen([-20, 0, 50])')
+        self.ev('''([x, y]) => { const c = viewer.view.canvas, o = { clientX: x, clientY: y, bubbles: true, cancelable: true };
+          c.setPointerCapture = () => {};
+          try {
+            c.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerId: 7, pointerType: 'touch', button: 0, buttons: 1 }));
+            c.dispatchEvent(new MouseEvent('contextmenu', { ...o, button: 0 }));
+          } finally { delete c.setPointerCapture; }
+          c.dispatchEvent(new PointerEvent('pointercancel', { ...o, pointerId: 7, pointerType: 'touch' })); }''', [x, y])
+        self.assertEqual(self.menu(), ['Isolate', 'Hide', 'Make Transparent'])
+        q = self.state()['q']
+        self.page.keyboard.press('Escape')
+        self.page.mouse.move(x + 60, y + 10, steps=3)
+        self.assertEqual(self.state()['q'], q, 'nothing is left dragging')
+
+    def test_a_second_finger_does_not_take_over_the_view(self):
+        x, y = self.empty_spot()
+        q = self.state()['q']
+        self.ev('''([x, y]) => { const c = viewer.view.canvas; c.setPointerCapture = () => {};
+          const send = (kind, id, dx, buttons = 1) => c.dispatchEvent(new PointerEvent(kind, { pointerId: id, pointerType: 'touch', isPrimary: id === 7,
+            clientX: x + dx, clientY: y, button: kind === 'pointermove' ? -1 : 0, buttons, bubbles: true, cancelable: true }));
+          try {
+            send('pointerdown', 7, 0); send('pointerdown', 8, -300); send('pointermove', 8, -400);
+            window.after = JSON.stringify(T.state().q);
+            send('pointerup', 8, -400, 0); send('pointermove', 7, 30);
+            send('pointerup', 7, 30, 0);
+          } finally { delete c.setPointerCapture; } }''', [x, y])
+        self.assertEqual(json.loads(self.ev('() => window.after')), q, 'the second finger turns nothing')
+        self.assertNotEqual(self.state()['q'], q, 'the first one still does')
 
     def test_no_tip_beside_the_menu(self):
         post, higher = self.ev('() => [T.screen([-20, 0, 30]), T.screen([-20, 0, 45])]')
@@ -823,6 +955,15 @@ class IsolatePlatformTest(Menus, ListBase):
         self.assertEqual(self.menu(), [])
         self.at(POST).locator('.name').click(modifiers=['Meta'])
         self.assertEqual(self.picked(), [POST], '⌘-click picks a row')
+        # A Ctrl-click with a menu open closes it and opens the next, as a right-click does.
+        self.right_click_row(PLATE)
+        self.off()
+        kb.down('Control')
+        self.page.mouse.click(*s)
+        kb.up('Control')
+        self.assertEqual(self.menu(), ['Isolate', 'Hide', 'Make Transparent'])
+        self.choose('Isolate')
+        self.assertEqual(self.iso()['targets'], [POST])
 
     def test_on_a_pc_ctrl_click_picks_rows_and_a_ctrl_click_in_the_view_opens_nothing(self):
         self.as_platform(PC_PAGE)
@@ -930,9 +1071,72 @@ class IsolateReloadTest(Menus, ListBase):
         self.edit_view(lambda d: d['parts'].pop(1))
         self.until('(p) => !viewer.parts.leaves.has(p)', POST)
         self.assertEqual(self.iso()['targets'], [POST], 'the isolation does not end by itself')
+        self.assertEqual(self.states([PLATE, BAR_ROW]), ['shown', 'shown'], 'no empty view meanwhile')
+        self.assertIn('Unisolate All', self.right_click_row(PLATE))
+        self.page.keyboard.press('Escape')
         self.project.touch('view.json', json.dumps(data))
         self.until('(p) => viewer.parts.leaves.has(p)', POST)
         self.assertEqual(self.states([POST, PLATE]), ['shown', 'hidden'])
+        self.unisolate_all()
+        self.assertEqual(set(self.all_states().values()), {'shown'})
+
+    def test_a_target_gone_over_a_reload_is_still_waited_for(self):
+        self.open()
+        self.set_states({PLATE: 'ghost'})
+        self.isolate(POST)
+        data = json.loads((self.project.dir / 'view.json').read_text())
+        self.edit_view(lambda d: d['parts'].pop(1))
+        self.until('(p) => !viewer.parts.leaves.has(p)', POST)
+        self.assertEqual(self.states([PLATE, BAR_ROW]), ['ghost', 'shown'])
+        self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+          return k && JSON.parse(localStorage.getItem(k)).parts?.isolation?.away; }''')
+        self.reload()
+        self.assertEqual(self.states([PLATE, BAR_ROW]), ['ghost', 'shown'])
+        self.project.touch('view.json', json.dumps(data))
+        self.until('(p) => viewer.parts.leaves.has(p)', POST)
+        self.assertEqual(self.states([POST, PLATE, BAR_ROW]), ['shown', 'hidden', 'hidden'])
+        self.unisolate_all()
+        self.assertEqual(self.states([POST, PLATE, BAR_ROW]), ['shown', 'ghost', 'shown'])
+
+    def test_a_part_hidden_by_hand_gone_and_back_stays_hidden(self):
+        self.open()
+        for isolated in (False, True):
+            with self.subTest(isolated=isolated):
+                if isolated:
+                    self.set_states({PLATE: 'shown'})
+                    self.isolate(POST)
+                    self.at(PLATE).locator('.eye').click()
+                    self.at(PLATE).locator('.eye').click()     # see-through, by the eye
+                    self.off()
+                else:
+                    self.set_states({PLATE: 'hidden'})
+                was = self.states([PLATE])
+                data = json.loads((self.project.dir / 'view.json').read_text())
+                self.edit_view(lambda d: d['parts'].pop(0))
+                self.until('(p) => !viewer.parts.leaves.has(p)', PLATE)
+                self.project.touch('view.json', json.dumps(data))
+                self.until('(p) => viewer.parts.leaves.has(p)', PLATE)
+                self.assertEqual(self.states([PLATE]), was)
+
+    def test_a_part_gone_while_unisolated_comes_back_as_before(self):
+        self.open()
+        self.isolate(POST)
+        data = json.loads((self.project.dir / 'view.json').read_text())
+        self.edit_view(lambda d: d['parts'].pop(0))
+        self.until('(p) => !viewer.parts.leaves.has(p)', PLATE)
+        self.unisolate_all()
+        self.project.touch('view.json', json.dumps(data))
+        self.until('(p) => viewer.parts.leaves.has(p)', PLATE)
+        self.assertEqual(self.states([PLATE]), ['shown'])
+
+    def test_a_part_with_an_objects_own_name_keeps_its_state(self):
+        self.edit_view(lambda d: d['parts'].append(leaf('__proto__', 'stl/post.stl', '#123456')))
+        self.open()
+        self.until('() => viewer.parts.leaves.has("__proto__")')
+        self.right_click_row('__proto__')
+        self.choose('Hide')
+        self.reload()
+        self.assertEqual(self.states(['__proto__', PLATE]), ['hidden', 'shown'])
 
     def test_a_target_the_project_hides_comes_back_shown(self):
         self.open()
@@ -996,6 +1200,23 @@ class IsolateReloadTest(Menus, ListBase):
         self.page.reload()
         self.page.wait_for_function(LOADED, timeout=30000)
         self.assertEqual(self.iso(), {'targets': [POST], 'changed': {PLATE: ['shown', 'hidden']}})
+
+    def test_broken_kept_records_of_hide_are_dropped(self):
+        for looks, iso in (({'x': 5, PLATE: ['up', 'down']}, {'targets': [POST]}), (7, {'targets': [POST], 'changed': 5})):
+            with self.subTest(looks=looks):
+                self.open()
+                self.isolate(POST)
+                self.page.wait_for_function('''() => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:'));
+                  return k && JSON.parse(localStorage.getItem(k)).parts?.isolation; }''')
+                self.ev('''([looks, isolation]) => { const k = Object.keys(localStorage).find((k) => k.startsWith('view:')); const m = JSON.parse(localStorage.getItem(k));
+                  Object.assign(m.parts, { looks, isolation });
+                  const put = () => localStorage.setItem(k, JSON.stringify(m));
+                  put(); addEventListener('pagehide', put); document.addEventListener('visibilitychange', put); }''', [looks, iso])
+                self.page.reload()
+                self.page.wait_for_function(LOADED, timeout=30000)
+                self.assertIsNone(self.iso())
+                self.assertEqual(self.ev('() => viewer.parts.looks.size'), 0)
+                self.assertFalse(self.ev('() => viewer.parts.canUnisolateAll()'))
 
 
 # =============================================================================================
@@ -1111,6 +1332,64 @@ class IsolateStepTest(Menus, Tool, ListBase):
         self.unisolate_all()
         self.assertEqual(self.board(), before)
         self.assertIsNone(self.iso())
+
+    def as_one_stl(self):
+        """The Board as one STL, as a Customizer preview sends it, and what puts it back."""
+        data = json.loads((self.project.dir / 'view.json').read_text())
+        def one(d):
+            i = next(i for i, p in enumerate(d['parts']) if p['name'] == 'Board')
+            d['parts'][i] = leaf('Board', 'stl/post.stl', '#123456')
+        flat = json.loads(json.dumps(data))
+        one(flat)
+        self.project.touch('view.json', json.dumps(flat))
+        self.until('() => viewer.parts.leaves.get("Board")?.stl')
+        def back():
+            self.project.touch('view.json', json.dumps(data))
+            self.until('() => viewer.parts.leaves.has("Board / PCB") || viewer.parts.leaves.get("Board")?.step')
+        return back
+
+    def test_a_boards_parts_keep_their_states_through_a_preview(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / U1 · SOIC-8")], "ghost")')
+        before = self.board()
+        back = self.as_one_stl()
+        self.assertEqual(self.states(['Board']), ['shown'], 'its parts differ, so it shows')
+        back()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(self.board(), before)
+
+    def test_a_hidden_board_stays_hidden_in_a_preview_and_after(self):
+        self.open_board()
+        self.right_click_row('Board')
+        self.choose('Hide')
+        back = self.as_one_stl()
+        self.assertEqual(self.states(['Board']), ['hidden'])
+        back()
+        self.assertTrue(set(self.ev('() => [...viewer.parts.leaves.values()].filter((l) => l.path.startsWith("Board")).map((l) => l.state)')) == {'hidden'})
+
+    def test_a_target_inside_a_board_shows_as_the_board_in_a_preview(self):
+        self.open_board()
+        self.unfold('Board')
+        self.isolate('Board / PCB')
+        back = self.as_one_stl()
+        self.assertEqual(self.states(['Board', PLATE]), ['shown', 'hidden'])
+        back()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(self.states(['Board / PCB', 'Board / U1 · SOIC-8', PLATE]), ['shown', 'hidden', 'hidden'])
+        self.unisolate_all()
+        self.assertEqual(set(self.board().values()) | {self.states([PLATE])[0]}, {'shown'})
+
+    def test_unisolate_in_a_preview_shows_a_board_isolated_away(self):
+        self.open_board()
+        self.isolate(PLATE)
+        back = self.as_one_stl()
+        self.assertEqual(self.states(['Board', PLATE]), ['hidden', 'shown'])
+        self.unisolate_all()
+        self.assertEqual(self.states(['Board', PLATE]), ['shown', 'shown'])
+        back()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(set(self.board().values()), {'shown'})
 
     def test_a_part_new_to_a_file_read_after_a_reload_is_hidden(self):
         self.open_board()

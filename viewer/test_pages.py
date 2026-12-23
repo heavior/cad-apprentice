@@ -44,9 +44,8 @@ class Pages(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
-        self.context = tv.BROWSER.new_context(viewport={'width': 1200, 'height': 700})
+        self.context = tv.new_context(viewport={'width': 1200, 'height': 700})
         self.addCleanup(self.context.close)
-        self.context.route(tv.DRIVER, lambda r: r.abort())      # never this computer's own 3D mouse driver
         self.tab = self.context.new_page()
         self.errors, self.asked = [], []
         self.tab.on('pageerror', lambda e: self.errors.append(str(e)))
@@ -146,6 +145,43 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.seen(), '/')
         self.assertEqual(model.evaluate(state), was)
 
+    def test_a_comment_on_a_picture_and_its_half_typed_words_are_kept_over_a_switch(self):
+        self.tab.goto(self.url + '/research')
+        project = self.project()
+        project.click('.pp .pair > .pic:first-child >> nth=0')
+        project.wait_for_function('() => research.viewer?.ann?.W > 0')
+        project.click('#v2d .vtools .tb')
+        r = self.tab.locator('#v2d .paper').bounding_box()
+        x, y = r['x'] + r['width'] / 2, r['y'] + r['height'] / 2
+        self.tab.mouse.move(x - 40, y)
+        self.tab.mouse.down()
+        self.tab.mouse.move(x + 40, y + 20, steps=4)
+        self.tab.mouse.up()
+        self.tab.click('#v2d .abar .tool[data-tool=text]')
+        self.tab.mouse.click(x, y + 60)
+        self.tab.keyboard.type('half a')
+        # A text box closes when the page goes out of sight, its words kept as a text on the picture.
+        state = """() => { const a = research.viewer.ann; const texts = a.marks.filter((m) => m.type === 'text').map((m) => m.text);
+            return [a.isOpen, a.locked, a.zoom, JSON.stringify(a.marks.filter((m) => m.type === 'pen')), [...texts, ...(a.textInput ? [a.textInput.value] : [])]]; }"""
+        was = project.evaluate(state)
+        self.assertEqual(was[-1], ['half a'])
+        self.assertIn('"type":"pen"', was[3])
+        self.tab.evaluate('pages.go("/")')
+        model = self.model()
+        self.assertEqual(self.seen(), '/')
+        self.to_project(model)
+        self.assertEqual(project.evaluate(state), was)
+
+    def test_index_html_is_the_3d_page(self):
+        self.tab.goto(self.url + '/index.html')
+        self.tab.wait_for_function('() => window.viewer?.parts.leaves.size === 2')
+        self.tab.evaluate('window.mark = 1')
+        self.tab.click('.seg a:text("Project")')
+        project = self.project()
+        project.click('.seg a:text("3D model")')
+        self.tab.wait_for_url(self.url + '/')
+        self.assertEqual((self.seen(), self.tab.evaluate('window.mark'), len(self.tab.frames)), ('/', 1, 2))
+
     def test_the_address_the_title_back_and_a_reload_go_with_the_page_shown(self):
         self.tab.goto(self.url + '/')
         model = self.model()
@@ -192,8 +228,9 @@ class Pages(unittest.TestCase):
                                 timeout=15000)
         self.assertEqual(self.seen(), '/research')
         self.to_model(project)
+        now = model.evaluate(VIEW)
         model.evaluate(turn)
-        self.assertNotEqual(model.evaluate(VIEW), was)
+        self.assertNotEqual(model.evaluate(VIEW), now)
 
     def test_a_hidden_project_page_looks_when_it_is_shown(self):
         self.tab.goto(self.url + '/')
@@ -210,8 +247,14 @@ class Pages(unittest.TestCase):
             text = f.read()
         with open(os.path.join(self.tmp, 'research', 'spec.md'), 'w', encoding='utf-8') as f:
             f.write(text.replace('fuselage', 'hull'))
+        # It asks in the switch itself, not at its next look up to 2 s later.
+        project.evaluate('''() => { const fetch = window.fetch; window.looks = [];
+            window.fetch = (url, o) => { if (url === '/research.json') looks.push(performance.now()); return fetch(url, o); };
+            pages.onShow(() => { window.shownAt = performance.now(); }); }''')
         self.to_project(model)
-        project.wait_for_function('() => document.querySelector("#P01").textContent.includes("hull")', timeout=1900)
+        project.wait_for_function('() => window.looks.length', timeout=5000)
+        self.assertLess(project.evaluate('looks[0] - shownAt'), 100)
+        project.wait_for_function('() => document.querySelector("#P01").textContent.includes("hull")', timeout=5000)
 
     def test_a_page_the_server_can_not_send_shows_why_as_a_plain_link_would(self):
         self.tab.goto(self.url + '/')
@@ -231,11 +274,11 @@ class Pages(unittest.TestCase):
         project = self.to_project(model)
         self.context.route('http://elsewhere.test/**', lambda r: r.fulfill(body='<p>elsewhere</p>', content_type='text/html'))
         project.evaluate("""document.body.insertAdjacentHTML('afterbegin', '<a id="out" href="http://elsewhere.test/x">out</a>')""")
-        # A place on the page itself moves only that page.
+        # A place on the page itself: the tab's address names it too, for a reload or a copied link.
         project.evaluate("""document.body.insertAdjacentHTML('afterbegin', '<a id="in" href="#P02">in</a>')""")
         project.click('#in')
         self.assertTrue(project.url.endswith('/research#P02'))
-        self.assertEqual(self.tab.url, self.url + '/research')
+        self.assertEqual((self.tab.url, self.seen()), (self.url + '/research#P02', '/research'))
         project.click('#out')
         self.tab.wait_for_url('http://elsewhere.test/x')
 
@@ -244,9 +287,111 @@ class Pages(unittest.TestCase):
         project = self.to_project(self.model())
         for f in (self.tab, project):
             f.evaluate('() => { window.printed = 0; window.print = () => { printed++; }; }')
+            # The shortcut's own print would print both.
+            f.evaluate('() => { window.addEventListener("keydown", (e) => { window.stopped = e.defaultPrevented; }); }')
         project.click('#printbtn')
         self.tab.keyboard.press('ControlOrMeta+p')
+        self.assertTrue(project.evaluate('stopped'))
         self.assertEqual([self.tab.evaluate('printed'), project.evaluate('printed')], [0, 2])
+
+    def test_no_server_at_the_first_switch_keeps_the_page_and_says_so(self):
+        self.tab.goto(self.url + '/')
+        model = self.model()
+        model.evaluate('window.mark = 1')
+        self.context.route('**/research', lambda r: r.abort())
+        model.click('.seg a:text("Project")')
+        model.wait_for_function('() => !document.querySelector("#toast").hidden')
+        self.assertEqual(model.inner_text('#toast').split('\n')[0], "The project page didn't open: the viewer's server doesn't answer")
+        self.assertEqual((self.seen(), self.tab.url, model.evaluate('window.mark')), ('/', self.url + '/', 1))
+        # The server is back: the next click opens it.
+        self.context.unroute('**/research')
+        self.to_project(model)
+        self.assertEqual(self.seen(), '/research')
+
+    def test_back_with_a_question_open_answers_it_with_keep(self):
+        self.tab.goto(self.url + '/research')
+        model = self.to_model(self.project())
+        model.click('#t-comment')
+        model.wait_for_function('() => viewer.notes.isOpen && viewer.notes.W > 0')
+        r = self.tab.frame_locator('iframe').locator('.paper').bounding_box()
+        x, y = r['x'] + r['width'] / 2, r['y'] + r['height'] / 2
+        self.tab.mouse.move(x - 40, y)
+        self.tab.mouse.down()
+        self.tab.mouse.move(x + 40, y + 20, steps=4)
+        self.tab.mouse.up()
+        self.tab.keyboard.press('Escape')
+        model.wait_for_selector('#ask[open]')
+        self.tab.go_back()
+        self.tab.wait_for_url(self.url + '/research')
+        self.assertEqual(self.seen(), '/research')
+        self.assertEqual(model.evaluate('[!!document.querySelector("dialog[open]"), viewer.notes.isOpen, viewer.notes.marks.length]'), [False, True, 1])
+
+    def test_a_box_typed_in_has_the_keys_again_after_a_switch_and_back(self):
+        box = '.compose textarea >> nth=0'
+        for start in ('/research', '/'):                # the page the tab opened with, and the one in its frame
+            with self.subTest(start):
+                self.tab.goto(self.url + start)
+                if start == '/':
+                    model = self.model()
+                    project = self.to_project(model)
+                else:
+                    project = self.project()
+                    model = self.to_model(project)
+                    self.to_project(model)
+                project.fill(box, '')
+                project.click(box)
+                self.tab.keyboard.type('the wing ')
+                self.to_model(project)
+                self.to_project(model)
+                self.tab.keyboard.type('is long')
+                self.assertEqual(project.input_value(box), 'the wing is long')
+
+    def test_the_page_behind_keeps_its_width(self):
+        # Headless Chrome's scrollbars take no room, so one of the page's own does here.
+        self.tab.add_init_script("addEventListener('DOMContentLoaded', () => document.head.insertAdjacentHTML('beforeend', "
+                                 "'<style>::-webkit-scrollbar { width: 15px } </style>'))")
+        self.tab.goto(self.url + '/research')
+        project = self.project()
+        width = 'document.querySelector("#P01").getBoundingClientRect().width'
+        was = project.evaluate(width)
+        self.to_model(project)
+        self.assertEqual(self.tab.evaluate(width), was)
+
+    def test_a_message_waits_until_its_page_is_shown(self):
+        self.tab.goto(self.url + '/research')
+        project = self.project()
+        held = []
+        self.tab.route('**/notes', lambda r: held.append(r))
+        project.fill('.compose textarea >> nth=0', 'the wing is long')
+        project.click('.compose .primary >> nth=0')
+        for _ in range(40):
+            if held:
+                break
+            self.tab.wait_for_timeout(50)
+        model = self.to_model(project)
+        held[0].fulfill(json={'ok': True})
+        project.wait_for_function('() => !document.querySelector("#toast").hidden')
+        self.assertIsNone(project.evaluate('document.querySelector("#toast").timer ?? null'), 'its time has not started')
+        self.to_project(model)
+        self.assertTrue(project.is_visible('#toast'))
+        self.assertIsNotNone(project.evaluate('document.querySelector("#toast").timer ?? null'))
+
+    def test_the_other_names_of_a_page_and_links_that_are_no_switch(self):
+        self.tab.goto(self.url + '/')
+        model = self.model()
+        model.evaluate('''() => { window.mark = 1; document.body.insertAdjacentHTML('beforeend',
+            '<div style="position:fixed;z-index:99;top:200px;left:300px"><a id="new" target="_blank" href="/research">new</a> ' +
+            '<a id="file" download href="/research">file</a></div>'); }''')
+        with self.context.expect_page() as new:
+            model.click('#new')
+        new.value.close()
+        with self.tab.expect_download() as got:
+            model.click('#file')
+        got.value.cancel()
+        with self.context.expect_page() as new:
+            model.click('.seg a:text("Project")', button='middle')
+        new.value.close()
+        self.assertEqual((self.seen(), len(self.tab.frames), model.evaluate('window.mark')), ('/', 1, 1))
 
 
 if __name__ == '__main__':

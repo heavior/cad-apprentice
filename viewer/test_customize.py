@@ -511,8 +511,10 @@ class Engine(unittest.TestCase):
         self.c.set_values({'width': 70, 'fail': True})
         self.assertFalse(self.idle()['last']['ok'])
         self.c.set_values(dict(self.c.design()['baseline']))
-        self.idle()
-        time.sleep(0.3)
+        with mock.patch.object(self.c.cv, 'wait', wraps=self.c.cv.wait) as waits:
+            self.c.set_values({'width': 46})
+            self.idle()
+            wait_for(lambda: waits.call_args == mock.call(), 'the build loop to rest with no time limit')
         self.assertEqual(self.notes(), [])
 
     def test_tell_sends_the_values_a_preview_failed_with(self):
@@ -523,7 +525,12 @@ class Engine(unittest.TestCase):
         n = json.loads(Path(self.c.tell()).read_text())
         self.assertEqual((n['kind'], n['asked'], n['error']), ('customizer', True, self.c.status()['last']['error']))
         self.assertEqual((n['all_values']['width'], n['all_values']['fail']), (70, True))
+        self.assertIn('check that a preview renders', n['what_to_do'])
         self.assertEqual(len(self.notes()), 1)
+        # While a newer preview runs, the panel's values aren't the ones that failed: the note has none.
+        with mock.patch.object(self.c, 'state', 'rendering'), mock.patch.object(self.c, 'asked', self.c.asked + 1):
+            n = json.loads(Path(self.c.tell()).read_text())
+        self.assertEqual((n['fix'], 'all_values' in n), ('Preview failed', False))
 
     def test_tell_with_no_design(self):
         (self.p / 'box.scad').unlink()
@@ -721,8 +728,10 @@ class Engine(unittest.TestCase):
         self.assertTrue(s['last']['ok'])
         self.assertEqual(s['last']['slow'], ['Hanger web: took 9.0 s, over its time limit of 2 s'])
         self.assertEqual(s['shown']['width'], 63)
-        n = json.loads(Path(self.c.tell()).read_text())
+        with mock.patch.dict(self.c.want, width=64):       # moved on in the panel, not built yet
+            n = json.loads(Path(self.c.tell()).read_text())
         self.assertEqual(n['fix'], customize.SLOW_SHORT)
+        self.assertIn('check that a preview renders', n['what_to_do'])
         self.assertIn('Hanger web: took 9.0 s', n['error'])
         self.assertIn('b.allow(seconds, why)', n['error'])
         self.assertEqual(n['all_values']['width'], 63)

@@ -568,13 +568,14 @@ SERVED_CSS = '''button{font:inherit;color:inherit;cursor:pointer}[hidden]{displa
 .compose{display:flex;gap:8px;margin-top:10px}
 .compose textarea{flex:1;min-height:34px;height:34px;resize:vertical;font:inherit;border:1px solid var(--line);border-radius:6px;padding:7px 9px}
 details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400}
-#unseen,#toast{position:fixed;left:50%;transform:translateX(-50%);z-index:25}
+#unseen,#toast,#banner{position:fixed;left:50%;transform:translateX(-50%);z-index:25}
 #unseen{bottom:12px;background:#fff9db;border-color:#f59f00;max-width:min(560px,calc(100% - 24px))}
 #unseen-btn{font:inherit;color:var(--ink);background:none;border:0;padding:7px 14px;cursor:pointer}
 #unseen-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
 #unseen.done{background:#ebfbee;border-color:#2f9e44}#unseen-pop{padding:0 14px 10px}#unseen-pop p{margin:0 0 6px}
 #unseen-cmd{display:block;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:4px;font-size:13px;overflow-wrap:anywhere;user-select:all}
 #unseen-copy{margin-top:6px;font:inherit;padding:3px 12px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
+#banner{top:12px;padding:8px 14px;background:#fff4e6;border-color:#f08c00;max-width:calc(100% - 24px)}
 #toast{bottom:64px;padding:8px 14px;background:#ebfbee;border-color:#2f9e44}#toast.bad{background:#fff5f5;border-color:#e03131}
 #v2d{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:#e9ecef;--panel:rgba(255,255,255,.92)}
 .v2bar{position:relative;z-index:2;outline:none}
@@ -607,7 +608,7 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 @media (max-width:900px){#toc .filters{display:none}.vbody{flex-direction:column}
 .side{width:auto;max-height:38%;border-left:0;border-top:1px solid var(--line)}}
 @media (max-width:520px){.print-label,.navbtn{display:none}}
-@media print{.seg,#printbtn,#go3d,.compose,.pen,#v2d,#unseen,#toast,.acts button,details.problems summary .plain{display:none!important}}'''
+@media print{.seg,#printbtn,#go3d,.compose,.pen,#v2d,#unseen,#toast,#banner,.acts button,details.problems summary .plain{display:none!important}}'''
 
 
 def e(x):

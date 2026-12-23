@@ -1133,11 +1133,20 @@ class ProjectChangesTest(Base):
     def test_a_server_older_than_its_code_shows_a_banner(self):
         self.open()
         start = self.project.srv.code
-        self.project.srv.code = {**start, next(iter(start)): (0, 0)}     # as if serve.py changed since
+        self.project.srv.code = {**start, next(f for f in start if f.endswith('serve.py')): (0, 0, '')}     # as if it changed since
         self.until('() => document.getElementById("banner").textContent.includes("updated while it ran")')
         self.assertIn('restart it, then reload this page', self.page.inner_text('#banner'))
         self.project.srv.code = start
         self.until('() => document.getElementById("banner").hidden')
+
+    def test_a_file_with_no_directions_isnt_black(self):
+        self.project.touch('stl/plate.stl', stl_box(-40, -25, 0, 40, 25, 6))       # its triangles' directions are 0 0 0
+        self.open()
+        n = self.ev("""() => { const g = T.leaf("%s").obj.children[0]?.geometry ?? T.leaf("%s").obj.geometry, n = g.attributes.normal; const out = [];
+          for (let i = 0; i < n.count; i++) out.push(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))); return out; }""" % (PLATE, PLATE))
+        self.assertEqual(len(n), 36)
+        for x in n:
+            self.assertAlmostEqual(x, 1, places=5)
 
     def test_part_that_wont_load_gets_a_mark(self):
         self.open()
@@ -1229,20 +1238,29 @@ class StepTest(Base):
                          'a read STEP file starts folded: a board has hundreds of parts')
         self.unfold('Board')
         self.assertEqual([r['name'] for r in self.rows()],
-                         [PLATE, 'Board (6)', 'D1 · LED_5050', 'PCB', 'R_0603 (3)', 'U1 · SOIC-8', 'Red board', 'Arm (1)', BAR])
+                         [PLATE, 'Board (6)', 'D1 · LED_5050', 'PCB', 'R 0603 (3)', 'U1 · SOIC-8', 'Red board', 'Arm (1)', BAR])
         self.assertEqual(self.rows()[4]['fold'], '▸', 'parts placed more than once start folded')
-        self.row('R_0603').locator('.fold').click()
-        self.assertEqual([r['name'] for r in self.rows()[4:8]], ['R_0603 (3)', 'R1', 'R2', 'R3'])
+        self.row('R 0603').locator('.fold').click()
+        self.assertEqual([r['name'] for r in self.rows()[4:8]], ['R 0603 (3)', 'R1', 'R2', 'R3'])
         self.assertEqual(self.ev('() => [...viewer.parts.leaves.keys()].filter((k) => k.startsWith("Board"))'),
                          ['Board / D1 · LED_5050', 'Board / PCB', 'Board / R_0603 / R1', 'Board / R_0603 / R2',
                           'Board / R_0603 / R3', 'Board / U1 · SOIC-8'])
         self.assertEqual([r['eye'] for r in self.rows() if r['name'] == 'Red board'], ['hidden'])
 
+    def sweep(self, *rows):
+        """The mouse 50 ms on each of these rows, then away. The page's own clock times it, so however
+        slow the computer, the mouse leaves before the wait for a read ends."""
+        self.ev('''async (paths) => { for (const p of paths) {
+            const r = [...document.querySelectorAll('#parts .row')].find((r) => r.dataset.path === p);
+            r.dispatchEvent(new MouseEvent('mouseenter'));
+            if (viewer.parts.hotRow !== p) throw new Error('not hovered: ' + p);
+            await new Promise((ok) => { setTimeout(ok, 50); });
+            r.dispatchEvent(new MouseEvent('mouseleave')); } }''', list(rows))
+
     def test_hovering_a_hidden_step_file_reads_it_and_shows_it_see_through(self):
         self.open()
         read = '() => viewer.parts.files.get("Red board")'
-        self.row('Red board').hover()
-        self.page.mouse.move(1000, 30)                      # gone before the wait: a sweep down the list reads nothing
+        self.sweep('Red board')                             # gone before the wait: a sweep down the list reads nothing
         self.page.wait_for_timeout(700)
         self.assertIsNone(self.ev(read))
         self.row('Red board').hover()
@@ -1258,8 +1276,7 @@ class StepTest(Base):
 
     def test_moving_on_to_another_row_before_the_wait_reads_nothing(self):
         self.open()
-        self.row('Red board').hover()
-        self.row(PLATE).hover()                         # within the wait
+        self.sweep('Red board', PLATE)
         self.page.wait_for_timeout(700)
         self.assertIsNone(self.ev('() => viewer.parts.files.get("Red board")'))
 
@@ -1472,10 +1489,10 @@ class BoardFileTest(Base):
         self.open()
         self.until('() => viewer.parts.leaves.has("First / PCB") && viewer.parts.leaves.has("Second / PCB:1")')
         self.unfold('First')
-        self.unfold('R_0603')
+        self.unfold('R 0603')
         self.unfold('Second')
         self.assertEqual([r['name'] for r in self.rows()],
-                         ['First (6)', 'Logo', 'PCB', 'R_0603 (2)', 'R2', 'R10', 'U1 · ESP32_module (2)', 'Chip', 'Shield',
+                         ['First (6)', 'Logo', 'PCB', 'R 0603 (2)', 'R2', 'R10', 'U1 · ESP32_module (2)', 'Chip', 'Shield',
                           'Second (6)', 'PCB:1', 'R10:1', 'R2:1', 'U1:1 (2)', 'Chip', 'Shield', 'Logo'],
                          'a board: sorted, R2 before R10, a label is no name, the empty footprint left out; '
                          'CAD names: the tree in the file\'s order')
@@ -1506,7 +1523,7 @@ class StepChangesTest(Base):
         self.open()
         self.until('() => viewer.parts.leaves.has("Board / PCB")')
         self.unfold('Board')
-        self.row('R_0603').locator('.fold').click()                     # a group inside, opened
+        self.row('R 0603').locator('.fold').click()                     # a group inside, opened
         self.row('U1').locator('.eye').click()
         self.row('U1').locator('.eye').click()                          # U1 hidden
         spot = "CARTESIAN_POINT('',(32.,15.,0.))"
@@ -1514,7 +1531,7 @@ class StepChangesTest(Base):
         self.project.touch('board.step', BOARD.replace(spot, "CARTESIAN_POINT('',(36.,15.,0.))"))
         self.until('(f) => (%s)("Board / D1 · LED_5050")[0] > 13' % WORLD_BOX)
         self.assertEqual(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").state'), 'hidden')
-        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith(('Board', 'R_0603'))], ['▾', '▾'],
+        self.assertEqual([r['fold'] for r in self.rows() if r['name'].startswith(('Board', 'R 0603'))], ['▾', '▾'],
                          'opened stays open, the group inside too')
         self.assertFalse(self.ev('() => viewer.parts.leaves.get("Board / U1 · SOIC-8").obj?.visible ?? false'))
 

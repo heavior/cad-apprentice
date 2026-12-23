@@ -21,7 +21,7 @@ its dialog (save_values.py): the values they tick become the design file's defau
 view.json keeps the values the saved parts were built with ("customize.built_with") until the agent's
 next round builds them again.
 """
-import hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
+import errno, hashlib, hmac, json, math, os, platform, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import unicodedata
 from pathlib import Path
 
@@ -325,11 +325,11 @@ def read_plain(path, limit=NOTE_TEXT_MAX, errors='strict'):
                  | getattr(os, 'O_BINARY', 0))
     with os.fdopen(fd, 'rb') as f:
         st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
-            raise OSError('%s is not a plain file, or is too big' % path)
-        data = f.read(limit + 1)
-    if len(data) > limit:
-        raise OSError('%s is too big' % path)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError('%s is not a plain file' % path)
+        data = f.read(limit + 1) if st.st_size <= limit else None
+    if data is None or len(data) > limit:
+        raise OSError(errno.EFBIG, 'too big', str(path))
     return data.decode('utf-8', errors)
 
 

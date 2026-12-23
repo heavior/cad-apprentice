@@ -25,7 +25,7 @@ preview's files (PROJECT_DIR/out/preview/<n>/) in place of the saved parts.
 
 --watch starts no server: it is how the agent hears from the viewer. It prints one line for each note
 it hasn't had yet, as the note comes ("note notes/NAME.json (KIND): SUMMARY", KIND being picture,
-customizer or rebuild), and runs while a viewer server for PROJECT_DIR runs: each server writes
+customizer, rebuild, research, design, driver_hung or server_old), and runs while a viewer server for PROJECT_DIR runs: each server writes
 notes/.server-<pid> with its port, and --watch asks it /alive every few seconds. When the last one
 stops it prints "stopped: no viewer server runs for this project" and exits with 0; with none up,
 it waits --wait minutes (default 10) for one, then exits with 1. An agent runs it under a tool that turns each output line
@@ -53,7 +53,7 @@ FOLDER/.claude/launch.json (the Claude desktop app's preview pane): it adds or r
 named "cad-apprentice viewer" that runs this server for PROJECT_DIR, and keeps the other entries.
 With --attach URL the entry only points at a server already running at URL.
 
---lib-folder prints this computer's folder for the offline copies (README.md, "Running skill
+--lib-folder prints this computer's folder for the offline copies (README.md, "Running
 offline"). The server only reads it; the page checks each file's hash (pins.js).
 
 Listens on 127.0.0.1 only. Reads only .stl, .step and .stp files from the project, .svg and .png
@@ -173,21 +173,44 @@ def page_file(path):
 
 
 def code_files():
-    """The kit's Python this server runs: this file and what it imports from the kit."""
-    return [Path(m.__file__) for m in (sys.modules[__name__], customize, save_values, customize.scad_params,
-                                        research_page, design_page)]
+    """The kit's Python this server runs: this file and every module it has loaded from the kit. The
+    two pages' builders are loaded by path, so sys.modules doesn't have them."""
+    files = {Path(f).resolve() for m in [*sys.modules.values(), research_page, design_page]
+             for f in [getattr(m, '__file__', None)] if isinstance(f, str) and f.endswith('.py')}
+    return sorted(f for f in files if customize.KIT in f.parents)
 
 
 def code_times():
-    """Each code file's time and size, None when it's gone: a server compares them with its start's."""
+    """Each code file's time, size and hash, None when it's gone."""
     out = {}
     for f in code_files():
         try:
             st = f.stat()
-            out[str(f)] = (st.st_mtime_ns, st.st_size)
+            out[str(f)] = (st.st_mtime_ns, st.st_size, hashlib.sha1(f.read_bytes()).hexdigest())
         except OSError:
             out[str(f)] = None
     return out
+
+
+# Taken as soon as the code is loaded: a file changed later, while the server is still starting, counts.
+CODE_AT_START = code_times()
+
+
+def changed_code(start):
+    """The names of the code files that aren't as they were in start. One written again with the same
+    text (a branch switched and back) hasn't changed."""
+    out = []
+    for f, was in start.items():
+        try:
+            st = os.stat(f)
+            if was and (st.st_mtime_ns, st.st_size) == was[:2]:
+                continue
+            same = was and hashlib.sha1(Path(f).read_bytes()).hexdigest() == was[-1]
+        except OSError:
+            same = was is None
+        if not same:
+            out.append(Path(f).name)
+    return sorted(out)
 
 
 def importmap_hash(html):
@@ -259,13 +282,19 @@ def read_json(f):
         return json.loads(customize.read_plain(f))
     except (ValueError, RecursionError) as e:   # UnicodeDecodeError is a ValueError
         raise BadInput('%s is not valid JSON: %s' % (f.name, e))
-    except OSError:
+    except OSError as e:
+        if e.errno == errno.EFBIG:
+            raise BadInput('%s is too big: the viewer reads files like it up to %d MB' % (f.name, customize.NOTE_TEXT_MAX >> 20))
         raise BadInput("%s isn't a plain file (a link or a FIFO, say), so the viewer doesn't read it" % f.name)
 
 
 def has_research(project):
     folder = research_folder(project)
     return bool(folder and (folder / 'spec.md').is_file())
+
+
+# What scene() and the Customizer say of the project: a view.json that holds one doesn't say it for them.
+SERVER_KEYS = ('model', 'preview', 'behind', 'customizer_values', 'research', 'design', 'decals')
 
 
 def scene(project):
@@ -288,6 +317,8 @@ def scene(project):
             raise BadInput('view.json: "title" must be text')
         if not isinstance(data.get('params', {}), dict):
             raise BadInput('view.json: "params" must be an object, such as {"width": 40}')
+        for k in SERVER_KEYS:
+            data.pop(k, None)
         try:
             check_parts(data['parts'], project, 'parts')
         except RecursionError:
@@ -316,15 +347,20 @@ def scene(project):
         data['research'] = True        # the page offers the research beside the model
     elif has_design(project):
         data['design'] = True          # the page offers the design page beside the model
+    try:
+        json.dumps(data, allow_nan=False)
+    except ValueError:
+        raise BadInput("view.json: a number in it is NaN or Infinity, which isn't valid JSON")
     return data
 
 
 # lighten is for the OpenSCAD runner (false keeps a dark print color as it prints); the page doesn't use it.
-STYLE_KEYS = {'color': str, 'see_through': bool, 'hidden': bool, 'lighten': bool}
+STYLE_KEYS = {'color': str, 'label': str, 'see_through': bool, 'hidden': bool, 'lighten': bool}
+LABEL_MAX = 80
 
 
 def read_style(project):
-    """view-style.json: the view colors and starting states, by part path ("Case / Lid"), written by the
+    """view-style.json: the view colors, labels and starting states, by part path ("Case / Lid"), written by the
     agent and, when the person picks a color in the page, by save_color. No runner writes it, so it
     stays when view.json is made again."""
     f = project / 'view-style.json'
@@ -341,11 +377,31 @@ def read_style(project):
                 raise BadInput('view-style.json: "%s" has "%s"; it can have %s' % (path, k, ', '.join(STYLE_KEYS)))
             if not isinstance(v, STYLE_KEYS[k]):
                 raise BadInput('view-style.json: "%s": "%s" must be %s' % (
-                    path, k, 'a color, such as "#b9bec4"' if k == 'color' else 'true or false'))
+                    path, k, {'color': 'a color, such as "#b9bec4"', 'label': 'text, such as "Front right cover"'}.get(k, 'true or false')))
+            if k == 'label' and (not v.strip() or len(v) > LABEL_MAX or not v.isprintable()):
+                raise BadInput('view-style.json: "%s": "label" must be one line of 1 to %d characters' % (path, LABEL_MAX))
     return style
 
 
 _style_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def style_held(project):
+    """One save at a time from the read to the rename, for this server's threads and for another
+    server of the same project: a color saved in between would be lost. The other server is held off
+    by a lock on the project's folder, so no lock file is left there; Windows can't lock a folder."""
+    with _style_lock:
+        fd = None
+        if fcntl:
+            with contextlib.suppress(OSError):    # a drive without locks: this server's own lock is what there is
+                fd = os.open(project, os.O_RDONLY)
+                fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fd is not None:
+                os.close(fd)                      # lets go
 
 
 def save_color(project, body, taken):
@@ -365,7 +421,7 @@ def save_color(project, body, taken):
         raise BadInput('a color is written "#b9bec4"')
     if not isinstance(page, str) or len(page) > 64 or not isinstance(n, int) or isinstance(n, bool):
         raise BadInput('"page" must be a short string and "n" a whole number')
-    with _style_lock:
+    with style_held(project):
         if taken.get((page, path), n) > n:
             return
         style = read_style(project)
@@ -396,7 +452,7 @@ def write_style(project, style):
     if there and not os.access(f, os.W_OK):
         raise PermissionError(errno.EACCES, 'read-only', str(f))      # a rename would replace it all the same
     lines = ['  %s: %s' % (text(k), '{ %s }' % text(v)[1:-1] if v else '{}') for k, v in style.items()]
-    part = project / '.view-style.json.part'
+    part = project / ('.view-style.json.%d.part' % os.getpid())
     try:
         customize.write_part(part, '{\n%s\n}\n' % ',\n'.join(lines) if lines else '{}\n')
         if there:
@@ -518,10 +574,12 @@ def style_parts(parts, style, prefix='', color=None):
     """Lays view-style.json over the tree. A group's color goes to each part under it that has none
     in view-style.json; see_through and hidden pass down in the viewer. For the page: "styled", the
     part has a color of its own there; "palette", it has one only from there, so without it the page
-    would give it its next palette color; "colors", those of the parts inside a STEP file, by path."""
+    would give it its next palette color; "colors" and "labels", those of the parts inside a STEP file."""
     for p, path in listed(parts, prefix):
         s = {k: v for k, v in style.get(path, {}).items() if k != 'lighten'}
         own = s.get('color', color)
+        for k in ('label', 'labels'):
+            p.pop(k, None)                 # view-style.json's words, not view.json's
         if 'children' in p:
             p.update({k: v for k, v in s.items() if k != 'color'})
             style_parts(p['children'], style, path, own)
@@ -539,6 +597,9 @@ def style_parts(parts, style, prefix='', color=None):
                 inside = {k: v['color'] for k, v in style.items() if k.startswith(path + ' / ') and 'color' in v}
                 if inside:
                     p['colors'] = inside
+                labels = {k: v['label'] for k, v in style.items() if k.startswith(path + ' / ') and 'label' in v}
+                if labels:
+                    p['labels'] = labels
 
 
 def stamp(part, f):
@@ -1037,6 +1098,12 @@ def research_word_note(project, note):
     return customize.write_note(project, out)
 
 
+def whole_text(x):
+    """x with every half of a surrogate pair (an emoji cut in two) as "?": no file can hold one, and a
+    note is not lost for it."""
+    return json.loads(json.dumps(x, ensure_ascii=False).encode('utf-8', 'replace'))
+
+
 def save_note(project, body, shown=None):
     """Writes the note's PNG, SVG and JSON into notes/ and returns the JSON's path. shown: the
     Customizer's values of the model on screen, when it shows a preview (D18 of the plan). A note
@@ -1048,6 +1115,8 @@ def save_note(project, body, shown=None):
             png = base64.b64decode(note.pop('png')[len(PNG_START):], validate=True) \
                 if note.get('png', '').startswith(PNG_START) else None
             svg = note.pop('svg', '')
+            svg = whole_text(svg)
+        note = whole_text(note)
     except (ValueError, binascii.Error, AttributeError, RecursionError) as e:   # RecursionError: nested too deep
         raise BadInput('the picture data was broken (%s). Try again.' % e)
     if words:
@@ -1113,6 +1182,7 @@ def strict_json(body):
 
 
 _told_lock = threading.Lock()
+_tell_lock = threading.Lock()
 
 
 def read_told(project):
@@ -1675,7 +1745,7 @@ def remember_block(folder):
         '## cad-apprentice viewer notes',
         '',
         'The person may leave notes for you in the cad-apprentice 3D viewer: pictures with marks, '
-        'parameter values, rebuild results. At the start of each turn, before anything else, run:',
+        'saved parameter values, rebuild results. At the start of each turn, before anything else, run:',
         '',
         '    ' + unread_command(folder),
         '',
@@ -1846,6 +1916,14 @@ def write_marker(f, port):
     os.replace(part, f)              # whole at once: --watch never reads it empty and deletes it
 
 
+def netloc(url):
+    """The host and port in url, '' when it's no address ("http://[x")."""
+    try:
+        return urlsplit(url).netloc
+    except ValueError:
+        return ''
+
+
 class Handler(SimpleHTTPRequestHandler):
     project = None      # set by make_server
     customizer = None   # set by make_server
@@ -1861,10 +1939,18 @@ class Handler(SimpleHTTPRequestHandler):
         rebinding) sends its own Host, and another site's request sends its own Origin."""
         mine = self.mine()
         origin = self.headers.get('Origin')
-        if self.headers.get('Host') not in mine or (origin and urlsplit(origin).netloc not in mine):
+        if self.headers.get('Host') not in mine or (origin and netloc(origin) not in mine):
             self.send_json(403, {'error': 'only pages on this server may use it'})
             return False
         return True
+
+    def readable_path(self):
+        try:
+            urlsplit(self.path)
+            return True
+        except ValueError:              # "GET http://[x"
+            self.send_error(400)
+            return False
 
     def mine(self):
         port = self.server.server_address[1]
@@ -1878,7 +1964,7 @@ class Handler(SimpleHTTPRequestHandler):
         if site is not None:
             return site == 'same-origin' or (typed and site == 'none')
         ref = self.headers.get('Referer')
-        return not ref or urlsplit(ref).netloc in self.mine()
+        return not ref or netloc(ref) in self.mine()
 
     def setup(self):
         super().setup()
@@ -1918,6 +2004,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.ours():
             return
+        if not self.readable_path():
+            return
         path = posixpath.normpath(unquote(urlsplit(self.path).path))   # /vendor/../x is /x
         if path == '/alive':
             # --watch asks it every few seconds: that is no page open, so the idle stop still comes.
@@ -1927,10 +2015,10 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 data = scene(self.project)
             except BadInput as e:
-                return self.send_json(500, {'error': str(e)})
+                return self.send_json(500, {'error': str(e)}, self.old())
             except OSError as e:         # the path is for the log; the page gets the words
                 print("can't read the project: %s" % e, file=sys.stderr, flush=True)
-                return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"})
+                return self.send_json(500, {'error': "a project file can't be read (the viewer's log says which)"}, self.old())
             if self.customizer:
                 saved = json.loads(json.dumps({k: data[k] for k in customize.TABLE_KEYS if k in data}))
                 before = list(saved_paths(data.get('parts') or []))
@@ -1953,7 +2041,7 @@ class Handler(SimpleHTTPRequestHandler):
                             for k in customize.TABLE_KEYS:
                                 data.pop(k, None)
             # The page shows a banner while this server's own code is older than the kit's.
-            return self.send_json(200, data, [('X-Server-Old', '1')] if self.server_old() else [])
+            return self.send_json(200, data, self.old())
         if path == '/customize.json':
             # Reading it can start the worker (--params): only this server's own pages may.
             if not self.own_page(typed=True):
@@ -2016,18 +2104,18 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == '/research.json':
             try:
-                return self.send_json(200, research_json(self.project))
+                return self.send_json(200, research_json(self.project), self.old())
             except BadInput as e:
-                return self.send_json(500, {'error': str(e)})
+                return self.send_json(500, {'error': str(e)}, self.old())
             except Exception as e:      # as /research: the log has the rest
                 print("can't read the research: %r" % e, file=sys.stderr, flush=True)
-                return self.send_json(500, {'error': "the research page can't be built (the viewer's log says why)"})
+                return self.send_json(500, {'error': "the research page can't be built (the viewer's log says why)"}, self.old())
         if path == '/design.json':
             try:
-                return self.send_json(200, design_page.state(self.project, self.project / 'notes'))
+                return self.send_json(200, design_page.state(self.project, self.project / 'notes'), self.old())
             except Exception as e:      # as /design: the log has the rest
                 print("can't read the design: %r" % e, file=sys.stderr, flush=True)
-                return self.send_json(500, {'error': "the design page can't be built (the viewer's log says why)"})
+                return self.send_json(500, {'error': "the design page can't be built (the viewer's log says why)"}, self.old())
         if path.startswith('/research/') or path.startswith('/notes/') or path.startswith('/design/'):
             if path.startswith('/research/'):
                 rel = path[len('/research/'):]
@@ -2095,46 +2183,56 @@ class Handler(SimpleHTTPRequestHandler):
         return '/research' if data.get('research') else '/design'
 
 
+    def old(self):
+        """The header that has the page say so, for an answer from a server older than its code."""
+        return [('X-Server-Old', '1')] if self.server_old() else []
+
     def server_old(self):
         """The kit's code changed since this server started (an update, a branch switched): its page
         files are read when asked, so they can need a server it isn't. Tells the agent once, in a note."""
-        start = self.server.__dict__.get('code')
-        if start is None or code_times() == start:
+        changed = changed_code(self.server.__dict__.get('code') or {})
+        if not changed:
             return False
-        if not self.server.__dict__.get('told_old'):
-            self.server.told_old = True
-            changed = sorted(Path(f).name for f, t in code_times().items() if start.get(f) != t)
-            print("the kit's viewer code changed since this server started (%s): restart it" % ', '.join(changed),
-                  flush=True)
-            try:
-                f = customize.write_note(self.project, {
-                    'kind': 'server_old',
-                    'text': "The viewer's server started before the kit's viewer code changed (%s), so its page "
-                            "may stop working." % ', '.join(changed),
-                    'what_to_do': 'See "When the kit changes under a running viewer" in the '
-                                  'cad-apprentice-viewer skill.'})
-                print('note saved: %s' % f, flush=True)
-            except OSError as e:
-                print('note not written: %s' % e, flush=True)
+        if self.own_page():
+            self.tell_once('told_old', {
+                'kind': 'server_old',
+                'text': "The viewer's server started before the kit's viewer code changed (%s), so its page "
+                        "may stop working." % ', '.join(changed),
+                'what_to_do': 'See "When the kit changes under a running viewer" in the '
+                              'cad-apprentice-viewer skill.'})
         return True
 
-    def tell_driver_hung(self):
-        """Leaves the agent one note, once per run of this server, that the 3D mouse driver is not
-        answering. The note carries no command: the viewer skill holds it, and asks the person first."""
-        since = self.server.__dict__.get('driver_hung_at')
-        if since:
-            return since
-        since = self.server.driver_hung_at = time.time()
-        try:
-            f = customize.write_note(self.project, {
-                'kind': 'driver_hung',
-                'text': 'The 3D mouse does not work in the viewer: the 3Dconnexion driver is running on this '
-                        'computer but not answering.',
-                'what_to_do': 'See "The 3D mouse driver" in the cad-apprentice-viewer skill: ask the person '
-                              'before restarting it.'})
+    def tell_once(self, what, note):
+        """Writes the note once per run of this server. One that couldn't be written is tried again at the
+        next look; the log says so once."""
+        with _tell_lock:
+            state = self.server.__dict__
+            if state.get(what):
+                return
+            try:
+                f = customize.write_note(self.project, note)
+            except OSError as e:
+                if not state.get(what + '_failed'):
+                    print('%s: note not written: %s' % (note['kind'], e), flush=True)
+                state[what + '_failed'] = True
+                return
+            state[what] = True
             print('note saved: %s' % f, flush=True)
-        except OSError as e:
-            print('driver note not written: %s' % e, flush=True)
+
+    def tell_driver_hung(self):
+        """Leaves the agent one note, once per hang, that the 3D mouse driver is not answering, and
+        returns when that was first seen. The note carries no command: the viewer skill holds it, and
+        asks the person first."""
+        since = self.server.__dict__.get('driver_hung_at')
+        if not since:
+            since = self.server.driver_hung_at = time.time()
+            self.server.told_hung = False
+        self.tell_once('told_hung', {
+            'kind': 'driver_hung',
+            'text': 'The 3D mouse does not work in the viewer: the 3Dconnexion driver is running on this '
+                    'computer but not answering.',
+            'what_to_do': 'See "The 3D mouse driver" in the cad-apprentice-viewer skill: ask the person '
+                          'before restarting it.'})
         return since
 
     def send_lib(self, rel):
@@ -2153,6 +2251,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if not self.ours():
+            return
+        if not self.readable_path():
             return
         path = urlsplit(self.path).path
         if path not in ('/notes', '/told', '/color', '/customize', '/customize/cancel', '/customize/tell', '/customize/save'):
@@ -2231,7 +2331,7 @@ LAUNCH_NAME = 'cad-apprentice viewer'
 def refused(e):
     # True when read_plain refused the file (a link, not a plain file, too big); other errors, such
     # as no permission, keep their own reason.
-    return e.errno in (None, errno.ELOOP)
+    return e.errno in (None, errno.ELOOP, errno.EFBIG)
 
 
 def add_launch_entry(folder, project, attach=None):
@@ -2296,7 +2396,7 @@ def make_server(project, port):
         except OSError:
             continue
         srv.last_request = time.monotonic()
-        srv.code = code_times()          # Handler.server_old compares with it
+        srv.code = CODE_AT_START         # Handler.server_old compares with it
         return srv
     raise SystemExit('No free port from %d to %d' % (port, port + 20))
 

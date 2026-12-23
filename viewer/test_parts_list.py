@@ -683,10 +683,25 @@ class ManyPartsTest(SharedPage):
         self.assertEqual(swatches, [PALETTE[i % 6] for i in range(40)])
 
     def test_list_scrolls_and_the_last_row_works(self):
-        self.assertTrue(self.ev('() => { const p = document.getElementById("panel"); return p.scrollHeight > p.clientHeight; }'))
+        self.assertTrue(self.ev('() => { const p = document.getElementById("parts"); return p.scrollHeight > p.clientHeight; }'))
         self.at('Bin / Bin part 8').locator('.eye').click()
         self.assertEqual(self.states(['Bin / Bin part 8']), ['ghost'])
-        self.ev('() => { document.getElementById("panel").scrollTop = 0; }')
+        self.ev('() => { document.getElementById("parts").scrollTop = 0; }')
+
+    def test_the_switch_and_the_title_stay_while_the_list_scrolls(self):
+        tops = lambda: [self.page.locator(s).bounding_box()['y'] for s in ('#panel .seg', '#title', '#fold-all')]
+        before = tops()
+        self.at('Part 32').hover()
+        self.page.mouse.wheel(0, 5000)
+        self.page.wait_for_function('() => { const p = document.getElementById("parts"); return p.scrollTop > 0 && p.scrollTop + p.clientHeight >= p.scrollHeight - 1; }')
+        self.assertEqual(tops(), before)
+        last, panel = self.at('Bin / Bin part 8').bounding_box(), self.page.locator('#panel').bounding_box()
+        self.assertLessEqual(last['y'] + last['height'], panel['y'] + panel['height'])
+        self.page.locator('#fold-all').click(timeout=2000)          # in reach from the list's end
+        self.assertFalse(self.page.locator('#parts').is_visible())
+        self.page.locator('#fold-all').click(timeout=2000)
+        self.assertTrue(self.page.locator('#parts').is_visible())
+        self.ev('() => { document.getElementById("parts").scrollTop = 0; }')
 
     def test_every_part_loaded_once(self):
         self.assertEqual(self.ev('() => viewer.view.model.children.length'), 40)
@@ -695,10 +710,61 @@ class ManyPartsTest(SharedPage):
         self.at('Bin').locator('.eye').click()
         self.assertEqual(self.states(['Bin / Bin part %d' % i for i in range(1, 9)]), ['ghost'] * 8)
         self.assertEqual(self.states(['Part 1']), ['shown'])
-        self.ev('() => { document.getElementById("panel").scrollTop = 0; }')
+        self.ev('() => { document.getElementById("parts").scrollTop = 0; }')
 
 
 # =============================================================================================
+class ReadableNamesTest(SharedPage):
+    """Names written for code read as words. The part keeps its own name in the files and the notes."""
+
+    @classmethod
+    def prepare(cls, project):
+        (project.dir / 'view.json').write_text(json.dumps({'title': 'rc-truck-body', 'params': {}, 'parts': [
+            {'name': 'body', 'children': [leaf('glass'), leaf('main_shell')]},
+            leaf('fender_r'), leaf('fender_l'), leaf('cover_fr'), leaf('cover_rl'), leaf('hatch_r'), leaf('hatch_r'), leaf('Tail Light'),
+            leaf('k2'), leaf('<b>x</b>')], 'fits': [{'parts': ['fender_r', 'k2'], 'mm': 0.2}]}))
+        (project.dir / 'view-style.json').write_text(json.dumps({'k2': {'label': 'Battery <i>door</i>'}, 'body / glass': {'label': 'Windows'}}))
+
+    def test_the_list_and_the_title_read_as_words(self):
+        self.assertEqual(self.names(), ['Body (2)', 'Windows', 'Main shell', 'Right fender', 'Left fender', 'Front right cover', 'Rear left cover',
+                                        'Hatch r', 'Hatch r (2)', 'Tail Light', 'Battery <i>door</i>', '<b>x</b>'])
+        self.assertEqual((self.page.inner_text('#title'), self.page.title()), ('RC truck body', 'RC truck body · viewer'))
+
+    def test_the_tooltip_adds_the_name_in_the_files_when_it_differs(self):
+        tip = lambda p: self.at(p).locator('.name').get_attribute('title')
+        self.assertEqual(tip('fender_r'), 'Right fender\nfender_r')
+        self.assertEqual(tip('body / glass'), 'Body / Windows\nbody / glass')
+        self.assertEqual(tip('Tail Light'), 'Tail Light')
+
+    def test_a_fit_names_the_other_part_the_same_way(self):
+        self.assertEqual(self.at('fender_r').locator('.note').inner_text(), 'fits Battery <i>door</i>')
+        self.assertEqual(self.at('k2').locator('.note').inner_text(), 'fits Right fender')
+
+    def test_over_the_model_the_tip_says_the_same_name_and_the_notes_keep_the_files(self):
+        self.ev('() => { for (const l of viewer.parts.leaves.values()) { l.state = l.path === "body / main_shell" ? "shown" : "hidden"; viewer.parts.paint(l); } viewer.parts.draw(); }')
+        x, y = self.ev('() => { const v = viewer.view, r = v.canvas.getBoundingClientRect(), b = v.bounds, p = b.getCenter(b.min.clone()).project(v.camera);'
+                       ' return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height]; }')
+        self.page.mouse.move(x, y)
+        self.until('() => !document.getElementById("tip").hidden')
+        self.assertEqual(self.page.inner_text('#tip'), 'Body / Main shell')
+        self.assertEqual(self.ev('() => viewer.parts.states().shown'), ['body / main_shell'])
+
+    def test_which_names_change_and_how(self):
+        say = lambda names, labels=(): self.ev('async ([n, l]) => (await import("/words.js")).humanNames(n, l)', [names, list(labels)])
+        for names, out in ((['a_b', 'a-b'], ['a_b', 'a-b']),                      # two that would read the same
+                           (['lid', 'Lid'], ['lid', 'Lid']),
+                           (['motor_r'], ['Motor r']),                            # r alone may mean anything
+                           (['motor_r', 'motor_f'], ['Motor r', 'Motor f']),
+                           (['l', 'r'], ['L', 'R']),
+                           (['wheelCover', 'usb_socket', 'status_leds', 'bolt_m3x8', '2020_rail'],
+                            ['Wheel cover', 'USB socket', 'Status LEDs', 'Bolt M3x8', '2020 rail']),
+                           (['R_0402', 'M3-washer', 'ESP32-S3', 'Case Lid', 'case lid', '__', '2020', ''],
+                            ['R 0402', 'M3-washer', 'ESP32-S3', 'Case Lid', 'case lid', '__', '2020', '']),
+                           (['lid (2)', 'constructor_toString'], ['Lid (2)', 'Constructor to string'])):
+            self.assertEqual(say(names), out)
+        self.assertEqual(say(['a_b', 'a-b', 'c'], ['Same', 'Same']), ['Same', 'Same', 'C'], 'a label is always shown as written')
+
+
 class FolderTest(SharedPage):
     """No view.json: the stl/ folder is the list."""
 
@@ -715,12 +781,12 @@ class FolderTest(SharedPage):
 
     def test_rows_from_the_folder(self):
         self.assertEqual([(r['name'], r['pad']) for r in self.rows()],
-                         [('arm (3)', '0px'), ('bar', '16px'), ('extra (1)', '16px'), ('tip', '32px'), ('hook', '16px'),
-                          ('BIG', '0px'), ('plate', '0px'), ('post', '0px')])
+                         [('Arm (3)', '0px'), ('Bar', '16px'), ('Extra (1)', '16px'), ('Tip', '32px'), ('Hook', '16px'),
+                          ('BIG', '0px'), ('Plate', '0px'), ('Post', '0px')])
 
     def test_title_is_the_folder_name(self):
-        self.assertEqual(self.page.inner_text('#title'), 'sample')
-        self.assertEqual(self.page.title(), 'sample · viewer')
+        self.assertEqual(self.page.inner_text('#title'), 'Sample')
+        self.assertEqual(self.page.title(), 'Sample · viewer')
 
     def test_subfolders_start_hidden_and_files_at_the_top_shown(self):
         self.assertEqual(self.eyes(), ['hidden'] * 5 + ['shown'] * 3)
@@ -1088,8 +1154,8 @@ class LiveReloadTest(ListBase):
     def test_view_json_removed_falls_back_to_the_folder(self):
         self.open()
         (self.project.dir / 'view.json').unlink()
-        self.until('() => document.title === "sample · viewer"')
-        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'plate', 'post'])
+        self.until('() => document.title === "Sample · viewer"')
+        self.assertEqual(self.names(), ['Arm (2)', 'Bar', 'Hook', 'Plate', 'Post'])
 
     def test_a_name_like_a_twins_label_is_its_own_part(self):
         # Bug: "Box", "Box", "Box (2)" give two leaves with the path "Box (2)"; one never loads.
@@ -1113,14 +1179,14 @@ class FolderLiveTest(ListBase):
         self.open()
         self.project.touch('stl/lid.stl', stl_box(-5, -5, 50, 5, 5, 55))
         self.until('() => viewer.parts.leaves.get("lid")?.obj')
-        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'lid', 'plate', 'post'])
+        self.assertEqual(self.names(), ['Arm (2)', 'Bar', 'Hook', 'Lid', 'Plate', 'Post'])
         self.assertEqual(self.rows()[3]['eye'], 'shown')
 
     def test_file_taken_out(self):
         self.open()
         (self.project.dir / 'stl/post.stl').unlink()
         self.until('() => !viewer.parts.leaves.has("post")')
-        self.assertEqual(self.names(), ['arm (2)', 'bar', 'hook', 'plate'])
+        self.assertEqual(self.names(), ['Arm (2)', 'Bar', 'Hook', 'Plate'])
         self.assertEqual(self.ev('() => viewer.view.model.children.length'), 1)
 
     def test_last_file_in_a_subfolder_taken_out_takes_the_group_away(self):
@@ -1128,7 +1194,7 @@ class FolderLiveTest(ListBase):
         for f in ('bar', 'hook'):
             (self.project.dir / 'stl/arm' / (f + '.stl')).unlink()
         self.until('() => !viewer.parts.leaves.has("arm / bar")')
-        self.assertEqual(self.names(), ['plate', 'post'])
+        self.assertEqual(self.names(), ['Plate', 'Post'])
 
 
 # =============================================================================================

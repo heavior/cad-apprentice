@@ -435,7 +435,7 @@ export class Measure {
       const info = p.info, r = info.rows, ap = (k) => info.approx.includes(k);
       // One line each until Advanced opens: "1) Edge · deck … Length 6 mm"; Advanced uses Fusion's full titles.
       const name = this.all ? `Selection ${i + 1} · ` : `${i + 1}) `;
-      s.append(el('div', { className: 'm-title', textContent: `${name}${KIND[p.kind]} · `, title: p.path }, el('span', { className: 'm-part', textContent: p.path })));
+      s.append(el('div', { className: 'm-title', textContent: `${name}${KIND[p.kind]} · `, title: this.parts.called(p.path) }, el('span', { className: 'm-part', textContent: this.parts.called(p.path) })));
       if (p.kind === 'corner') { ['x', 'y', 'z'].forEach((k, j) => s.append(this.row(k, ROWS[k], r.position[j], ap('position')))); return; }
       const keys = info.full ? ['length', 'diameter', 'radius', 'area', 'loop', 'centre'] : ['length', 'radius', 'diameter', 'area', 'loop', 'centre'];
       for (const k of keys) {

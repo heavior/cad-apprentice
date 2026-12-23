@@ -15,10 +15,12 @@ export function startUnseen() {
   };
   $('unseen-copy').onclick = () => {
     const b = $('unseen-copy');
-    navigator.clipboard?.writeText($('unseen-cmd').textContent).then(() => {
+    const cant = () => { b.textContent = 'Select it and copy'; };
+    if (!navigator.clipboard) { cant(); return; }
+    navigator.clipboard.writeText($('unseen-cmd').textContent).then(() => {
       b.textContent = 'Copied';
       setTimeout(() => { b.textContent = 'Copy'; }, 2000);
-    }, () => { b.textContent = 'Select it and copy'; });
+    }, cant);
   };
 
   async function notesStatus() {

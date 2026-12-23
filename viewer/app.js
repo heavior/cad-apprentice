@@ -5,7 +5,7 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate, commentTool } from './annotate.js';
-import { MEASURE_LOCKED, VALUES_LOCKED, VIEW_LOCKED, httpWhy } from './words.js';
+import { MEASURE_LOCKED, NO_ANSWER, SERVER_OLD, VALUES_LOCKED, VIEW_LOCKED, httpWhy, humanNames } from './words.js';
 import { TOAST_FOR, postNote, saved } from './post-note.js';
 import { KEYS, MAC, isKey, keyName, fillTips } from './keys.js';
 import { openMenu, menuOpen } from './menu.js';
@@ -41,9 +41,9 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 // The values change while commenting too, until the first mark locks the view: then the parts
 // under the marks must stay as they are.
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked,
-  pose: (values) => parts.pose(values) });
+  pose: (values) => { parts.pose(values); modelChanged(); } });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
-measure.onToggle = (on) => { custom.setDocked(on); if (on) move.hover(null); };
+measure.onToggle = (on) => { custom.setDocked(on); if (on) { move.end(false); move.hover(null); } };
 // Moving parts by dragging them (README § What the person can do, Move parts): always, except while
 // measuring, when a drag turns the view so the picks stay, or commenting.
 const move = new Move(view, parts, {
@@ -84,10 +84,15 @@ view.canvas.addEventListener('dblclick', (e) => {
   if (h) view.fitTo([h.leaf.obj]);
 });
 $('iso').onclick = () => view.setLook(ISO);
-// Measure picks on a plain left click: under 4 px between press and release, no modifier key.
+// Measure picks on a plain left click: never 4 px from the press before the release, no modifier key.
 let measureAt = null;
 view.canvas.addEventListener('pointerdown', (e) => {
   measureAt = e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? { x: e.clientX, y: e.clientY } : null;
+});
+view.canvas.addEventListener('pointermove', (e) => {      // gone that far, it's a drag, wherever it ends
+  const far = (at) => at && Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4;
+  if (far(measureAt)) measureAt = null;
+  if (far(menuAt)) menuAt = null;
 });
 view.canvas.addEventListener('pointerup', (e) => {
   const at = measureAt;
@@ -96,22 +101,34 @@ view.canvas.addEventListener('pointerup', (e) => {
   const r = view.canvas.getBoundingClientRect();
   measure.pickAt(e.clientX - r.left, e.clientY - r.top);
 });
-// Right-click a part for Isolate, as in Fusion (R22), and Hide: a press and release under 4 px apart, so a
-// right-drag still moves the view. On a Mac a Ctrl-click is a right-click. See-through parts count.
-let menuAt = null;
+// Right-click a part for Isolate, as in Fusion (R22), and Hide: a press that never goes 4 px before the
+// release, so a right-drag still moves the view. On a Mac a Ctrl-click is a right-click. See-through parts count.
+let menuAt = null, touched = false;
 view.canvas.addEventListener('pointerdown', (e) => {
+  touched = e.pointerType !== 'mouse' && e.button === 0;
   menuAt = e.button === 2 || (MAC && e.button === 0 && e.ctrlKey) ? { x: e.clientX, y: e.clientY } : null;
 });
 view.canvas.addEventListener('pointerup', (e) => {
   const at = menuAt;
   menuAt = null;
-  if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4 || document.body.classList.contains('commenting')) return;
+  if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) < 4) openViewMenu(e);
+});
+// A long press by touch or pen, in the browsers that send one.
+view.canvas.addEventListener('contextmenu', (e) => {
+  if (!touched) return;
+  touched = false;
+  move.end(true);
+  view.letGo();
+  openViewMenu(e);
+});
+function openViewMenu(e) {
+  if (document.body.classList.contains('commenting')) return;
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top, true);
   hideTip();
   move.hover(null);
   openMenu(e.clientX, e.clientY, parts.viewMenu(h?.leaf ?? null));
-});
+}
 // The tooltips have no place while measuring: the panel says what's under the pointer (D16).
 $('t-measure').addEventListener('click', () => { if (measure.on) hideTip(); });
 // The parts list ends above the tool bar and the scale, whatever their height.
@@ -185,15 +202,15 @@ async function readScene(now) {
     const asked = performance.now();
     const r = await fetch('scene.json', { cache: 'no-store' });
     const text = await r.text();
+    // The kit's viewer changed under a running server (serve.py's server_old): its agent has a note.
+    const old = r.headers.get('X-Server-Old') ? SERVER_OLD : '';
     if (view.locked) { /* a mark came meanwhile: take it next time */ }
     else if (!r.ok) {
       let why = httpWhy(r.status);
       try { why = JSON.parse(text).error ?? why; } catch { /* not JSON: the status says enough */ }
-      banner(`Can't load the project: ${why}. Showing the last version.`);
+      banner(`Can't load the project: ${why}. Showing the last version.${old && ` ${old}`}`);
     } else {
-      // The kit's viewer changed under a running server (serve.py's server_old): its agent has a note.
-      banner(r.headers.get('X-Server-Old') ? 'The viewer was updated while it ran. Ask your agent to restart it, '
-        + 'then reload this page.' : '');
+      banner(old);
       if (text === applied) { pending = null; parts.colors.settle(asked); }
       else if (now || applied === null || text === pending) { apply(text); parts.colors.settle(asked); }
       else pending = text;
@@ -208,23 +225,25 @@ function apply(text) {
   applied = text;
   pending = null;
   title = data.title;
+  const said = humanNames([title])[0];
   params = data.params ?? {};
   shownValues = data.preview ? data.customizer_values ?? null : null;
-  pages.title(`${title} · viewer`);
+  pages.title(`${said} · viewer`);
   // The agent's latest version doesn't render (serve.py's behind, D7): the parts are the last that did.
   const b = data.behind;
-  $('title').replaceChildren(title, data.preview ? Object.assign(document.createElement('span'), {
+  $('title').replaceChildren(said, data.preview ? Object.assign(document.createElement('span'), {
     className: 'preview-tag', textContent: 'preview',
     title: 'The view shows customized unsaved parameters' }) : '', b ? Object.assign(document.createElement('span'), {
     className: 'preview-tag older', textContent: 'older',
     title: `The latest version failed at ${b.at.slice(11, 16)}, so this is the version from ${b.shown.slice(11, 16)}. Why: ${b.why}` }) : '');
-  $('title').title = title;
+  $('title').title = said;
   // The project viewer: a part made from scratch has the design page beside its model, not research.
   const side = document.querySelector('#panel .seg a:not(.on)');
   if (side) side.setAttribute('href', data.design ? '/design' : '/research');
   parts.apply(data);
   custom.joints(parts.table);      // the moving parts at the panel's values
   move.tableChanged();
+  modelChanged();
   if (!recalled) recallLate();
 }
 
@@ -273,7 +292,7 @@ function toast(text) {
   t.textContent = text;
   t.hidden = false;
   clearTimeout(t.timer);
-  t.timer = setTimeout(() => { t.hidden = true; }, TOAST_FOR);
+  pages.whenShown(() => { clearTimeout(t.timer); t.timer = setTimeout(() => { t.hidden = true; }, TOAST_FOR); });
 }
 
 // ----- the scale bar -----
@@ -311,22 +330,34 @@ function paintScaleBar(g, k) {
 // ----- the part's name under the mouse -----
 const tip = $('tip');
 let tipAt = null;
+// Where the mouse rests on the view: what's under it is looked up again when the view moves by itself (a
+// view key, Fit, the 3D mouse) or a key that changes what a drag does goes down or up.
+let mouseAt = null, seenFrom = '';
+const HELD = { Alt: 'altKey', Shift: 'shiftKey', Meta: 'metaKey', Control: 'ctrlKey' };
+for (const kind of ['keydown', 'keyup']) addEventListener(kind, (e) => {
+  if (mouseAt && HELD[e.key] && !e.repeat) tipAt = mouseAt = { clientX: mouseAt.clientX, clientY: mouseAt.clientY, keyed: Object.values(HELD).some((k) => e[k]) };
+});
 // Its rows in the parts list get a dotted underline while the tip shows.
 function hideTip() { tip.hidden = true; parts.trace(null); }
-view.canvas.addEventListener('pointermove', (e) => { tipAt = e.buttons ? null : e; if (!tipAt && !move.grab) { hideTip(); move.hover(null); } });
-view.canvas.addEventListener('pointerleave', () => { tipAt = null; if (!move.grab) hideTip(); });
+view.canvas.addEventListener('pointermove', (e) => {
+  tipAt = mouseAt = e.buttons ? null : { clientX: e.clientX, clientY: e.clientY, keyed: Object.values(HELD).some((k) => e[k]) };
+  if (!tipAt && !move.grab) { hideTip(); move.hover(null); }
+});
+view.canvas.addEventListener('pointerleave', () => { tipAt = mouseAt = null; if (!move.grab) hideTip(); });
 function drawTip() {
+  if (view.drawn !== seenFrom && !move.grab) tipAt ??= mouseAt;
+  seenFrom = view.drawn;
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
   if (menuOpen()) { move.hover(null); return hideTip(); }  // the menu names what it's for; a tip beside it is in the way
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
-  const moving = move.hover(h);      // over a part to drag: the hand, and the tip names its driver
+  const moving = move.hover(h, e.keyed);      // over a part to drag: the hand, and the tip names its driver
   if (!h) return hideTip();
   tip.hidden = false;
   parts.trace(h.leaf.path);
-  tip.textContent = moving ?? h.leaf.path;
+  tip.textContent = moving ?? parts.called(h.leaf.path);
   placeTip(e.clientX, e.clientY);
 }
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
@@ -467,6 +498,7 @@ function noteState() {
       view_height_mm: round(2 * view.half, 2),
     },
     parts: parts.states(),
+    title, params, values: sceneValues(), changed: changedValues(),
     geometry: parts.versions(),
     measure: measure.state().picks.length ? measure.state() : undefined,
   };
@@ -475,21 +507,21 @@ function noteState() {
 async function saveNote(r, s) {
   await postNote({
     time: s.time,
-    title,
+    title: s.title,
     image: { width: r.width, height: r.height, mm_per_px: round(s.mm_per_px / r.scale, 5) },
     crop: r.crop,
     camera: s.camera,
     parts: s.parts,
-    params,
-    customizer_values: sceneValues(),
-    customizer_changed: changedValues(),
+    params: s.params,
+    customizer_values: s.values,
+    customizer_changed: s.changed,
     geometry: s.geometry,
     marks: r.marks,
     measure: s.measure,
     png: r.png,
     svg: r.svg,
   });
-  toast(saved(r.copied));
+  toast(saved(await r.copied));
 }
 
 // The camera as a string, to tell when the free view moved while commenting.
@@ -499,6 +531,9 @@ function cameraMoved() {
   if (c !== lastCamera && lastCamera && !view.locked) notes.viewMoved();
   lastCamera = c;
 }
+
+// New parts or values under an open comment with no marks: the marks undo would bring back belong to the model before.
+function modelChanged() { if (notes.isOpen && !view.locked) notes.viewMoved(); }
 
 // ----- each frame -----
 function tick(now) {
@@ -585,7 +620,7 @@ function recallLate() {
 // A scroll of the person's own ends the wait.
 let scrollWanted = null;
 function scrollList() {
-  const p = $('panel');
+  const p = $('parts');
   if (scrollWanted == null || p.scrollHeight - p.clientHeight < scrollWanted) return;
   p.scrollTop = scrollWanted;
   scrollWanted = null;
@@ -611,7 +646,7 @@ function keep(leaving = false) {
     return;
   }
   const state = {
-    v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('panel').scrollTop, parts: parts.memory(),
+    v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('parts').scrollTop, parts: parts.memory(),
     camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(),
     notes: notes.isOpen ? { ...notes.memory(), view: { target: view.target.toArray(), half: view.half } } : null,
     custom: custom.memory(),
@@ -646,7 +681,8 @@ document.addEventListener('visibilitychange', () => keep(document.visibilityStat
 recall().catch(() => {}).finally(poll);
 
 // Shown again after the project page (pages.js): one new frame, whatever the browser kept of the last.
-pages.onShow(() => { hideTip(); view.dirty = true; });
+pages.onShow(() => { hideTip(); move.hover(null); view.dirty = true; });
+pages.onFail(() => toast(`The project page didn't open: ${NO_ANSWER}`));
 
 // ----- notes no agent has taken yet (unseen.js) -----
 startUnseen();

@@ -7,7 +7,8 @@
 // One method for every joint: the point grabbed stays in the part's own frame, and each move of the
 // mouse looks for the driver value that puts that point, posed (the part's place · pose), closest to
 // the mouse on screen. Where the point hardly moves on screen as the value changes (a hinge seen
-// edge-on, a slide seen end-on), the value changes by one step per 4 px of mouse travel instead.
+// edge-on, a slide seen end-on), the value changes by one step per 4 px of mouse travel instead. A step here
+// is the slider's, or a hundredth of the range if that's more: a fine step alone moves next to nothing.
 // The page hands over drive(driver, value, end, exact), which moves the driver as its slider does and
 // gives back the value as shown (exact: put it back at that value, not rounded to the slider's step);
 // about(driver), the panel's parameter for it; tip(text, x, y), null text hiding it; and free(),
@@ -30,10 +31,10 @@ export class Move {
     view.onPress = (e) => this.press(e);
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => this.drag(e));
-    c.addEventListener('pointerup', () => this.letGo());
+    c.addEventListener('pointerup', (e) => this.letGo(e));
     // A lost pointer (the browser took it, a touch turned into a scroll) ends the drag where it is: each
     // step already went out as a slider move, and only Esc undoes one.
-    c.addEventListener('pointercancel', () => this.letGo());
+    c.addEventListener('pointercancel', (e) => this.letGo(e));
     c.addEventListener('pointerleave', () => { if (!this.grab) this.hover(null); });
     // Esc during a drag puts the value back. Heard before anything else, and marked taken, so the same
     // Esc doesn't also stop the Customizer's render or the agent's round.
@@ -52,9 +53,13 @@ export class Move {
     if (paused) { this.cancel(); this.hover(null); }
   }
 
-  // The joint table changed (a new scene).
+  // The joint table changed (a new scene): a drag goes on in the driver's new range, or ends if the
+  // part no longer moves with it.
   tableChanged() {
-    if (this.grab && !this.table?.moving?.[this.grab.leaf.part]) this.cancel();
+    if (this.grab) {
+      const g = this.gripOf(this.grab.leaf);
+      if (g && g.name === this.grab.grip.name && !g.rebuild) this.grab.grip = g; else this.cancel();
+    }
     if (!this.grab) this.hover(null);
   }
 
@@ -78,14 +83,15 @@ export class Move {
   // ----- the hover -----
   // The page asks with the hit under the mouse (or null): the hand shows over a part to drag, every
   // part that would move with it lights up, and the words for the tip come back (null: the page's own words).
-  hover(hit) {
-    const g = hit && !this.paused && this.free() ? this.gripOf(hit.leaf) : null;
+  // keyed: a key that makes a drag turn or move the view is held, so there is no hand.
+  hover(hit, keyed = false) {
+    const g = hit && !keyed && !this.paused && this.free() ? this.gripOf(hit.leaf) : null;
     const drags = !!g && !g.rebuild;
     this.light(drags ? g.name : null);
     this.view.canvas.style.cursor = drags ? 'grab' : '';
     if (!g) return null;
-    if (g.rebuild) return `${hit.leaf.path} changes shape with ${this.label(g.name)}, so it moves on the slider only`;
-    return `${hit.leaf.path} · ${this.label(g.name)}: ${this.say(g.name, this.valueOf(g))}`;
+    if (g.rebuild) return `${this.parts.called(hit.leaf.path)} changes shape with ${this.label(g.name)}, so it moves on the slider only`;
+    return `${this.parts.called(hit.leaf.path)} · ${this.label(g.name)}: ${this.say(g.name, this.valueOf(g))}`;
   }
 
   // The driver's value the parts are posed at.
@@ -132,7 +138,7 @@ export class Move {
     leaf.obj.updateMatrixWorld(true);
     const local = h.point.clone().applyMatrix4(leaf.obj.matrixWorld.clone().invert());
     const value = this.valueOf(g);
-    this.grab = { leaf, local, grip: g, start: value, value, at: [e.clientX - r.left, e.clientY - r.top], going: false };
+    this.grab = { id: e.pointerId, leaf, local, grip: g, start: value, value, at: [e.clientX - r.left, e.clientY - r.top], going: false };
     return true;
   }
 
@@ -148,7 +154,7 @@ export class Move {
 
   drag(e) {
     const G = this.grab;
-    if (!G) return;
+    if (!G || e.pointerId !== G.id) return;      // a second finger moves nothing
     const r = this.view.canvas.getBoundingClientRect();
     const at = [e.clientX - r.left, e.clientY - r.top];
     if (!G.going) {
@@ -157,7 +163,7 @@ export class Move {
       this.light(G.grip.name);
       this.view.canvas.style.cursor = 'grabbing';
     }
-    const { min, max } = G.grip, step = G.grip.step > 0 ? G.grip.step : (max - min) / 100;
+    const { min, max } = G.grip, step = Math.max(G.grip.step > 0 ? G.grip.step : 0, (max - min) / 100);
     const clamp = (v) => Math.min(max, Math.max(min, v));
     const v0 = G.value;
     // How far the point moves on screen per step here, and which way as the value rises.
@@ -206,7 +212,7 @@ export class Move {
     this.tip(`${this.label(G.grip.name)}: ${this.say(G.grip.name, G.shown ?? G.value)}`, e.clientX, e.clientY);
   }
 
-  letGo() { this.end(false); }
+  letGo(e) { if (e?.pointerId === this.grab?.id) this.end(false); }
 
   // Esc, a comment opened, or the part gone: the value goes back to where the drag began,
   // as it was then, not rounded to the slider's step.

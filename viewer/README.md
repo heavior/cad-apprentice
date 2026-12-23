@@ -16,15 +16,17 @@ python3 viewer/serve.py PROJECT_DIR
 
 It prints the address (`http://127.0.0.1:8770/`, or the next free port). Open it in the browser,
 or in the agent app's panel (below).
-The server listens on this computer only. In the project it reads only `view.json`, `view-style.json`, `.stl`,
-`.step` and `.stp` files and its own lists in `notes/`, and it writes only into `PROJECT_DIR/notes/`,
-`PROJECT_DIR/view-style.json` (a color the person picks for a part) and, for the Customizer's
-previews, `PROJECT_DIR/out/preview/`. It stops after an hour
+The server listens on this computer only. From the project it sends the page
+only the model's files, the decals, the research and design pages with their pictures, and the notes.
+It writes into `PROJECT_DIR/notes/`, `PROJECT_DIR/view-style.json` (a color the person picks for a
+part) and, for the Customizer's previews, `PROJECT_DIR/out/preview/`. The design file changes only
+when the person saves values in Customize and confirms it. It stops after an hour
 with no request (`--idle MINUTES` changes that). It needs Python 3.9 or newer and nothing else.
 three.js, the 3D library the page draws with, ships with the viewer (`three/`, MIT License), and
 works offline. The STEP reader and the 3D mouse library come from jsDelivr when needed, or from
 offline copies ([Running offline](#running-offline)). When
-there are no parts or `view.json` is wrong, the server doesn't start and prints why.
+there are no parts or `view.json` is wrong, the server doesn't start and prints why. When the kit is updated while the server runs, both pages
+say so in a banner, and the agent gets a `server_old` note: restart the server, then reload the page.
 
 ## In the agent app's panel
 
@@ -69,11 +71,18 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   hidden part shows see-through while its row is hovered. One that hasn't loaded yet loads once the
   mouse rests on its row a moment (a STEP file is read then), unless its file is over 50 MB.
   Hovering a part in the view names it and puts a dotted underline under its row and the rows of
-  the groups it's in (a folded group is as far as it goes).
+  the groups it's in (a folded group is as far as it goes). A long list scrolls under its title,
+  so the **3D model | Project** switch, the title and its arrow stay in reach.
+- **Isolate, Hide, Make Transparent:** right-click a part, in the view or in the list. **Isolate**
+  hides every other part, **Hide** takes this one out of the way, **Make Transparent** makes it
+  see-through. ⌘-click rows in the list (Ctrl-click on a PC) to pick several, then right-click one of
+  them. **Unisolate** ends the isolation; **Unisolate All** also brings back what the menu hid or
+  made see-through. A part hidden with its eye stays hidden.
 - **Part colors:** click the colored square in a part's row to change its color. The part changes
   as you move in the color picker, and the color is saved in the project (`view-style.json`, below),
   so it's there after a reload. It's the color in the view, not the color it prints in. A part
-  inside a STEP file takes one color for all its faces.
+  inside a STEP file takes one color for all its faces. In a preview, a part the saved design
+  doesn't have can't be colored yet.
 - **Decals:** the pictures laid on the parts (`decals.json`, below) sit in a group of their own at
   the end of the list, **Decals**, one row each with a small picture, a "decal" tag and the part it
   is on: `Roundel left · on Body / Red`. Its eye switches it from shown to see-through to hidden,
@@ -113,8 +122,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   - **Save** saves the note and copies its picture to the clipboard. A panel that doesn't let the
     page use the clipboard (the Claude desktop app's pane) gets the note saved anyway, and the page
     says the copy failed; the agent reads the note from `notes/` either way. **Discard** leaves without
-    saving. Esc lets go of a picked mark first; after that it leaves too, but asks first when
-    something is drawn or cropped. A second click on the Comment tool does the same as Esc.
+    saving. Esc closes a text being typed, then lets go of a picked mark; after that it leaves too,
+    but asks first when something is drawn, cropped or written. A second click on the Comment tool does the same as Esc.
 - **Move parts:** when the design has parts that move (a lid, a door, a drawer), drag one to turn it
   on its hinge or slide it on its rail. No tool to turn on. Over such a part the pointer is a hand,
   the tip names the part and its slider's value, and every part that will move with it lights up. They
@@ -291,7 +300,7 @@ open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the pane
   values that built. When the person can fix it (other values, open Fusion, try again), the box
   under the head says how. When only the agent can (a missing entry file, a script that crashed or
   doesn't compile, a broken `view.json`), the chip says **Needs your agent** and the box says what to do, with a **Tell my agent** button (the only place it shows) that writes a `customizer` note holding the fix, the full
-  error and the values it failed with. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
+  error and, when a preview failed, the values it failed with. A Fusion step over its time limit doesn't stop a preview: the model shows, and the
   box says "A step is slow in Fusion.", whose note names the slow steps and the
   values that made them slow. Stopping a Fusion build says
   "Finishing the last Fusion build first": Fusion can't stop mid-build, so the next one waits for it.
@@ -386,7 +395,8 @@ with its colors as children when it has more than one (`openscad/README.md`).
 ### View colors: `view-style.json`
 
 **Every design gets fixed view colors, picked by you and kept in `PROJECT_DIR/view-style.json`.** The
-person can change a part's color in the page, and the server writes it to the same file.
+person can change a part's color in the page, and the server writes it to the same file, one part
+per line.
 A runner makes `view.json` again each round; no runner touches `view-style.json`, so the colors stay
 the same from round to round and the parts never change color under the person's eyes. Keep it in
 git with the design.
@@ -400,10 +410,14 @@ git with the design.
 }
 ```
 
-- Each key is a part's path as the list shows it: names joined by ` / `, and the second of two
-  parts with one name is `Lid (2)`. Each entry has any of
-  `color`, `see_through`, `hidden` and `lighten`. The server lays it over `view.json` (or over `stl/` when
+- Each key is a part's path in `view.json`: names joined by ` / `, and the second of two
+  parts with one name is `Lid (2)`. The tooltip on a part's row shows it. Each entry has any of
+  `color`, `label`, `see_through`, `hidden` and `lighten`. The server lays it over `view.json` (or over `stl/` when
   there's no `view.json`); the nearer entry wins.
+- **The list shows names people read.** A name written for code reads as words: `main_shell` is "Main
+  shell", and `fender_r` beside `fender_l` is "Right fender". When that still doesn't tell a person
+  what the part is, give it a `"label"`, up to 80 characters: `"cvr_2": { "label": "Battery door" }`.
+  The notes keep the part's own name.
 - A group's `color` goes to each part under it that has no entry of its own: one entry colors a
   part with several print colors. `see_through` and `hidden` start the group's parts that way.
 - **Pick colors for seeing the shapes, not the print's filaments:** black and white hide the edges.
@@ -658,7 +672,8 @@ the one before. A reload loads the shown page again and drops the other until th
 Every picture on the page opens large in the same 2D viewer, to look at: a photo, a render, a
 document's figure, a decal, a sketch the person drew. Its **Comment** button, as on the 3D page,
 brings the pens, and the pen on a picture opens it with them. Close, Esc or a click beside the picture
-closes it; Discard leaves the pens at once, and Esc asks first when there are marks. A word or a
+closes it; Discard leaves the pens at once, and Esc asks first when there are marks. After a comment
+ends the picture stays open, so a second Esc closes it. A word or a
 drawing left there is a research note, filed by part, in `notes/` like any other. On the `--watch`
 line its kind says what it is about: `(research, P09, photo S15-01.jpg)` for a note on a picture,
 `(research, P09, note 2026-12-18_101500)` on the picture of an earlier note, `(research, decal
@@ -776,6 +791,7 @@ To go back to jsDelivr, delete the copies.
 | --- | --- |
 | `serve.py` | The server: page, parts list, part files, notes, the research page and its pictures, `--answer` |
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
+| `save_values.py` | Writes the Customizer's saved values into the design file |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
@@ -784,6 +800,7 @@ To go back to jsDelivr, delete the copies.
 | `testkey.py` | Imported by the viewer's tests: the notes key goes in a temporary home, so a test run never makes or reads yours |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
+| `test_isolate.py` | Browser tests of the parts menu, run the same way (`… python -m unittest test_isolate`): Isolate, Hide, Make Transparent, picked rows and what a reload keeps |
 | `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |
 | `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
 | `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |
@@ -795,6 +812,7 @@ To go back to jsDelivr, delete the copies.
 | `parts.js` | The parts tree: loading STLs and STEPs, the list, shown / see-through / hidden, `at` and `turn`, a moving part's pose, the decals |
 | `part-color.js` | The color picked from a part's square in the list: the picker, the save and what happens when a save fails |
 | `step-worker.js` | Reads a STEP file in the background with occt-import-js: the parts, their names and colors, the edges |
+| `menu.js` | The menu a right-click opens on a part, a row or the view |
 | `cube.js` | The view cube |
 | `annotate.js`, `annotate-css.js` | Commenting, the same for the 3D page and the 2D viewer: the drawing tools and marks, and how they look |
 | `post-note.js` | Sends a note to the agent, and the words once it's saved, for every page |

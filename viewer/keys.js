@@ -38,15 +38,16 @@ export function keyName(spec) {
 // A tooltip with its key at the end: "Fit all visible parts in view (⇧⌘V)".
 export const tip = (text, spec) => (spec ? `${text} (${keyName(spec)})` : text);
 
-// Whether a key press is this key, with exactly these modifiers. Letters and digits go by the key's
-// place (e.code), since Shift and the keyboard's language change what e.key says.
+// Whether a key press is this key, with exactly these modifiers. A letter goes by what it types, so ⌘Z is
+// where a French or German keyboard has its Z; digits, and letters on a keyboard that types no Latin
+// ones, by the key's place (e.code). Option changes what a letter types too: then its place counts.
 export function isKey(e, spec) {
   const { key, mods } = parse(spec);
   const cmd = MAC ? e.metaKey : e.ctrlKey;
   const ctrl = MAC ? e.ctrlKey : false;          // on a PC Ctrl is Mod
   if (cmd !== mods.has('Mod') || e.shiftKey !== mods.has('Shift') || e.altKey !== mods.has('Alt')) return false;
   if (ctrl !== mods.has('Ctrl') || (!MAC && e.metaKey)) return false;
-  if (/^[A-Z]$/.test(key)) return e.code === `Key${key}`;
+  if (/^[A-Z]$/.test(key)) return /^[a-z]$/i.test(e.key) && !e.altKey ? e.key.toUpperCase() === key : e.code === `Key${key}`;
   if (/^[0-9]$/.test(key)) return e.code === `Digit${key}` || e.code === `Numpad${key}`;
   return e.key === key;
 }

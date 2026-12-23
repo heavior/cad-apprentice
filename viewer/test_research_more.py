@@ -44,8 +44,9 @@ class Research(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
-        self.tab = tv.BROWSER.new_page(viewport={'width': 1600, 'height': 1000})
-        self.addCleanup(self.tab.close)
+        self.context = tv.new_context(viewport={'width': 1600, 'height': 1000})
+        self.addCleanup(self.context.close)
+        self.tab = self.context.new_page()
         self.said = []
         self.tab.on('console', lambda m: self.said.append('%s: %s' % (m.type, m.text)))
         self.tab.on('pageerror', lambda e: self.said.append('pageerror: %s' % e))

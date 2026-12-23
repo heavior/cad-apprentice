@@ -257,6 +257,25 @@ class StyleTest(Base):
         said = [(p.get('styled'), p.get('palette'), 'colors' in p) for p in (plain, given, own, both, g['children'][0])]
         self.assertEqual(said, [(None, None, False), (None, None, False), (True, True, False), (True, None, False), (None, True, False)])
 
+    def test_labels_come_from_the_style_file_only(self):
+        said = {'stl': 'stl/deck.stl', 'label': 'view.json says', 'labels': {'a': 'b'}}
+        self.view({'parts': [dict(said, name='lid'), dict(said, name='plain'), {'name': 'g', 'label': 5, 'children': [dict(said, name='in')]},
+                             {'name': 'board', 'step': 'stl/board.step'}]})
+        self.style({'lid': {'label': 'x' * 80}, 'g': {'label': 'Wheels'}, 'g / in': {'label': 'Hub ø'},
+                    'board / PCB': {'label': 'Main board'}})
+        lid, plain, g, board = serve.scene(self.project)['parts']
+        self.assertEqual([p.get('label') for p in (lid, plain, g, g['children'][0])], ['x' * 80, None, 'Wheels', 'Hub ø'])
+        self.assertFalse(any('labels' in p for p in (lid, plain, g)))
+        self.assertEqual(board['labels'], {'board / PCB': 'Main board'})
+        self.assertEqual((lid['name'], lid.get('color'), lid.get('styled')), ('lid', None, None), 'a label is no color')
+
+    def test_a_color_picked_in_the_page_keeps_the_label(self):
+        self.style({'lid': {'label': 'Battery lid'}})
+        serve.save_color(self.project, json.dumps({'path': 'lid', 'color': '#112233', 'page': 'p', 'n': 1}), {})
+        self.assertEqual(serve.read_style(self.project), {'lid': {'label': 'Battery lid', 'color': '#112233'}})
+        serve.save_color(self.project, json.dumps({'path': 'lid', 'color': None, 'page': 'p', 'n': 2}), {})
+        self.assertEqual(serve.read_style(self.project), {'lid': {'label': 'Battery lid'}})
+
     def test_colors_of_the_parts_inside_a_step_file(self):
         self.view({'parts': [{'name': 'Board', 'step': 'stl/board.step'}, {'name': 'Board 2', 'step': 'stl/board.step'}]})
         self.style({'Board / PCB': {'color': '#111111'}, 'Board / R / R1': {'color': '#222222'}, 'Board / U1': {'hidden': True},
@@ -274,9 +293,13 @@ class StyleTest(Base):
         for text, words in (('{', 'view-style.json is not valid JSON'),
                             ('[]', 'view-style.json must be an object of part paths'),
                             ('{"Lid": "#fff"}', 'view-style.json: "Lid" must be an object'),
-                            ('{"Lid": {"opacity": 0.5}}', 'view-style.json: "Lid" has "opacity"; it can have color, see_through, hidden, lighten'),
+                            ('{"Lid": {"opacity": 0.5}}', 'view-style.json: "Lid" has "opacity"; it can have color, label, see_through, hidden, lighten'),
                             ('{"Lid": {"lighten": "no"}}', 'view-style.json: "Lid": "lighten" must be true or false'),
                             ('{"Lid": {"color": 5}}', 'view-style.json: "Lid": "color" must be a color'),
+                            ('{"Lid": {"label": true}}', 'view-style.json: "Lid": "label" must be text'),
+                            ('{"Lid": {"label": " "}}', '"label" must be one line of 1 to 80 characters'),
+                            ('{"Lid": {"label": "a\\nb"}}', '"label" must be one line of 1 to 80 characters'),
+                            (json.dumps({'Lid': {'label': 'x' * 81}}), '"label" must be one line of 1 to 80 characters'),
                             ('{"Lid": {"see_through": 1}}', 'view-style.json: "Lid": "see_through" must be true or false')):
             self.style(text)
             self.assertIn(words, self.scene_error(), text)
@@ -1142,20 +1165,89 @@ class HttpRoutesTest(HttpBase):
             for path in ('/notes.py', '/sub/deep.js', '/New-Module.js', '/.js'):
                 self.assertEqual(self.get(path)[0], 404, path)
 
+    def older(self, name='serve.py'):
+        """As if the code file changed since the server started. Puts it back after the test."""
+        start = self.srv.code
+        self.addCleanup(setattr, self.srv, 'code', start)
+        self.srv.code = {**start, next(f for f in start if os.path.basename(f) == name): (0, 0, '')}
+
+    def told(self):
+        return [json.loads(f.read_text()) for f in self.notes().glob('*.json')] if self.notes().exists() else []
+
     def test_a_server_older_than_its_code_says_so_and_tells_the_agent_once(self):
         code, h, _ = self.get('/scene.json')
         self.assertEqual((code, h.get('x-server-old')), (200, None))
-        self.assertFalse(self.notes().exists() and list(self.notes().glob('*.json')))
-        start = self.srv.code
-        self.srv.code = {**start, next(iter(start)): (0, 0)}      # as if serve.py changed since
+        self.assertEqual(self.told(), [])
+        self.older('customize.py')
         for _ in range(2):
             code, h, _ = self.get('/scene.json')
             self.assertEqual((code, h.get('x-server-old')), (200, '1'))
-        notes = list(self.notes().glob('*.json'))
-        self.assertEqual(len(notes), 1, 'one note per run of the server')
-        note = json.loads(notes[0].read_text())
+        note, = self.told()                                       # one note per run of the server
         self.assertEqual(note['kind'], 'server_old')
-        self.assertIn('serve.py', note['text'])
+        self.assertIn('(customize.py)', note['text'])
+        self.assertIn('When the kit changes under a running viewer', note['what_to_do'])
+        skill = (customize.KIT / 'skills' / 'cad-apprentice-viewer' / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn('When the kit changes under a running viewer', skill, 'the note names a part that is there')
+
+    def test_an_older_server_says_so_beside_an_error_too(self):
+        self.older()
+        self.view('{')
+        code, h, _ = self.get('/scene.json')
+        self.assertEqual((code, h.get('x-server-old')), (500, '1'))
+        for page in ('/research.json', '/design.json'):
+            self.assertEqual(self.get(page)[1].get('x-server-old'), '1', page)
+
+    def test_the_code_a_server_runs_is_all_of_the_kits_modules(self):
+        names = {f.name for f in serve.code_files()}
+        for name in ('serve.py', 'customize.py', 'save_values.py', 'scad_params.py', 'research_page.py', 'design_page.py'):
+            self.assertIn(name, names)
+        self.assertEqual([f for f in serve.code_files() if customize.KIT not in f.parents], [], 'only the kit')
+
+    def test_a_code_file_written_again_with_the_same_text_is_no_change(self):
+        f = self.root / 'code.py'
+        f.write_text('x = 1')
+        with mock.patch.object(serve, 'code_files', return_value=[f]):
+            start = serve.code_times()
+            os.utime(f, (1, 1))
+            self.assertEqual(serve.changed_code(start), [])
+            f.write_text('x = 2')
+            self.assertEqual(serve.changed_code(start), ['code.py'])
+            f.unlink()
+            self.assertEqual(serve.changed_code(start), ['code.py'])
+            gone = serve.code_times()
+            self.assertEqual(serve.changed_code(gone), [])
+            f.write_text('x = 1')
+            self.assertEqual(serve.changed_code(gone), ['code.py'])
+
+    def test_another_sites_look_writes_no_note(self):
+        self.older()
+        for h in ({'Sec-Fetch-Site': 'cross-site'}, {'Referer': 'http://evil.example/'}):
+            self.get('/scene.json', headers=h)
+        self.assertEqual(self.told(), [])
+        self.get('/scene.json')
+        self.assertEqual(len(self.told()), 1)
+
+    def test_a_note_that_couldnt_be_written_is_tried_again(self):
+        self.older()
+        real, log = customize.write_note, io.StringIO()
+        with mock.patch.object(customize, 'write_note', side_effect=OSError('disk full')) as w, contextlib.redirect_stdout(log):
+            for _ in range(3):
+                self.assertEqual(self.get('/scene.json')[0], 200)
+            self.assertEqual(w.call_count, 3)
+        self.assertEqual(log.getvalue().count('disk full'), 1, 'the log says it once')
+        self.assertIs(customize.write_note, real)
+        self.get('/scene.json')
+        self.assertEqual(len(self.told()), 1)
+
+    def test_an_address_that_isnt_one_is_refused(self):
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as s:
+            s.sendall(b'GET http://[x HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n' % self.port)
+            data = b''
+            while chunk := s.recv(4096):
+                data += chunk
+        self.assertEqual(data.split()[1], b'400', data[:60])
+        self.assertEqual(self.get('/scene.json', headers={'Origin': 'http://[x'})[0], 403)
+        self.assertEqual(self.post('/notes', GOOD_NOTE, {'Referer': 'http://[x'})[0], 403)
 
     def test_head_is_405_with_no_body(self):
         for path in ('/', '/scene.json', '/project/stl/deck.stl'):
@@ -1676,6 +1768,32 @@ REFUSED_PATHS = {
 }
 
 
+class HostileJsonTest(HttpBase):
+    """What a hand-written file or a page can hold that the next reader can't take."""
+
+    DECK = {'name': 'deck', 'stl': 'stl/deck.stl'}
+
+    def test_view_json_cant_say_what_the_server_says(self):
+        self.view({'parts': [self.DECK], 'preview': True, 'behind': {'why': 'x'}, 'model': False, 'research': True, 'design': True,
+                   'decals': 'x', 'customizer_values': {'a': 1}, 'title': 'T', 'mine': 5})
+        s = serve.scene(self.project)
+        self.assertEqual((sorted(s), s['title']), (['mine', 'parts', 'title'], 'T'))
+
+    def test_a_number_json_cant_hold_is_refused_by_name(self):
+        for number in ('NaN', '-Infinity', '1e999'):
+            self.view('{"parts": [{"name": "deck", "stl": "stl/deck.stl"}], "mine": [%s]}' % number)
+            code, _, body = self.get('/scene.json')
+            self.assertEqual(code, 500, number)
+            self.assertIn('view.json: a number in it is NaN or Infinity', json.loads(body)['error'])
+
+    def test_half_an_emoji_in_a_note_becomes_a_question_mark(self):
+        code, _, body = self.post('/notes', b'{"text": "cut \\ud83d here", "svg": "<svg>\\ud83d</svg>", "png": %s}' % json.dumps(PNG).encode())
+        self.assertEqual(code, 200, body)
+        note = json.loads(next(self.notes().glob('*.json')).read_text(encoding='utf-8'))
+        self.assertEqual(note['text'], 'cut ? here')
+        self.assertIn('<svg>?</svg>', next(self.notes().glob('*.svg')).read_text(encoding='utf-8'))
+
+
 class ColorTest(HttpBase):
     """POST /color: a color the person picked for a part, kept in view-style.json."""
 
@@ -1720,6 +1838,7 @@ class ColorTest(HttpBase):
     def test_the_last_color_out_leaves_a_file_that_reads(self):
         self.pick()
         self.pick(color=None)
+        self.assertEqual(self.file.read_text(), '{}\n')
         self.assertEqual(serve.read_style(self.project), {})
         self.assertEqual(self.pick()[0], 200)
 
@@ -1774,10 +1893,11 @@ class ColorTest(HttpBase):
     def test_a_link_where_the_new_file_is_written_isnt_followed(self):
         other = self.root / 'other.json'
         other.write_text('mine')
-        (self.project / '.view-style.json.part').symlink_to(other)
+        (self.project / ('.view-style.json.%d.part' % os.getpid())).symlink_to(other)
         self.assertEqual(self.pick()[0], 200)
         self.assertEqual((other.read_text(), self.file.is_symlink()), ('mine', False))
 
+    @unittest.skipUnless(hasattr(os, 'geteuid') and os.geteuid() != 0, 'needs file modes, and root writes any file')
     def test_a_read_only_file_stays_and_a_files_mode_is_kept(self):
         self.file.write_text('{}')
         self.file.chmod(0o600)
@@ -1801,8 +1921,33 @@ class ColorTest(HttpBase):
         self.assertEqual(code, 500)
         self.assertIn("can't write view-style.json", said['error'])
         self.assertEqual([f.name for f in self.project.iterdir() if 'view-style' in f.name], [])
+        self.pick(color='#445566', n=4)
+        self.assertEqual(self.kept(), {'Lid': {'color': '#445566'}}, 'a save that failed makes no other one late')
         self.assertEqual(self.pick(n=5)[0], 200, 'a save that failed can be sent again')
         self.assertEqual(self.kept(), {'Lid': {'color': '#112233'}})
+
+    def test_two_viewers_of_one_project_keep_each_others_colors(self):
+        # Another viewer's server is another process: it runs save_color here at the same time.
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); import serve\n'
+                'for i in range(40): serve.save_color(serve.Path(sys.argv[2]), '
+                'serve.json.dumps({"path": "%s %d" % (sys.argv[3], i), "color": "#112233", "page": "p", "n": 1}), {})')
+        runs = [subprocess.Popen([sys.executable, '-c', code, os.path.dirname(serve.__file__), str(self.project), who],
+                                 stderr=subprocess.PIPE, text=True) for who in 'ab']
+        for r in runs:
+            self.assertEqual((r.communicate(timeout=60)[1], r.returncode), ('', 0))
+        self.assertEqual(len(self.kept()), 80)
+
+    def test_the_longest_name_and_page_are_taken(self):
+        self.assertEqual(self.pick('x' * 2000, page='p' * 64)[0], 200)
+        self.assertEqual(list(self.kept()), ['x' * 2000])
+
+    def test_a_file_too_big_to_read_says_so_and_stays(self):
+        self.file.write_text('{}' + ' ' * customize.NOTE_TEXT_MAX)
+        code, said = self.pick()
+        self.assertEqual(code, 400)
+        self.assertIn('view-style.json is too big', said['error'])
+        self.assertNotIn('plain file', said['error'])
+        self.assertGreater(self.file.stat().st_size, customize.NOTE_TEXT_MAX)
 
     def test_picks_at_once_all_land(self):
         with concurrent.futures.ThreadPoolExecutor(12) as pool:

@@ -9,8 +9,14 @@ the git history.
 - **Groups in the 3D viewer's parts list for an OpenSCAD design:** a line in its Hidden tab, such as
   `groups = [["chassis", ["tire_fl", "tire_fr", "arm_fl"]]];`, lists those parts under "chassis".
   One eye switches them all, and each part in it still moves on its own joint and
-  keeps its fit. Their view colors in `view-style.json` then go by the group's path
-  (`"chassis / tire_fl"`), so a color kept under the part's old name needs moving.
+  keeps its fit. Their view colors in `view-style.json` and the parts named in `decals.json` then go by
+  the group's path (`"chassis / tire_fl"`), so an entry under the part's old name needs moving.
+- **The parts list reads as words:** a part the design calls `main_shell` shows as "Main shell", and
+  `fender_r` beside `fender_l` as "Right fender", in the list, the title, the tips and Measure. The
+  tooltip on a row adds the name in the files. The agent can give a part a clearer name for the list
+  with `"label"` in `view-style.json`.
+- **The switch, the title and its arrow stay in place while a long parts list scrolls**, so the list
+  can be folded from anywhere in it.
 - **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
   Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
   part you hid with its eye stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
@@ -22,6 +28,7 @@ the git history.
   drawer and it moves; drag anything else and the view turns. Option-drag (Alt-drag) now turns the
   view, also over a part that moves. While Measure is on, every drag turns the view. The parts that
   would move light up under the pointer.
+- **An STL that leaves out its triangles' directions is drawn in its color**, not black.
 - **No grid from below:** seen from below, the 3D viewer doesn't draw the grid over the model.
 - **Switching between 3D model and Project no longer reloads them:** each page loads once, at the first
   switch to it, and stays in memory. The parts, the camera, the scroll and a note half typed are as
@@ -58,7 +65,11 @@ the git history.
   locked view came up in the bar and pushed the picture down, under the pen. The line is gone.
 - **Commenting is the same in the 3D viewer and the project viewer:** one set of tools, looks and
   messages for both, so a change to one is a change to both. The project viewer's Fit has its key
-  too, ⇧⌘V (Ctrl+Shift+V).
+  too, ⇧⌘V (Ctrl+Shift+V). There, Esc ends the comment and leaves the picture open; a second Esc
+  closes it. The zoom stays when a comment ends.
+- **Words not saved yet survive a reload of the project page**, a comment's marks and the note boxes
+  included, as they already did in the 3D viewer. They are kept in your browser only.
+- **Esc in a text box no longer loses the words for good:** ⌘Z (Ctrl+Z) brings them back.
 - **⌘C (Ctrl+C) copies the picture with all its marks**, as Save makes it, cropped if there is a
   crop and without the pick's handles. With a text picked, it copies the text's words.
 - **A box or an ellipse is picked only by its edge, whatever the tool.** Inside a big box you can
@@ -105,7 +116,8 @@ the git history.
 - **A kit update no longer breaks a viewer that's already open:** the viewer's server sends any of
   the page's scripts that are in its folder now, so a module added by an update loads. When the
   server's own code changes while it runs, the page asks you to have it restarted and reload, and
-  the agent gets a note to restart it.
+  the agent gets a note to restart it. This holds from this version on: a viewer left open from
+  1.1.0 needs one restart after the update.
 - **No false 404 for the 3D mouse library:** with no offline copy, the viewer now goes straight to
   jsDelivr, so the browser's console no longer shows a red 404 that looks like a fault.
 - **Small hinges on a separate pin (PRINT-19):** a small printed hinge turns on a piece of filament, a
@@ -115,7 +127,7 @@ the git history.
 - **Values you only try in Customize no longer reach the agent.** Before, the viewer noted them for it
   after 30 seconds, and each preview that failed too. Now the agent gets them when you press Save, in
   the note of a drawing you save over them, or when you press **Tell my agent**, which shows when only
-  the agent can fix a problem and now sends the values that failed too.
+  the agent can fix a problem and now sends the values that failed too, when a preview failed.
 - **The rules for copying a real object are shorter (DESIGN-30 to DESIGN-42):** the same steps, without
   the stories of the projects they came from.
 

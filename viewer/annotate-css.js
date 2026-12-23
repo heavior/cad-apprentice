@@ -47,7 +47,7 @@ export const CSS = `
   .afit { position: absolute; right: 12px; top: 12px; }
   .paper canvas, .paper svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .paper svg { touch-action: none; }
-  .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; display: block; box-sizing: content-box; }
+  .atext { position: absolute; border: 1px dashed var(--accent); background: rgba(255,255,255,.85); font-weight: 600; font-family: Helvetica, Arial, sans-serif; padding: 0; margin: -1px; line-height: 1.15; outline: none; resize: none; overflow: hidden; white-space: pre-wrap; tab-size: 1; overflow-wrap: break-word; display: block; box-sizing: content-box; }
   /* "Discard your marks?" (askDiscard) */
   #ask { border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 12px; box-shadow: 0 10px 34px rgba(0,0,0,.22); color: var(--ink); font-size: 13px; line-height: 1.35; }
   #ask::backdrop { background: rgba(33,37,41,.35); }

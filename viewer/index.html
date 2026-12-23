@@ -21,16 +21,18 @@
   #stage > canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   .card { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
 
-  /* the parts, top left */
-  #panel { top: 12px; left: 12px; width: 260px; max-height: calc(100% - 36px - var(--corner, 128px)); overflow: auto; padding: 6px 8px; }
+  /* the parts, top left: the switch and the title stay in sight while the list under them scrolls (the
+     panel itself only when it's too low for both) */
+  #panel { top: 12px; left: 12px; width: 260px; max-height: calc(100% - 36px - var(--corner, 128px)); overflow: auto; padding: 6px 8px; display: flex; flex-direction: column; }
   /* the switch to the research page (D11 of the research viewer's plan): two plain links */
-  .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: #f1f3f5; margin-bottom: 6px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: #f1f3f5; margin-bottom: 6px; flex: none; }
   .seg a { flex: 1; text-align: center; border-radius: 5px; padding: 3px 12px; font-weight: 600; color: var(--soft); text-decoration: none; }
   .seg a:hover { color: var(--ink); }
   .seg a.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-  #head { display: flex; align-items: center; gap: 2px; }
+  #head { flex: none; display: flex; align-items: center; gap: 2px; }
   #title { font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #parts { margin-top: 4px; }
+  /* out to the panel's edges, so its scrollbar is there and a focus ring isn't cut */
+  #parts { margin: 4px -8px -6px; padding: 0 8px 6px; min-height: 48px; overflow: auto; }
   .row { display: flex; align-items: center; gap: 3px; padding: 1px 2px 1px 0; border-radius: 5px; white-space: nowrap; }
   .row:hover { background: #f1f3f5; }
   /* the part under the mouse in the 3D view, and the groups it's in */

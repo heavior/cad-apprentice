@@ -69,6 +69,19 @@ class ColorBase(ListBase):
     def picks(self):
         return self.ev('() => viewer.parts.colors.picks.size')
 
+    def sent(self):
+        """The colors the page sends from now on."""
+        got = []
+        self.page.on('request', lambda r: got.append(r.post_data_json['color']) if r.url.endswith('/color') else None)
+        return got
+
+    def hold_the_wait(self):
+        """The wait before a save (300 ms) runs out only when the test calls waited()."""
+        self.ev("""() => { const set = window.setTimeout, clear = window.clearTimeout, held = new Map(); let n = -1;
+          window.setTimeout = (f, ms, ...a) => { if (ms !== 300) return set(f, ms, ...a); held.set(n, f); return n--; };
+          window.clearTimeout = (id) => { if (!held.delete(id)) clear(id); };
+          window.waited = () => { const all = [...held.values()]; held.clear(); all.forEach((f) => f()); return all.length; }; }""")
+
 
 class PickTest(ColorBase):
     def test_a_pick_colors_the_part_its_square_and_the_file_and_survives_a_reload(self):
@@ -102,14 +115,33 @@ class PickTest(ColorBase):
 
     def test_only_the_last_of_many_moves_is_sent(self):
         self.open()
-        sent = []
-        self.page.on('request', lambda r: sent.append(r.post_data_json['color']) if r.url.endswith('/color') else None)
+        self.hold_the_wait()
+        sent = self.sent()
         self.square(POST).click()
-        # 60 moves 10 ms apart: twice the wait before a save, and none is sent until they stop
-        self.ev("""async () => { const i = document.querySelector('.color-pick');
-          for (let k = 1; k < 60; k++) { i.value = '#0000' + k.toString(16).padStart(2, '0'); i.dispatchEvent(new Event('input')); await new Promise((ok) => { setTimeout(ok, 10); }); } }""")
+        self.ev("""() => { const i = document.querySelector('.color-pick');
+          for (let k = 1; k < 60; k++) { i.value = '#0000' + k.toString(16).padStart(2, '0'); i.dispatchEvent(new Event('input')); } }""")
+        self.assertEqual(self.ev('() => waited()'), 1, 'each move starts the wait again')
         self.until(SAVED)
         self.assertEqual(sent, ['#00003b'])
+
+    def test_closing_the_picker_saves_at_once(self):
+        self.open()
+        self.hold_the_wait()
+        sent = self.sent()
+        self.square(POST).click()
+        self.ev("""() => { const i = document.querySelector('.color-pick'); i.value = '#cc3366'; i.dispatchEvent(new Event('change')); }""")
+        self.until(SAVED)
+        self.assertEqual((sent, self.kept()), (['#cc3366'], {POST: {'color': '#cc3366'}}))
+
+    def test_back_at_the_start_after_a_save_drops_the_color(self):
+        self.open()
+        self.pick(POST, '#cc3366', close=False)
+        self.until(SAVED)
+        self.assertEqual(self.kept(), {POST: {'color': '#cc3366'}})
+        self.ev(MOVE, '#6f8fb3')
+        self.ev(CLOSE)
+        self.until(SAVED)
+        self.assertEqual((self.shown(POST), self.kept() or None), (POST_RGB, None))
 
     def test_opening_and_closing_changes_nothing(self):
         self.open()
@@ -258,7 +290,7 @@ class FileTest(ColorBase):
 
     def held_save(self):
         """The first save waits in the server until the test lets it go; the others go through."""
-        real, first, go = serve.save_color, threading.Event(), threading.Event()
+        real, first, go, ended = serve.save_color, threading.Event(), threading.Event(), threading.Event()
         calls = []
 
         def save(project, body, taken):
@@ -266,12 +298,22 @@ class FileTest(ColorBase):
             if len(calls) == 1:
                 first.set()
                 go.wait(20)
+                try:
+                    real(project, body, taken)
+                finally:
+                    ended.set()
+                return
             real(project, body, taken)
+
+        def let_go():
+            go.set()
+            if first.is_set():
+                self.assertTrue(ended.wait(20), 'the held save never ended')
         patch = mock.patch.object(serve, 'save_color', save)
         patch.start()
         self.addCleanup(patch.stop)
-        self.addCleanup(go.set)
-        return first, go, calls
+        self.addCleanup(let_go)
+        return first, let_go, calls
 
     def test_a_pick_during_a_failing_save_stays(self):
         held = []
@@ -293,36 +335,38 @@ class FileTest(ColorBase):
 
     def test_saves_go_one_at_a_time(self):
         self.open()
-        first, go, calls = self.held_save()
+        first, let_go, calls = self.held_save()
+        sent = self.sent()
         self.pick(POST, '#cc3366', close=False)
         self.ev(CLOSE)
         self.wait_page(first.is_set)
         self.ev(MOVE, '#445566')
         self.ev(CLOSE)
         self.page.wait_for_timeout(500)
-        self.assertEqual(calls, ['#cc3366'])
-        go.set()
+        self.assertEqual((sent, calls), (['#cc3366'], ['#cc3366']))
+        let_go()
         self.until(SAVED)
         self.assertEqual((calls, self.kept()), (['#cc3366', '#445566'], {POST: {'color': '#445566'}}))
 
     def test_a_reload_right_after_the_pick_keeps_it(self):
         self.open()
+        self.hold_the_wait()                                # the reload comes before the wait ends
         self.pick(POST, '#cc3366', close=False)
         self.pick(BAR, '#445566', close=False)
-        self.reload()                                       # sooner than the wait before a save
+        self.assertIsNone(self.kept())
+        self.reload()
         self.wait_page(lambda: self.kept() == {POST: {'color': '#cc3366'}, BAR: {'color': '#445566'}})
 
     def test_a_reload_during_a_save_keeps_the_later_color(self):
         self.open()
-        first, go, calls = self.held_save()
+        first, let_go, calls = self.held_save()
         self.pick(POST, '#cc3366', close=False)
         self.ev(CLOSE)
         self.wait_page(first.is_set)
         self.ev(MOVE, '#445566')
         self.reload()
         self.wait_page(lambda: self.kept() == {POST: {'color': '#445566'}})
-        go.set()                                            # the first one lands after the second
-        self.page.wait_for_timeout(300)
+        let_go()                                            # the first one lands after the second
         self.assertEqual((calls, self.kept()), (['#cc3366', '#445566'], {POST: {'color': '#445566'}}))
 
     def test_a_pick_after_a_reload_is_saved(self):
@@ -390,8 +434,11 @@ class ListTest(ColorBase):
         self.until(SAVED)
         self.assertEqual(self.kept(), {POST: {'color': '#%06x' % picked}})
         keys.press('Escape')
-        self.page.wait_for_timeout(300)
-        keys.press('d')                                     # the page has the keys again
+        for _ in range(100):                                # the page has the keys again once its window is gone
+            keys.press('d')
+            if self.ev('() => viewer.measure.on'):
+                break
+            self.page.wait_for_timeout(50)
         self.assertTrue(self.ev('() => viewer.measure.on'))
 
     def test_groups_and_unread_step_files_have_no_square_to_click(self):
@@ -401,8 +448,10 @@ class ListTest(ColorBase):
         self.assertEqual(self.at('Arm').locator('.swatch').count(), 0)
         self.assertEqual(self.at('Board').locator('span.swatch').count(), 1)
         self.assertEqual(self.at('Board').locator('button.swatch').count(), 0)
+        self.assertIn('Click: change it.', self.square(POST).get_attribute('title'))
+        self.assertNotIn('Click', self.at('Board').locator('.swatch').get_attribute('title') or '')
 
-    def test_the_squares_look_and_the_rows_height_stay(self):
+    def test_the_squares_size_and_the_rows_height_stay(self):
         self.open()
         for size in ({'width': 1600, 'height': 900}, {'width': 900, 'height': 700}, {'width': 600, 'height': 700}, {'width': 400, 'height': 700}):
             self.page.set_viewport_size(size)
@@ -433,7 +482,7 @@ class StepColorTest(ColorBase):
         if not self.ev('() => [...document.querySelectorAll("#parts .row")].some((r) => r.dataset.path === "Board / PCB")'):
             self.unfold('Board')
 
-    def test_a_part_inside_takes_one_color_and_gets_the_files_back(self):
+    def test_a_part_inside_takes_one_color_and_keeps_it(self):
         self.open_board()
         own = self.ev(MESH, self.PCB)
         self.assertTrue(own[1], "the file's colors")

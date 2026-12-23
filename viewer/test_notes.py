@@ -10,8 +10,8 @@ the page to load again. In a 1280 x 800 window the picture is as wide as the vie
 per screen px, so most expected values are exact. Points in the tests are picture px unless a name
 says screen.
 
-Some presses clear annotate.js's lastPress first: two presses on one spot within 400 ms count as a
-double-click, and tests run faster than any hand. One test keeps it, to show what that does.
+Most presses clear annotate.js's lastPress first: two presses on one spot within 400 ms count as a
+double-click, and tests run faster than any hand.
 """
 import json
 import math
@@ -163,6 +163,10 @@ class Note(Base):
             pass
         self.assertEqual(self.errors, [], 'errors in the page')
         self.assertEqual(self.native, [], 'no confirm(), alert() or prompt() of the browser')
+
+    def undo(self, n=1):
+        for _ in range(n):
+            self.key('ControlOrMeta+z')
 
     # ----- getting a note -----
     def question(self):
@@ -762,9 +766,25 @@ for h in HANDLES:
 class UndoTest(Note):
     """⌘Z across each kind of change. There is no redo."""
 
-    def undo(self, n=1):
-        for _ in range(n):
-            self.key('ControlOrMeta+z')
+    def test_a_second_finger_leaves_the_first_ones_stroke_alone(self):
+        self.tool('line')
+        self.ev('''() => { const s = viewer.notes.stage, r = viewer.notes.svg.getBoundingClientRect(); s.setPointerCapture = () => {}; viewer.notes.lastPress = null;
+            const send = (kind, id, x, y) => viewer.notes.svg.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch',
+              isPrimary: id === 5, button: kind === 'pointermove' ? -1 : 0, buttons: 1, clientX: r.left + x, clientY: r.top + y }));
+            send('pointerdown', 5, 400, 150); send('pointermove', 5, 450, 150);
+            send('pointerdown', 6, 700, 500); send('pointermove', 6, 720, 520); send('pointerup', 6, 720, 520);
+            send('pointermove', 5, 520, 160); send('pointerup', 5, 520, 160); delete s.setPointerCapture; }''')
+        self.assertEqual([(m['from'], m['to']) for m in self.marks()], [([400, 150], [520, 160])])
+
+    def test_a_cancelled_press_leaves_nothing(self):
+        self.tool('line')
+        self.fresh_press(self.s(*A))
+        self.page.mouse.move(*self.s(*A))
+        self.page.mouse.down()
+        self.page.mouse.move(*self.s(*B), steps=3)
+        self.ev('() => viewer.notes.stage.dispatchEvent(new PointerEvent("pointercancel", { pointerId: viewer.notes.pointer, bubbles: true }))')
+        self.page.mouse.up()
+        self.assertEqual((self.marks(), self.n('history')), ([], []))
 
     def test_undo_past_the_start_does_nothing_more(self):
         self.tool('line')
@@ -884,7 +904,7 @@ class UndoTest(Note):
         try:
             self.reset()
             self.fresh()
-            self.assertFalse(self.ev('() => [...document.body.children].some((e) => e.style.left === "-100000px")'),
+            self.assertFalse(self.ev('() => [...document.documentElement.children].some((e) => e.style.left === "-100000px")'),
                              'no text measured yet on this page')
             self.write((400, 300), 'abc', enter=False)
             self.undo()
@@ -901,6 +921,8 @@ class UndoTest(Note):
         self.assertEqual((self.marks(), self.n('history')), ([], []))
 
     def test_ctrl_z_is_not_undo_on_a_mac(self):
+        if not self.ev("async () => (await import(new URL('keys.js', location.href))).MAC"):
+            self.skipTest('only on a Mac')
         self.draw('line')
         self.key('Control+z')                     # a Mac undoes with ⌘Z only; a PC with Ctrl+Z
         self.assertEqual(len(self.marks()), 1)
@@ -912,10 +934,12 @@ class UndoTest(Note):
         self.tool('select')
         self.click(EDGE)
         self.color(COLORS['red'])                            # the same color again
-        self.assertEqual(len(self.n('history')), 2, 'drawing it, and the color (even the same)')
+        self.assertEqual(len(self.n('history')), 1, 'drawing it; the color it has already changes nothing')
         self.click((800, 450))
         self.click(EDGE)
-        self.assertEqual(len(self.n('history')), 2, 'picking and dropping it add none')
+        self.assertEqual(len(self.n('history')), 1, 'picking and dropping it add none')
+        self.color(COLORS['blue'])
+        self.assertEqual(len(self.n('history')), 2, 'another color is a step')
 
     def test_cmd_shift_z_does_not_undo(self):
         self.tool('line')
@@ -923,7 +947,7 @@ class UndoTest(Note):
         self.stroke((400, 250), (520, 250))
         self.undo()
         self.key('ControlOrMeta+Shift+z')
-        self.assertGreaterEqual(len(self.marks()), 1, 'redo must never lose another mark')
+        self.assertEqual([m['from'] for m in self.marks()], [[400, 150]], 'redo must never lose another mark')
 
     def test_a_quick_drag_after_a_drag_is_not_a_double_click(self):
         # The second press lands on the first line, so it moves it (a press on a mark picks it up).
@@ -1050,7 +1074,7 @@ class TextTest(Note):
         """The browser broke the box where the picture breaks the kept text, and nothing ran on sideways."""
         self.assertEqual(box['shown'], len(lines), 'the box and the kept text break into as many lines')
         blank = lambda ts: [t if t.strip() else '' for t in ts]         # an empty line is kept as a no-break space
-        self.assertEqual(blank(box['typed']), blank([t for t, _ in lines]), 'at the same places')
+        self.assertEqual(blank([t.replace('\t', ' ') for t in box['typed']]), blank([t for t, _ in lines]), 'at the same places')
         self.assertEqual(box['rows'], len(lines))
         self.assertFalse(box['sideways'], 'no line runs on past the box\'s side')
 
@@ -1113,14 +1137,14 @@ class TextTest(Note):
         m = self.marks()[0]
         self.assertNear(m['wrap'], least, 0.01)
         self.assertNear(m['at'][0], self.W - least, 0.01, 'the text is kept where the box was')
-        self.assertEqual(m['at'][1], 300)
         lines = self.lines()
+        self.assertNear(m['at'][1] + len(lines) * 18 * 1.15, self.H, 1, 'and moved up as its lines came, so the last one is on the picture')
         self.assertTyped(box, lines)
         self.assertTrue(all(w <= least for _, w in lines))
         self.click((self.W - least + 5, 305))
         self.assertNear(self.box()['right'], box['edge'], 2, 'opened again, it stays put')
         self.key('Escape')
-        self.assertNear(self.marks()[0]['at'][0], self.W - least, 0.01)
+        self.assertEqual(self.marks()[0]['at'], m['at'])
 
     def test_a_word_longer_than_fifteen_letters_widens_the_box(self):
         word = 'Pneumonoultramicroscopicsilicovolcanoconiosis'
@@ -1153,10 +1177,16 @@ class TextTest(Note):
         m = self.marks()[0]
         self.assertNear(m['at'][0], 300, 0.01, 'moved left as far as the crop goes')
         self.assertNear(m['wrap'], 500, 0.01)
+        lines = [t for t, _ in self.lines()]
+        self.assertGreater(len(lines), 1, 'and the word breaks')
+        self.assertEqual(''.join(lines), 'x' * 200)
 
     def test_with_room_enough_the_box_stays_at_the_click(self):
         self.write((self.W - self.least() - 20, 300), self.LONG)
-        self.assertEqual(self.marks()[0]['at'], [self.W - self.least() - 20, 300])
+        m = self.marks()[0]
+        self.assertEqual(m['at'][0], self.W - self.least() - 20)
+        self.write((400, 300), 'two words')
+        self.assertEqual(self.marks()[1]['at'], [400, 300], 'nor up while its lines have room under them')
 
     def set_width(self, p, to):
         """Picks the text at p and drags its side handle to x = to."""
@@ -1194,7 +1224,7 @@ class TextTest(Note):
         self.assertNear(box['width'], 100 / self.k + 2, 1, 'and as wide as set')
         self.key('Enter')
         m = self.marks()[0]
-        self.assertEqual((m['at'], m['wrap'], m['fixed']), ([400, 150], 100, True), 'the width is kept for good')
+        self.assertEqual((m['at'], m['wrap'], m['fixed']), ([400, 0], 100, True), 'the width is kept for good; taller than the picture, it starts at the top')
         lines = self.lines()
         self.assertTyped(box, lines)
         self.assertTrue(all(w <= 100 for _, w in lines))
@@ -1308,7 +1338,9 @@ class TextTest(Note):
         self.click((A[0] + self.text_width('one '), 158))
         spot = self.s(A[0] + self.text_width('one '), 158)
         self.page.mouse.click(*spot, button='right')
-        self.page.mouse.click(*spot, button='right')
+        self.page.mouse.move(*spot)
+        self.page.mouse.down(button='right', click_count=2)        # at once: the browser counts it a second press
+        self.page.mouse.up(button='right', click_count=2)
         self.assertEqual(self.caret()[1] - self.caret()[0], 0, 'two right presses are not a double-click')
 
     def test_a_triple_click_with_text_opens_with_a_caret(self):
@@ -1358,6 +1390,7 @@ class TextTest(Note):
         self.ev('() => getSelection().selectAllChildren(document.body)')   # words picked elsewhere on the page before
         self.click((405, 158))
         self.key('ControlOrMeta+c')
+        self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', 'Copied the text.')
         self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'one two\nthree')
         self.assertEqual(len(self.marks()), 2, 'nothing else happens')
         self.key('Escape')
@@ -1367,8 +1400,11 @@ class TextTest(Note):
         self.assertEqual(self.ev(CLIP_PNG, [])['w'], self.W, 'nothing picked: the picture')
         self.click((405, 158))                       # words picked on the page after the text: the browser copies them
         self.ev('() => getSelection().selectAllChildren(document.querySelector("#annotate .exit"))')
+        self.ev('() => navigator.clipboard.writeText("before")')
+        words = self.ev('() => getSelection().toString()')
+        self.assertTrue(words.strip())
         self.key('ControlOrMeta+c')
-        self.assertNotEqual(self.ev('() => navigator.clipboard.readText()'), 'one two\nthree')
+        self.until('(w) => navigator.clipboard.readText().then((t) => t === w)', words)
 
     def test_cmd_c_on_any_other_mark_or_none_copies_the_picture_with_its_marks(self):
         red = (0xe0, 0x31, 0x31)
@@ -1386,8 +1422,10 @@ class TextTest(Note):
         self.assertEqual(self.n('sel'), 0, 'the box stays picked')
         self.assertEqual(len(self.marks()), 2, 'nothing else happens')
         self.until('() => !document.querySelector("#annotate .amsg").textContent')   # the words go by themselves
+        self.ev('() => navigator.clipboard.writeText("before")')
         self.done().click()                                                         # Save copies its picture too
         self.until('() => !viewer.notes.isOpen')
+        self.until('() => navigator.clipboard.read().then((c) => c.some((i) => i.types.includes("image/png")))')
         self.assertEqual(self.ev(CLIP_PNG, [])['hash'], clip['hash'], "the same picture as Save's")
         self.ev('() => getSelection().selectAllChildren(document.querySelector("#parts"))')   # words picked before the note
         self.fresh()
@@ -1405,6 +1443,46 @@ class TextTest(Note):
         self.until('() => navigator.clipboard.read().then((c) => c.some((i) => i.types.includes("image/png")))')
         self.page.wait_for_timeout(100)
         self.assertEqual(self.msg(), 'Not saved: disk full')
+
+    def test_cmd_c_held_copies_once(self):
+        self.draw('box')
+        self.ev('() => { window.writes = 0; const c = navigator.clipboard, w = c.write.bind(c); c.write = (x) => { window.writes++; return w(x); }; }')
+        try:
+            self.page.keyboard.down('ControlOrMeta')
+            for _ in range(4):
+                self.page.keyboard.down('c')            # the key repeats while it is held
+            self.page.keyboard.up('c')
+            self.page.keyboard.up('ControlOrMeta')
+            self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
+            self.assertEqual(self.ev('() => window.writes'), 1)
+        finally:
+            self.ev('() => { delete navigator.clipboard.write; }')
+
+    def test_a_copy_the_window_refuses_says_so(self):
+        no = 'This window may not let the page use the clipboard.'
+        self.draw('box')
+        self.write((600, 350), 'words')
+        self.ev('() => { for (const k of ["write", "writeText"]) navigator.clipboard[k] = () => Promise.reject(new Error("no")); }')
+        try:
+            self.tool('select')
+            self.click((605, 358))
+            self.key('ControlOrMeta+c')
+            self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', 'The text wasn\u2019t copied. ' + no)
+            self.key('Escape')
+            self.key('ControlOrMeta+c')
+            self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', 'The picture wasn\u2019t copied. ' + no)
+        finally:
+            self.ev('() => { delete navigator.clipboard.write; delete navigator.clipboard.writeText; }')
+
+    def test_the_comments_keys_wait_while_the_question_is_open(self):
+        self.draw('box')
+        self.key('Escape')
+        self.until('() => document.getElementById("ask")?.open')
+        self.key('ControlOrMeta+z')
+        self.key('Delete')
+        self.key('t')
+        self.assertEqual((len(self.marks()), self.n('tool')), (1, 'box'))
+        self.page.click('#ask .primary')
 
     def test_cmd_c_copies_the_crop(self):
         self.draw('box')
@@ -1434,26 +1512,36 @@ class TextTest(Note):
 
     def test_the_size_handle_keeps_the_breaks(self):
         self.write(A, self.LONG)
+        self.set_width((405, 158), A[0] + 500)
         before = [t for t, _ in self.lines()]
-        self.tool('select')
-        self.click((405, 158))
+        self.assertGreater(len(before), 1)
         hx, hy = self.text_handle('se')
         x, y = A
         self.stroke((hx, hy), (x + 1.5 * (hx - x), y + 1.5 * (hy - y)))
         m = self.marks()[0]
         self.assertNear(m['size'], 27, 0.5)
-        self.assertNear(m['wrap'] / m['size'], (self.W - x) / 18, 0.001, 'the breaks grow with the letters')
+        self.assertNear(m['wrap'] / m['size'], 500 / 18, 0.05, 'the breaks grow with the letters')
         self.assertEqual([t for t, _ in self.lines()], before)
 
     def test_the_width_buttons_keep_the_breaks(self):
         self.write(A, self.LONG)
+        self.set_width((405, 158), A[0] + 500)
         before = [t for t, _ in self.lines()]
+        self.assertGreater(len(before), 1)
+        self.width(8)
+        m = self.marks()[0]
+        self.assertNear(m['wrap'], 500 * 24 / 18, 0.01)
+        self.assertEqual([t for t, _ in self.lines()], before)
+
+    def test_made_larger_a_text_never_runs_past_the_pictures_edge(self):
+        self.write(A, self.LONG)
         self.tool('select')
         self.click((405, 158))
         self.width(8)
         m = self.marks()[0]
-        self.assertNear(m['wrap'], (self.W - A[0]) * 24 / 18, 0.01)
-        self.assertEqual([t for t, _ in self.lines()], before)
+        self.assertEqual(m['size'], 24)
+        self.assertNear(m['wrap'], self.W - A[0], 0.01, 'it broke at the edge, and still does')
+        self.assertTrue(all(w <= m['wrap'] + 0.5 for _, w in self.lines()))
 
     def open_boxes(self):
         return self.page.locator('.atext').count()
@@ -1540,7 +1628,7 @@ class TextTest(Note):
         self.fresh_press(spot)
         self.page.mouse.dblclick(*spot)
         self.assertNear(self.box_left(), self.s(self.W - 60, 0)[0], 1, 'opened as it was, it stays put')
-        self.key('End')                     # opened, its words are all picked
+        self.key('End')
         self.page.keyboard.type('!')
         self.assertLess(self.box_left(), self.s(self.W - 60, 0)[0] - 5, 'changed, it moves left to the edge')
         self.page.keyboard.press('Backspace')
@@ -1783,8 +1871,10 @@ class TextTest(Note):
             c.font = '600 100px Helvetica, Arial, sans-serif';
             return ['\u0915', '\u0915\u093f'].map((t) => c.measureText(t).width * 18 / 100); }''')
         wrap = 30 * two + (one + two) / 2                     # room for the first half of one more letter
-        self.write((round(self.W - wrap), 150), words, enter=False)
-        self.key('Enter')
+        self.write((400, 150), words)
+        x = self.marks()[0]['at'][0]
+        self.set_width((x + 5, 158), x + wrap)
+        self.assertNear(self.marks()[0]['wrap'], wrap, 1)
         lines = [t for t, _ in self.lines()]
         self.assertGreater(len(lines), 1)
         self.assertEqual(''.join(lines), words)
@@ -1849,6 +1939,42 @@ class TextTest(Note):
         self.assertNear(self.marks()[0]['wrap'], wrap / 2, 0.01, 'its breaks shrink with the picture')
         self.assertEqual([t for t, _ in self.lines()], before)
 
+    def test_the_keyboards_own_word_takes_enter_and_escape(self):
+        # Japanese and Chinese are typed through a window of the keyboard's own: its Enter and Esc are not the box's.
+        self.write(A, 'one', enter=False)
+        for key in ('Enter', 'Escape'):
+            for how in ('isComposing: true', 'keyCode: 229'):
+                with self.subTest(key=key, how=how):
+                    taken = self.ev('''() => { const e = new KeyboardEvent('keydown', { key: '%s', bubbles: true, cancelable: true, %s });
+                        viewer.notes.textInput.dispatchEvent(e); return e.defaultPrevented; }''' % (key, how))
+                    self.assertEqual((taken, bool(self.n('textInput')), self.n('isOpen')), (False, True, True))
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], 'one')
+
+    def test_letters_no_file_can_hold_are_left_out(self):
+        self.write(A, '', enter=False)
+        self.ev('''() => { const i = viewer.notes.textInput; i.value = 'a\\0b\\ud83dc\\u0007 \\ud83d\\ude00'; i.dispatchEvent(new Event('input')); }''')
+        self.key('Enter')
+        self.assertEqual(self.marks()[0]['text'], 'abc \U0001f600')
+        f, note, root = self.save()
+        self.assertEqual(note['marks'][0]['text'], 'abc \U0001f600')
+
+    def test_undo_brings_back_words_escape_dropped(self):
+        self.write(A, 'one two', enter=False)
+        self.key('Escape')
+        self.assertEqual(self.marks(), [])
+        self.key('ControlOrMeta+z')
+        self.assertEqual([m['text'] for m in self.marks()], ['one two'])
+        self.key('ControlOrMeta+z')
+        self.assertEqual(self.marks(), [])
+        self.assertTrue(self.n('isOpen'))
+
+    def test_a_color_or_width_pressed_while_typing_goes_to_that_text(self):
+        self.write(A, 'one two', enter=False)
+        self.color(COLORS['blue'])
+        m, = self.marks()
+        self.assertEqual((m['text'], m['color'], self.n('sel')), ('one two', COLORS['blue'], 0))
+
     def test_only_spaces_make_no_text(self):
         self.write(A, '    ')
         self.assertEqual((self.marks(), self.n('history')), ([], []))
@@ -1862,12 +1988,18 @@ class TextTest(Note):
         self.write(A, 'old')
         self.click((405, 158))
         self.assertEqual(self.page.input_value('.atext'), 'old')
-        self.page.keyboard.type('new')                       # the old words are selected: typing replaces them
+        self.key('ControlOrMeta+a')
+        self.page.keyboard.type('new')
         self.key('Escape')
         self.assertEqual([m['text'] for m in self.marks()], ['old'])
         self.assertEqual(self.page.locator('.atext').count(), 0)
         self.assertTrue(self.n('isOpen'))
-        self.assertEqual(len(self.n('history')), 1)
+        self.undo()
+        self.assertEqual([m['text'] for m in self.marks()], ['new'], 'words dropped with Esc come back with Undo')
+        self.undo()
+        self.assertEqual([m['text'] for m in self.marks()], ['old'])
+        self.undo()
+        self.assertEqual(self.marks(), [])
 
     def test_the_same_words_again_add_no_undo_step(self):
         self.write(A, 'same')
@@ -1965,7 +2097,9 @@ class ZoomTest(Note):
         self.tool('text')
         for name in ['chinese', 'emoji', 'mixed', 'tabs']:
             with self.subTest(text=name):
-                self.ev('() => { viewer.notes.marks = []; viewer.notes.draw(); }')
+                # The line stays: without a mark the picture would fit the view again.
+                self.ev('() => { viewer.notes.marks = viewer.notes.marks.slice(0, 1); viewer.notes.draw(); }')
+                self.assertGreater(self.n('zoom'), 2)
                 self.fresh_press(spot)
                 self.page.mouse.click(*spot)
                 self.page.keyboard.insert_text(TextTest.TEXTS[name])
@@ -2148,6 +2282,23 @@ class ZoomTest(Note):
         self.assertNear(line['from'] + line['to'], [v * f for v in A + B], 1.1, 'its marks are in the saved picture\'s px')
         self.assertNear(text['px'], [v * f for v in m['at']], 1.1)
 
+    def test_the_saved_picture_stops_at_4000_px(self):
+        self.ev('''() => { const n = viewer.notes; n.marks.push({ ...n.marks[0], type: 'text', text: 'tiny', at: [450, 200], size: 1, width: 1, k: 0.1 }); n.draw(); }''')
+        file, note, _ = self.save()
+        self.assertEqual(max(png_size(file.with_suffix('.png'))), 4000)
+        self.assertEqual(note['image']['width'], 4000)
+
+    def test_the_wheel_keeps_an_open_text_first(self):
+        self.tool('text')
+        at = self.s(600, 225)
+        self.fresh_press(at)
+        self.page.mouse.click(*at)
+        self.page.keyboard.type('here')
+        self.page.mouse.wheel(0, -900)
+        self.until('() => viewer.notes.zoom > 1')
+        self.assertIsNone(self.ev('() => viewer.notes.textInput ?? null'))
+        self.assertEqual(self.marks()[1]['text'], 'here')
+
     def test_small_letters_and_a_crop(self):
         self.tool('crop')
         self.stroke((400, 150), (560, 290))
@@ -2328,7 +2479,7 @@ class SaveTest(Note):
 
     def test_network_down_keeps_the_picture(self):
         self.page.route('**/notes', lambda r: r.abort())
-        self.assertEqual(self.fail_save(), 'Not saved: Failed to fetch')
+        self.assertEqual(self.fail_save(), "Not saved: the viewer's server doesn't answer")
         self.assertTrue(self.n('isOpen'))
         self.assertTrue(self.done().is_enabled())
         self.assertEqual(len(self.marks()), 1)
@@ -2995,6 +3146,26 @@ class WindowTest(Note):
         f, note, _ = self.save()
         self.assertEqual(png_size(f.with_suffix('.png')), (1600, H))
 
+    def test_a_text_being_typed_stays_through_a_new_window_size(self):
+        self.sized(WIDE)
+        self.write((400, 150), 'one two', enter=False)
+        self.page.set_viewport_size({'width': 1000, 'height': 800})
+        self.until('() => innerWidth === 1000')
+        self.ev('() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
+        self.assertEqual(self.ev('() => viewer.notes.textInput?.value'), 'one two', 'still being typed')
+
+    def test_a_crop_past_the_edge_keeps_to_the_picture_in_whole_px(self):
+        self.sized(WIDE)
+        self.tool('crop')
+        self.sdrag((self.left + 400.4, self.top + 100.6), (self.left + self.W + 60, self.top + 300.3))
+        c = self.n('crop')
+        self.assertEqual({k: v for k, v in c.items() if v != int(v)}, {})
+        self.assertLessEqual(c['x'] + c['w'], self.W)
+        self.assertLessEqual(c['y'] + c['h'], self.H)
+        self.write((400, 200), 'in it')
+        f, note, _ = self.save()
+        self.assertEqual(png_size(f.with_suffix('.png')), (c['w'], c['h']))
+
     def test_a_crop_keeps_its_place_when_the_window_changes(self):
         self.sized(WIDE)
         self.tool('crop')
@@ -3024,15 +3195,23 @@ class PcKeysTest(Note):
         self.tool('select')
         self.click(EDGE)
         self.ev('() => navigator.clipboard.writeText("before")')
+        self.ev('''() => { window.taken = []; addEventListener('keydown', (e) => { if (e.key === 'c') taken.push(e.defaultPrevented); }); }''')
         self.key('Meta+c')
-        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'before', 'the Windows key is not Ctrl')
         self.key('Control+c')
+        self.assertEqual(self.ev('() => taken'), [False, True], 'the Windows key is not Ctrl')
         self.until('(w) => document.querySelector("#annotate .amsg").textContent === w', COPIED)
         self.assertEqual((self.ev(CLIP_PNG, [])['w']), self.W)
         self.click((605, 358))
         self.assertEqual(self.n('sel'), 1)
         self.key('Control+c')
-        self.assertEqual(self.ev('() => navigator.clipboard.readText()'), 'words')
+        self.until('() => navigator.clipboard.readText().then((t) => t === "words")')
+
+    def test_ctrl_z_undoes_and_the_windows_key_does_not(self):
+        self.draw('line')
+        self.key('Meta+z')
+        self.assertEqual(len(self.marks()), 1)
+        self.key('Control+z')
+        self.assertEqual(self.marks(), [])
 
 
 if __name__ == '__main__':

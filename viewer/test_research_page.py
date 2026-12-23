@@ -25,11 +25,11 @@ import threading
 import unittest
 import zlib
 
-from playwright.sync_api import sync_playwright
 from pypdf import PdfReader
 
 import testkey  # noqa: F401  (the notes key in a temporary home)
 import serve
+import test_viewer as tv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'tools'))
@@ -39,15 +39,13 @@ sys.path.pop(0)
 
 
 def setUpModule():
-    global PW, BROWSER
-    PW = sync_playwright().start()
-    BROWSER = PW.chromium.launch()
+    global BROWSER
+    tv.setUpModule()                  # one browser, the libraries from the tests' own cache
+    BROWSER = tv.BROWSER
 
 
 def tearDownModule():
-    BROWSER.close()
-    PW.stop()
-    testkey.tearDownModule()
+    tv.tearDownModule()
 
 
 def printed(folder, out):
@@ -188,10 +186,13 @@ class Served(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
-        self.tab = BROWSER.new_page(viewport={'width': 1600, 'height': 1000})
-        self.addCleanup(self.tab.close)
+        self.context = tv.new_context(viewport={'width': 1600, 'height': 1000})
+        self.addCleanup(self.context.close)
+        self.tab = self.context.new_page()
         self.said = []
-        self.tab.on('console', lambda m: self.said.append('%s: %s' % (m.type, m.text)))
+        # The 3D page looks for a 3D mouse's driver, which the tests keep away: that error isn't one.
+        self.tab.on('console', lambda m: m.location['url'].startswith('https://127.51.68.120')
+                    or self.said.append('%s: %s' % (m.type, m.text)))
         self.tab.on('pageerror', lambda e: self.said.append('pageerror: %s' % e))
         self.tab.on('requestfailed', lambda r: self.said.append('failed: %s %s' % (r.url, r.failure)))
         if self.STATUS is not None:
@@ -260,13 +261,11 @@ class ServedPage(Served):
         self.assertEqual(model.locator('.seg a.on').inner_text(), '3D model')
         model.locator('.seg a:text("Project")').click()
         self.tab.wait_for_url(self.url + '/research')
-        self.tab.wait_for_selector('#unseen:not([hidden])')
         # With a model, Open in 3D beside Print goes there too.
         self.assertEqual(self.tab.inner_text('#go3d'), 'Open in 3D')
         self.tab.click('#go3d')
         self.tab.wait_for_url(self.url + '/')
-        # The 3D page looks for a 3Dconnexion mouse's driver, which isn't there: only the scripts' errors count.
-        self.assertEqual([x for x in self.said if x.startswith('pageerror')], [])
+        self.no_errors()
 
     def test_every_picture_opens_large_a_documents_and_one_put_in_by_hand(self):
         # His rule, 2026-12-18: "EVERY SINGLE IMAGE MUST BE ENLARGABLE".
@@ -447,6 +446,14 @@ class TwoD(Served):
         pic.locator('.pen').click()
         self.painted()
 
+    def shut(self):
+        """Closes the picture from its comment: Esc ends the comment and the picture stays to look at, as on
+        the 3D page; the next Esc closes it."""
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#v2d.viewing:not([hidden])')
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#v2d', state='hidden')
+
     def painted(self):
         self.tab.wait_for_function('() => window.research.viewer && window.research.viewer.ann.W > 0')
         self.tab.wait_for_timeout(50)
@@ -458,9 +465,9 @@ class TwoD(Served):
         return self.tab.evaluate('[...document.querySelectorAll("#v2d .papers button")].map(b => [b.textContent, b.disabled, b.title, b.classList.contains("on")])')
 
     def mark(self):
-        """A pen stroke across the middle of the picture."""
-        box = self.tab.locator('#v2d .paper').bounding_box()
-        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        """A pen stroke across the middle of the part of the picture on screen."""
+        x, y = self.tab.evaluate("""() => { const { paper, stage } = window.research.viewer.ann, a = paper.getBoundingClientRect(), b = stage.getBoundingClientRect();
+          return [(Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2]; }""")
         self.tab.mouse.move(x - 30, y)
         self.tab.mouse.down()
         self.tab.mouse.move(x, y + 10, steps=4)
@@ -486,18 +493,17 @@ class Viewer(TwoD):
         self.assertEqual(self.where(), 'P01 fuselage · photo 3 of 10')
         self.assertEqual(self.tab.inner_text('#v2d .side h4'), os.path.basename(files[2]))
         self.assertEqual(self.tab.inner_text('#v2d .papers .on'), 'Side by side')
-        self.tab.keyboard.press('Escape')
-        self.tab.wait_for_selector('#v2d', state='hidden')
+        self.shut()
         # The pen on the model beside a photo opens that photo, side by side.
         self.pen('#P01 .pp .pair > .pic.model', 0)
         self.assertEqual(self.where(), 'P01 fuselage · photo 1 of 10')
-        self.tab.keyboard.press('Escape')
+        self.shut()
         self.pen('#P01 .pic.render', 1)
         self.assertEqual(self.where(), 'P01 fuselage · render 2 of 2')
         self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'P01-side.png')    # newest first
         self.assertIn('View\nside', self.tab.inner_text('#v2d .side dl'))
         self.assertTrue(self.tab.locator('#v2d .papers').is_hidden())
-        self.tab.keyboard.press('Escape')
+        self.shut()
         self.click_pic('P02', 0, 'render')
         self.assertEqual(self.where(), 'P02 canopy · render 1 of 1')
         self.no_errors()
@@ -517,7 +523,7 @@ class Viewer(TwoD):
         self.assertEqual(self.tab.evaluate('window.research.viewer.block().mode'), 'photo')
         self.assertEqual(self.tab.inner_text('#v2d .papers .on'), 'Photo only')
         # A photo with no model from its camera shows alone; the other two say why they're grey.
-        self.tab.keyboard.press('Escape')
+        self.shut()
         self.click_pic('P01', 5)
         self.assertEqual(self.tab.inner_text('#v2d .side h4'), 'S01-06-nomatch.png')
         self.assertEqual(self.mode_buttons(), [
@@ -578,7 +584,7 @@ class Viewer(TwoD):
         with open(data, 'w') as f:
             f.write('not json')
         os.utime(data, (1765100000, 1765100000))
-        self.tab.keyboard.press('Escape')
+        self.shut()
         self.open()
         self.click_pic('P01', 0)
         self.tab.click('#v2d .papers button:text-is("Photo with its lines")')
@@ -878,6 +884,15 @@ class Commenting(TwoD):
                         self.assertEqual({k: (x[k], y.get(k)) for k in x if x[k] != y.get(k)}, {}, what)
             self.assertEqual(a[what], b[what], '%s: the 3D page has the first, the picture the second' % what)
 
+    def mark(self):
+        """A pen stroke across the picture, in the color on."""
+        x, y = self.spot()
+        self.tab.click('.abar .tool[data-tool=pen]')
+        self.tab.mouse.move(x - 30, y - 60)
+        self.tab.mouse.down()
+        self.tab.mouse.move(x + 30, y - 60, steps=4)
+        self.tab.mouse.up()
+
     def spot(self):
         """The middle of the picture, on screen."""
         r = self.tab.locator('.paper').bounding_box()
@@ -954,7 +969,7 @@ class Commenting(TwoD):
     def test_a_text_stays_where_it_was_typed(self):
         # Its box closes and the words are drawn on the picture: they must not hop.
         def shot():
-            r = self.tab.locator('.paper').bounding_box()
+            r = self.tab.locator('.astage').bounding_box()
             return 'data:image/png;base64,' + base64.b64encode(self.tab.screenshot(clip={
                 'x': r['x'], 'y': r['y'], 'width': r['width'], 'height': r['height']})).decode()
 
@@ -972,10 +987,14 @@ class Commenting(TwoD):
         for name, ann in self.pages():
             self.tab.add_style_tag(content='.atext{caret-color:transparent!important;border-color:transparent!important}')
             self.tab.click('.abar .color[data-color="#2f9e44"]')
-            for width in ('2', '4', '8'):
+            middle = self.spot()
+            for width, zoom in (('2', 1), ('4', 1), ('8', 1), ('4', 3)):
                 self.tab.click('.abar .width[data-width="%s"]' % width)
+                if zoom > 1:
+                    self.mark()                                       # the 3D page zooms the picture only once it is marked
+                    self.tab.evaluate(ann + '.zoomAt(300, 300, 3)')
                 self.tab.click('.abar .tool[data-tool=text]')
-                x, y = self.spot()
+                x, y = middle
                 empty = shot()
                 self.tab.mouse.click(x - 120, y + 60)
                 self.tab.wait_for_selector('.atext')
@@ -992,7 +1011,7 @@ class Commenting(TwoD):
                 for a, b in zip(typed, kept):
                     self.assertLessEqual(abs(a - b), 1, '%s, width %s: typed at %s, kept at %s' % (name, width, typed, kept))
                 self.tab.keyboard.press('ControlOrMeta+z')
-                self.assertEqual(self.tab.evaluate(ann + '.marks'), [])
+                self.assertEqual(self.tab.evaluate(ann + '.marks.length'), int(zoom > 1))
 
     def test_a_long_text_keeps_its_line_breaks_after_a_save(self):
         # The project page rebuilds its body after each save: what measures the breaks must live through it.
@@ -1011,9 +1030,10 @@ class Commenting(TwoD):
                     self.tab.keyboard.press('Enter')
                     self.assertGreater(rows, 2)
                     self.assertEqual(self.tab.locator('.paper svg text tspan').count(), rows)
+                    self.tab.evaluate("document.querySelector('.compose')?.insertAdjacentHTML('beforebegin', '<i id=old></i>')")
                     self.tab.click('.abar .exit .primary')
                     self.tab.wait_for_function('(b) => !document.querySelector(b).classList.contains("on")', arg=self.BUTTON[name])
-                    self.tab.wait_for_timeout(700)                    # the page rebuilt
+                    self.tab.wait_for_function('() => !document.querySelector("#old")')      # the page was made anew
 
     def test_the_wheel_zooms_about_the_pointer(self):
         for name, ann in self.pages():
@@ -1039,12 +1059,14 @@ class Commenting(TwoD):
                     self.assertAlmostEqual(a, b, 2, 'the point under the pointer stays (marks: %s)' % marks)
 
     def test_letters_typed_zoomed_in_are_as_large_on_screen(self):
+        every = []
         for name, ann in self.pages():
             x, y = self.spot()
             self.tab.mouse.move(x - 30, y - 60)
             self.tab.mouse.down()                                     # a mark: both pages now zoom the picture
             self.tab.mouse.move(x + 30, y - 60, steps=4)
             self.tab.mouse.up()
+            sizes = []
             for zoom in (1, 4, 10):
                 self.tab.evaluate(ann + '.fitPaper()')
                 self.tab.evaluate('([x, y, z]) => { const a = %s, r = a.stage.getBoundingClientRect(); a.zoomAt(x - r.left, y - r.top, z); }' % ann, [x, y, zoom])
@@ -1052,18 +1074,28 @@ class Commenting(TwoD):
                 self.tab.mouse.click(x, y)
                 self.tab.keyboard.type('here')
                 self.tab.keyboard.press('Enter')
-                m = self.tab.evaluate('(() => { const a = %s, m = a.marks.at(-1); return [m.type, m.size / a.k, a.zoom]; })()' % ann)
-                self.assertEqual((m[0], round(m[1], 6), round(m[2], 6)), ('text', 18, zoom), name)
+                # As drawn, whatever the code says its size is.
+                sizes.append(self.tab.evaluate('document.querySelector(".paper svg text").getBoundingClientRect().height'))
+                self.assertEqual(self.tab.evaluate(ann + '.zoom'), zoom)
                 self.tab.keyboard.press('ControlOrMeta+z')
+            every.append(sizes)
+        self.assertTrue(18 <= every[0][0] <= 27, every)               # 18 px letters and the room above and below
+        for sizes in every:
+            for h in sizes:
+                self.assertAlmostEqual(h, every[0][0], delta=1, msg='3D page, picture at 1, 4, 10 times: %s' % every)
 
     def test_fit_by_its_key(self):
-        for name, ann in self.pages():
-            if name == '3D page':
-                continue                                              # its view's own Fit: test_viewer
+        ann = self.ANN['picture']                                     # the 3D page's own Fit: test_viewer, test_notes
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        for marked in (False, True):
+            if marked:
+                self.mark()
             self.tab.evaluate(ann + '.zoomAt(100, 100, 3)')
             self.assertEqual(self.tab.evaluate(ann + '.zoom'), 3)
             self.tab.keyboard.press('ControlOrMeta+Shift+v')
-            self.assertEqual(self.tab.evaluate(ann + '.zoom'), 1)
+            self.assertEqual(self.tab.evaluate(ann + '.zoom'), 1, 'marked: %s' % marked)
+        self.assertEqual(self.tab.evaluate(ann + '.marks.length'), 1)
 
     def test_a_save_says_the_same(self):
         said = {}
@@ -1075,8 +1107,10 @@ class Commenting(TwoD):
             self.tab.mouse.down()
             self.tab.mouse.move(x + 30, y, steps=4)
             self.tab.mouse.up()
-            self.tab.click('.abar .exit .primary')
+            self.tab.dblclick('.abar .exit .primary')                 # a double click sends one note
             self.tab.wait_for_function('() => !document.querySelector("#toast").hidden')
+            self.tab.wait_for_timeout(200)
+            self.assertEqual(len(sent), 1, name)
             said[name] = {'words': self.tab.inner_text('#toast').split('\n')[0], 'notes': len(sent),
                           'mark': sorted(set(sent[0]['marks'][0]) - {'parts'})}     # only a model has parts under a mark
             self.tab.unroute('**/notes')
@@ -1091,6 +1125,241 @@ class Commenting(TwoD):
             said[name]['not saved'] = [self.tab.inner_text('.amsg'), self.tab.get_attribute('.amsg', 'class')]
             self.tab.unroute('**/notes')
         self.same(said)
+        self.assertTrue(said['picture']['words'].startswith('Note saved'), said)
+        self.assertEqual(said['picture']['not saved'], ['Not saved: the disk is full', 'amsg bad'])
+
+
+class Kept(TwoD):
+    """What the picture viewer keeps of a comment, and what it asks about before it drops it."""
+    V = 'window.research.viewer'
+    ANN = V + '.ann'
+
+    def entry(self):
+        """What the browser keeps for this project's page, or None."""
+        return self.tab.evaluate("""() => { const k = Object.keys(localStorage).filter((k) => /^view:.*:research$/.test(k));
+            return k.length ? JSON.parse(localStorage.getItem(k[0])) : null; }""")
+
+    def discard(self, question):
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#ask[open]')
+        self.assertEqual(self.tab.inner_text('#ask p'), question)
+        self.tab.click('#ask .plain')
+        self.tab.wait_for_selector('#v2d.viewing:not([hidden])')
+
+    def test_the_zoom_stays_when_a_comment_ends(self):
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        self.mark()
+        self.tab.evaluate(self.ANN + '.zoomAt(200, 200, 3)')
+        place = '(() => { const a = %s; return [a.zoom, Math.round(a.ox), Math.round(a.oy)]; })()' % self.ANN
+        was = self.tab.evaluate(place)
+        self.assertEqual(was[0], 3)
+        self.tab.keyboard.press('ControlOrMeta+z')                    # the last mark goes
+        self.assertEqual((self.tab.evaluate(self.ANN + '.locked'), self.tab.evaluate(place)), (False, was))
+        self.tab.wait_for_timeout(450)                               # a press there sooner is a double-click
+        self.mark()
+        self.discard('Discard your marks?')
+        self.assertEqual(self.tab.evaluate(place), was)
+        self.tab.click('#v2d .vtools .tb')
+        self.mark()
+        self.save(1)
+        self.assertEqual(self.tab.evaluate(place), was)
+        self.no_errors()
+
+    def test_another_picture_takes_no_undo_and_no_crop_with_it(self):
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        self.mark()
+        self.tab.keyboard.press('ControlOrMeta+a')
+        self.tab.evaluate('(() => { const a = %s; a.select(0); })()' % self.ANN)
+        self.tab.keyboard.press('Delete')
+        self.assertEqual(self.tab.evaluate(self.ANN + '.marks.length'), 0)
+        self.assertGreater(self.tab.evaluate(self.ANN + '.history.length'), 0)
+        self.tab.keyboard.press('ArrowRight')
+        self.painted()
+        self.assertEqual(self.where(), 'P01 fuselage · render 2 of 2')
+        self.tab.keyboard.press('ControlOrMeta+z')
+        self.assertEqual(self.tab.evaluate(self.ANN + '.marks.length'), 0)
+
+    def test_nothing_is_drawn_or_saved_before_the_picture_came(self):
+        # The page shows its pictures as usual; the viewer's own copy of one render comes late.
+        self.tab.add_init_script("""{ const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = function () {
+              return this.src.includes('P01-side') && !this.isConnected ? new Promise((ok, no) => { window.come = () => decode.call(this).then(ok, no); window.fail = no; }) : decode.call(this); }; }""")
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        save = '#v2d .exit .primary'
+        self.assertTrue(self.tab.is_enabled(save))
+        box = self.tab.locator('#v2d .paper').bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+
+        def stroke():
+            self.tab.mouse.move(x - 30, y)
+            self.tab.mouse.down()
+            self.tab.mouse.move(x + 30, y, steps=4)
+            self.tab.mouse.up()
+        self.tab.keyboard.press('ArrowRight')
+        self.tab.wait_for_function('() => !!window.come')
+        self.assertEqual((self.tab.is_enabled(save), self.tab.get_attribute(save, 'title')), (False, 'The picture is still loading'))
+        stroke()
+        self.assertEqual(self.tab.evaluate(self.ANN + '.marks.length'), 0)
+        self.assertEqual(self.tab.inner_text('#v2d .amsg'), 'The picture is still loading')
+        self.tab.evaluate('window.come()')
+        self.tab.wait_for_function('(s) => !document.querySelector(s).disabled', arg=save)
+        stroke()
+        self.assertEqual(self.tab.evaluate(self.ANN + '.marks.length'), 1)
+        self.assertEqual(self.save(1)[0]['research']['file'], 'renders/P01-side.png')
+
+    def test_a_picture_that_does_not_open_takes_no_marks(self):
+        self.tab.add_init_script("""{ const decode = HTMLImageElement.prototype.decode;
+            HTMLImageElement.prototype.decode = function () {
+              return this.src.includes('P01-side') && !this.isConnected ? Promise.reject(new Error('no')) : decode.call(this); }; }""")
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        self.tab.keyboard.press('ArrowRight')
+        save = '#v2d .exit .primary'
+        self.tab.wait_for_function('(s) => document.querySelector(s).disabled && document.querySelector(s).title !== "The picture is still loading"', arg=save)
+        self.assertTrue(self.tab.inner_text('#v2d .amsg'))
+        self.tab.mouse.move(700, 400)
+        self.tab.mouse.down()
+        self.tab.mouse.move(800, 420, steps=4)
+        self.tab.mouse.up()
+        self.assertEqual(self.tab.evaluate(self.ANN + '.marks.length'), 0)
+
+    def test_words_alone_are_asked_about(self):
+        self.open()
+        self.click_pic('P01', 0, 'render')
+        self.tab.fill('#v2d .side textarea', 'the nose is longer')
+        self.tab.click('#v2d .side h4')                               # out of the box
+        self.tab.keyboard.press('Escape')
+        self.tab.wait_for_selector('#ask[open]')
+        self.tab.click('#ask .primary')                               # Keep
+        self.assertEqual(self.tab.input_value('#v2d .side textarea'), 'the nose is longer')
+        self.assertTrue(self.tab.evaluate(self.ANN + '.isOpen'))
+        self.discard('Discard your note?')
+        self.assertEqual(self.tab.input_value('#v2d .side textarea'), '')
+
+    def test_a_reload_brings_the_words_and_the_comment_back(self):
+        self.open()
+        self.tab.wait_for_timeout(300)
+        self.assertIsNone(self.entry())
+        self.tab.fill('.compose[data-part="P02"] textarea', 'the canopy is lower')
+        self.click_pic('P01', 1, 'render')
+        self.tab.fill('#v2d .side textarea', 'the nose is longer')
+        self.mark()
+        marks = self.tab.evaluate(self.ANN + '.marks')
+        self.tab.reload()
+        self.tab.wait_for_function('() => window.research?.viewer?.ann.locked')
+        self.assertEqual(self.where(), 'P01 fuselage · render 2 of 2')
+        self.assertEqual(self.tab.input_value('#v2d .side textarea'), 'the nose is longer')
+        self.assertEqual(self.tab.input_value('.compose[data-part="P02"] textarea'), 'the canopy is lower')
+        now = self.tab.evaluate(self.ANN + '.marks')
+        self.assertEqual([(m['type'], m['color'], len(m['points'])) for m in now],
+                         [(m['type'], m['color'], len(m['points'])) for m in marks])
+        note = self.save(1)[0]
+        self.assertEqual((note['text'], note['research']), ('the nose is longer',
+                                                            {'part': 'P01', 'on': 'render', 'file': 'renders/P01-side.png'}))
+        self.tab.wait_for_timeout(700)
+        self.assertEqual((self.entry()['viewer'], self.entry()['boxes']), (None, {'P02': 'the canopy is lower'}))
+        self.tab.keyboard.press('Escape')
+        self.tab.click('.compose[data-part="P02"] .primary')
+        self.saved(2)
+        self.tab.wait_for_timeout(700)
+        self.assertIsNone(self.entry())                               # nothing left to lose: nothing kept
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.tab.wait_for_timeout(500)
+        self.assertTrue(self.tab.is_hidden('#v2d'))
+        self.no_errors()
+
+    def test_a_kept_comment_whose_picture_is_gone_opens_nothing(self):
+        self.open()
+        self.click_pic('P01', 1, 'render')
+        self.mark()
+        self.tab.wait_for_timeout(700)
+        os.remove(os.path.join(self.folder, 'renders', 'P01-side.png'))
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.tab.wait_for_timeout(1000)
+        self.assertTrue(self.tab.is_hidden('#v2d'))
+        self.no_errors()
+
+    def test_what_came_while_marked_shows_after_discard(self):
+        self.open()
+        self.tab.wait_for_timeout(300)
+        self.click_pic('P01', 0, 'render')
+        self.mark()
+        renders = self.V + '.part.renders.length'
+        self.assertEqual(self.tab.evaluate(renders), 2)
+        png(os.path.join(self.folder, 'renders', 'P01-back.png'), 120, 80, (20, 120, 40))
+        self.tab.wait_for_function('() => window.research.data.parts[0].renders.length === 3', timeout=5000)
+        self.assertEqual(self.tab.evaluate(renders), 2, 'the marks hold the picture')
+        self.discard('Discard your marks?')
+        self.assertEqual(self.tab.evaluate(renders), 3)
+        self.assertEqual(self.tab.locator('#v2d .film img[title^="renders/P01"]').count(), 3)
+
+    def test_a_press_on_what_waits_says_why(self):
+        self.open()
+        self.click_pic('P01', 0)
+        self.mark()
+        for what in ('.navbtn.next', '.papers button >> nth=3', '.film img >> nth=2'):
+            with self.subTest(what):
+                self.tab.evaluate('(() => { const a = %s; a.unglow(); a.bubble.textContent = ""; })()' % self.ANN)
+                r = self.tab.locator('#v2d ' + what).bounding_box()
+                self.tab.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
+                self.assertTrue(self.tab.evaluate(self.ANN + '.exit.classList.contains("glow")'))
+                self.assertTrue(self.tab.evaluate(self.ANN + '.bubble.textContent'))
+        self.assertEqual(self.where(), 'P01 fuselage · photo 1 of 10')
+
+    def test_two_quick_clicks_make_one_viewer(self):
+        self.open()
+        self.tab.evaluate("() => { const p = document.querySelectorAll('#P01 .pic.render'); p[0].click(); p[1].click(); }")
+        self.tab.wait_for_selector('#v2d:not([hidden])')
+        self.painted()
+        self.assertEqual(self.tab.locator('.v2d, #v2d').count(), 1)
+
+    def test_a_viewer_that_can_not_be_loaded_is_said_and_tried_again(self):
+        self.context.route('**/photo2d.js*', lambda r: r.abort())
+        self.open()
+        self.tab.locator('#P01 .pic.render').first.click(position={'x': 20, 'y': 20})
+        self.tab.wait_for_function('() => !document.querySelector("#toast").hidden')
+        self.assertEqual(self.tab.inner_text('#toast'), "The picture didn't open: the viewer's server doesn't answer")
+
+    def test_a_percent_sign_in_a_pictures_address(self):
+        self.open()
+        self.tab.evaluate("""() => { const l = document.querySelector('#docs') ?? document.body, i = document.createElement('img');
+            i.id = 'odd'; i.src = '/research/renders/P01-top.png?50%'; i.setAttribute('src', '/research/renders/100%.png'); i.style.width = '80px'; i.style.height = '60px';
+            const b = document.createElement('label'); b.className = 'pic'; b.htmlFor = 'see-odd'; b.append(i); l.prepend(b); }""")
+        self.tab.click('#odd')
+        self.tab.wait_for_selector('#v2d:not([hidden])')
+        self.assertEqual(self.where(), '100%.png')
+        self.assertEqual([x for x in self.said if x.startswith('pageerror')], [])
+
+    def test_a_note_on_its_way_is_sent_once_and_words_typed_meanwhile_stay(self):
+        held = []
+        self.tab.route('**/notes', lambda r: held.append(r) if r.request.method == 'POST' else r.continue_())
+        self.open()
+        box, send = '.compose[data-part="P02"] textarea', '.compose[data-part="P02"] .primary'
+        self.tab.fill(box, 'the canopy is lower')
+        self.tab.evaluate('(s) => { const b = document.querySelector(s); b.click(); b.click(); }', send)
+        self.tab.wait_for_timeout(200)
+        self.assertEqual((len(held), self.tab.is_disabled(send)), (1, True))
+        self.assertFalse(self.tab.is_disabled('.compose[data-part="P01"] .primary'))     # another part's note may go
+        self.tab.fill(box, 'the canopy is lower, and longer')
+        held[0].continue_()
+        self.assertEqual([n['text'] for n in self.saved(1)], ['the canopy is lower'])
+        self.assertEqual(self.tab.input_value(box), 'the canopy is lower, and longer')
+        self.tab.wait_for_function('(s) => !document.querySelector(s).disabled', arg=send)
+
+    def test_no_answer_keeps_the_words_and_says_why(self):
+        self.tab.route('**/notes', lambda r: r.abort() if r.request.method == 'POST' else r.continue_())
+        self.open()
+        box, send = '.compose[data-part="P02"] textarea', '.compose[data-part="P02"] .primary'
+        self.tab.fill(box, 'the canopy is lower')
+        self.tab.click(send)
+        self.tab.wait_for_function('() => !document.querySelector("#toast").hidden')
+        self.assertEqual(self.tab.inner_text('#toast'), "Not saved: the viewer's server doesn't answer")
+        self.assertEqual((self.tab.input_value(box), self.tab.is_disabled(send)), ('the canopy is lower', False))
 
 
 class Paper(TwoD):
@@ -1269,6 +1538,15 @@ class Live(Served):
         self.tab.evaluate('window.notReloaded = true')
         self.tab.wait_for_timeout(300)          # the first look, which only notes what the page shows
 
+    def test_a_server_older_than_its_code_shows_a_banner(self):
+        self.open()
+        start = self.srv.code
+        self.srv.code = {**start, next(f for f in start if f.endswith('serve.py')): (0, 0, '')}     # as if it changed since
+        self.tab.wait_for_function('() => !document.getElementById("banner").hidden')
+        self.assertIn('restart it, then reload this page', self.tab.inner_text('#banner'))
+        self.srv.code = start
+        self.tab.wait_for_function('() => document.getElementById("banner").hidden')
+
     def test_a_new_match_and_check_show_within_one_poll(self):
         self.opened()
         self.assertEqual(self.lines('P02'), ['Not checked on this model yet.'])
@@ -1328,6 +1606,45 @@ class Live(Served):
             self.tab.set_viewport_size({'width': width, 'height': 1000})
             self.assertEqual(self.tab.evaluate(HEADING_CLEAR), [], width)
         self.no_errors()
+
+    def test_the_box_typed_in_is_the_same_one_after_an_update(self):
+        self.opened()
+        box = '.compose[data-part="P02"] textarea'
+        self.tab.click(box)
+        self.tab.keyboard.type('the tail is taller')
+        self.tab.evaluate('s => { window.box = document.querySelector(s); }', box)
+        self.draw('S01-03-tail.png', '2026-12-18T09:00:00', 90)
+        self.within_a_poll('() => document.querySelector("#P02 .pair > .pic.model img")')
+        self.assertTrue(self.tab.evaluate('window.box.isConnected && document.activeElement === window.box'))
+        self.tab.keyboard.type(' by 2')
+        self.assertEqual(self.tab.input_value(box), 'the tail is taller by 2')
+
+    def test_a_word_half_made_with_an_input_method_holds_the_update(self):
+        self.opened()
+        box = '.compose[data-part="P02"] textarea'
+        self.tab.click(box)
+        fire = '(kind) => document.activeElement.dispatchEvent(new CompositionEvent(kind, { bubbles: true }))'
+        self.tab.evaluate(fire, 'compositionstart')
+        self.draw('S01-03-tail.png', '2026-12-18T09:00:00', 90)
+        self.tab.wait_for_timeout(3000)
+        self.assertEqual(self.tab.locator('#P02 .pair > .pic.model img').count(), 0)
+        self.tab.evaluate(fire, 'compositionend')
+        self.within_a_poll('() => document.querySelector("#P02 .pair > .pic.model img")')
+
+    def test_a_request_that_never_ends_does_not_stop_the_looks(self):
+        self.tab.add_init_script("""{ const timeout = AbortSignal.timeout.bind(AbortSignal); window.waits = [];
+            AbortSignal.timeout = (ms) => { window.waits.push(ms); return timeout(200); }; }""")
+        self.opened()
+        hung = []
+        self.tab.route('**/research.json', lambda r: hung.append(r) if len(hung) < 1 else r.continue_())
+        for _ in range(60):
+            if hung:
+                break
+            self.tab.wait_for_timeout(50)
+        self.assertEqual(len(hung), 1)
+        self.draw('S01-03-tail.png', '2026-12-18T09:00:00', 90)
+        self.tab.wait_for_function('() => document.querySelector("#P02 .pair > .pic.model img")', timeout=5000)
+        self.assertEqual(self.tab.evaluate('[...new Set(waits)]'), [30000])
 
     def test_print_shows_the_latest(self):
         self.opened()

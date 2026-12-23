@@ -27,6 +27,7 @@ const FADED = 0.35;                    // a picture under a sketch
 const TRUST_WORDS = { 1: 'the maker', 2: 'an encyclopedia', 3: 'press', 4: 'a photo or video', 5: 'a guess' };
 const MODES = [['side', 'Side by side'], ['over', 'Model over the photo'], ['lines', 'Photo with its lines'],
   ['photo', 'Photo only']];
+const LOADING = 'The picture is still loading';
 const PAPERS = [['blank', 'Blank'], ['grid', 'Grid'], ['render', 'Over a render'], ['photo', 'Over a photo']];
 const NO_MATCH = 'No model from this camera yet';
 const NO_LINES = 'No lines read off this photo yet';
@@ -76,14 +77,14 @@ export const tracesLoaded = new Map();     // src without its ?v= → { src, dat
 function traces(src) {
   const file = src.replace(/\?.*$/, '');
   if (tracesLoaded.get(file)?.src !== src) {
-    const data = fetch(src).then((r) => (r.ok ? r.json() : null)).then(clean, () => null);
+    const data = fetch(src).then((r) => (r.ok ? r.json() : null)).then(readTraces, () => null);
     tracesLoaded.set(file, { src, data });
   }
   return tracesLoaded.get(file).data;
 }
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 // Only what can be drawn: a line with a name or id, a colour as #rrggbb, runs of [x, y] numbers.
-function clean(d) {
+function readTraces(d) {
   if (!d || !Array.isArray(d.lines) || !Array.isArray(d.size) || !d.size.every((v) => num(v) && v > 0)) return null;
   const lines = [];
   for (const l of d.lines) {
@@ -145,6 +146,9 @@ export class Viewer2D {
       el('div', { className: 'zoom' }, this.namesButton, this.zoomChip, fitButton), this.film);
     this.side = el('aside', { className: 'side' });
     this.text = el('textarea');
+    this.note = el('div', { className: 'note' }, el('b', { textContent: 'Your note' }), this.text);
+    this.side.append(this.note);
+    this.notReady = LOADING;               // why there is no picture to draw on yet; '' when there is one
     this.box.append(this.bar, el('div', { className: 'vbody' }, this.stage, this.side));
     document.body.append(this.box);
 
@@ -167,8 +171,11 @@ export class Viewer2D {
       // nothing to look at without the pens, so it closes.
       closed: () => {
         if (this.leaving || this.on === 'paper') { this.leaving = false; this.box.hidden = true; this.token++; }
-        else this.start(false);
+        else this.again();
       },
+      off: () => this.notReady,
+      dirty: () => !!this.text.value.trim(),
+      keepZoom: true,
       decorate: () => {},             // the saved picture is the painted one, nothing on top
     });
     // The bar as the mockup has it: where you are and the way out on top; the pens and what you draw on under it.
@@ -197,6 +204,10 @@ export class Viewer2D {
       this.beside = null;
       if (b && Math.hypot(e.clientX - b[0], e.clientY - b[1]) < 5) this.leave();
     });
+    // What waits for the marks says so where it was pressed, as the view does on the 3D page.
+    this.box.addEventListener('pointerdown', (e) => {
+      if (ann.locked && e.target.closest?.('.papers, .navbtn, .film')) ann.nudge(false, { x: e.clientX, y: e.clientY });
+    }, true);
     // The line under the pointer, drawn on a layer of its own over the picture: the saved picture never has it.
     this.hover = el('canvas', { className: 'hover' });
     this.hover.style.pointerEvents = 'none';
@@ -207,6 +218,7 @@ export class Viewer2D {
     ann.place = () => { place(); this.zoomChip.textContent = `${Math.round(ann.fitScale * ann.zoom * 100)}%`; };
     this.token = 0;
     window.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented) return;              // the comment took it: Esc that dropped a text or a pick doesn't close the picture too
       if (this.box.hidden || ann.locked || document.querySelector('dialog[open]')) return;
       if (e.target.closest?.('textarea, input')) return;
       if (isKey(e, KEYS.fit)) { e.preventDefault(); ann.fitPaper(); ann.draw(); return; }    // as the 3D page's; with marks, Annotate's own
@@ -270,7 +282,45 @@ export class Viewer2D {
     this.ann.open((x, y) => this.locate(x, y));
     this.setComment(comment);
     if (comment) this.ann.setTool(this.on === 'paper' ? 'pen' : this.ann.tool);
-    this.paint();
+    return this.paint();
+  }
+
+  // After Discard or Save the picture stays as it was, zoom and all, to look at; what came in while the
+  // marks held it shows now.
+  again() {
+    const { W, H } = this.ann, fresh = this.fresh;
+    this.fresh = undefined;
+    this.text.value = '';
+    this.ann.open((x, y) => this.locate(x, y));
+    Object.assign(this.ann, { W, H });
+    this.setComment(false);
+    this.ann.draw();
+    if (fresh !== undefined) this.update(fresh);
+  }
+
+  // A comment not saved yet, for the page to keep over a reload: null when there is nothing to lose.
+  memory() {
+    if (!this.isOpen || !this.commenting) return null;
+    const notes = this.ann.memory(), text = this.text.value, it = this.items(this.part)[this.at];
+    if (!notes.marks.length && !notes.crop && !text.trim()) return null;
+    return { part: this.part?.id ?? null, on: this.on, mode: this.mode, paper: this.paper, loose: this.loose,
+      item: it ? { kind: it.kind, file: it.file } : null, text, notes };
+  }
+
+  // Opens it again as memory() left it, unless its picture is gone.
+  async recall(part, m) {
+    const it = m.item, str = (v) => typeof v === 'string';
+    this.loose = m.loose && str(m.loose.kind) && str(m.loose.file) && /^\/(?!\/)/.test(m.loose.src) ? m.loose : null;
+    const at = it ? this.items(part).findIndex((x) => x.kind === it.kind && x.file === it.file) : null;
+    if (at === -1 || (at == null && m.on !== 'paper')) { this.loose = null; return; }
+    Object.assign(this, { part, at, on: m.on === 'paper' ? 'paper' : it.kind, mode: null, paper: null });
+    if (this.on === 'paper') this.paper = PAPERS.some(([id]) => id === m.paper) ? m.paper : 'blank';
+    else if (this.on === 'photo') this.mode = usable(this.items(part)[at], m.mode) && MODES.some(([id]) => id === m.mode) ? m.mode : 'photo';
+    const painted = this.start(true), token = this.token;
+    await painted;
+    if (token !== this.token || this.box.hidden) return;        // the person opened another one, or closed it
+    this.ann.recall(m.notes ?? {});
+    if (str(m.text)) this.text.value = m.text;
   }
 
   get commenting() { return !this.ann.viewing; }
@@ -335,12 +385,14 @@ export class Viewer2D {
   // Paints the picture into annotate.js's canvas, then the bar, the filmstrip and the side.
   async paint() {
     const token = ++this.token;
+    this.notReady = LOADING;
+    this.ann.paintSave();
     if (this.ann.msg.classList.contains('bad')) { this.ann.msg.textContent = ''; this.ann.msg.className = 'amsg'; }
     this.paintBar();
     this.paintFilm();
     this.paintSide();
     const it = this.items(this.part)[this.at];
-    let W, H, draw, regions = [], traced = null;
+    let W, H, draw, regions = [], traced = null, failed = '';
     try {
       if (this.on === 'paper' && (this.paper === 'blank' || this.paper === 'grid' || !it)) {
         [W, H] = PAPER;
@@ -416,8 +468,9 @@ export class Viewer2D {
       if (token !== this.token) return;
       [W, H] = PAPER;
       draw = (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); };
+      failed = e.message;
       this.ann.msg.className = 'amsg bad';
-      this.ann.msg.textContent = e.message;
+      this.ann.msg.textContent = failed;
     }
     if (token !== this.token || this.box.hidden) return;     // another picture was asked for meanwhile
     this.regions = regions;
@@ -431,9 +484,11 @@ export class Viewer2D {
     const g = c.getContext('2d');
     this.redraw = () => { g.save(); draw(g); g.restore(); };
     this.redraw();
+    this.notReady = failed;
+    this.ann.paintSave();
     this.ann.setSize(W, H);
     this.ann.fitPaper();
-    this.ann.draw();
+    this.ann.newPicture();
   }
 
   // The photo's lines in their colours, and each one's name beside it where it covers no other name: the
@@ -637,25 +692,23 @@ export class Viewer2D {
 
   paintSide() {
     const part = this.part, it = this.items(part)[this.at], s = this.side;
-    // The note box moves into the new side: whoever is typing in it goes on where they were.
-    const t = this.text, typing = document.activeElement === t && [t.selectionStart, t.selectionEnd, t.scrollTop];
-    s.replaceChildren();
-    if (typing) queueMicrotask(() => { t.focus({ preventScroll: true }); t.setSelectionRange(typing[0], typing[1]); t.scrollTop = typing[2]; });
+    // The note box stays where it is and the rest changes round it: whoever is typing in it goes on.
+    for (const c of [...s.children]) if (c !== this.note) c.remove();
+    const fill = (...above) => { this.note.before(...above); this.note.after(savehint); };
     const hint = (t) => el('div', { className: 'hint', textContent: t });
     const save = `Save sends the ${this.on === 'paper' ? 'sketch' : this.design || this.loose ? 'picture' : this.on} with your marks and this note to your agent${
       part && part.id ? `, filed under ${part.id}` : ''}. It shows ${this.design ? 'under Your notes' : 'on the block'} until your agent answers.`;
     const savehint = el('div', { className: 'hint savehint', textContent: save });
-    const note = el('div', { className: 'note' }, el('b', { textContent: 'Your note' }), this.text);
     if (this.on === 'paper') {
-      s.append(el('h4', { textContent: part && part.id ? `Sketch for ${part.id}` : 'Sketch' }),
-        hint((this.design && DESIGN_HINT[this.paper]) || HINT[this.paper]), note, savehint);
+      fill(el('h4', { textContent: part && part.id ? `Sketch for ${part.id}` : 'Sketch' }),
+        hint((this.design && DESIGN_HINT[this.paper]) || HINT[this.paper]));
       return;
     }
     const rows = [];
     const row = (k, v) => rows.push(`<dt>${esc(k)}</dt><dd>${v}</dd>`);
     if (this.loose) {
       if (it.caption) row('Says', esc(it.caption));
-      s.append(el('h4', { textContent: it.label }), el('dl', { innerHTML: rows.join('') }), note, savehint);
+      fill(el('h4', { textContent: it.label }), el('dl', { innerHTML: rows.join('') }));
       return;
     }
     if (this.design) {
@@ -680,7 +733,7 @@ export class Viewer2D {
       row('View', esc(it.view));
       row('Rendered', esc(it.time));
     }
-    s.append(el('h4', { textContent: base(it.file) }), el('dl', { innerHTML: rows.join('') }), note, savehint);
+    fill(el('h4', { textContent: base(it.file) }), el('dl', { innerHTML: rows.join('') }));
   }
 
   // The first mark keeps the picture: the modes, next and previous and the filmstrip wait for Save or
@@ -743,7 +796,7 @@ export class Viewer2D {
   async send(r, s) {
     await postNote({ time: s.time, image: { width: r.width, height: r.height }, crop: r.crop, marks: r.marks,
       text: s.text, [this.key]: s[this.key], png: r.png, svg: r.svg });
-    this.saved(saved(r.copied));
+    this.saved(saved(await r.copied));
   }
 }
 

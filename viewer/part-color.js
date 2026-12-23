@@ -6,6 +6,8 @@
 // on the file says the color, so a later change by the agent shows.
 import { httpWhy } from './words.js';
 
+const ANSWER_IN = 10_000;              // ms a save may take: the next one waits for it
+
 const WAIT = 300;                      // ms after the last move in the picker until it is saved
 
 export class PartColors {
@@ -74,7 +76,7 @@ export class PartColors {
     pick.waiting = false;
     let why = null;
     try {
-      const r = await fetch('color', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      const r = await fetch('color', { method: 'POST', keepalive: true, signal: AbortSignal.timeout(ANSWER_IN), headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: key, color: value, page: this.page, n }) });
       if (!r.ok) why = (await r.json().catch(() => ({}))).error ?? httpWhy(r.status);
     } catch { why = 'the viewer stopped'; }

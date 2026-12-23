@@ -3,6 +3,8 @@
 // changing size, or a command. Its keys are heard first and go no further while it's open, so Esc
 // closes only the menu, not Measure's picks or the comment tool.
 
+import { MAC } from './keys.js';
+
 let open = null;          // { el, done } while a menu is open
 
 // items: [{ label, run, icon }], the icon an SVG's text or none. Nothing opens for none.
@@ -46,7 +48,7 @@ export function openMenu(x, y, items) {
   const outside = (e) => {
     if (el.contains(e.target)) return;
     closeMenu();
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (MAC && e.ctrlKey)) return;      // on a Mac a Ctrl-click is a right-click
     e.preventDefault();
     e.stopImmediatePropagation();
     // Its click, and a double-click it starts (one fits the view to a part), go nowhere either.

@@ -52,6 +52,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   `"see_through": true`. Don't ask the person about colors and don't mention them; change one only
   when asked. The person can change a part's color in the page, which writes it to the same file:
   read the file before you change it, and keep their colors (`viewer/README.md`, "View colors").
+- **Every name in the parts list tells a person what the part is.** The page turns a name written for
+  code into words (`main_shell` shows as "Main shell"). Where that isn't clear to someone who hasn't
+  read the code, give the part a `"label"` in `view-style.json` (`viewer/README.md`, "View colors").
+  Call the part by the name the list shows when you talk to the person.
 - **Markings go in `PROJECT_DIR/decals.json`** with their SVG files in `decals/` (rule DESIGN-38;
   `viewer/README.md`, "Decals"). No runner touches that file. The list shows them in a
   **Decals** group at its end, one row each, `Name · on Part`, with its own eye; a row with `!`
@@ -152,7 +156,7 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
     the person can also drag a part in the view. A note carries the drivers' values
     like any other.
   - A note with `fix` (the panel's **Tell my agent**): the person asked, so fix what it names (`error`
-    has the whole message, `all_values` the values it failed with), run a round, and say in the chat
+    has the whole message, `all_values`, when a preview failed, the values it failed with), run a round, and say in the chat
     what changed.
   - A `fix` note about a slow step: some steps went over their time limit in the preview. Say which,
     and offer to speed them up or give them more time (fusion/rules.md § Speed).

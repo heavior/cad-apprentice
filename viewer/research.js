@@ -14,6 +14,7 @@
 import { startUnseen } from './unseen.js';
 import { TOAST_FOR, postNote, saved } from './post-note.js';
 import { pages } from './pages.js';
+import { NO_ANSWER, SERVER_OLD } from './words.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -32,6 +33,7 @@ const FILTERS = {
   'Not confirmed': (p) => !p.confirmed,
   'With notes': (p) => p.notes > 0,
 };
+const ANSWER_IN = 30_000;              // ms a request may take: one that never ends would stop the looks for good
 const POLL = 2000;                     // ms between looks at /research.json, as the 3D page's at scene.json
 
 let data = read();
@@ -81,7 +83,8 @@ function inject() {
   const problems = $('details[data-fold="problems"] summary');
   if (problems) problems.insertAdjacentHTML('beforeend', '<button class="plain" data-tell>Tell my agent</button>');
   if (!$('#toast')) {
-    document.body.insertAdjacentHTML('beforeend', `<div id="toast" class="card" hidden></div>
+    document.body.insertAdjacentHTML('beforeend', `<div id="banner" class="card" role="status" hidden></div>
+<div id="toast" class="card" hidden></div>
 <div id="unseen" class="card" role="status" hidden>
   <button id="unseen-btn" type="button" aria-expanded="false" aria-controls="unseen-pop"></button>
   <div id="unseen-pop" hidden>
@@ -93,6 +96,7 @@ function inject() {
     startUnseen();
   }
   applyFilter();
+  hold();
 }
 
 // The design page: Sketch on the person's block, a pen on each picture, the note box under the notes.
@@ -139,47 +143,70 @@ function toast(text, bad = false) {
   t.classList.toggle('bad', bad);
   t.hidden = false;
   clearTimeout(t.timer);
-  t.timer = setTimeout(() => { t.hidden = true; }, TOAST_FOR);
+  pages.whenShown(() => { clearTimeout(t.timer); t.timer = setTimeout(() => { t.hidden = true; }, TOAST_FOR); });
 }
 
-// A note with no picture (D3): the block's words, Confirm, or Tell my agent.
-async function words(body, done) {
+const composeOf = (part) => $(`.compose[data-part="${CSS.escape(part)}"]`);
+
+// The blocks a note is on its way from: their buttons wait, so a second click sends no second note.
+const TELL = '\n';                     // Tell my agent's own, no part's id
+const going = new Set();
+function hold() {
+  for (const b of $$('.compose .primary')) b.disabled = going.has(b.closest('.compose').dataset.part);
+  for (const b of $$('[data-confirm]')) b.disabled = going.has(b.dataset.confirm);
+  for (const b of $$('[data-tell]')) b.disabled = going.has(TELL);
+}
+
+// A note with no picture (D3): the block's words, Confirm, or Tell my agent. The words sent leave their
+// box, looked up again as the page may have been made anew; words typed in it meanwhile stay.
+async function words(body, from) {
+  if (going.has(from)) return;
+  going.add(from);
+  hold();
   try {
     await postNote({ time: new Date().toISOString(), ...body });
+    const box = from === TELL ? null : $('textarea', composeOf(from) ?? document.createElement('div'));
+    if (box && box.value.trim() === body.text) box.value = '';
   } catch (e) {
     toast(`Not saved: ${e.message}`, true);
     return;
+  } finally {
+    going.delete(from);
+    hold();
   }
-  done?.();
   await refresh();
   toast(saved());
 }
 
 // The page again from the server, so the blocks show the new note, match or check. What the person
-// has in hand stays: the boxes' words, the caret in the one being typed in, the filter, the notes
+// has in hand stays: the boxes' words, the very box being typed in (its undo too), the filter, the notes
 // opened with "more", the folds and the scroll. /research.json is read first, so the page is never
 // older than what the next look compares with.
+const get = (url) => fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(ANSWER_IN) });
 async function refresh() {
   let state, text;
   try {
-    const s = await fetch(BASE + '.json', { cache: 'no-store' });
+    const s = await get(BASE + '.json');
     if (s.ok) state = await s.text();
-    const res = await fetch(BASE, { cache: 'no-store' });
+    const res = await get(BASE);
     if (!res.ok) return;
     text = await res.text();
   } catch { return; }
   const kept = new Map($$('.compose').map((c) => [c.dataset.part, $('textarea', c).value]));
   const box = document.activeElement?.closest?.('.compose') ? document.activeElement : null;
-  const caret = box && [box.closest('.compose').dataset.part, box.selectionStart, box.selectionEnd, box.scrollTop];
+  const caret = box && [box.closest('.compose'), box.selectionStart, box.selectionEnd, box.scrollTop];
   const more = new Set($$('input.more:checked').map((i) => i.id));
   const folds = new Map($$('details.fold').map((d) => [d.dataset.fold, d.open]));
   const y = scrollY;
   const fresh = new DOMParser().parseFromString(text, 'text/html');
-  const stay = new Set([$('#v2d'), $('#toast'), $('#unseen'), $('#ask'), ...$$('.abubble')]);
+  const stay = new Set([$('#v2d'), $('#toast'), $('#banner'), $('#unseen'), $('#ask'), ...$$('.abubble')]);
   for (const n of [...document.body.childNodes]) if (!stay.has(n)) n.remove();
   const first = document.body.firstChild;
   for (const n of [...fresh.body.childNodes]) document.body.insertBefore(document.adoptNode(n), first);
   $('#research-data').textContent = $('#research-data', fresh).textContent;
+  // What the page says of itself, as whether there is a model yet: the switch goes by it.
+  for (const k of Object.keys(document.body.dataset)) if (!(k in fresh.body.dataset)) delete document.body.dataset[k];
+  Object.assign(document.body.dataset, fresh.body.dataset);
   data = read();
   inject();
   // The open 2D viewer takes its part's new pictures too, or closes when they are gone.
@@ -187,9 +214,12 @@ async function refresh() {
   for (const c of $$('.compose')) if (kept.has(c.dataset.part)) $('textarea', c).value = kept.get(c.dataset.part);
   for (const i of $$('input.more')) i.checked = more.has(i.id);
   for (const d of $$('details.fold')) if (folds.has(d.dataset.fold)) d.open = folds.get(d.dataset.fold);
-  if (caret) {
-    const t = $(`.compose[data-part="${CSS.escape(caret[0])}"] textarea`);
-    if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(caret[1], caret[2]); t.scrollTop = caret[3]; }
+  const now = caret && composeOf(caret[0].dataset.part);
+  if (now) {
+    now.replaceWith(caret[0]);
+    hold();
+    box.focus({ preventScroll: true });
+    if (box.matches('textarea')) { box.setSelectionRange(caret[1], caret[2]); box.scrollTop = caret[3]; }
   }
   scrollTo(0, y);
   if (state !== undefined) seen = state;
@@ -199,14 +229,20 @@ async function refresh() {
 // at first sight, not on the second look as the 3D page does. Not while a picture is open large: its
 // box would close; the change shows when it is closed. Nor while the 3D page is shown over this one
 // (pages.js): the server works the whole research out for each look, so the next is when it shows again.
-let looking = false, lookTimer = 0;
+// Nor while a word is half made with an input method (Japanese, Chinese): a box moved would drop it.
+let looking = false, lookTimer = 0, composing = false;
+document.addEventListener('compositionstart', () => { composing = true; });
+document.addEventListener('compositionend', () => { composing = false; });
 async function look() {
   if (looking) return;
   looking = true;
   clearTimeout(lookTimer);
   try {
-    if (pages.shown && !$('input.pick:checked') && !$('#big')) {
-      const res = await fetch(BASE + '.json', { cache: 'no-store' });
+    if (pages.shown && !composing && !$('input.pick:checked') && !$('#big')) {
+      const res = await get(BASE + '.json');
+      const old = res.headers.get('X-Server-Old') ? SERVER_OLD : '';
+      if ($('#banner').textContent !== old) $('#banner').textContent = old;
+      $('#banner').hidden = !old;
       if (res.ok) {
         const text = await res.text();
         if (seen === null) seen = text;
@@ -219,14 +255,72 @@ async function look() {
 }
 pages.onShow(look);
 
+pages.onFail(() => toast(`The 3D page didn't open: ${NO_ANSWER}`, true));
+
+// The 2D viewer, one for the page however quick the clicks; null (and said so) when it can't be loaded.
+let making = null;
 async function open2d() {
-  if (!viewer) {
-    const { Viewer2D } = await import('./photo2d.js');
-    viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); }, gone: (said) => toast(said), key: KEY });
-    window.research.viewer = viewer;
+  making ??= import('./photo2d.js').then(({ Viewer2D }) => {
+    window.research.viewer = viewer = new Viewer2D({ saved: async (said) => { await refresh(); toast(said); }, gone: (said) => toast(said), key: KEY });
+    return viewer;
+  });
+  try { return await making; } catch {
+    making = null;
+    toast(`The picture didn't open: ${NO_ANSWER}`, true);
+    return null;
   }
-  return viewer;
 }
+
+// ----- what the page remembers -----
+// A reload loses no words: the boxes' and the 2D viewer's comment with its marks, kept in the browser
+// until they are sent, cleared or discarded, one entry per project (the server's key for its folder), as
+// the 3D page keeps its own (app.js). The entry goes with the last of them.
+const MEMORY = 1;                      // the entry's version: another one is ignored
+const KEEP_EVERY = 500;                // ms between looks for a change
+let memoryKey = null, keptText = '', recalled = false, askedAt = 0;
+
+async function recall() {
+  askedAt = Date.now();
+  let m = null;
+  try {
+    const { project } = await (await get('/alive')).json();
+    if (typeof project !== 'string' || !/^[0-9a-f]{1,40}$/.test(project)) return;
+    memoryKey = `view:${project}:${KEY}`;
+    keptText = localStorage.getItem(memoryKey) ?? '';
+    m = JSON.parse(keptText || 'null');
+  } catch { /* no server, no storage or a broken entry: the page starts fresh */ }
+  if (!memoryKey || recalled) return;
+  try {
+    if (m?.v !== MEMORY) return;
+    for (const [part, text] of Object.entries(m.boxes ?? {})) {
+      const box = $('textarea', composeOf(part) ?? document.createElement('div'));
+      if (box && !box.value && typeof text === 'string') box.value = text;
+    }
+    const n = m.viewer, part = n && n.part != null ? partOf(n.part) : null;
+    if (!n || (n.part != null && !part) || viewer?.isOpen) return;
+    const v = await open2d();
+    if (v && !v.isOpen) await v.recall(part, n);
+  } catch { /* an entry that doesn't fit the page any more */ } finally { recalled = true; }
+}
+
+function keep() {
+  if (!recalled) {                     // the server didn't answer at the start: ask again now and then
+    if (!memoryKey && Date.now() - askedAt > 5000) recall();
+    return;
+  }
+  const boxes = Object.fromEntries($$('.compose').map((c) => [c.dataset.part, $('textarea', c).value]).filter(([, t]) => t.trim()));
+  const note = viewer?.memory() ?? null;
+  const text = note || Object.keys(boxes).length ? JSON.stringify({ v: MEMORY, viewer: note, boxes }) : '';
+  if (text === keptText) return;
+  try {
+    if (text) localStorage.setItem(memoryKey, JSON.stringify({ ...JSON.parse(text), at: Date.now() }));
+    else localStorage.removeItem(memoryKey);
+    keptText = text;
+  } catch { /* no storage, or it is full */ }
+}
+setInterval(keep, KEEP_EVERY);
+addEventListener('pagehide', keep);
+document.addEventListener('visibilitychange', keep);
 
 // ----- clicks -----
 document.addEventListener('click', async (e) => {
@@ -240,14 +334,14 @@ document.addEventListener('click', async (e) => {
     e.preventDefault();              // the summary would fold the list
     const list = data.problems ?? [];
     words({ ...(DESIGN ? { design: {} } : { research: { part: data.problems_part ?? null } }),
-      text: `Problems ${DESIGN ? 'on the design page' : 'in the research'} (${list.length}):\n${list.map((x) => `- ${x}`).join('\n')}` });
+      text: `Problems ${DESIGN ? 'on the design page' : 'in the research'} (${list.length}):\n${list.map((x) => `- ${x}`).join('\n')}` }, TELL);
     return;
   }
   // A part is looked up when it is used: the page may have fetched itself again meanwhile, without it.
   const sk = t.closest('[data-sketch]');
   if (sk) {
     const v = await open2d(), id = sk.dataset.sketch, p = id || DESIGN ? partOf(id) : null;
-    if (!id || p) v.sketch(p);
+    if (v && (!id || p)) v.sketch(p);
     return;
   }
   const ok = t.closest('[data-confirm]');
@@ -257,14 +351,14 @@ document.addEventListener('click', async (e) => {
     const box = $(`.compose[data-part="${CSS.escape(p.id)}"] textarea`);
     const body = { research: { part: p.id }, confirm: true, text: box ? box.value.trim() : '' };
     if (p.checks && p.checks.of > 0) body.checks = p.checks;
-    words(body, () => { if (box) box.value = ''; });
+    words(body, p.id);
     return;
   }
   const send = t.closest('.compose .primary');
   if (send) {
     const c = send.closest('.compose'), box = $('textarea', c), text = box.value.trim();
     if (!text) return;
-    words({ ...(DESIGN ? { design: {} } : { research: { part: c.dataset.part || null } }), text }, () => { box.value = ''; });
+    words({ ...(DESIGN ? { design: {} } : { research: { part: c.dataset.part || null } }), text }, c.dataset.part);
     return;
   }
   // A photo, the model beside it or a render opens in the 2D viewer to look at; its pen opens it to draw on.
@@ -272,7 +366,7 @@ document.addEventListener('click', async (e) => {
   if (pic) {
     e.preventDefault();               // not the large view: the viewer is the large view here
     const v = await open2d(), p = partOf(pic.dataset.part);
-    if (p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side', !!t.closest('.pen'));
+    if (v && p) v.show(p, +pic.dataset.i, pic.dataset.mode || 'side', !!t.closest('.pen'));
     return;
   }
   // Every other picture of the page opens in the 2D viewer too, on its own (his rule: every preview the
@@ -282,7 +376,7 @@ document.addEventListener('click', async (e) => {
   if (it) {
     e.preventDefault();
     const v = await open2d(), sec = label.closest('section.block');
-    v.one(DESIGN ? partOf('') : sec && sec.id !== 'loose' ? partOf(sec.id) : null, it, !!t.closest('.pen'));
+    v?.one(DESIGN ? partOf('') : sec && sec.id !== 'loose' ? partOf(sec.id) : null, it, !!t.closest('.pen'));
     return;
   }
   // Every other picture opens large too (his rule: every image can be enlarged), one the page's own
@@ -297,7 +391,9 @@ document.addEventListener('click', async (e) => {
 function loose(label) {
   const img = $('img', label);
   if (!img) return null;
-  const src = img.getAttribute('src') ?? '', path = decodeURIComponent(src.replace(/[?#].*$/, ''));
+  const src = img.getAttribute('src') ?? '';
+  let path = src.replace(/[?#].*$/, '');
+  try { path = decodeURIComponent(path); } catch { /* a % of its own: as written */ }
   const box = document.getElementById(label.htmlFor.replace(/^see-/, ''));
   // Its caption: the box's last line after the file's name, without "open the file" and "close".
   const nodes = box ? [...($$('p', box).pop()?.childNodes ?? [])] : [];
@@ -345,3 +441,4 @@ window.addEventListener('beforeprint', () => {
 window.research = { viewer: null, refresh, get data() { return data; } };
 inject();
 look();
+recall();

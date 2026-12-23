@@ -266,10 +266,19 @@ export class View3D {
   mouse() {
     const el = this.canvas;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); if (!this.onPress?.(e)) this.grab(e); });
-    el.addEventListener('pointermove', (e) => this.drag(e));
-    el.addEventListener('pointerup', () => this.letGo());
-    el.addEventListener('pointercancel', () => this.letGo());
+    // One pointer at a time: a second finger down during a drag does nothing.
+    let down = null;
+    const up = (e) => { if (e.pointerId === down) { down = null; this.letGo(); } };
+    el.addEventListener('pointerdown', (e) => {
+      if (down !== null && down !== e.pointerId) return;
+      down = e.pointerId;
+      el.setPointerCapture(down);
+      if (!this.onPress?.(e)) this.grab(e);
+    });
+    el.addEventListener('pointermove', (e) => { if (e.pointerId === down) this.drag(e); });
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
     el.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
   }
 
