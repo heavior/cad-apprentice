@@ -13,6 +13,8 @@ The scripts:
   written, so group U tests it as it is; it isn't rewritten.
 - **`paint_3mf.py`** (this folder): the seams a design asks for and the paint on the meshes, for the two
   above.
+- **`heights_3mf.py`** (this folder): where height ranges and layer heights set by hand go when a part changes,
+  for `update_3mf.py`.
 - **The STL export** in a design's build script. Here it only matters as the input to
   `build_3mf.py`.
 
@@ -191,6 +193,23 @@ a filament change, and a modifier inside one object. Then the STLs change and th
   no longer covers. When the painted face is gone, a warning. Needs numpy; skipped without it.
 - **U21** A wrong seams file, or paint to move with no numpy: a clear error, and the file is byte for byte the
   same.
+- **U22** A part with two height ranges gets a thicker slab: the ends move with the shape, the settings and the
+  other parts' ranges stay. `--heights` in a second run moves one end more and nothing else. Needs numpy.
+- **U23** Layer heights set by hand: the same points on a taller, a lower and a wider part, with the end at the
+  new top. The sliced G-code has the fine layers. A pause on the plate stays, with a warning.
+- **U24** A range with no place on the new shape, a wrong `--heights`, or no numpy: a clear error, and the file is byte for
+  byte the same. Both ends given one height: the range goes. Needs numpy.
+
+### H. `heights_3mf.py`: height ranges and layer heights
+Its functions only, with no slicer and no project, so it runs with a slicer open. H1–H6 need numpy.
+- **H1** A range on a neck between a foot and a head stays on the neck when any of the three gets taller or
+  lower, also when the total stays the same.
+- **H2** An end 1 mm past a feature stays 1 mm past it. One past the part's top stays past it.
+- **H3** A wider part of the same height: nothing moves.
+- **H4** An end on a plain wall that got taller is a guess, with a warning that names `--heights`.
+- **H5** A feature that is gone is never passed over in silence. Both ends given one height take the range out.
+- **H6** A height given wins over the shape. Ranges that would overlap are refused.
+- **H7** Layer heights set by hand keep their points, digit for digit; only the end moves to the new top.
 
 ### P. `paint_3mf.py`: seams and paint
 Its functions only, with no slicer and no project, so it runs with a slicer open. P7 and P8 need numpy and are
@@ -205,7 +224,7 @@ skipped without it: `uv run --with numpy python3 3dprinting/tests/run_tests.py` 
 - **P9** The same seams are recognised, also when only the face differs.
 
 ### R. `ranges_3mf.py`: colour bands by height
-Runs with a slicer open too: R1–R5 and R7 call the script's functions and save copies in
+Runs with a slicer open too: R1–R5, R7 and R10 call the script's functions and save copies in
 `run/`; R6 starts the command line, which then only gets as far as its refusal. The base project:
 `tall` (20 × 20 × 40 mm) and `small` (a 10 mm cube), built by `build_3mf.py`.
 
@@ -224,6 +243,8 @@ Runs with a slicer open too: R1–R5 and R7 call the script's functions and save
   *Found in the first run:* copying slot 1 into slot 2 copied `printable_area` too (4 points, 2
   filaments), and the bed lost its shape: "One of the plate is empty". `make_template.py` now
   copies only the settings Bambu Studio's filament profiles name.
+- **R10** A new band takes the part's own layer height, or the project's when it has none. A band in the place of
+  an old one keeps the old one's other settings.
 
 ### T. `make_template.py`: the template's filaments
 - **T1** `--filament 1=OTHER.3mf:1` copies one filament slot's settings from another project: every
@@ -293,7 +314,7 @@ change the results, and `--quit` only ever reaches the fake `osascript`.
    report.
 
 These need no Fusion, so in the overnight session they run while Fusion is busy, or first, if
-the Fusion runner isn't ready. One at a time: S, W and P, B, R, then U.
+the Fusion runner isn't ready. One at a time: S, W, P and H, B, R, then U.
 
 ## 5. Permissions and questions
 

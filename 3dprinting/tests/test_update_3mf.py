@@ -1,4 +1,4 @@
-"""Group U (U1-U21) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
+"""Group U (U1-U24) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
 into a project the person has tuned.
 
 Runs alone: update_3mf.py refuses while any Bambu Studio runs, and the B and P tests start its
@@ -18,6 +18,7 @@ import json, math, os, re, shutil, subprocess, sys, time, unittest, uuid, zipfil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
+import heights_3mf as H
 import summary as S
 
 
@@ -782,6 +783,99 @@ class U(Case):
         self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(sha1(p), before)
         self.note('a wrong seams file, or paint to move with no numpy: a clear stop, the file byte for byte the same')
+
+    # ---------- height ranges and layer heights ----------
+
+    FINE = {'extruder': '2', 'layer_height': '0.08', 'wall_loops': '4'}
+
+    def with_heights(self, d, ranges=None, curves=None, pauses=None):
+        """The tuned project with height ranges and layer heights by object name. Returns (path, numbers)."""
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'heights.3mf')
+        with zipfile.ZipFile(self.tuned) as z:
+            order = [i.filename for i in z.infolist()]
+            f = {n: z.read(n) for n in order}
+        num = {name: n for n, (_, name) in reversed(list(enumerate(H.objects({k: v.decode() for k, v in f.items() if k.endswith(('.model', '.config'))}), 1)))}
+        if ranges:
+            f[H.RANGES] = H.write_ranges({num[k]: r for k, r in ranges.items()}).encode()
+        if curves:
+            f[H.CURVES] = ''.join('object_id=%d|%s\n' % (num[k], ';'.join('%f;%f' % q for q in c)) for k, c in curves.items()).encode()
+        if pauses:
+            f[H.PAUSES] = ('<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n%s<mode value="MultiAsSingle"/>\n</plate>\n'
+                           '</custom_gcodes_per_layer>\n' % ''.join('<layer top_z="%g" type="1" extruder="1" color="" extra="" gcode="M400 U1"/>\n' % z for z in pauses)).encode()
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n in order + [n for n in f if n not in order]:
+                z.writestr(n, f[n])
+        return p, num
+
+    def zip_text(self, p, name):
+        with zipfile.ZipFile(p) as z:
+            return z.read(name).decode()
+
+    def test_U22_ranges_follow_the_part(self):
+        self.needs_numpy()
+        d = workdir('u22')
+        taller = grid_solid([0, 15, 40], [0, 10, 30], [0, 14, 29], lambda i, j, k: k == 0 or (i == 0 and j == 0))   # beta's slab 4 mm thicker
+        p, num = self.with_heights(d, {'beta': [(0, 10, self.FINE), (12, 25, dict(self.FINE, layer_height='0.12'))], 'gamma': [(2, 4, self.FINE)]})
+        r = update(p, stl_files(d, {'beta': taller}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('beta: range 12-25 mm is now 16-29 mm, settings kept', r.stdout)
+        self.assertNotIn('is a guess', r.stdout)
+        self.assertEqual(H.read_ranges(self.zip_text(p, H.RANGES)), {num['beta']: [(0, 14, self.FINE), (16, 29, dict(self.FINE, layer_height='0.12'))],
+                                                                    num['gamma']: [(2, 4, self.FINE)]})
+        self.assertEqual(self.others(S.summarize(p), 'beta'), [])
+        self.assertSlicesNote(p, 'u22')
+        # Said to be elsewhere after the update: only that height moves, and nothing else changes.
+        r = update(p, stl_files(d, {'beta': taller}), ['--heights', 'beta:16=17'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([x[:2] for x in H.read_ranges(self.zip_text(p, H.RANGES))[num['beta']]], [(0, 14), (17, 29)])
+        self.note('ends move with the shape, settings and other parts stay; a height put right after')
+
+    def test_U23_layer_heights_by_hand(self):
+        d = workdir('u23')
+        curve = [(0, .2), (8, .2), (8.5, .08), (14, .08), (14.5, .2), (20, .2)]
+        for name, tall, words in (('taller', 26, 'going on from 20 to the new top, 26 mm'), ('lower', 12, 'cut off at the new top, 12 mm'), ('wider', 20, 'layer heights set by hand kept')):
+            with self.subTest(name):
+                p, num = self.with_heights(os.path.join(d, name), curves={'alpha': curve, 'gamma': [(0, .2), (10, .2)]}, pauses=[6])
+                r = update(p, stl_files(os.path.join(d, name), {'alpha': box(24, 20, tall)}))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(words, r.stdout)
+                self.assertIn('WARNING: plate 1 has pauses or filament changes at 6 mm, left as they are. alpha changed', r.stdout)
+                got = H.read_curves(self.zip_text(p, H.CURVES))
+                self.assertEqual(got[num['alpha']], H.fit_curve(curve, tall))
+                self.assertEqual(got[num['gamma']], [(0, .2), (10, .2)])
+                if slice_supported() and name != 'wider':
+                    # The slicer drops the whole curve without a word when it doesn't fit: look at the layers.
+                    out = os.path.join(d, name, 'slice')
+                    ok, msg, _ = slice_project(p, out)
+                    self.assertTrue(ok, msg)
+                    with open(os.path.join(out, 'plate_1.gcode')) as g:
+                        heights = {float(h) for h in re.findall(r'^; LAYER_HEIGHT: ([\d.]+)', g.read(), re.M)}
+                    self.assertLess(min(heights), .1, sorted(heights))
+        self.note('kept as set, only the end moves to the new top; the slicer uses them')
+
+    def test_U24_a_range_with_no_place(self):
+        self.needs_numpy()
+        d = workdir('u24')
+        p, num = self.with_heights(d, {'beta': [(12, 25, self.FINE)], 'gamma': [(2, 4, self.FINE)]})
+        before, flat = sha1(p), stl_files(d, {'beta': box(40, 30, 10)})
+        for extra, words in (([], 'beta: range 12-25 mm'), (['--heights', 'ghost:1=2'], 'no range of a part named so'), (['--heights', 'beta:3=4'], 'they do at 12, 25'), (['--heights', 'beta'], 'write it as PART:OLD=NEW')):
+            with self.subTest(words):
+                r = update(p, flat, extra)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertIn(words, r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+                self.assertEqual(sha1(p), before)
+        with open(os.path.join(d, 'numpy.py'), 'w') as f:
+            f.write("raise ImportError('no numpy')\n")
+        r = subprocess.run([sys.executable, UPDATE, p, '--approved', 'test run'] + flat, capture_output=True, text=True, env=dict(env(), PYTHONPATH=d), cwd=RUN)
+        self.assertIn('uv run --with numpy python3', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(sha1(p), before)
+        r = update(p, flat, ['--heights', 'beta:12=0', '--heights', 'beta:25=0'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(list(H.read_ranges(self.zip_text(p, H.RANGES))), [num['gamma']])
+        self.note('no silent loss: it stops, unless told to take the range out')
 
     def needs_numpy(self):
         try:

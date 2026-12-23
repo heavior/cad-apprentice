@@ -12,6 +12,14 @@ the git history.
 - **Paint survives a design change:** seams, supports, colors and fuzzy skin you painted in the slicer
   stay on the part when its mesh is updated. They used to be wiped. If a painted face is gone, the
   agent tells you what to paint again. This needs numpy, which `uv` fetches when it isn't there.
+- **Height ranges follow the design:** when a part changes, a color band or a finer stretch you set by
+  height moves with the feature it's on and keeps its settings. Before, it stayed at the old height. If
+  the agent can't tell where a range belongs now, it works it out from the design or asks you. This
+  needs numpy too.
+- **Layer heights you set by hand** are kept when a part gets taller or lower. The slicer used to drop
+  them all without a word.
+- **Color bands keep the part's layer height.** They used to take the project's, even on a part with its
+  own.
 - **Measure from center to center:** a round edge, such as the rim of a hole, is now measured from
   its center, so clicking two rims gives the distance between their centers. Click the wall of the
   hole to measure from its side.

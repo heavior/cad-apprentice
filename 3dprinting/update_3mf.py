@@ -6,7 +6,7 @@ mesh; transforms, settings, filaments and plates stay. See 3dprinting/rules.md.
 
 Usage:
   python3 <kit>/3dprinting/update_3mf.py PROJECT.3mf --approved "<their words>" [--down PART=-y ...]
-      [--seams seams.json] a.stl b.stl ...
+      [--seams seams.json] [--heights PART:OLD=NEW ...] a.stl b.stl ...
 
 --approved "..."  the person's OK on the changed design, in their words, as in build_3mf.py. Required.
 
@@ -20,6 +20,15 @@ Usage:
 --seams FILE      paint the seams the design asks for, as in build_3mf.py, in place of the seam paint
                   the parts in the file have now. Without it, every part keeps its own.
 
+--heights PART:OLD=NEW   the end of PART's height range that was at OLD mm is at NEW mm now, worked out
+                  from the design. For the ends this script warns about, in the same run or in one after
+                  it. Both ends of a range at one height take it out.
+
+- A changed part keeps its height ranges (colour bands, a finer stretch) and all their settings. Their
+  ends move with the shape; one it can't place for sure gets a warning (heights_3mf.py).
+- Layer heights set by hand stay as they are. Only their end moves to the part's new top, or the slicer
+  would drop them all.
+- A pause or a filament change on a changed part's plate stays at its height, with a warning.
 - A changed part keeps its spot: the middle of its outline stays put and its bottom stays on the plate.
 - A changed part keeps what is painted on it (seams, supports, color, fuzzy skin). Paint on a face
   that is gone, or moved more than 2 mm, is lost, with a warning (paint_3mf.py).
@@ -41,6 +50,7 @@ import contextlib, json, math, os, re, shutil, stat, sys, tempfile, time, uuid, 
 import xml.parsers.expat
 import xml.etree.ElementTree as ET
 
+import heights_3mf
 import paint_3mf
 import slicer
 from build_3mf import DOWN, GAP, approved, no_custom, zip_entries, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
@@ -284,7 +294,7 @@ def save_3mf(path, order, files, custom=''):
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    path, stls, down, ok, custom, seams = sys.argv[1], [], {}, '', '', ''
+    path, stls, down, ok, custom, seams, pinned = sys.argv[1], [], {}, '', '', '', {}
     args = iter(sys.argv[2:])
     for a in args:
         if a == '--approved':
@@ -295,6 +305,12 @@ def main():
             seams = next(args, '')
             if not seams:
                 sys.exit('--seams: name the seams file after it')
+        elif a == '--heights':
+            m = re.fullmatch(r'(.+):([\d.]+)=([\d.]+)', next(args, ''))
+            try:
+                pinned.setdefault(m.group(1), {})[float(m.group(2))] = float(m.group(3))
+            except (AttributeError, ValueError):
+                sys.exit('--heights: write it as PART:OLD=NEW, for example rear_fender:29.4=31.4')
         elif a == '--down':
             part, _, face = next(args, '').partition('=')
             if face not in DOWN:
@@ -383,7 +399,7 @@ def main():
         for oid, name in names.items():
             if oid in comps and oid not in objs:
                 print('no STL given, left as is: %s' % name)
-        if not edits and not [s for s in stls if s not in matched]:
+        if not edits and not pinned and not [s for s in stls if s not in matched]:
             print('nothing changed: %s is left as is' % path)
             return
         touched = sorted({oid for oid, _ in edits}, key=int)
@@ -567,6 +583,14 @@ def main():
         # A name the XML can't hold, or an insertion point that wasn't found (Bambu Studio changed its
         # spacing), leaves a file Bambu Studio can't open. Read it all back before anything is written.
         problems = check_xml(files, orig, [os.path.splitext(os.path.basename(s))[0] for s in new])
+        if not problems:
+            said, problems, ranges = heights_3mf.update(files, orig, changed, pinned)
+            for line in said:
+                print(line)
+            if problems:
+                sys.exit('not saved, %s is left as is. Work the heights out from the design and pass them with --heights PART:OLD=NEW:\n  %s'
+                         % (path, '\n  '.join(problems)))
+            problems = heights_3mf.lost(files, orig, ranges)
         if problems:
             sys.exit('not saved, %s is left as is: the updated project does not read back right:\n  %s'
                      % (path, '\n  '.join(problems)))

@@ -50,7 +50,7 @@ class Recorder(unittest.TextTestResult):
         old = self.by_test.get(test.id())
         if old and RANK[old['status']] >= RANK[status]:
             return
-        m = re.match(r'test_([BRUPSTW]\d+)', name)
+        m = re.match(r'test_([BHRUPSTW]\d+)', name)
         self.by_test[test.id()] = {'id': m.group(1) if m else name, 'test': name, 'status': status,
                                    'why': why, 'note': common.NOTES.get(name, '')}
 
@@ -88,7 +88,7 @@ class Recorder(unittest.TextTestResult):
             r = self.by_test.get(tid)
             if r is None:
                 name = tid.split('.')[-1]
-                m = re.match(r'test_([BRUPSTW]\d+)', name)
+                m = re.match(r'test_([BHRUPSTW]\d+)', name)
                 holder = [h for h in self.holders if re.search(r'\((\S+)\)', h[0]) and tid.startswith(re.search(r'\((\S+)\)', h[0]).group(1) + '.')]
                 status, why = (holder[0][1], holder[0][2]) if holder else ('error', 'no result recorded')
                 r = {'id': m.group(1) if m else name, 'test': name, 'status': status, 'why': why}
@@ -132,7 +132,7 @@ def skip_rows(modules, why):
     rows = []
     for t in tests_in(load(modules)):
         name = t.id().split('.')[-1]
-        m = re.match(r'test_([BRUPSTW]\d+)', name)
+        m = re.match(r'test_([BHRUPSTW]\d+)', name)
         rows.append({'id': m.group(1) if m else name, 'test': name, 'status': 'skip', 'why': why, 'note': ''})
     return rows
 
@@ -145,7 +145,7 @@ def main():
     if out['slicer_before']:
         log.write('a slicer is running: %s\n' % out['slicer_before'])
     # slicer.py, the words of the rules and the paint functions first: they need no slicer and no project.
-    out['rows'] += run(['test_slicer', 'test_words', 'test_paint_3mf'], log, out)
+    out['rows'] += run(['test_slicer', 'test_words', 'test_paint_3mf', 'test_heights_3mf'], log, out)
     out['rows'] += run(['test_build_3mf'], log, out)
     # R runs with a slicer open too: it saves through its functions, and checks the command
     # line's refusal when it can't save through it.

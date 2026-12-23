@@ -141,11 +141,12 @@ The update, step by step:
 3. **Match each new STL to its parts by `source_file`.** Every copy of that part matches too.
 4. **Swap only the mesh** in its `object_N.model`. Keep every transform, setting, filament and plate.
    Use `source_offset` so the new mesh sits where the old one did and doesn't jump on the plate.
-   What's painted on the old mesh (seams, supports, colors, fuzzy skin) moves to the new one.
+   What's painted on the old mesh (seams, supports, colors, fuzzy skin) moves to the new one, and its
+   height ranges move with the feature they're on (§ Colour bands by height).
 5. **A new part** gets its own new plate. **A part that's gone** is only reported; never delete the person's
    objects or plates.
 6. Open the result in the slicer (rule BAMBU-11) and say what changed: which parts got a new mesh, any new
-   plate, any part that's gone, any paint that was lost.
+   plate, any part that's gone, any paint that was lost, any height range that moved.
 
 The script: `<kit>/3dprinting/update_3mf.py`. It does steps 2–5; you do 1 and 6.
 
@@ -205,13 +206,22 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
 - BAMBU-12. **Work the heights out from the design**, not by eye: where the part sits on the plate and which
   model axis is the print height. Keep a feature one colour by starting the band past it, and past
   its rounds (the fender's clamp: the ring plus the 2 mm round).
+- A new band prints at the part's own layer height. One that takes the place of an old band keeps the
+  old one's other settings.
 - The `.3mf` keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
-  of the objects in `Metadata/model_settings.config`, not by object id.
+  of the build items in `3D/3dmodel.model`, not by object id.
 - It refuses while a slicer runs (when it can't tell, it goes on with a note), backs the file up to `.backups/`, and reads
   everything back before saving, as `update_3mf.py` does. It refuses bands that overlap, a slot the project doesn't
   have and a part it can't find, and warns on a band outside the part.
-- An `update_3mf.py` run keeps the bands: it never touches that file. If the part's height changes,
-  work the bands out again.
+- A height range is there for a feature, not for a height. When a part's shape changes, `update_3mf.py`
+  moves the ends of its ranges (bands, finer stretches) along with the feature and keeps their settings.
+  It prints each move: check it against what the range is for. Where it warns that an end is a guess, or
+  stops because a range has no place, work the height out from the design and give it with
+  `--heights PART:OLD=NEW`; ask the person when the design doesn't say. This needs numpy
+  (`uv run --with numpy python3 ...`).
+- Layer heights the person set by hand stay as they set them. Only their end moves to the part's new top,
+  because Bambu Studio drops them all when they end anywhere else.
+- Pauses and filament changes stay at their heights. The script warns when a part on their plate changed.
 
 ## Seams
 
@@ -362,7 +372,7 @@ It writes no plate pictures; Bambu Studio draws them when it opens the file (oth
 checked).
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
-`build_3mf.py`, `update_3mf.py`, `ranges_3mf.py` and `paint_3mf.py`; `settings_3mf.py` has its own,
+`build_3mf.py`, `update_3mf.py`, `ranges_3mf.py`, `paint_3mf.py` and `heights_3mf.py`; `settings_3mf.py` has its own,
 `tests/test_settings_3mf.py`.
 
 ## Open questions

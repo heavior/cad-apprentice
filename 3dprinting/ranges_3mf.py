@@ -30,30 +30,14 @@ Usage:
 """
 import json, re, sys
 
-from build_3mf import approved, xml_attr, xml_text
+from build_3mf import approved
+from heights_3mf import RANGES, objects, read_ranges, write_ranges
 from make_template import swap_filament
 from update_3mf import IDENTITY, apply, attrs, bambu_only, box, counts, local, mesh_verts, read_3mf, refuse_if_slicer_open, save_3mf
 
 import xml.etree.ElementTree as ET
 
-RANGES = 'Metadata/layer_config_ranges.xml'
 SETTINGS = 'Metadata/project_settings.config'
-
-
-def objects(files):
-    """The project's objects in the order Bambu Studio numbers them: [(object id, name)]. The ranges file
-    counts objects from 1 in the order of the build items in 3D/3dmodel.model, not by their ids and not
-    in model_settings.config's order, which Bambu Studio may save shuffled (seen 2026-12-07: a saved
-    project listed back_piece first in model_settings, but its slice used the stripes of range objects
-    1 and 2 on forward_piece and back_piece, the first two build items)."""
-    names = {oid: xml_text(re.search(r'key="name" value="([^"]*)"', body).group(1))
-             for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', files['Metadata/model_settings.config'], re.S)}
-    order = []
-    for t in re.findall(r'<item [^>]*/>', files['3D/3dmodel.model']):
-        oid = attrs(t)['objectid']
-        if oid in names and oid not in order:
-            order.append(oid)
-    return [(oid, names[oid]) for oid in order]
 
 
 def heights(files):
@@ -77,33 +61,11 @@ def heights(files):
     return out
 
 
-def read_ranges(text):
-    """{range object number: [(min_z, max_z, {option: value})]} from the ranges file's text."""
-    out = {}
-    if not text:
-        return out
-    for o in ET.fromstring(text.encode()):
-        if local(o) == 'object':
-            out[int(o.get('id'))] = [(float(r.get('min_z')), float(r.get('max_z')),
-                                      {e.get('opt_key'): e.text for e in r if local(e) == 'option'})
-                                     for r in o if local(r) == 'range']
-    return out
-
-
-def write_ranges(ranges):
-    """The ranges file's text, written the way Bambu Studio writes it."""
-    out = ['<?xml version="1.0" encoding="utf-8"?>', '<objects>']
-    for n in sorted(ranges):
-        if not ranges[n]:
-            continue
-        out.append(' <object id="%d">' % n)
-        for lo, hi, opts in sorted(ranges[n], key=lambda r: r[0]):
-            out.append('  <range min_z="%.9g" max_z="%.9g">' % (lo, hi))
-            out += ['   <option opt_key="%s">%s</option>' % (xml_attr(k), xml_attr(str(v))) for k, v in opts.items()]
-            out.append('  </range>')
-        out.append(' </object>')
-    out.append('</objects>')
-    return '\n'.join(out) + '\n'
+def own_layer(files, oid, cfg):
+    """The layer height an object prints with: its own if it has one, or else the project's."""
+    body = re.search(r'<object id="%s">(.*?)</object>' % oid, files['Metadata/model_settings.config'], re.S).group(1)
+    m = re.search(r'key="layer_height" value="([^"]*)"', body.split('<part ')[0])
+    return m.group(1) if m else str(cfg.get('layer_height', '0.2'))
 
 
 def set_colour(cfg, n, colour, like=None):
@@ -193,7 +155,6 @@ def change(files, args):
     objs = objects(files)
     names = [name for _, name in objs]
     rng, hz = read_ranges(files.get(RANGES)), heights(files)
-    layer = cfg.get('layer_height', '0.2')
     want = {}
     for part in args['clear'] + list(args['ranges']):
         if names.count(part) != 1:
@@ -212,7 +173,11 @@ def change(files, args):
                 sys.exit('--range %s: there is no filament %d, the project has %d' % (part, n, count))
             if hi is not None and (a < 0 or b > hi - lo + 1e-6):
                 print('WARNING: %s %g-%g mm reaches outside the part, which is %.2f mm tall' % (part, a, b, hi - lo))
-        want[k] = [(a, b, {'extruder': str(n), 'layer_height': str(layer)}) for a, b, n in rs]
+        # A range's layer height wins over the part's, and the slicer needs one in each range (without it
+        # Bambu Studio's command line crashed, 2026-12-23): the old range's there, or else the part's own.
+        own = own_layer(files, objs[k - 1][0], cfg)
+        want[k] = [(a, b, {'layer_height': own, **next((o for c, d, o in rng.get(k, []) if c - 1e-6 <= a and b <= d + 1e-6), {}), 'extruder': str(n)})
+                   for a, b, n in rs]
         print('%s: %s' % (part, ', '.join('%g-%g mm filament %d' % r for r in rs)))
     rng.update(want)
     if any(rng.values()):
@@ -239,7 +204,7 @@ def check(files, orig, want):
         return out
     got = read_ranges(files.get(RANGES))
     for k, rs in want.items():
-        if [(a, b, o['extruder']) for a, b, o in got.get(k, [])] != [(a, b, o['extruder']) for a, b, o in rs]:
+        if got.get(k, []) != rs:
             out.append('object %d has ranges %s, expected %s' % (k, got.get(k), rs))
     if counts(files['3D/3dmodel.model'], files['Metadata/model_settings.config']) != \
             counts(orig['3D/3dmodel.model'], orig['Metadata/model_settings.config']):

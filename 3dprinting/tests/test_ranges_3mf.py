@@ -1,4 +1,4 @@
-"""Group R (R1-R7) of 3dprinting/3mf-test-scenarios.md: ranges_3mf.py adds colour bands by height.
+"""Group R (R1-R10) of 3dprinting/3mf-test-scenarios.md: ranges_3mf.py adds colour bands by height.
 
 R1-R5 call the script's functions in this process and save copies under run/, so they run with
 a slicer open. R6 starts the command line, which refuses while a slicer runs (slicer.py): then it
@@ -281,6 +281,24 @@ class Ranges(Case):
         want = R.change(files, args(clear=['tall']))
         self.assertEqual(R.check(files, orig, want), [])
         self.assertNotIn(R.RANGES, files)
+
+    def test_R10_layer_height(self):
+        """A range's layer height wins over the part's, so a new band takes the part's own, and a band
+        in the place of an old one keeps what was set there."""
+        files = dict(read_3mf(self.base)[1])
+        ms = files['Metadata/model_settings.config']
+        oid = R.objects(files)[0][0]
+        head = '<object id="%s">\n' % oid
+        self.assertIn(head, ms)
+        files['Metadata/model_settings.config'] = ms.replace(head, head + '    <metadata key="layer_height" value="0.12"/>\n', 1)
+        layers = lambda: [(a, b, o['extruder'], o['layer_height'], o.get('wall_loops')) for a, b, o in R.read_ranges(files[R.RANGES])[1]]
+        R.change(files, args(ranges={'tall': [(10, 15, 2)], 'small': [(2, 4, 2)]}))
+        self.assertEqual(layers(), [(10, 15, '2', '0.12', None)])
+        project = json.loads(files['Metadata/project_settings.config'])['layer_height']
+        self.assertEqual(R.read_ranges(files[R.RANGES])[2][0][2]['layer_height'], project)
+        files[R.RANGES] = R.write_ranges({1: [(10, 15, {'extruder': '2', 'layer_height': '0.08', 'wall_loops': '4'})]})
+        R.change(files, args(ranges={'tall': [(10, 15, 1), (20, 25, 2)]}))
+        self.assertEqual(layers(), [(10, 15, '1', '0.08', '4'), (20, 25, '2', '0.12', None)])
 
     def test_R6_command_line(self):
         """The command line: no --approved stops it; with a slicer open it refuses; else it saves
