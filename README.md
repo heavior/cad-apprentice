@@ -44,7 +44,8 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 ([viewer](viewer/README.md)).
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
-  Show, fade or hide each part or group in the parts list.
+  Show, fade or hide each part or group in the parts list, and change its color. Right-click a part
+  to isolate it, as in Fusion.
 - **Decals.** Paint, stickers, numbers and logos show on the model as pictures on a part's surface,
   flat or curved. Show or hide them in the parts list.
 - **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
@@ -53,9 +54,10 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   values you like into the design, and the viewer builds the parts from them.
 - **Joints / moving parts.** In an OpenSCAD design, open a lid, a door or a drawer with its slider
   or by dragging it in the view. It moves right away, with no new render.
-- **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note. An
-  arrow or a box ties your words to a part. Your agent reads the note and makes the change: in
-  Claude Code the moment you save it, in Codex and other agents at the start of their next turn.
+- **Comment and draw.** Draw arrows, boxes and text right on the view and save it as a note, or
+  copy it with ⌘C (Ctrl+C). An arrow or a box ties your words to a part. Your agent reads the note
+  and makes the change: in Claude Code the moment you save it, in Codex and other agents at the start
+  of their next turn.
 
 ![The viewer: a comment drawn on a tower, Measure giving the distance between two picks on the cables, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
@@ -78,12 +80,12 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
   after each change. Your own settings in the slicer stay.
-- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits and assembly,
-  so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
+- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits, hinges and
+  assembly, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
 - **Test prints.** The agent helps you make small test parts that check a fit, a tolerance or a
   thin wall before the full print.
-- **Multicolor prints.** Each color is its own part with its own filament, checked so no two colors
-  overlap.
+- **Multicolor prints.** Each color is its own part with its own filament from Bambu Studio's
+  presets, checked so no two colors overlap.
 - **Height range modifiers.** Bands across the part's height in another color, with no split part.
 
 More in [3D printing](#3d-printing).

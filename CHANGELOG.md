@@ -7,44 +7,68 @@ the git history.
 ## Unreleased
 
 - **Groups in the 3D viewer's parts list for an OpenSCAD design:** a line in its Hidden tab, such as
-  `groups = [["chassis", ["tire_fl", "tire_fr", "arm_fl"]]];`, lists those parts under "chassis".
-  One eye switches them all, and each part in it still moves on its own joint and
-  keeps its fit. Their view colors in `view-style.json` and the parts named in `decals.json` then go by
-  the group's path (`"chassis / tire_fl"`), so an entry under the part's old name needs moving.
+  `groups = [["chassis", ["tire_fl", "tire_fr", "arm_fl"]]];`, lists those parts under "Chassis".
+  One eye switches them all, and each part still moves on its own joint. Once a part is in a group,
+  its color in `view-style.json` and its decals in `decals.json` go by the group's path
+  (`"chassis / tire_fl"`).
 - **The parts list reads as words:** a part the design calls `main_shell` shows as "Main shell", and
   `fender_r` beside `fender_l` as "Right fender", in the list, the title, the tips and Measure. The
   tooltip on a row adds the name in the files. The agent can give a part a clearer name for the list
-  with `"label"` in `view-style.json`.
-- **The switch, the title and its arrow stay in place while a long parts list scrolls**, so the list
-  can be folded from anywhere in it.
+  in `view-style.json`.
 - **Isolate:** in the 3D viewer, right-click a part, in the view or in the parts list, and choose
-  Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
-  part you hid with its eye stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
-  several parts together. The isolation is kept when the page reloads.
-- **Hide and See Through:** the same menu hides a part that's in the way or makes it see-through,
-  or every row picked in the list. Its eye in the list brings it back, and so does Unisolate All, which
-  is in the menu while anything is changed this way. Unisolate leaves it as it is.
-- **Parts that move can always be dragged:** the Move tool and its key M are gone. Drag a lid or a
-  drawer and it moves; drag anything else and the view turns. Option-drag (Alt-drag) now turns the
-  view, also over a part that moves. While Measure is on, every drag turns the view. The parts that
-  would move light up under the pointer.
-- **An STL that leaves out its triangles' directions is drawn in its color**, not black.
-- **No grid from below:** seen from below, the 3D viewer doesn't draw the grid over the model.
-- **Switching between 3D model and Project no longer reloads them:** each page loads once, at the first
-  switch to it, and stays in memory. The parts, the camera, the scroll and a note half typed are as
-  you left them. A reload of the tab opens the page you were on.
-- **Text typed on a zoomed picture** has letters of the usual size on screen, in both viewers, not
-  enlarged with the picture. When they'd be too small to read in the saved picture, it is saved larger.
+  Isolate to hide every other part, as in Fusion. Unisolate in the list's menu and Unisolate All
+  bring them back, and a part you hid with its eye stays hidden. ⌘-click (Ctrl-click on a PC) rows in
+  the list to isolate several parts together. The isolation is kept when the page reloads.
+- **Hide and See Through:** the same menu hides a part that's in the way or makes it see-through.
+  Used on rows you picked in the list, it changes them all. Its eye in the list brings a part back,
+  and so does Unisolate All, which is in the menu while anything is changed this way. Unisolate
+  leaves these parts as they are.
 - **Change a part's color in the 3D viewer:** click the colored square in its row and pick one. The
   part changes as you pick, and the color is saved in the project's `view-style.json`, so it's there
   after a reload. It doesn't change the color the part prints in. A double-click on the square no
   longer fits the part in the view; a double-click on its name still does.
+- **With Text on, a text can be moved and resized.** Drag a text to move it, or drag its handle to
+  resize it. A click, let go without moving, opens it to type in, as before.
+- **A text's width can be set by hand.** A picked text has a second handle, on its right side: drag
+  it to make the text wider or narrower, even narrower than fifteen letters. Its height follows its
+  lines. The width stays with the text when you type in it later, and the box no longer moves left.
+- **Words not saved yet survive a reload of the project page**, a comment's marks and the note boxes
+  included, as they already did in the 3D viewer. They are kept in your browser only.
+- **⌘C (Ctrl+C) copies the picture with all its marks**, as Save makes it, cropped if there is a
+  crop and without the pick's handles. With a text picked, it copies the text's words.
+- **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
+  before drawing it, one module or component per real part, and fixes a fault by changing that part's
+  own shape, not with a filler or a cut that hides one spot.
+- **Looking at each version the way you will (TEST-8):** before you see a new version of the model,
+  the agent looks at it from every side, from below, inside and up close, for anything that isn't
+  meant to be there. For a body meant to be closed, a new tool finds the gaps you can see through,
+  from 26 sides, and says where each is and which parts are around it. You can list the holes that
+  are meant.
+- **Notes fixed where you drew them (BASIC-11):** the agent reads all your open notes together, looks
+  from each note's own camera before changing anything, and shows the same view before and after. What
+  you say holds everywhere goes in the project's spec and is checked on every version.
+- **What you approved stays (BASIC-12):** a part you approve is noted in the project's decisions
+  and compared after work near it. The agent asks before it changes one for another fix.
+- **Parts that meet share one definition (DESIGN-44):** the sizes, outlines and joints two parts share
+  are defined once and read there by both. A design too large to keep in mind gets a file per part. In
+  OpenSCAD the check for unused parameters now reads the design's own included files, so a
+  parameter or color used only there counts as used.
+- **Small hinges on a separate pin (PRINT-19):** a small printed hinge turns on a piece of filament,
+  a metal rod or a screw, since a thin printed pin breaks. The pin turns free in one part and is held
+  in the other, and each part lies so the load runs along its layers. A fit gauge, a small test print
+  with holes in steps, picks the hole sizes and gaps. The agent offers a hinge test print cut from
+  the real parts.
+- **The switch, the title and its arrow stay in place while a long parts list scrolls**, so the list
+  can be folded from anywhere in it.
+- **Parts that move are dragged without a tool:** the Move tool and its key M are gone. Drag a lid
+  or a drawer and it moves; drag anything else and the view turns. Option-drag (Alt-drag) now turns
+  the view, also over a part that moves. While Measure or Comment is on, a drag moves no part. The
+  parts that would move light up under the pointer.
+- **Switching between 3D model and Project no longer reloads them:** each page loads once, at the first
+  switch to it, and stays in memory. The parts, the camera, the scroll and a note half typed are as
+  you left them. A reload of the tab opens the page you were on.
 - **Two parts with one name have their own entries in `view-style.json`:** `Lid` and `Lid (2)`, as
-  the parts list shows them. Before, an entry for `Lid` colored or hid both, so a project that
-  counted on that needs a second entry.
-- **A color in `view-style.json` no longer changes the colors of other parts.** A part with no color
-  of its own takes the viewer's next one, and now keeps it when another part gets an entry. In a
-  project with both kinds of parts, those without a color change once with this update.
+  the parts list shows them. Before, an entry for `Lid` colored or hid both.
 - **Text on a picture breaks its lines at the picture's right edge**, in the 3D viewer and in the
   project viewer, while you type and in the saved note. Close to the edge the box starts where you
   click, and as you type it moves left so it still ends at the edge, until it is fifteen letters
@@ -52,84 +76,62 @@ the git history.
   sideways to follow it. Zoomed in, the lines break at the edge of the view; in a crop, at the crop's
   edge. A line breaks at a space, after a dash or between Chinese or Japanese characters, never at a
   no-break space. A text written before keeps its breaks until its words change.
-- **With Text on, a text can be moved and resized.** Drag a text to move it, or drag its handle to
-  resize it. A click, let go without moving, opens it to type in, as before.
-- **A text's width can be set by hand.** A picked text has a second handle, on its right side: drag
-  it to make the text wider or narrower, even narrower than fifteen letters. Its height follows its
-  lines. The width stays with the text when you type in it later, and the box no longer moves left.
 - **A double-click on a text opens it to type in, whatever the tool**, Crop included. The caret goes
   where you clicked, and no words are picked, so you change the text instead of typing over it. A
   double-click inside the open box picks all its words.
-- **A text stays where you typed it.** Before, its words moved up a little when the box closed.
-- **In the project viewer the picture no longer moves at your first mark.** A yellow line about the
-  locked view came up in the bar and pushed the picture down, under the pen. The line is gone.
-- **Commenting is the same in the 3D viewer and the project viewer:** one set of tools, looks and
-  messages for both, so a change to one is a change to both. The project viewer's Fit has its key
-  too, ⇧⌘V (Ctrl+Shift+V). There, Esc ends the comment and leaves the picture open; a second Esc
-  closes it. The zoom stays when a comment ends.
-- **Words not saved yet survive a reload of the project page**, a comment's marks and the note boxes
-  included, as they already did in the 3D viewer. They are kept in your browser only.
-- **Esc in a text box no longer loses the words for good:** ⌘Z (Ctrl+Z) brings them back.
-- **⌘C (Ctrl+C) copies the picture with all its marks**, as Save makes it, cropped if there is a
-  crop and without the pick's handles. With a text picked, it copies the text's words.
+- **Commenting is the same in the 3D viewer and the project viewer:** the same tools, looks and
+  messages in both. The project viewer's Fit has its key too, ⇧⌘V (Ctrl+Shift+V). There, Esc ends the
+  comment and leaves the picture open; a second Esc closes it. The zoom stays when a comment ends.
 - **A box or an ellipse is picked only by its edge, whatever the tool.** Inside a big box you can
   write, draw or pick the marks in it. Before, with Select or Text, a click anywhere inside picked
   the box.
-- **A click inside the text box being typed in places the caret there.** Before, it closed the box.
-- **Each part as the real thing (DESIGN-43):** the agent says what each part is as a physical object
-  before drawing it, one module or component per real part, and fixes a fault by changing that part's
-  own shape, not with a filler or a cut that hides one spot.
-- **Look at a round as you will (TEST-8):** before a round is shown, the agent looks at it from every
-  side, from below, inside and up close, for anything that isn't meant to be there. A new tool,
-  `tools/holes.py`, finds the gaps you can see through on the model's STLs from 26 sides and says
-  where each is and which parts are round it. You can list the holes that are meant.
-- **Notes fixed where you drew them (BASIC-11):** the agent reads all your open notes together, looks
-  from each note's own camera before changing anything, and shows the same view before and after. What
-  you say holds everywhere goes in the README's spec and is checked every round.
-- **What you approved stays (BASIC-12):** a part you approve is noted in `decisions.md` and compared
-  after work near it. The agent asks before it changes one for another fix.
-- **Parts that meet share one definition (DESIGN-44):** the sizes, outlines and joints two parts share
-  are defined once and read there by both. A design too large to keep in mind gets a file per part. In
-  OpenSCAD the lint now reads the design's own included files, so a parameter or color used only
-  there counts as used.
-- **A keep-out body for things that move (DESIGN-27):** when a part must clear a wheel or a lever, all
-  its poses are joined into one shape and the part is checked against that. A new tool,
-  `scad_keepout.py`, builds it, again only when a measurement changes, and checks each part. The
-  round's check of two parts sharing space now says where they meet.
-- **Quick and slow checks (TEST-1):** in each round, quick checks run after every edit, slower ones
-  once before you see it, on the parts that changed.
+- **Values you only try in Customize no longer reach the agent.** Before, the viewer sent them after
+  30 seconds, and after each failed preview. Now the agent gets them when you press Save, in the note
+  of a drawing you save over them, or when you press **Tell my agent**. That button shows when only
+  the agent can fix a problem, and after a failed preview it sends the values that failed.
+- **A keep-out body for things that move (DESIGN-27):** when a part must clear a wheel or a lever,
+  every pose of the wheel or lever is joined into one shape, and the part is checked against that.
+  A new OpenSCAD tool builds the shape, again only when its sizes change, and checks each part
+  against it. The check of two parts sharing space now says where they meet.
+- **Quick and slow checks (TEST-1):** quick checks run after every edit, slower ones once before
+  you see a new version, on the parts that changed.
 - **Print plan first (DESIGN-19):** for a print, how each part lies on the bed, which parts print
   apart and how they join are settled in the spec before the details.
 - **No G-code of its own in a print project (BAMBU-19):** the agent never adds custom G-code or a
   made-up filament to a `.3mf` unless you ask, and the kit's scripts refuse to. What you saved in the
-  project yourself stays through every update. `settings_3mf.py --standard` puts Bambu Studio's
-  presets back and keeps your colours. `--custom-approved` lets in what you asked
-  for.
-- **Filament slots from the slicer's presets, not your old projects (BAMBU-14):** `build_3mf.py
-  --slots "PLA Basic=#C12E1F,PETG HF=#D6EEFF"` builds from the kit's template with exactly the
-  filaments the parts print in, each Bambu Studio's preset as installed with its colour, and a purge
-  table worked out from the colours the way Bambu Studio does it, measured tables included. The
-  agent no longer copies filaments in from your other projects. `make_template.py --slots` sets the
-  template's own filaments the same way. A colour changed with `ranges_3mf.py` gets its purges
-  worked out again. The template's PLA Basic and PETG HF hold their presets' cost and temperatures
-  again; they had drifted.
-- **A kit update no longer breaks a viewer that's already open:** the viewer's server sends any of
-  the page's scripts that are in its folder now, so a module added by an update loads. When the
-  server's own code changes while it runs, the page asks you to have it restarted and reload, and
-  the agent gets a note to restart it. This holds from this version on: a viewer left open from
-  1.1.0 needs one restart after the update.
-- **No false 404 for the 3D mouse library:** with no offline copy, the viewer now goes straight to
-  jsDelivr, so the browser's console no longer shows a red 404 that looks like a fault.
-- **Small hinges on a separate pin (PRINT-19):** a small printed hinge turns on a piece of filament, a
-  metal rod or a screw, since a thin printed pin breaks. The pin turns free in one part and is held in
-  the other, each part lies so the load runs along its layers, and the fit gauge picks the holes and
-  gaps. The agent offers a hinge test print cut from the real parts.
-- **Values you only try in Customize no longer reach the agent.** Before, the viewer noted them for it
-  after 30 seconds, and each preview that failed too. Now the agent gets them when you press Save, in
-  the note of a drawing you save over them, or when you press **Tell my agent**, which shows when only
-  the agent can fix a problem and now sends the values that failed too, when a preview failed.
+  project yourself stays through every update. The agent can put Bambu Studio's printer and
+  filament presets back in a project and keep your colors.
+- **Filament slots from Bambu Studio's presets, not your old projects (BAMBU-14):** the agent builds
+  a print project from the kit's template, with one slot for each filament the parts print in.
+  Each slot is Bambu Studio's preset as installed, with its color, and the purge amounts between
+  colors are worked out the way Bambu Studio does it. It no longer copies filaments in from your
+  other projects. When a slot's color changes, only that slot's purges are worked out again. The
+  template's PLA Basic and PETG HF have their presets' cost and temperatures again.
 - **The rules for copying a real object are shorter (DESIGN-30 to DESIGN-42):** the same steps, without
   the stories of the projects they came from.
+- **Needs work:** in a project's `view-style.json`, give a second part with the same name its own
+  entry, such as `Lid (2)`. In a project where some parts have a color there and some don't, the
+  ones without may change color once; give one an entry to keep its old color.
+- **Needs work:** if a 3D viewer from 1.1.0 is still running, ask the agent to restart it once after
+  this update.
+- **Text typed on a zoomed picture** has letters of the usual size on screen, in both viewers, not
+  enlarged with the picture. When they'd be too small to read in the saved picture, the picture is
+  saved larger.
+- **A color in `view-style.json` no longer changes the colors of other parts.** A part with no color
+  of its own takes the viewer's next one, and now keeps it when another part gets an entry.
+- **A kit update no longer breaks a viewer that's already open:** the page loads the update's new
+  code. When the viewer's server itself is out of date, the page asks you to have it restarted and
+  reload, and the agent gets a note to restart it.
+- **An STL that leaves out its triangles' directions is drawn in its color**, not black.
+- **No grid from below:** seen from below, the 3D viewer doesn't draw the grid over the model.
+- **A text stays where you typed it.** Before, its words moved up a little when the box closed.
+- **In the project viewer the picture no longer moves at your first mark.** A yellow line about the
+  locked view came up in the bar and pushed the picture down, under the pen. The line is gone.
+- **Esc in a text box no longer loses the words for good:** ⌘Z (Ctrl+Z) brings them back.
+- **A click inside the text box being typed in places the caret there.** Before, it closed the box.
+- **No false 404 for the 3D mouse library or the STEP reader:** with no offline copy, the viewer now
+  goes straight to jsDelivr, so the browser's console no longer shows a red 404 that looks like a
+  fault.
 
 ## 1.1.0 2026-12-18
 
