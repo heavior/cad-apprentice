@@ -943,6 +943,10 @@ class IsolateTest(Menus, SharedPage):
         self.page.mouse.move(b['left'] + 10, b['top'] + 10)
         self.page.mouse.wheel(0, 40)
         self.until('() => document.querySelector(".menu")?.scrollTop > 0')
+        # The wheel's scroll is animated: let it end before the keys, or it scrolls on past what they show.
+        self.ev('''() => new Promise((ok) => { const m = document.querySelector(".menu"); let last = -1, same = 0;
+          const tick = () => { same = m.scrollTop === last ? same + 1 : 0; last = m.scrollTop;
+            if (same >= 5) ok(); else requestAnimationFrame(tick); }; tick(); })''')
         self.ev('() => { document.querySelector(".menu").scrollTop = 0; }')
         self.page.keyboard.press('ArrowUp')                                  # up from the item the pointer lit
         shown = '''() => { const m = document.querySelector(".menu"), f = document.activeElement.getBoundingClientRect(),
@@ -951,8 +955,29 @@ class IsolateTest(Menus, SharedPage):
         self.page.keyboard.press('ArrowDown')
         self.assertTrue(self.ev(shown))
         for _ in range(len(items) - 1):
+            want = self.ev('''() => { const all = [...document.querySelectorAll(".menu button")];
+              return all[(all.indexOf(document.activeElement) + 1) % all.length].textContent; }''')
             self.page.keyboard.press('ArrowDown')
+            self.ev(FRAMES)                         # the browser's hover after the scroll, if it sends one
             self.assertTrue(self.ev(shown))
+            self.assertEqual(self.ev('() => document.activeElement.textContent'), want)
+        # The keys scroll the menu under a pointer that hasn't moved, and the browser tells of it entering
+        # the item now under it: the item the keys lit stays lit. Moving the pointer lights the one under it.
+        self.page.keyboard.press('ArrowUp')                                  # one up from the last, the menu at its bottom
+        lit = self.ev('() => document.activeElement.textContent')
+        px, py = b['left'] + 10, b['top'] + 10
+        stolen = '''([x, y]) => { const t = document.elementFromPoint(x, y).closest('button');
+          for (const type of ['pointerleave', 'pointerenter']) {
+            const el = type === 'pointerenter' ? t : document.activeElement;
+            el.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y })); }
+          return t.textContent; }'''
+        under = self.ev(stolen, [px, py])
+        self.assertNotEqual(under, lit)
+        self.assertEqual(self.ev('() => document.activeElement.textContent'), lit)
+        now = self.ev('([x, y]) => document.elementFromPoint(x, y).closest("button").textContent', [px, py + 3])
+        self.assertNotEqual(now, lit)
+        self.page.mouse.move(px, py + 3, steps=12)                          # slowly, a quarter pixel at a time
+        self.assertEqual(self.ev('() => document.activeElement.textContent'), now)
         self.page.set_viewport_size(WIDE)
         self.until('() => !document.querySelector(".menu")')                  # a resize closes it
 

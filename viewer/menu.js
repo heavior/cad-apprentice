@@ -16,6 +16,20 @@ export function openMenu(x, y, items) {
   el.setAttribute('role', 'menu');
   el.tabIndex = -1;
   el.oncontextmenu = (e) => e.preventDefault();       // not the browser's own menu over this one
+  // After an arrow key, the item under a pointer that hasn't moved isn't lit: the keys scroll a tall
+  // menu under it, and the browser then tells of the pointer entering whatever item came under it.
+  // Where the mouse is isn't known until it says so; a pixel's wobble isn't a move.
+  let keyed = false, at = null;
+  const moved = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (keyed && at) {      // measured from where it was at the key, so a slow glide adds up to a move
+      if (Math.abs(e.clientX - at.x) <= 1 && Math.abs(e.clientY - at.y) <= 1) return;
+      keyed = false;                                               // it moved: the item under it is lit
+      const t = document.elementFromPoint(e.clientX, e.clientY)?.closest('button');
+      if (t && el.contains(t)) t.focus({ preventScroll: true });
+    }
+    at = { x: e.clientX, y: e.clientY };
+  };
   const icons = items.some((it) => it.icon);          // then every label starts in line, icon or not
   for (const it of items) {
     const b = document.createElement('button');
@@ -30,8 +44,8 @@ export function openMenu(x, y, items) {
     }
     b.append(it.label);
     b.onclick = () => { closeMenu(); it.run(); };
-    b.onpointerenter = () => b.focus({ preventScroll: true });
-    b.onpointerleave = () => el.focus({ preventScroll: true });   // one item lit at a time: the focused one
+    b.onpointerenter = (e) => { moved(e); if (!keyed) b.focus({ preventScroll: true }); };
+    b.onpointerleave = (e) => { moved(e); if (!keyed) el.focus({ preventScroll: true }); };   // one item lit at a time: the focused one
     el.append(b);
   }
   document.body.append(el);
@@ -75,6 +89,7 @@ export function openMenu(x, y, items) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const n = e.key === 'ArrowDown' ? (i + 1) % all.length : (i <= 0 ? all.length : i) - 1;
+      keyed = true;
       all[n].focus({ preventScroll: true });
       all[n].scrollIntoView({ block: 'nearest' });     // in a menu taller than the window, which scrolls
       return;
@@ -82,9 +97,10 @@ export function openMenu(x, y, items) {
     if ((e.key === 'Enter' || e.key === ' ') && i < 0) { e.preventDefault(); all[0].click(); }
   };
   const shut = () => closeMenu();
-  const wheeled = (e) => { if (!el.contains(e.target)) closeMenu(); };   // the wheel scrolls a tall menu
+  const wheeled = (e) => { if (el.contains(e.target)) keyed = false; else closeMenu(); };   // the wheel scrolls a tall menu
   const scrolled = (e) => { if (!el.contains(e.target)) closeMenu(); };
   addEventListener('pointerdown', outside, true);
+  addEventListener('pointermove', moved, true);
   addEventListener('keydown', keys, true);
   addEventListener('wheel', wheeled, { capture: true, passive: true });
   addEventListener('scroll', scrolled, true);
@@ -94,6 +110,7 @@ export function openMenu(x, y, items) {
     el,
     done: () => {
       removeEventListener('pointerdown', outside, true);
+      removeEventListener('pointermove', moved, true);
       removeEventListener('keydown', keys, true);
       removeEventListener('wheel', wheeled, { capture: true });
       removeEventListener('scroll', scrolled, true);

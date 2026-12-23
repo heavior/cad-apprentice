@@ -354,8 +354,20 @@ class FileTest(ColorBase):
         self.pick(POST, '#cc3366', close=False)
         self.pick(BAR, '#445566', close=False)
         self.assertIsNone(self.kept())
-        self.reload()
-        self.wait_page(lambda: self.kept() == {POST: {'color': '#cc3366'}, BAR: {'color': '#445566'}})
+        # Playwright's routing of requests can drop the saves a page sends as it goes away, though a
+        # browser without it sends them. So the routes are off while the page is left.
+        self.ctx.unroute_all(behavior='wait')
+        self.page.unroute_all(behavior='wait')
+        try:
+            self.page.goto('about:blank')
+            self.wait_page(lambda: self.kept() == {POST: {'color': '#cc3366'}, BAR: {'color': '#445566'}})
+        finally:
+            tv.routed(self.ctx)
+        self.page.go_back()
+        self.page.wait_for_function(LOADED, timeout=30000)
+        self.page.evaluate(HELPERS)
+        self.until('() => viewer.parts.colors.picks.size === 0', timeout=15000)
+        self.assertEqual((self.shown(POST), self.shown(BAR)), ('rgb(204, 51, 102)', 'rgb(68, 85, 102)'))
 
     def test_a_reload_during_a_save_keeps_the_later_color(self):
         self.open()

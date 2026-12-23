@@ -145,12 +145,17 @@ CSP_THROWS = """document.addEventListener('securitypolicyviolation', (e) => setT
 }));"""
 
 
+def routed(ctx):
+    """The 3D mouse driver blocked and jsDelivr from the cache."""
+    ctx.route(DRIVER, lambda r: r.abort())
+    ctx.route(JSDELIVR, from_cache)
+
+
 def new_context(**kw):
     """A browser context as every test needs it: the 3D mouse driver blocked, jsDelivr from the cache,
     and the page's policy violations thrown."""
     ctx = BROWSER.new_context(**kw)
-    ctx.route(DRIVER, lambda r: r.abort())
-    ctx.route(JSDELIVR, from_cache)
+    routed(ctx)
     ctx.add_init_script(CSP_THROWS)
     # Each new page starts with nothing remembered from the last test; a reload keeps it. A sandboxed
     # page (a picture opened on its own) has no storage to clear, and reading it there throws.
