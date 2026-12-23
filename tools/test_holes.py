@@ -40,8 +40,10 @@ def boxes(*bs):
 
 # A frame 40 x 40 mm and 4 mm deep (along y), standing up, with a 10 x 10 mm window through it from front to
 # back: x and z from 15 to 25.
-FRAME = boxes([0, 0, 0, 40, 4, 15], [0, 0, 25, 40, 4, 40], [0, 0, 15, 15, 4, 25], [25, 0, 15, 40, 4, 25])
-SOLID = boxes([0, 0, 0, 40, 4, 40])
+FRAME = SOLID = None
+if np is not None:
+    FRAME = boxes([0, 0, 0, 40, 4, 15], [0, 0, 25, 40, 4, 40], [0, 0, 15, 15, 4, 25], [25, 0, 15, 40, 4, 25])
+    SOLID = boxes([0, 0, 0, 40, 4, 40])
 WINDOW = [15, 0, 15, 25, 4, 25]
 PX = 0.5
 

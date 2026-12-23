@@ -125,6 +125,7 @@ class Projection(unittest.TestCase):
                             self.assertLess(miss, 2, what)
 
 
+@unittest.skipIf(np is None, 'needs numpy, pillow and scipy')
 class DrawingSides(unittest.TestCase):
     """A drawing's view is drawn from its own side (model: forward -y, left +x, up +z): a match from the
     other side would show each part mirrored."""

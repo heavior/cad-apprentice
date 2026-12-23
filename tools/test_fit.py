@@ -15,7 +15,7 @@ try:
     import trace as T
     sys.path.pop(0)
 except ImportError:
-    np = None
+    np = C = T = None
 
 SIZE = (240, 160)        # the test photo's mask, W x H
 SHIFT = (25, -15)        # the principal point off the picture's centre, px
@@ -208,7 +208,7 @@ def turned(az, el):
 @unittest.skipIf(np is None, 'numpy, pillow and scipy are not installed')
 class FitPoints(unittest.TestCase):
     """The camera inside the object, from marked points (D23)."""
-    EYE, LOOK = np.array([60.0, 1700, 900]), np.array([0.0, 0, 400])
+    EYE, LOOK = (np.array([60.0, 1700, 900]), np.array([0.0, 0, 400])) if np else (None, None)
     BY_EYE = {'eye': [260, 1550, 1000], 'look': [150, 0, 250], 'roll': 0}      # 250 mm and 6 degrees off
 
     def test_points_from_a_camera_inside_a_box_give_its_eye_and_direction(self):

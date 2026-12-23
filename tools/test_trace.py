@@ -13,7 +13,7 @@ try:
     import trace as T
     sys.path.pop(0)
 except ImportError:
-    np = None
+    np = T = None
 
 RED = (220, 20, 20)
 CONFIG = {
