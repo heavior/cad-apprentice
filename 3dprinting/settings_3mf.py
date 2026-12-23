@@ -295,22 +295,24 @@ def standard(cfg):
         gcode = sorted(k for k in m[i] if k.endswith('_gcode'))
         if not (whole or gcode):
             continue
-        if printer:     # its G-code: the mark goes, and the slicer reads the preset's back on open
-            if whole and groups:
-                groups[i] = ''
-            m[i] -= set(gcode)
-            said.append('%s: G-code back to the preset%s' % (label, ', built on it again' if whole else ''))
-            continue
-        p = preset('filament', name)
+        p = preset('machine' if printer else 'filament', name)
         if p is None:
             sys.exit('%s is not one of the slicer\'s installed presets, so it can\'t be put back. Pick a '
                      'preset for it in the slicer. Nothing written' % label)
         changed, skipped = [], []
         for k, v in sorted(p.items()):
+            k = 'filament_ids' if k == 'filament_id' else k     # the project's name for it
             if k in NOT_SETTINGS or k in SLOT_KEYS or k not in cfg:
                 continue
             cur = cfg[k]
             if not (whole or k in gcode):
+                continue
+            if printer:     # the printer's settings are its own, not one slice of a list per filament
+                if type(cur) is not type(v):
+                    skipped.append(k)
+                elif cur != v:
+                    cfg[k] = v
+                    changed.append(k)
                 continue
             new = v if isinstance(v, list) else [v]
             if not isinstance(cur, list) or not cur or len(cur) % count:

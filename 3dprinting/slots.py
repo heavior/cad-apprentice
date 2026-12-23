@@ -220,8 +220,8 @@ def min_flush(cfg, nozzle):
 
 
 def purge_table(cfg):
-    """flush_volumes_matrix for the project's colours, one n×n table per nozzle, times its multiplier.
-    None when a colour or nozzle value isn't one Bambu Studio writes: the table then stays as it is."""
+    """flush_volumes_matrix for the project's colours, one n×n table per nozzle. The table holds the
+    volumes before flush_multiplier: Bambu Studio multiplies them itself when it slices. None when a colour or nozzle value isn't one Bambu Studio writes: the table then stays as it is."""
     try:
         return _purge_table(cfg)
     except (ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError):
@@ -233,11 +233,9 @@ def _purge_table(cfg):
     ids = cfg.get('filament_ids') or [''] * n
     support = [str(x) == '1' for x in cfg.get('filament_is_support') or ['0'] * n]
     nozzles = len(cfg.get('nozzle_diameter') or ['0.4'])
-    mult = cfg.get('flush_multiplier') or ['1']
     out = []
     for z in range(nozzles):
         mins, dataset = min_flush(cfg, z), int(float(at(cfg, 'nozzle_flush_dataset', z, 0)))
-        k = float(mult[z] if z < len(mult) else 1)
         for i in range(n):
             for j in range(n):
                 if i == j:
@@ -248,7 +246,7 @@ def _purge_table(cfg):
                     v = flush(cols[i], cols[j], mins[i], dataset, (ids[i] if i < len(ids) else '', ids[j] if j < len(ids) else ''))
                     if support[i]:
                         v = max(FROM_SUPPORT_MIN, v)
-                out.append('%g' % (v * k))
+                out.append('%g' % v)
     return out
 
 

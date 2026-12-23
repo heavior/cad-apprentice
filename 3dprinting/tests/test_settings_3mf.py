@@ -294,6 +294,29 @@ class Presets(Case):
         self.assertEqual(cfg['filament_colour'], colour)
         self.assertEqual(cfg['filament_settings_id'], ids)
 
+    def test_standard_puts_the_filament_id_back(self):
+        if S.preset('filament', 'Bambu PLA Basic @BBL X1C') is None:
+            return self.skip_part("Bambu Studio's profiles aren't installed")
+        cfg = off_preset(self.cfg())
+        cfg['filament_ids'][0] = 'GFU02'                    # TPU's, from the preset it was built on
+        S.standard(cfg)
+        self.assertEqual(cfg['filament_ids'][0], 'GFA00')   # PLA Basic's
+
+    def test_standard_puts_the_printers_gcode_back(self):
+        name = self.cfg()['printer_settings_id']
+        p = S.preset('machine', name)
+        if p is None:
+            return self.skip_part("Bambu Studio's profiles aren't installed")
+        cfg = self.cfg()
+        cfg['machine_start_gcode'] = 'G28 ; mine'
+        m = S.marks(cfg)
+        m[-1].add('machine_start_gcode')
+        cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        said = S.standard(cfg)
+        self.assertTrue(any(l.startswith('printer') for l in said), said)
+        self.assertEqual(cfg['machine_start_gcode'], p['machine_start_gcode'])
+        self.assertEqual(S.custom_presets(cfg), [])
+
     def save(self, path, change):
         """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""
         order, files = read_3mf(path)

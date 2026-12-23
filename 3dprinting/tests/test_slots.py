@@ -70,8 +70,8 @@ class PurgeRule(unittest.TestCase):
         cfg['filament_is_support'] = ['1', '0']
         self.assertEqual(slots.purge_table(cfg)[1], '700')          # from one: at least 700
         cfg = template()
-        cfg['flush_multiplier'] = ['2']
-        self.assertEqual(slots.purge_table(cfg), ['0', '1246', '286', '0'])
+        cfg['flush_multiplier'] = ['2']                               # Bambu Studio applies it when slicing
+        self.assertEqual(slots.purge_table(cfg), ['0', '623', '143', '0'])
 
     def test_values_bambu_studio_never_writes_leave_the_table_alone(self):
         cfg = template()
@@ -224,6 +224,20 @@ class CommandLine(Case):
         self.assertEqual(cfg['flush_volumes_matrix'], slots.purge_table(cfg))
         self.assertNotEqual(cfg['flush_volumes_matrix'], template()['flush_volumes_matrix'])
 
+
+    def test_a_colour_change_keeps_their_purges_between_other_slots(self):
+        d = workdir('slots-own-purges')
+        out = os.path.join(d, 't.3mf')
+        p = run([sys.executable, os.path.join(PRINT, 'make_template.py'), TEMPLATE, out,
+                 '--slots', 'PLA Basic=#FFFFFF,PLA Basic=#000000,PLA Basic=#C12E1F'])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        cfg = json.loads(zipfile.ZipFile(out).read('Metadata/project_settings.config'))
+        cfg['flush_volumes_matrix'][1] = '400'                  # 1 to 2: their own value
+        set_colour(cfg, 3, '#00FF00')
+        table = slots.purge_table(cfg)
+        self.assertEqual(cfg['flush_volumes_matrix'][1], '400')
+        for k in (2, 5, 6, 7):                                  # 1 to 3, 2 to 3, 3 to 1, 3 to 2
+            self.assertEqual(cfg['flush_volumes_matrix'][k], table[k])
 
 if __name__ == '__main__':
     unittest.main()

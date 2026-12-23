@@ -63,15 +63,19 @@ def sha1(path):
 
 
 def project_3mfs():
-    """sha1 of every .3mf under ROOT (read only), but not the tests' own run/ folder."""
+    """sha1 of every .3mf file under ROOT (read only), but not the tests' own run/ folder nor other
+    checkouts of the kit in .claude/worktrees. Only plain files: opening a pipe named .3mf, which a test
+    may leave behind, would wait forever."""
     out = {}
     for base, dirs, files in os.walk(ROOT):
         if os.path.abspath(base) == RUN:
             dirs[:] = []
             continue
+        if os.path.basename(base) == '.claude':
+            dirs[:] = [d for d in dirs if d != 'worktrees']
         for f in files:
-            if f.lower().endswith('.3mf'):
-                p = os.path.join(base, f)
+            p = os.path.join(base, f)
+            if f.lower().endswith('.3mf') and os.path.isfile(p):
                 out[os.path.relpath(p, ROOT)] = sha1(p)
     return out
 

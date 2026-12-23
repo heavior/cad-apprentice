@@ -968,3 +968,19 @@ class T(SlicerCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProjectHashes(unittest.TestCase):
+    """The run's before-and-after list of the person's .3mf files."""
+
+    def test_a_pipe_and_other_checkouts_are_left_out(self):
+        import common
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'a.3mf').write_bytes(b'x')
+            os.mkfifo(os.path.join(d, 'fifo.3mf'))          # opening it would wait forever
+            other = os.path.join(d, '.claude', 'worktrees', 'w')
+            os.makedirs(other)
+            Path(other, 'b.3mf').write_bytes(b'y')
+            with mock.patch.object(common, 'ROOT', d):
+                self.assertEqual(list(common.project_3mfs()), ['a.3mf'])
