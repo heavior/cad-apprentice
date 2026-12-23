@@ -210,6 +210,20 @@ class CommandLine(Case):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(json.loads(zipfile.ZipFile(out).read('Metadata/project_settings.config')), template())
 
+    def test_make_template_takes_other_slots_than_its_own(self):
+        d = workdir('slots-template-other')
+        out = os.path.join(d, 't.3mf')
+        p = run([sys.executable, os.path.join(PRINT, 'make_template.py'), TEMPLATE, out,
+                 '--slots', 'PETG HF=#D6EEFF,PLA Basic=#C12E1F,PLA Basic=#FFFFFF'])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        cfg = json.loads(zipfile.ZipFile(out).read('Metadata/project_settings.config'))
+        self.assertEqual(cfg['filament_colour'], ['#D6EEFF', '#C12E1F', '#FFFFFF'])
+        self.assertEqual([i.split(' @')[0] for i in cfg['filament_settings_id']],
+                         ['Bambu PETG HF', 'Bambu PLA Basic', 'Bambu PLA Basic'])
+        self.assertEqual(settings_3mf.custom_presets(cfg), [])
+        self.assertEqual(cfg['flush_volumes_matrix'], slots.purge_table(cfg))
+        self.assertNotEqual(cfg['flush_volumes_matrix'], template()['flush_volumes_matrix'])
+
 
 if __name__ == '__main__':
     unittest.main()

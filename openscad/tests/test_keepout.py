@@ -1,8 +1,8 @@
 """The keep-out check (rule DESIGN-27): the keep-out body built once and kept until what it is made
 from changes, and each part's STL intersected with it, a clash given with its place."""
-import os, subprocess, sys, time, unittest
+import os, subprocess, sys, unittest
 
-from helpers import Folder, cube_triangles, write_stl, TOOLS
+from helpers import Folder, cube_triangles, needs_openscad, write_stl, TOOLS
 
 import scad_keepout  # noqa: E402
 
@@ -11,6 +11,7 @@ KEEPOUT = ('include <surroundings.scad>\n'
            'for (a = [-20, 20]) rotate([0, 0, a]) translate([-wheel_d / 2 - 1, -6, 0]) cube([wheel_d + 2, 12, 10]);\n')
 
 
+@needs_openscad
 class KeepOut(Folder):
     def setUp(self):
         super().setUp()
@@ -36,17 +37,23 @@ class KeepOut(Folder):
     def test_built_once_and_again_only_when_a_measurement_changes(self):
         stl, said, _ = scad_keepout.build(self.keepout, [], 60)
         first = os.path.getmtime(stl)
+        with open(stl, 'rb') as f:
+            small = f.read()
         _, said, _ = scad_keepout.build(self.keepout, [], 60)
         self.assertIn('kept', said)
         self.assertEqual(os.path.getmtime(stl), first)
-        time.sleep(0.01)
         self.write('surroundings.scad', 'wheel_d = 30;\n')        # a measurement changed, in an included file
         _, said, _ = scad_keepout.build(self.keepout, [], 60)
         self.assertIn('built', said)
+        with open(stl, 'rb') as f:
+            self.assertNotEqual(f.read(), small)                 # a bigger wheel, a new body
         _, said, _ = scad_keepout.build(self.keepout, [('wheel_d', 26)], 60)   # and a -D value
         self.assertIn('built', said)
 
     def test_a_failed_build_says_so_and_keeps_no_stamp(self):
+        stl, _, why = scad_keepout.build(self.keepout, [], 60)      # a good build first leaves a stamp
+        self.assertEqual(why, '')
+        self.assertTrue(os.path.exists(os.path.join(self.dir, 'out', 'keepout.json')))
         self.write('keepout.scad', 'include <surroundings.scad>\nassert(wheel_d > 100, "too small");\ncube(wheel_d);\n')
         stl, said, why = scad_keepout.build(self.keepout, [], 60)
         self.assertIsNone(stl)

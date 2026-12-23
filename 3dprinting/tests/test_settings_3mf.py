@@ -280,7 +280,7 @@ class Presets(Case):
 
     def test_standard_puts_the_preset_back_and_keeps_the_slot(self):
         if S.preset('filament', 'Bambu PLA Basic @BBL X1C') is None:
-            self.skip_part("Bambu Studio's profiles aren't installed")
+            return self.skip_part("Bambu Studio's profiles aren't installed")
         cfg = off_preset(self.cfg())
         colour, ids = list(cfg['filament_colour']), list(cfg['filament_settings_id'])
         said = S.standard(cfg)
@@ -338,7 +338,7 @@ class Presets(Case):
         cfg = off_preset(self.cfg())
         ids = cfg['filament_settings_id']
         if len(ids) < 2:
-            self.skip_part('one filament only')
+            return self.skip_part('one filament only')
         two = off_preset(json.loads(json.dumps(cfg)), 2)
         two['filament_settings_id'][1] = ids[0]
         two['inherits_group'][1] = TPU

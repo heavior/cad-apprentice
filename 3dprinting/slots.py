@@ -81,7 +81,9 @@ def measured(src_id, dst_id):
         _MEASURED = {}
         folder = flush_folder()
         try:
-            for p in json.load(open(os.path.join(folder, 'flush_data_material_pair.json'))).get('pairs', []):
+            with open(os.path.join(folder, 'flush_data_material_pair.json')) as f:
+                pairs = json.load(f).get('pairs', [])
+            for p in pairs:
                 _MEASURED[(p['from'], p['to'])] = float(p['purge'])
         except (OSError, TypeError, ValueError, KeyError, AttributeError):
             pass
