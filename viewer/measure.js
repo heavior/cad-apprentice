@@ -2,7 +2,7 @@
 // an edge or a face of a part to see its sizes, and a second one for the distance and angle between
 // the two. The math is in measure-core.js; this file is the pointer, the panel and the marks.
 import * as THREE from 'three';
-import { analyse, pick, placed, between } from './measure-core.js';
+import { analyse, pick, placed, between, mainSize } from './measure-core.js';
 
 const CORNER_PX = 8, EDGE_PX = 6;            // how near the pointer a corner or a border edge is picked instead of the face
 const BLUE = '#1a73e8', LIT = '#4dabf7', INK = '#212529';
@@ -329,6 +329,41 @@ export class Measure {
     this.view.dirty = true;
   }
 
+  // The spot a pick was made at, where its part stands.
+  spot(p) { return v3(p.point).applyMatrix4(p.matrix).toArray(); }
+
+  // The size drawn on the model while there is one pick (mainSize() in measure-core.js), or null.
+  size() {
+    if (this.picks.length !== 1) return null;
+    const p = this.picks[0], cam = this.view.camera, e = cam.matrixWorld.elements;
+    return mainSize(p.info, this.spot(p), cam.getWorldDirection(new THREE.Vector3()).toArray(), [e[0], e[1], e[2]]);
+  }
+
+  // A size on the canvas: the line from a to b with its arrows, and its label. → the label's box
+  dimension(ctx, a, b, text, wide) {
+    // White with a black outline, so it shows on a dark part, a light part and the white page.
+    ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 1; arrow(ctx, a, b, wide ? 3 : 1.5, true); ctx.restore();
+    ctx.strokeStyle = ctx.fillStyle = '#fff';
+    arrow(ctx, a, b, wide ? 3 : 1.5);
+    ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+    const w = ctx.measureText(text).width + 12;
+    // The label sits on the middle of the line; when it would hide the line and its arrows, beside it.
+    let mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
+    const across = Math.abs(dx / d) * w + Math.abs(dy / d) * 20;              // the label's length along the line
+    if (d < across + 2 * (10 + 2 * (wide ? 3 : 1.5)) + 8) {
+      let nx = -dy / d, ny = dx / d;
+      if (nx - ny > 0) { nx = -nx; ny = -ny; }                               // away from the tags, up and right of the points
+      const off = Math.abs(nx) * w / 2 + Math.abs(ny) * 10 + 8;
+      mx += nx * off; my += ny * off;
+    }
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(mx - w / 2, my - 10, w, 20, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, mx, my + 0.5);
+    return [mx - w / 2, my - 10, w, 20];
+  }
+
   // The marks on a 2D canvas: edges, corners, the tags 1 and 2, the distance line, XYZ Delta's legs.
   // Drawn on top of everything. k: the canvas's pixels per CSS px. Clears nothing itself.
   draw(ctx, k) {
@@ -357,12 +392,13 @@ export class Measure {
     this.picks.forEach((p, i) => mark(p, this.lit === i ? LIT : BLUE, this.lit === i ? 5 : 3));
 
     const r = this.result;
+    let label = null;                        // the size's label, [x, y, width, height]: the tags keep off it
     if (r && r.distance > 0) {
       const a = S(r.from), b = S(r.to), wide = this.lit === 'distance';
-      // XYZ Delta of two corners: along X, then Y, then Z, from the first to the second, under the
+      // XYZ Delta of two points: along X, then Y, then Z, from the first to the second, under the
       // distance line. Along one axis there is only one leg, and it would be the distance line itself.
       if (r.delta) {
-        const p = this.picks[0].info.point, q = this.picks[1].info.point;
+        const p = r.from, q = r.to;
         const legs = [[p, [q[0], p[1], p[2]], '#e03131'], [[q[0], p[1], p[2]], [q[0], q[1], p[2]], '#2f9e44'], [[q[0], q[1], p[2]], q, '#1971c2']]
           .filter((_, i) => Math.abs(r.delta[i]) > r.distance * 1e-6);
         ctx.lineWidth = 1.5;
@@ -370,34 +406,22 @@ export class Measure {
         if (legs.length > 1) for (const [u, v, color] of legs) { ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(...S(u)); ctx.lineTo(...S(v)); ctx.stroke(); }
         ctx.setLineDash([]);
       }
-      // White with a black outline, so it shows on a dark part, a light part and the white page.
-      ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 1; arrow(ctx, a, b, wide ? 3 : 1.5, true); ctx.restore();
-      ctx.strokeStyle = ctx.fillStyle = '#fff';
-      arrow(ctx, a, b, wide ? 3 : 1.5);
-      const text = `${fmt(r.distance, this.precision)} mm`;
-      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-      const w = ctx.measureText(text).width + 12;
-      // The label sits on the middle of the line; when it would hide the line and its arrows, beside it.
-      let mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-      const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
-      const across = Math.abs(dx / d) * w + Math.abs(dy / d) * 20;              // the label's length along the line
-      if (d < across + 2 * (10 + 2 * (wide ? 3 : 1.5)) + 8) {
-        let nx = -dy / d, ny = dx / d;
-        if (nx - ny > 0) { nx = -nx; ny = -ny; }                               // away from the tags, up and right of the points
-        const off = Math.abs(nx) * w / 2 + Math.abs(ny) * 10 + 8;
-        mx += nx * off; my += ny * off;
-      }
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.roundRect(mx - w / 2, my - 10, w, 20, 5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(text, mx, my + 0.5);
+      label = this.dimension(ctx, a, b, `${fmt(r.distance, this.precision)} mm`, wide);
+    }
+    // One pick: its main size, on the model.
+    const one = this.size();
+    if (one) {
+      const at = S(this.spot(this.picks[0])), sign = { radius: 'R ', diameter: '⌀ ' }[one.key] ?? '';
+      label = this.dimension(ctx, one.from ? S(one.from) : at, one.to ? S(one.to) : at, `${one.approx ? '≈ ' : ''}${sign}${fmt(one.value, this.precision)} mm`, this.lit === 0);
     }
     // The tags, last, so nothing covers them.
     ctx.font = '700 11px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     this.picks.forEach((p, i) => {
       if (!p.leaf.obj) return;
-      const [x, y] = this.toScreen(p.point, p.leaf.obj.matrix), tx = x + 6, ty = y - 22;
+      const [x, y] = this.toScreen(p.point, p.leaf.obj.matrix), tx = x + 6;
+      let ty = y - 22;
+      if (label && tx < label[0] + label[2] && tx + 16 > label[0] && ty < label[1] + label[3] && ty + 16 > label[1]) ty = label[1] - 19;
       ctx.fillStyle = this.lit === i ? LIT : BLUE;
       ctx.beginPath(); ctx.roundRect(tx, ty, 16, 16, 4); ctx.fill();
       ctx.fillStyle = '#fff';
@@ -462,7 +486,7 @@ export class Measure {
     add('distance', r.distance, r.approx);
     add('angle', r.angle);
     add('planes', r.planes);
-    if (r.centre) { add('centre', r.centre.distance); add('min', r.centre.min); add('max', r.centre.max); }
+    if (r.centre) { if (Math.abs(r.centre.distance - r.distance) > 1e-9) add('centre', r.centre.distance); add('min', r.centre.min); add('max', r.centre.max); }
     if (r.delta) { add('dx', r.delta[0]); add('dy', r.delta[1]); add('dz', r.delta[2]); }
   }
 

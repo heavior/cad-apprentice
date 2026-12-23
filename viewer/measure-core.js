@@ -224,7 +224,7 @@ function edge(segs, pos, faces) {
   if (Math.sqrt(Math.max(e[0].val, 0) / P.length) < 1e-5 * size + 1e-6 && P.length >= 4) {
     const n = e[0].vec, [u, v] = basis(n), c = circle2(P.map((p) => [dot(p, u), dot(p, v)]));
     if (c && c.miss < Math.max(0.005, 1e-3 * c.r)) {
-      out.kind = closed ? 'circle' : 'arc'; out.radius = c.r; out.miss = c.miss;
+      out.kind = closed ? 'circle' : 'arc'; out.radius = c.r; out.miss = c.miss; out.axis = n;
       out.centre = [0, 1, 2].map((k) => u[k] * c.c[0] + v[k] * c.c[1] + n[k] * dot(m, n));
       const step = 2 * Math.asin(Math.min(1, (length / out.segs) / (2 * c.r)));
       out.exactLength = closed ? 2 * Math.PI * c.r : c.r * step * out.segs;
@@ -380,9 +380,9 @@ function pick(m, kind, id) {
     const e = m.edges[id], tris = [];
     for (let i = 0; i < e.pairs.length; i += 2) { const p = P(m, e.pairs[i]), q = P(m, e.pairs[i + 1]); tris.push([p, q, q]); }
     const out = { kind, id, shape: e.kind, tris, rows: { length: e.exactLength ?? e.length }, approx: e.kind === 'curve' ? ['length'] : [] };
-    if (e.kind === 'line') { const ends = e.verts.filter((v) => e.pairs.filter((x) => x === v).length === 1).map((v) => P(m, v)); out.point = ends[0]; out.dir = unit(sub(ends[1], ends[0])); }
+    if (e.kind === 'line') { const ends = e.verts.filter((v) => e.pairs.filter((x) => x === v).length === 1).map((v) => P(m, v)); out.point = ends[0]; out.dir = unit(sub(ends[1], ends[0])); out.ends = ends; }
     out.full = e.kind === 'circle';   // a whole circle: the panel leads with its diameter
-    if (e.kind === 'arc' || e.kind === 'circle') Object.assign(out, { centre: e.centre, radius: e.radius, rows: { ...out.rows, radius: e.radius, diameter: 2 * e.radius, centre: e.centre } });
+    if (e.kind === 'arc' || e.kind === 'circle') Object.assign(out, { centre: e.centre, radius: e.radius, axis: e.axis, rows: { ...out.rows, radius: e.radius, diameter: 2 * e.radius, centre: e.centre } });
     return out;
   }
   const f = m.faces[id], border = m.faceEdges[id].map((e) => m.edges[e]);
@@ -424,8 +424,30 @@ function coreDistance(a, b) {
   return Math.abs(dot(a.normal, b.normal)) > PARALLEL ? Math.abs(dot(d, a.normal)) : undefined;                            // two parallel planes
 }
 
+// A round edge is measured from its centre, so two of them give the distance centre to centre. The wall of a
+// hole or a post is a surface, and stays one: that is how the gap from it is measured.
+const measured = (x) => (x.kind === 'edge' && x.centre ? { ...x, shape: 'point', ofRound: true, point: x.centre, tris: [[x.centre, x.centre, x.centre]] } : x);
+
+// Is a spot in a flat face's plane shut in by the face on every side, as the centre of a hole through it is?
+// Each side of each triangle covers a range of directions from the spot; together they must go all the way round.
+function shutIn(p, f) {
+  const [u, v] = basis(f.normal), spans = [];
+  for (const t of f.tris) for (let j = 0; j < 3; j++) {
+    const x = sub(t[j], p), y = sub(t[(j + 1) % 3], p), a = Math.atan2(dot(x, v), dot(x, u));
+    let turn = Math.atan2(dot(y, v), dot(y, u)) - a;
+    if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+    const lo = turn < 0 ? a + turn : a, hi = lo + Math.abs(turn);
+    for (const k of [0, 2, 4]) spans.push([lo + k * Math.PI, hi + k * Math.PI]);
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  let end = Math.PI;                                        // the directions from half a turn on, for one whole turn
+  for (const [lo, hi] of spans) { if (hi <= end) continue; if (lo > end + 1e-6) return false; end = hi; if (end >= 3 * Math.PI - 1e-6) return true; }
+  return false;
+}
+
 // Two picks → { distance, from, to, approx, exact?, angle?, centre?: { distance, min, max }, delta? }
 function between(a, b) {
+  a = measured(a); b = measured(b);
   const m = distance(a.tris, b.tris), out = { distance: m.best, from: m.from, to: m.to, approx: false };
   const faceted = (x) => ['arc', 'circle', 'curve', 'cylinder', 'sphere', 'curved'].includes(x.shape);
   const ca = core(a), cb = core(b), d0 = ca && cb ? coreDistance(ca, cb) : undefined;
@@ -436,6 +458,12 @@ function between(a, b) {
       const best = [d0 - r1 - r2, d0 - r1 + r2, d0 + r1 - r2, d0 + r1 + r2].map(Math.abs).sort((x, y) => Math.abs(x - m.best) - Math.abs(y - m.best))[0];
       if (Math.abs(best - m.best) <= tol) { out.distance = best; out.approx = false; out.exact = 'formula'; }
     }
+  }
+  // A hole's centre has no material under it: to a face the hole goes through, the distance is to the face's plane, not to the hole's side.
+  const [c, f] = a.ofRound ? [a, b] : [b, a];
+  if (c.ofRound && f.shape === 'plane' && m.best > d0 + 1e-9) {
+    const foot = add(c.point, f.normal, dot(sub(f.point, c.point), f.normal));
+    if (shutIn(foot, f)) { out.distance = d0; [out.from, out.to] = c === a ? [c.point, foot] : [foot, c.point]; }
   }
   // angle: two flat faces, two straight edges, or one of each
   const dirOf = (x) => (x.shape === 'line' ? x.dir : null), nOf = (x) => (x.shape === 'plane' ? x.normal : null);
@@ -452,10 +480,33 @@ function between(a, b) {
   if (round(a) && round(b)) {
     const la = a.shape === 'cylinder' ? { point: a.point, dir: a.dir } : { point: a.centre }, lb = b.shape === 'cylinder' ? { point: b.point, dir: b.dir } : { point: b.centre };
     const c = coreDistance(la, lb);                           // undefined for two cylinders whose axes aren't parallel: no one number then
-    if (c !== undefined) out.centre = { distance: c, min: Math.abs(c - a.radius - b.radius), max: c + a.radius + b.radius };
+    if (c !== undefined) {
+      // Two circles in parallel planes: h between the planes, w across them. One inside the other: the least is the ring between them.
+      const na = a.axis ?? a.normal, nb = b.axis ?? b.normal, h = na && nb && Math.abs(dot(na, nb)) > PARALLEL ? Math.abs(dot(sub(b.centre, a.centre), na)) : 0;
+      const w = Math.sqrt(Math.max(0, c * c - h * h));
+      out.centre = { distance: c, min: Math.hypot(h, Math.max(0, w - a.radius - b.radius, Math.abs(a.radius - b.radius) - w)), max: Math.hypot(h, w + a.radius + b.radius) };
+    }
   }
   if (a.shape === 'point' && b.shape === 'point') out.delta = sub(b.point, a.point).map(Math.abs);
   return out;
+}
+// The one size drawn on the model for a single pick, the panel's leading one: a straight or free edge's length, a whole
+// circle's diameter, another round thing's radius. → { key, value, approx, from?, to? }, or null for a corner and a flat face.
+// at: the spot picked; toward: the way the camera looks; right: the screen's right. A diameter is laid square to the view, so it
+// shows at its full width.
+function mainSize(a, at, toward, right) {
+  if (a.kind === 'edge' && !a.centre) return { key: 'length', value: a.rows.length, approx: a.approx.includes('length'), from: a.ends?.[0], to: a.ends?.[1] };
+  if (a.radius === undefined || a.shape === 'plane') return null;
+  const n = a.shape === 'cylinder' ? a.dir : a.axis, r = a.radius;
+  const c = a.shape === 'cylinder' ? add(a.point, n, dot(sub(at, a.point), n)) : a.centre;       // a wall: on its axis, level with the spot picked
+  if (a.full) {
+    let d = cross(n, toward);
+    if (len(d) < 0.02) d = add(right, n, -dot(right, n));                                         // looked at straight down the axis: along the screen
+    d = unit(d); if (dot(d, right) < 0) d = d.map((x) => -x);
+    return { key: 'diameter', value: 2 * r, approx: false, from: add(c, d, -r), to: add(c, d, r) };
+  }
+  const out = a.shape === 'sphere' && a.rows.loop === 0 ? right : unit(sub(at, c));                // a whole ball: along the screen; a part of a round thing: to the spot
+  return { key: 'radius', value: r, approx: false, from: c, to: add(c, out, r) };
 }
 // A pick moved to where its part stands in the project. e: the 16 numbers of the part's matrix, column by column
 // (three.js matrix.elements). The matrix may move and turn, never scale: sizes, areas and radii stay as they are.
@@ -464,7 +515,8 @@ function placed(a, e) {
   const dir = (d) => [e[0] * d[0] + e[4] * d[1] + e[8] * d[2], e[1] * d[0] + e[5] * d[1] + e[9] * d[2], e[2] * d[0] + e[6] * d[1] + e[10] * d[2]];
   const out = { ...a, tris: a.tris.map((t) => t.map(pt)), rows: { ...a.rows } };
   for (const k of ['point', 'centre']) if (a[k]) out[k] = pt(a[k]);
-  for (const k of ['dir', 'normal']) if (a[k]) out[k] = dir(a[k]);
+  for (const k of ['dir', 'normal', 'axis']) if (a[k]) out[k] = dir(a[k]);
+  if (a.ends) out.ends = a.ends.map(pt);
   for (const k of ['position', 'centre']) if (a.rows[k]) out.rows[k] = pt(a.rows[k]);
   return out;
 }
@@ -476,4 +528,4 @@ function stlSoup(buf) {
   return out;
 }
 
-export { analyse, pick, placed, between, stlSoup, faceTris, closestTri, distance };
+export { analyse, pick, placed, between, mainSize, stlSoup, faceTris, closestTri, distance };

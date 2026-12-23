@@ -178,13 +178,16 @@ click the tool again, D, or × to close it. Closing drops the picks.
   short when it doesn't fit. A second size that goes with the first, like an arc's radius, gets a
   row under it. Two picks add `Result: ........ Distance 1 mm`.
 - **One pick** shows an edge's length, an arc's radius, and a whole circle's diameter: a round
-  edge that closes, or the wall of a hole or a post. The tag 1 marks it on the model. With Advanced
+  edge that closes, or the wall of a hole or a post. The tag 1 marks it on the model, and the size is
+  drawn there too, as a line with its label: ⌀ for a diameter, R for a radius. With Advanced
   open: a corner's X, Y and Z, the other of radius and diameter, an arc's center, a face's area and
   loop length (the length of its border).
 - **Two picks** show the shortest distance between them, drawn as a line on the model, and the
-  angle between two flat faces or straight edges. With Advanced open: the distance between two
+  angle between two flat faces or straight edges. A round edge, a circle or an arc, is measured from
+  its center, so two of them give the distance center to center. To measure from the side of a hole
+  or a post, click its wall. With Advanced open: the distance between two
   parallel planes, the center distance of two round things with the least and the most, and the X,
-  Y and Z deltas between two corners. Keep clicking to measure something else, with no need to clear: the third click
+  Y and Z deltas between two points (corners or centers). Keep clicking to measure something else, with no need to clear: the third click
   replaces the first pick, the fourth the second, and so on.
 - **The distance line** is white with a black outline and ends in an arrow at each pick, so it
   shows on a dark part, a light part and the white page. Fusion's plain white line gets lost on a

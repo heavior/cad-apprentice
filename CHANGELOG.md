@@ -12,6 +12,13 @@ the git history.
 - **Paint survives a design change:** seams, supports, colors and fuzzy skin you painted in the slicer
   stay on the part when its mesh is updated. They used to be wiped. If a painted face is gone, the
   agent tells you what to paint again. This needs numpy, which `uv` fetches when it isn't there.
+- **Measure from center to center:** a round edge, such as the rim of a hole, is now measured from
+  its center, so clicking two rims gives the distance between their centers. Click the wall of the
+  hole to measure from its side.
+- **One pick shows its size on the model:** Measure draws the length, diameter or radius right on the
+  edge, hole or post you clicked, as well as in the panel.
+- **One circle inside another** gives the right Minimum Distance in Measure, the width of the ring
+  between them.
 
 ## 1.2.0 2026-12-23
 

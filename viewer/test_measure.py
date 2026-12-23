@@ -32,7 +32,7 @@ DATA = HERE / 'test_data' / 'measure'
 # The probe's checks of one pick and of two (check-pair.js), as a page script: each row is
 # { name, got, want, ok }. The last rows build their own shapes.
 CHECK_PAIR = r'''async (url) => {
-  const { analyse, pick, between, placed, stlSoup } = await import(new URL('measure-core.js', location.href).href);
+  const { analyse, pick, between, mainSize, placed, stlSoup } = await import(new URL('measure-core.js', location.href).href);
   const m = analyse(stlSoup(await (await fetch(url)).arrayBuffer()));
   const rows = [];
   const row = (name, got, want, tol = 1e-4) => { const ok = typeof want === 'number' ? Math.abs(got - want) <= tol : got === want; rows.push({ name, got: got ?? null, want: want ?? null, ok }); };
@@ -60,7 +60,16 @@ CHECK_PAIR = r'''async (url) => {
   r = between(corner(20, 60, 10), corner(30, 70, 0)); row('cube corner to corner', r.distance, Math.hypot(10, 10, 10)); row('  delta x', r.delta[0], 10); row('  delta z', r.delta[2], 10);
   r = between(corner(20, 60, 10), ball); row('cube corner to ball', r.distance, Math.hypot(22, 0, 2) - 8, 1e-6); row('  from facets', r.approx, false);
   r = between(cubeEdge, cubeFront); row('cube edge (along y) to cube front: angle', r.angle, 90); r = between(cubeEdge, cubeTop); row('cube edge to cube top: no angle', r.angle, undefined);
-  r = between(rim, postRim); row('hole rim to post rim: centre distance', r.centre.distance, Math.hypot(27, 14)); row('  from facets', r.approx, true);
+  r = between(rim, postRim); row('hole rim to post rim: centre to centre', r.distance, Math.hypot(27, 14)); row('  from facets', r.approx, false); row('  delta x', r.delta[0], 27); row('  delta z', r.delta[2], 14);
+  row('  the least between the rims', r.centre.min, Math.hypot(17, 14)); row('  the most', r.centre.max, Math.hypot(37, 14));
+  const holeLow = edge((e) => e.kind === 'circle' && near(e.radius, 4) && near(e.centre[2], 0)), postLow = edge((e) => e.kind === 'circle' && near(e.radius, 6) && near(e.centre[2], 6));
+  r = between(rim, holeLow); row('hole rim to its other rim: the depth', r.distance, 6); row('  the least between them', r.centre.min, 6);
+  r = between(rim, bottom); row('hole rim to plate bottom: the thickness', r.distance, 6, 1e-6); row('  from facets', r.approx, false); row('  the line goes straight down', r.to[0], 15);
+  row('hole rim to its own face', between(top, rim).distance, 0); row('hole rim to a face beside it', between(rim, cubeTop).distance, Math.hypot(5, 40, 4));
+  r = between(post, rim); row('post wall to hole rim: to its centre', r.distance, 21, 1e-6); row('  from facets', r.approx, false); row('  the line ends on the centre', r.to[0], 15);
+  r = between(corner(20, 60, 10), rim); row('corner to hole rim: to its centre', r.distance, Math.hypot(5, 40, 4));
+  const ring = placed(postLow, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -27, 0, 0, 1]);
+  r = between(rim, ring); row('one circle inside another: centres', r.distance, 0); row('  the least is the ring', r.centre.min, 2);
   r = between(ball, cubeSide); row('ball to cube side', r.distance, 4, 1e-6); row('  from facets', r.approx, false);
   r = between(ball, top); row('ball to plate top (the ball is beside the plate: no formula fits)', r.distance, Math.hypot(20, 2) - 8, 0.02); row('  from facets', r.approx, true);
   r = between(post, top); row('post wall to plate top (they touch)', r.distance, 0); row('  from facets', r.approx, false);
@@ -91,6 +100,19 @@ CHECK_PAIR = r'''async (url) => {
   row('a ball cut off centre: area, near the true one', cap.rows.area, 2 * Math.PI * 10 * 5, 0.5); row('  area marked as from facets', cap.approx.includes('area'), true);
   const rods = round([...rod(64, 2, 0, 40, (p) => p), ...rod(64, 2, -30, 30, ([x, y, z]) => [z, y, x + 10])], 'cylinder');
   r = between(rods[0], rods[1]); row('two crossing cylinders: distance', r.distance, 0); row('  no centre distance', r.centre, undefined);
+  // the size drawn for one pick: from above, from the front, and for each kind
+  const down = [0, 0, -1], back = [0, 1, 0], right = [1, 0, 0], span = (s) => Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]);
+  for (const [name, way] of [['above', down], ['the front', back]]) {
+    const s = mainSize(rim, [19, 20, 6], way, right);
+    row('drawn, hole rim from ' + name, s.key, 'diameter'); row('  value', s.value, 8); row('  as long as it says', span(s), 8); row('  left to right', s.from[0], 11); row('  through the centre', (s.from[1] + s.to[1]) / 2, 20);
+  }
+  let one = mainSize(post, [42, 14, 13], back, right); row('drawn, post wall', one.key, 'diameter'); row('  level with the spot', one.from[2], 13); row('  as long as it says', span(one), 12);
+  one = mainSize(ball, [42, 52, 8], back, right); row('drawn, ball', one.key, 'radius'); row('  along the screen', one.to[0], ball.rows.loop === 0 ? 50 : 42);
+  one = mainSize(cubeEdge, [20, 65, 10], back, right); row('drawn, cube edge', one.key, 'length'); row('  as long as it says', span(one), 10);
+  const bend = edge((e) => e.kind === 'arc' && near(e.radius, 5) && near(e.centre[0], 5) && near(e.centre[1], 5) && near(e.centre[2], 6));
+  one = mainSize(bend, [5 - 5 * Math.SQRT1_2, 5 - 5 * Math.SQRT1_2, 6], down, right); row('drawn, arc', one.key, 'radius'); row('  from its centre', one.from[0], 5); row('  as long as it says', span(one), 5);
+  one = mainSize(at(rim), [80, 19, 11], down, right); row('drawn, a rim on a turned part', one.from[0], 76); row('  through its centre', one.from[1], 15);
+  row('drawn, a flat face: nothing', mainSize(cubeTop, [25, 65, 10], down, right), null); row('drawn, a corner: nothing', mainSize(corner(20, 60, 10), [20, 60, 10], down, right), null);
   return { rows, faces: m.faces.length, ball: ball.rows.area, ballApprox: ball.approx };
 }'''
 
@@ -127,7 +149,7 @@ class CoreTest(Base):
 
     def test_2_every_check_of_the_probe(self):
         r = self.ev(CHECK_PAIR, 'project/measure/part64.stl')
-        self.assertEqual(len(r['rows']), 59)
+        self.assertEqual(len(r['rows']), 100)
         for row in r['rows']:
             self.assertTrue(row['ok'], '%s: got %s, want %s' % (row['name'], row['got'], row['want']))
 
@@ -560,11 +582,23 @@ class PartTest(Tool):
         self.pick([19, 20, 6], 'Part', toward=[22, 20, 6])
         self.assertEqual(self.picks()[0]['kind'], 'edge')
         self.pick([42, 14, 13], 'Part')
-        self.assertNear(self.value(2, 'distance'), 17, 0.01)
-        self.assertIn('≈', self.panel(2)['rows']['distance']['text'])
+        self.assertNear(self.value(2, 'distance'), 21, 1e-6)          # from the hole's center to the post's wall
+        self.no_approx(2)
         self.assertNear(self.value(2, 'centre'), 27, 1e-6)
         self.assertNear(self.value(2, 'min'), 17, 1e-6)
         self.assertNear(self.value(2, 'max'), 37, 1e-6)
+
+    def test_29_center_to_center(self):
+        self.open()
+        self.on()
+        self.pick([19, 20, 6], 'Part', toward=[22, 20, 6])
+        self.pick([42, 14, 20], 'Part', toward=[42, 20, 20])
+        self.assertEqual([p['shape'] for p in self.picks()], ['circle', 'circle'])
+        self.assertNear(self.value(2, 'distance'), math.hypot(27, 14), 1e-6)
+        self.assertNotIn('centre', self.panel(2)['rows'], 'the same number once, not twice')
+        self.assertNear([self.value(2, k) for k in ('dx', 'dy', 'dz')], [27, 0, 14], 1e-6)
+        self.frames()
+        self.assertGreater(self.ev(LAYER, self.screen([15 + 27 / 2, 20, 13])), 0, 'the line runs between the centers')
 
 
 class DrawingTest(Tool):
@@ -585,6 +619,26 @@ class DrawingTest(Tool):
         self.page.click('#m-clear')
         self.frames()
         self.assertTrue(self.ev(LAYER_EMPTY), 'Reset takes every mark away')
+
+    def test_30_one_picks_size_on_the_model(self):
+        """One pick draws its main size: here an edge's length and a post's diameter. A flat face has none, and
+        a second pick puts the distance in its place."""
+        self.on()
+        texts = '''() => { const m = viewer.measure, g = document.createElement('canvas').getContext('2d'), out = [];
+          g.fillText = (t) => out.push(t); m.draw(g, 1); return out; }'''
+        self.pick([0, -25, 6], PLATE, toward=[0, 0, 6])
+        self.assertEqual(self.ev(texts), ['80.000 mm', '1'])
+        self.page.mouse.move(640, 790)
+        self.frames()
+        self.assertGreater(self.ev(LAYER, self.screen([20, -25, 6])), 0)
+        self.page.click('#m-clear')
+        self.pick([-14.3, -5.66, 30], POST)
+        self.assertEqual(self.ev(texts), ['⌀ 16.000 mm', '1'])
+        self.pick([30, 0, 30], 'Arm / Hook')
+        self.assertEqual(self.ev(texts), ['42.000 mm', '1', '2'])
+        self.page.click('#m-clear')
+        self.pick([20, -15, 6], PLATE)
+        self.assertEqual(self.ev(texts), ['1'])
 
     def test_20_a_picked_face_is_blue(self):
         blue = lambda c: c[2] - (c[0] + c[1]) / 2
