@@ -1324,6 +1324,19 @@ class ViewColors(Folder):
         got = [t['view_color'] for t in scad_parts.paint(path, self.entries(('lid', 'black'), ('lid', 'navy')))]
         self.assertEqual(got, ['black', 'navy'])
 
+    def test_lighten_false_goes_by_the_path_in_a_group(self):
+        path = self.write('d.scad', 'cube(1);')
+        groups = {'chassis': ['tire', 'frame'], 'stand-ins': ['motor']}
+        view = self.entries(('tire', 'black'), ('tire', 'navy'), ('frame', 'black'), ('motor', 'black'), ('lid', 'black'))
+        for style, want in (({'chassis / tire': 0}, ['black', 'navy', '#4c4c4c', '#4c4c4c', '#4c4c4c']),
+                            ({'chassis / tire / navy': 0}, ['#4c4c4c', 'navy', '#4c4c4c', '#4c4c4c', '#4c4c4c']),
+                            ({'chassis / frame': 0}, ['#4c4c4c', '#000099', 'black', '#4c4c4c', '#4c4c4c']),
+                            ({'stand-ins': 0, 'lid': 0}, ['#4c4c4c', '#000099', '#4c4c4c', 'black', 'black']),
+                            ({'tire': 0}, ['#4c4c4c', '#000099', '#4c4c4c', '#4c4c4c', '#4c4c4c'])):
+            self.write('view-style.json', json.dumps({k: {'lighten': False} for k in style}))
+            got = [t['view_color'] for t in scad_parts.paint(path, [dict(t) for t in view], groups=groups)]
+            self.assertEqual(got, want, style)
+
     def test_no_or_broken_style_file_lifts(self):
         path = self.write('d.scad', 'cube(1);')
         self.assertEqual(scad_parts.paint(path, self.entries(('lid', 'black')))[0]['view_color'], '#4c4c4c')

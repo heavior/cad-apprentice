@@ -74,8 +74,8 @@ the parts lie side by side on one plate, flat side down (rules SCAD-5 and SCAD-2
 name, that part sits on the plate as it prints. That one file gives the print STLs, the colored pictures and the viewer's parts.
 `groups` only sorts the viewer's parts list: the parts in a group show under its name, one eye
 switches them all, and each still moves on its own joint. A part goes in one group at most, and a
-group's name is not a part's. The view colors in `view-style.json` then go by the group's path
-(`"stand-ins / motor"`).
+group's name is not a part's. The view colors in `view-style.json` and the parts named
+in `decals.json` then go by the group's path (`"stand-ins / motor"`).
 
 ## A round
 

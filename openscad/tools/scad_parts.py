@@ -189,7 +189,7 @@ def export_view(path, outdir, defines=(), timeout=scad.TIMEOUT, jobs=None, lay=N
 
     # A color switched off is left out of the view.
     with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as ex:
-        view = paint(path, [t for t in ex.map(one, todo) if not t['empty']], text=text)
+        view = paint(path, [t for t in ex.map(one, todo) if not t['empty']], text=text, groups=lay.get('groups'))
     if ranges is not None:
         table = view_table(view, ranges, lay['parts'])[0]
         for t in view:
@@ -234,16 +234,20 @@ def keep_dark(project):
     return {p for p, s in style.items() if isinstance(s, dict) and s.get('lighten') is False}
 
 
-def paint(path, view, text=None):
+def paint(path, view, text=None, groups=None):
     """Gives each view entry its view_color, by its path in the viewer's list: the part's name (the
-    design's title for "all"), and the part's name / the color when the part has more than one.
+    design's title for "all"), and the part's name / the color when the part has more than one. groups
+    (layout's): a part in one has the group's name before its own, and the group's entry covers it.
     text: taken so every step of a run gets the run's text; the colors come from the file's name and
     view-style.json, never from the design's text."""
     keep = keep_dark(os.path.dirname(os.path.abspath(path)))
     title = os.path.splitext(os.path.basename(path))[0].replace('_', ' ')
+    in_group = {p: g for g, ps in (groups or {}).items() for p in ps}
     for t in view:
         name = title if t['part'] == 'all' else t['part']
-        paths = {name}
+        g = in_group.get(t['part'])
+        paths = {name} if g is None else {g, '%s / %s' % (g, name)}
+        name = name if g is None else '%s / %s' % (g, name)
         if sum(u['part'] == t['part'] for u in view) > 1:
             paths.add('%s / %s' % (name, t['color']))
         t['view_color'] = view_color(t['color'], not keep & paths)
