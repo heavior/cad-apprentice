@@ -533,6 +533,11 @@ class Engine(unittest.TestCase):
                 mock.patch.object(self.c, 'want', {'width': 33}):
             n = json.loads(Path(self.c.tell()).read_text())
         self.assertEqual((n['fix'], n['all_values']['width'], n['all_values']['fail']), ('Preview failed', 70, True))
+        # The panel's state is a copy without them: the worker adds them after the outcome is out, and a
+        # status sent meanwhile must not see the dict change under it.
+        last = self.c.status()['last']
+        self.assertIsNot(last, self.c.last)
+        self.assertNotIn('values', last)
 
     def test_tell_with_no_design(self):
         (self.p / 'box.scad').unlink()

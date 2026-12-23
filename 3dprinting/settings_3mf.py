@@ -300,15 +300,19 @@ def standard(cfg):
             sys.exit('%s is not one of the slicer\'s installed presets, so it can\'t be put back. Pick a '
                      'preset for it in the slicer. Nothing written' % label)
         changed, skipped = [], []
-        for k, v in sorted(p.items()):
-            k = 'filament_ids' if k == 'filament_id' else k     # the project's name for it
-            if k in NOT_SETTINGS or k in SLOT_KEYS or k not in cfg:
+        theirs = {('filament_ids' if k == 'filament_id' else k): v for k, v in p.items()}   # the project's names
+        # A G-code the person set where the preset has none goes back to none.
+        for k in gcode:
+            if k not in theirs and k in cfg:
+                theirs[k] = [''] if not printer else '' if isinstance(cfg[k], str) else [''] * len(cfg[k])
+        for k, v in sorted(theirs.items()):
+            if k in NOT_SETTINGS or k in OWN_KEYS or k in SLOT_KEYS or k not in cfg:
                 continue
             cur = cfg[k]
             if not (whole or k in gcode):
                 continue
             if printer:     # the printer's settings are its own, not one slice of a list per filament
-                if type(cur) is not type(v):
+                if type(cur) is not type(v) or (isinstance(v, list) and len(v) != len(cur)):
                     skipped.append(k)
                 elif cur != v:
                     cfg[k] = v

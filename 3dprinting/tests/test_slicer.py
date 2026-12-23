@@ -966,10 +966,6 @@ class T(SlicerCase):
             self.assertEqual(sorted(os.listdir(os.path.join(out, 'Metadata'))), before)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ProjectHashes(unittest.TestCase):
     """The run's before-and-after list of the person's .3mf files."""
 
@@ -984,3 +980,7 @@ class ProjectHashes(unittest.TestCase):
             Path(other, 'b.3mf').write_bytes(b'y')
             with mock.patch.object(common, 'ROOT', d):
                 self.assertEqual(list(common.project_3mfs()), ['a.3mf'])
+
+
+if __name__ == '__main__':
+    unittest.main()

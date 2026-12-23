@@ -317,6 +317,32 @@ class Presets(Case):
         self.assertEqual(cfg['machine_start_gcode'], p['machine_start_gcode'])
         self.assertEqual(S.custom_presets(cfg), [])
 
+    def test_standard_keeps_the_projects_own_names_and_clears_gcode_the_preset_lacks(self):
+        name = self.cfg()['printer_settings_id']
+        p = S.preset('machine', name)
+        if p is None:
+            return self.skip_part("Bambu Studio's profiles aren't installed")
+        cfg = self.cfg()
+        n = len(cfg['filament_settings_id'])
+        # The whole printer preset put back: its chain's own name for itself is not the project's.
+        groups = cfg.get('inherits_group')
+        cfg['inherits_group'] = (groups if isinstance(groups, list) and len(groups) == n + 2 else [''] * (n + 2))[:]
+        cfg['inherits_group'][-1] = name + ' (an older one)'
+        # A G-code the person set where the preset has none.
+        key = next((k for k in cfg if k.endswith('_gcode') and k not in p and isinstance(cfg[k], str)), None)
+        if key:
+            cfg[key] = 'G4 ; mine'
+            m = S.marks(cfg)
+            m[-1].add(key)
+            cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        before = {k: cfg[k] for k in S.OWN_KEYS if k in cfg and k != S.MARKS and k != 'inherits_group'}
+        S.standard(cfg)
+        self.assertEqual({k: cfg[k] for k in before}, before)
+        self.assertEqual(cfg['printer_settings_id'], name)
+        if key:
+            self.assertEqual(cfg[key], '')
+            self.assertNotIn(key, S.marks(cfg)[-1])
+
     def save(self, path, change):
         """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""
         order, files = read_3mf(path)

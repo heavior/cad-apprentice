@@ -790,7 +790,8 @@ class Customizer:
                    'defaults': d.get('defaults'), 'poses': d.get('poses', []),
                    'values': values, 'allow': sorted(self.allow), 'seq': self.seq, 'state': self.state, 'busy_why': self.busy_why,
                    'elapsed': round(time.time() - self.started, 1) if self.started else None,
-                   'last': self.last, 'shown': self.shown if self.files is not None else base,
+                   # A copy: the worker adds the values a failed preview used after this is sent.
+                   'last': self.last and {k: v for k, v in self.last.items() if k != 'values'}, 'shown': self.shown if self.files is not None else base,
                    # A change taken but not started yet: the page says it is on its way.
                    'queued': self.asked != self.handled and self.state == 'idle',
                    'previewing': self.files is not None,
