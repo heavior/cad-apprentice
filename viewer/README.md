@@ -463,8 +463,8 @@ turned into paths, laid on a part's skin by an entry in `PROJECT_DIR/decals.json
 ```
 
 - `name`: shown in the list; no two decals share one. `image`: an `.svg` (or a `.png`, a photo of a
-  real sticker) in `decals/`. `part`: the full path of one part as the list shows it (`"Group /
-  Part"`), not a group.
+  real sticker) in `decals/`. `part`: the full path of one part (`"Group / Part"`, by the names
+  in `view.json`), not a group.
 - `at`, `normal` and `up` are in **the part's STL file coordinates, in mm**, before its `at` and
   `turn` in `view.json`: the decal moves and turns with its part. `at` is a point on the skin,
   `normal` points out of the skin there, `up` is the way the picture's top points. Seen from outside,

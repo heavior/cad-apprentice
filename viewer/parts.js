@@ -259,7 +259,8 @@ export class Parts {
     const walk = (nodes) => { for (const n of nodes) if (n.children) { groups.set(n.path, n); walk(n.children); } };
     walk(this.tree);
     for (const l of this.leaves.values()) if (l.step) unread.push(`${l.path} / `);
-    const here = (path) => groups.has(path) || this.leaves.has(path) || this.decals.has(path) || unread.some((u) => path.startsWith(u));
+    // A Customizer preview may leave parts out, or have a STEP part as one STL: they come back after it.
+    const here = (path) => this.data?.preview || groups.has(path) || this.leaves.has(path) || this.decals.has(path) || unread.some((u) => path.startsWith(u));
     const states = new Map();
     for (const [path, state] of this.kept) if (here(path)) states.set(path, state);
     for (const l of this.leaves.values()) states.set(l.path, l.state);
@@ -346,8 +347,8 @@ export class Parts {
             if (!this.seenRead.has(path)) { this.folded.add(path); this.seenRead.add(path); }
             const color = typeof p.color === 'string' ? p.color : null;
             const memo = !!old.get(path)?.step && [...this.kept.keys()].some((k) => k.startsWith(`${path} / `));
-            // Its parts take the row's state from before it was read. One hidden while it was a single STL hides them too.
-            const prev = old.get(path), was = prev?.step || (prev?.state === 'hidden' && !this.isolation) ? prev.state : null;
+            // Its parts take the row's state from before it was read. One hidden or see-through while it was a single STL gives them that too.
+            const prev = old.get(path), was = prev?.step || (prev && prev.state !== 'shown' && !this.isolation) ? prev.state : null;
             const node = { path, name, children: walk(stepParts(f.tree, color), path, hide, at, { rel: p.step, v: f.v, colors: p.colors, labels: p.labels }, was, see, part, memo),
               loading: f.busy && 'reading STEP…', error: f.error, head, label: p.label };
             f.size = p.size;
@@ -470,7 +471,7 @@ export class Parts {
   async build(d) {
     const part = this.leaves.get(d.part);
     const why = d.given ?? (part ? null : this.groups.has(d.part)
-      ? `"${d.part}" is a group: a decal goes on one part, its full path as the parts list shows it`
+      ? `"${d.part}" is a group: a decal goes on one part, by its full path, such as "${[...this.leaves.keys()].find((p) => p.startsWith(`${d.part} / `)) ?? `${d.part} / Lid`}"`
       : `No part "${d.part}" in the parts list`);
     if (why) {
       if (why !== d.error) { d.error = why; d.blocked = true; d.job = null; this.clearDecal(d); this.drawSoon(); }
@@ -783,15 +784,19 @@ export class Parts {
     if (leaf.key != null) square.title = `Color ${hex(leaf.color)}. Click: change it.`;
   }
 
+  // The paths in this map of parts inside this one that aren't here now: it's a STEP file not read yet, or a
+  // STEP part a preview made one STL. A part here whose own name starts the same is no part of it.
+  within(leaf, map) { return [...map.keys()].filter((p) => p.startsWith(`${leaf.path} / `) && !this.leaves.has(p)); }
+
   set(leaves, state) {
     // Parts hidden with the eye stay hidden while the mouse is still on their row.
     this.justHid = state === 'hidden' ? new Set(leaves.map((l) => l.path)) : null;
-    // A STEP file not read yet: its parts take its new state, not the ones they had before a reload.
-    for (const leaf of leaves) if (leaf.step) for (const p of this.kept.keys()) if (p.startsWith(`${leaf.path} / `)) this.kept.delete(p);
+    // The parts to come inside one take its new state, not the ones they had.
+    for (const leaf of leaves) for (const p of this.within(leaf, this.kept)) this.kept.delete(p);
     // The eye has the last word: what the menu did to these parts before is no longer there to undo.
     // Nor what Isolate did: a part hidden by hand stays hidden at Unisolate.
-    for (const records of [this.looks, this.isolation?.changed]) for (const leaf of leaves) for (const p of [...records?.keys() ?? []])
-      if (p === leaf.path || (leaf.step && p.startsWith(`${leaf.path} / `))) records.delete(p);
+    for (const records of [this.looks, this.isolation?.changed]) if (records) for (const leaf of leaves)
+      for (const p of [leaf.path, ...this.within(leaf, records)]) records.delete(p);
     for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();
@@ -866,17 +871,15 @@ export class Parts {
   }
 
   // What undoing these records (path → [before, after]) would set: { states: path → state for parts here, kept: path → state for parts
-  // not here: inside a STEP file not read yet, or gone for a while, to apply when they come }.
+  // not here: inside a STEP file not read yet or drawn as one STL, or gone for a while, to apply when they come }.
   undoPlan(changed) {
     const states = new Map(), kept = new Map(), files = new Map();
     for (const [path, [before, after]] of changed) {
       const leaf = this.leaves.get(path);
-      if (leaf) { if (leaf.state === after) states.set(path, before); continue; }
-      const f = this.unreadFileOf(path);
+      if (leaf) { if (leaf.state === after && before !== after) states.set(path, before); continue; }
+      const f = this.unreadFileOf(path) ?? this.wholeOf(path);
       if (f) { if (!files.has(f)) files.set(f, []); files.get(f).push([path, before, after]); continue; }
       if (this.kept.get(path) === after) kept.set(path, before);
-      const whole = this.wholeOf(path);
-      if (whole && before !== 'hidden' && after === 'hidden' && whole.state === 'hidden' && !changed.has(whole.path)) states.set(whole.path, before);
     }
     for (const [f, list] of files) {
       // A file shown, still being read or failed: its parts take back their states when it's read,
@@ -887,9 +890,10 @@ export class Parts {
       }
       // A file still hidden: its parts get their states back when it's read, and it's read if one was on.
       // Shown, its parts would all take its state: the ones Isolate left alone keep theirs too.
-      for (const [p, s] of this.kept) if (p.startsWith(`${f.path} / `)) kept.set(p, s);
+      for (const p of this.within(f, this.kept)) kept.set(p, this.kept.get(p));
       for (const [p, before] of list) kept.set(p, before);
-      if (list.some(([, b]) => b !== 'hidden') && (states.get(f.path) ?? 'hidden') === 'hidden') states.set(f.path, 'shown');
+      if (list.some(([, b]) => b !== 'hidden') && (states.get(f.path) ?? 'hidden') === 'hidden')
+        states.set(f.path, !f.step && list.every(([, b]) => b === 'ghost') ? 'ghost' : 'shown');
     }
     return { states, kept };
   }
@@ -908,8 +912,8 @@ export class Parts {
     for (const [path, state] of states) {
       const leaf = this.leaves.get(path);
       if (!leaf || leaf.state === state) continue;
-      // A STEP file not read yet: its parts take its new state, as with the eye (set()).
-      if (leaf.step) for (const p of [...this.kept.keys()]) if (p.startsWith(`${leaf.path} / `)) this.kept.delete(p);
+      // The parts to come inside it take its new state, as with the eye (set()).
+      for (const p of this.within(leaf, this.kept)) this.kept.delete(p);
       leaf.state = state;
       moved.push(leaf);
     }
@@ -944,7 +948,7 @@ export class Parts {
       if (ls.every((l) => base(l) === 'hidden')) for (const l of ls) {
         states.set(l.path, 'shown');
         changed.set(l.path, ['hidden', 'shown']);
-        if (l.step) for (const p of [...undo.kept.keys()]) if (p.startsWith(`${l.path} / `)) undo.kept.delete(p);
+        for (const p of this.within(l, undo.kept)) undo.kept.delete(p);
       }
     }
     const kept = new Map([...this.kept, ...undo.kept]);
@@ -952,8 +956,8 @@ export class Parts {
       if (inside.has(l) || base(l) === 'hidden') continue;
       states.set(l.path, 'hidden');
       changed.set(l.path, [base(l), 'hidden']);
-      // A STEP file not read yet drops the states kept for its parts when hidden: they go in the record.
-      if (l.step) for (const [p, s] of kept) if (p.startsWith(`${l.path} / `)) { changed.set(p, [s, 'hidden']); undo.kept.delete(p); }
+      // Hidden, it drops the states kept for the parts to come inside it: they go in the record.
+      for (const p of this.within(l, kept)) { changed.set(p, [kept.get(p), 'hidden']); undo.kept.delete(p); }
     }
     // A part gone for a while comes back hidden, unless it's in a target.
     for (const [p, s] of kept) {
@@ -1062,10 +1066,11 @@ export class Parts {
   look(leaves, to) {
     this.picks.clear();
     const was = new Map();
-    const record = (path, state) => {
+    // inner: a part to come inside one set: it takes the new state, so its own is noted even when it's the same.
+    const record = (path, state, inner = false) => {
       const old = this.looks.get(path);
       const before = old?.[1] === state ? old[0] : state;      // made transparent, then hidden: back to how it was first
-      if (before !== to) was.set(path, [before, to]);
+      if (inner || before !== to) was.set(path, [before, to]);
     };
     for (const l of leaves) {
       const r = this.isolation?.changed.get(l.path);
@@ -1073,13 +1078,14 @@ export class Parts {
         // One Isolate hid is hidden by Hide from now on, so it stays hidden at Unisolate.
         if (r?.[1] === to) record(l.path, r[0]);
         else if (this.looks.has(l.path)) was.set(l.path, this.looks.get(l.path));
-        if (l.step) for (const [p, i] of this.isolation?.changed ?? []) if (p.startsWith(`${l.path} / `)) record(p, i[0]);
+        const { changed } = this.isolation ?? {};
+        if (changed) for (const p of this.within(l, changed)) record(p, changed.get(p)[0], true);
         continue;
       }
       // A part only Isolate shows goes back to hidden with it.
       record(l.path, r?.[1] === l.state ? r[0] : l.state);
-      // A STEP file not read yet: set, it drops the states kept for its parts.
-      if (l.step) for (const [p, s] of this.kept) if (p.startsWith(`${l.path} / `)) record(p, s);
+      // Set, it drops the states kept for the parts to come inside it.
+      for (const p of this.within(l, this.kept)) record(p, this.kept.get(p), true);
     }
     this.set(leaves, to);
     for (const [p, r] of was) this.looks.set(p, r);

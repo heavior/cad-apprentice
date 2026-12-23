@@ -163,19 +163,19 @@ async function words(body, from) {
   if (going.has(from)) return;
   going.add(from);
   hold();
+  let failed = null;
   try {
     await postNote({ time: new Date().toISOString(), ...body });
     const box = from === TELL ? null : $('textarea', composeOf(from) ?? document.createElement('div'));
     if (box && box.value.trim() === body.text) box.value = '';
-  } catch (e) {
-    toast(`Not saved: ${e.message}`, true);
-    return;
+  } catch (e) { failed = `Not saved: ${e.message}`; }
+  try {
+    if (!failed) await refresh();        // the buttons wait for the new page as well: the old one still asks
+    toast(failed ?? saved(), !!failed);
   } finally {
     going.delete(from);
     hold();
   }
-  await refresh();
-  toast(saved());
 }
 
 // The page again from the server, so the blocks show the new note, match or check. What the person
@@ -209,6 +209,7 @@ async function refresh() {
   Object.assign(document.body.dataset, fresh.body.dataset);
   data = read();
   inject();
+  hold();                              // the new buttons of a note still on its way wait too
   // The open 2D viewer takes its part's new pictures too, or closes when they are gone.
   if (viewer?.isOpen && viewer.part) viewer.update(partOf(viewer.part.id));
   for (const c of $$('.compose')) if (kept.has(c.dataset.part)) $('textarea', c).value = kept.get(c.dataset.part);
@@ -297,9 +298,14 @@ async function recall() {
       if (box && !box.value && typeof text === 'string') box.value = text;
     }
     const n = m.viewer, part = n && n.part != null ? partOf(n.part) : null;
-    if (!n || (n.part != null && !part) || viewer?.isOpen) return;
-    const v = await open2d();
-    if (v && !v.isOpen) await v.recall(part, n);
+    if (!n || viewer?.isOpen) return;
+    const v = n.part != null && !part ? null : await open2d();
+    if (v?.isOpen || (v && await v.recall(part, n)) || (!v && part)) return;
+    // Its picture or its part is gone: the marks have no place, and the words go in the part's box, or are said.
+    const words = typeof n.text === 'string' ? n.text.trim() : '', box = part && $('textarea', composeOf(n.part) ?? document.createElement('div'));
+    const free = words && box && !box.value.trim();
+    if (free) box.value = n.text;
+    toast('Your unsaved comment is gone, because its picture is.' + (free ? ' Its words are in the note box.' : words ? ` It said: ${words}` : ''), true);
   } catch { /* an entry that doesn't fit the page any more */ } finally { recalled = true; }
 }
 

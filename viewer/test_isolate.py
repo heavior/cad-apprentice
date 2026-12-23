@@ -1391,6 +1391,59 @@ class IsolateStepTest(Menus, Tool, ListBase):
         self.until('() => viewer.parts.leaves.has("Board / PCB")')
         self.assertEqual(set(self.board().values()), {'shown'})
 
+    def test_the_eye_on_a_board_in_a_preview_sets_its_parts_after_it(self):
+        # What the person last said of the board holds for the parts inside, whatever they were before.
+        for first, then in (('ghost', 'shown'), ('ghost', 'hidden'), ('hidden', 'shown'), ('shown', 'ghost'), ('hidden', 'ghost')):
+            with self.subTest(before=first, set=then):
+                self.open_board()
+                self.ev('(s) => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], s)', first)
+                self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / U1 · SOIC-8")], "shown")')
+                back = self.as_one_stl()
+                self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board")], "hidden")')
+                self.ev('(s) => viewer.parts.set([viewer.parts.leaves.get("Board")], s)', then)
+                back()
+                if then == 'hidden':
+                    self.assertEqual(self.states(['Board']) if self.ev('() => viewer.parts.leaves.has("Board")') else list(set(self.board().values())), ['hidden'])
+                    self.ev('() => viewer.parts.set([...viewer.parts.leaves.values()].filter((l) => l.path.startsWith("Board")), "shown")')
+                    self.until('() => viewer.parts.leaves.has("Board / PCB")')
+                else:
+                    self.until('() => viewer.parts.leaves.has("Board / PCB")')
+                    self.assertEqual(set(self.board().values()), {then})
+
+    def test_a_board_hidden_from_the_menu_in_a_preview_comes_back_as_it_was(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / U1 · SOIC-8")], "ghost")')
+        before = self.board()
+        back = self.as_one_stl()
+        self.right_click_row('Board')
+        self.choose('Hide')
+        self.assertEqual(self.states(['Board']), ['hidden'])
+        self.unisolate_all()
+        self.assertEqual(self.states(['Board']), ['shown'])
+        back()
+        self.until('() => viewer.parts.leaves.has("Board / PCB")')
+        self.assertEqual(self.board(), before)
+
+    def test_a_board_hidden_by_hand_in_a_preview_stays_hidden_at_unisolate(self):
+        self.open_board()
+        self.isolate(PLATE)
+        self.as_one_stl()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board")], "shown")')
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board")], "hidden")')
+        self.ev('() => viewer.parts.unisolate()')
+        self.assertEqual(self.states(['Board', PLATE]), ['hidden', 'shown'])
+
+    def test_a_reload_in_a_preview_keeps_what_was_set_inside_a_board(self):
+        self.open_board()
+        self.ev('() => viewer.parts.set([viewer.parts.leaves.get("Board / PCB")], "hidden")')
+        self.as_one_stl()
+        # Only a view that says it is a preview: a part the project itself dropped is forgotten.
+        kept = '() => Object.keys(viewer.parts.memory().states).includes("Board / PCB")'
+        self.assertFalse(self.ev(kept))
+        self.ev('() => { viewer.parts.data = { ...viewer.parts.data, preview: true }; }')
+        self.assertTrue(self.ev(kept))
+
     def test_a_part_new_to_a_file_read_after_a_reload_is_hidden(self):
         self.open_board()
         self.unfold('Board')

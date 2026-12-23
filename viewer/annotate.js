@@ -784,9 +784,12 @@ export class Annotate {
   // keeps its place on the view.
   setSize(W, H) {
     if (W === this.W && H === this.H) return;
-    if (this.crop && this.W) {
-      const c = this.crop, sx = W / this.W, sy = H / this.H;
-      this.crop = fitCrop({ x: c.x * sx, y: c.y * sy, w: c.w * sx, h: c.h * sy }, W, H);
+    if (this.W) {
+      const sx = W / this.W, sy = H / this.H;
+      const turned = (c) => c && fitCrop({ x: c.x * sx, y: c.y * sy, w: c.w * sx, h: c.h * sy }, W, H);
+      this.crop = turned(this.crop);
+      if (!this.marks.length) this.viewMoved();      // undo's crops keep their places too; its marks can't
+      this.history = this.history.map((h) => ({ ...h, crop: turned(h.crop) }));
     }
     this.W = W; this.H = H;
     this.svg.setAttribute('viewBox', `0 0 ${W} ${H}`);

@@ -521,7 +521,7 @@ async function saveNote(r, s) {
     png: r.png,
     svg: r.svg,
   });
-  toast(saved(await r.copied));
+  r.copied.then((copied) => toast(saved(copied)));      // the comment closes now: a reload can't bring a sent one back
 }
 
 // The camera as a string, to tell when the free view moved while commenting.

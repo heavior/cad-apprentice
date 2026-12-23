@@ -307,20 +307,21 @@ export class Viewer2D {
       item: it ? { kind: it.kind, file: it.file } : null, text, notes };
   }
 
-  // Opens it again as memory() left it, unless its picture is gone.
+  // Opens it again as memory() left it; false when its picture is gone.
   async recall(part, m) {
     const it = m.item, str = (v) => typeof v === 'string';
     this.loose = m.loose && str(m.loose.kind) && str(m.loose.file) && /^\/(?!\/)/.test(m.loose.src) ? m.loose : null;
     const at = it ? this.items(part).findIndex((x) => x.kind === it.kind && x.file === it.file) : null;
-    if (at === -1 || (at == null && m.on !== 'paper')) { this.loose = null; return; }
+    if (at === -1 || (at == null && m.on !== 'paper')) { this.loose = null; return false; }
     Object.assign(this, { part, at, on: m.on === 'paper' ? 'paper' : it.kind, mode: null, paper: null });
     if (this.on === 'paper') this.paper = PAPERS.some(([id]) => id === m.paper) ? m.paper : 'blank';
     else if (this.on === 'photo') this.mode = usable(this.items(part)[at], m.mode) && MODES.some(([id]) => id === m.mode) ? m.mode : 'photo';
     const painted = this.start(true), token = this.token;
     await painted;
-    if (token !== this.token || this.box.hidden) return;        // the person opened another one, or closed it
+    if (token !== this.token || this.box.hidden) return true;   // the person opened another one, or closed it
     this.ann.recall(m.notes ?? {});
     if (str(m.text)) this.text.value = m.text;
+    return true;
   }
 
   get commenting() { return !this.ann.viewing; }
@@ -488,7 +489,11 @@ export class Viewer2D {
     this.ann.paintSave();
     this.ann.setSize(W, H);
     this.ann.fitPaper();
-    this.ann.newPicture();
+    // The same picture painted anew, its file or its match changed: a crop stays, as when the 3D view moves.
+    const shown = this.items(this.part)[this.at];
+    const on = JSON.stringify([this.part?.id, this.on, shown?.kind, shown?.file, this.mode, this.paper, W, H]);
+    if (on === this.painted) this.ann.viewMoved(); else this.ann.newPicture();
+    this.painted = on;
   }
 
   // The photo's lines in their colours, and each one's name beside it where it covers no other name: the
@@ -796,7 +801,7 @@ export class Viewer2D {
   async send(r, s) {
     await postNote({ time: s.time, image: { width: r.width, height: r.height }, crop: r.crop, marks: r.marks,
       text: s.text, [this.key]: s[this.key], png: r.png, svg: r.svg });
-    this.saved(saved(await r.copied));
+    r.copied.then((copied) => this.saved(saved(copied)));       // the comment closes now: a reload can't bring a sent one back
   }
 }
 

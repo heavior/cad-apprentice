@@ -269,6 +269,15 @@ class StyleTest(Base):
         self.assertEqual(board['labels'], {'board / PCB': 'Main board'})
         self.assertEqual((lid['name'], lid.get('color'), lid.get('styled')), ('lid', None, None), 'a label is no color')
 
+    def test_a_label_takes_any_letters_that_break_no_line(self):
+        self.view({'parts': [{'name': 'lid', 'stl': 'stl/deck.stl'}]})
+        for text in ('M3\u00a0screw', 'می\u200cخواهم', '\U0001f469\u200d\U0001f527 bench', 'Batterie\u00addeckel'):
+            self.style({'lid': {'label': text}})
+            self.assertEqual(serve.scene(self.project)['parts'][0].get('label'), text)
+        for text in ('a\u2028b', 'a\rb', 'a\u0085b'):
+            self.style({'lid': {'label': text}})
+            self.assertIn('"label" must be one line', self.scene_error(), repr(text))
+
     def test_a_color_picked_in_the_page_keeps_the_label(self):
         self.style({'lid': {'label': 'Battery lid'}})
         serve.save_color(self.project, json.dumps({'path': 'lid', 'color': '#112233', 'page': 'p', 'n': 1}), {})
@@ -1543,8 +1552,8 @@ BAD_DECALS = {
     'no_part': ([decal(part=None)], 'decals.json: "Ten" needs "part"'),
     'no_up': ([decal(up=None)], 'decals.json: "Ten" needs "up"'),
     'part_is_list': ([decal(part=['deck'])], 'decals.json: "Ten": "part" must be text'),
-    'part_blank': ([decal(part=' ')], 'decals.json: "Ten": "part" is empty: name the part, its full path as the '
-                   'parts list shows it'),
+    'part_blank': ([decal(part=' ')], 'decals.json: "Ten": "part" is empty: name the part by its full '
+                   'path, such as "Case / Lid"'),
     'image_blank': ([decal(image='')], 'decals.json: "Ten": "image" is empty: name the picture, such as "decals/roundel.svg"'),
     'at_two_numbers': ([decal(at=[0, 1])], 'decals.json: "Ten": "at" must be three numbers, such as [0, 0, 5]'),
     'normal_has_true': ([decal(normal=[0, True, 0])], 'decals.json: "Ten": "normal" must be three numbers, such as [0, 0, 5]'),

@@ -1584,7 +1584,7 @@ class DecalsChangesTest(DecalsBase):
         marks = {r['name']: r['bad'] for r in self.rows() if r['bad']}
         self.assertEqual(marks, {'Ten · on Nope': 'No part "Nope" in the parts list',
                                  'Ten (mirror) · on Nope': 'No part "Nope" in the parts list',
-                                 'Plate ten · on Base': '"Base" is a group: a decal goes on one part, its full path as the parts list shows it'})
+                                 'Plate ten · on Base': '"Base" is a group: a decal goes on one part, by its full path, such as "Base / Plate"'})
         self.assertTrue(self.decal('Decals / Wide')['shows'])
         self.assertIn('stretched', self.at('Decals / Wide').locator('.name').get_attribute('title'))
         self.assertEqual(self.decal(TEN)['tris'], 0)

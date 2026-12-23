@@ -302,11 +302,26 @@ class Pages(unittest.TestCase):
         model.click('.seg a:text("Project")')
         model.wait_for_function('() => !document.querySelector("#toast").hidden')
         self.assertEqual(model.inner_text('#toast').split('\n')[0], "The project page didn't open: the viewer's server doesn't answer")
-        self.assertEqual((self.seen(), self.tab.url, model.evaluate('window.mark')), ('/', self.url + '/', 1))
-        # The server is back: the next click opens it.
+        self.tab.wait_for_url(self.url + '/')
+        self.assertEqual((self.seen(), model.evaluate('window.mark')), ('/', 1))
+        # The server is back: the next click opens it, and one Back leaves it.
         self.context.unroute('**/research')
         self.to_project(model)
         self.assertEqual(self.seen(), '/research')
+        self.tab.evaluate('history.back()')
+        self.tab.wait_for_url(self.url + '/')
+        self.assertEqual(self.seen(), '/')
+
+    def test_a_switch_that_failed_leaves_no_step_in_the_history(self):
+        self.tab.goto('about:blank')
+        self.tab.goto(self.url + '/')
+        model = self.model()
+        self.context.route('**/research', lambda r: r.abort())
+        model.click('.seg a:text("Project")')
+        model.wait_for_function('() => !document.querySelector("#toast").hidden')
+        self.tab.wait_for_url(self.url + '/')
+        self.tab.evaluate('history.back()')
+        self.tab.wait_for_url('about:blank')
 
     def test_back_with_a_question_open_answers_it_with_keep(self):
         self.tab.goto(self.url + '/research')

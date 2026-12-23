@@ -19,6 +19,7 @@ const host = window.frameElement?.dataset.page ? window.parent.pages : null;
 
 const frames = new Map();            // the host's: path → its frame
 let at = here;                       // the host's: the page shown
+let pushed = null;                   // the host's: the page the last step in the history was made for
 let own = document.title;
 const onShow = [], onFail = [];
 let waiting = [];                    // for the next time this page is shown
@@ -75,8 +76,9 @@ function load(path) {
     if (at !== path) return;
     // An error, or the server sent another page (no model any more): open it as a plain link would.
     if (answered) { location.assign(path); return; }
-    // No server: this page stays, with all it holds, and says so.
-    history.replaceState(null, '', here);
+    // No server: this page stays, with all it holds, and says so. The step the switch made in the history goes.
+    if (pushed === path) history.back(); else history.replaceState(null, '', here);
+    pushed = null;
     show(here);
     for (const g of onFail) g();
   });
@@ -100,6 +102,7 @@ function retitle() {
 function go(path) {
   if (path === at) return;
   history.pushState(null, '', path);
+  pushed = path;
   show(path);
 }
 
@@ -136,6 +139,7 @@ export const pages = window.pages = {
 
 if (!host) addEventListener('popstate', () => {
   const path = plain(location.pathname);
+  pushed = null;
   if (PAGES.includes(path)) show(path);
 });
 

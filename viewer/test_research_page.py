@@ -1272,17 +1272,67 @@ class Kept(TwoD):
         self.assertTrue(self.tab.is_hidden('#v2d'))
         self.no_errors()
 
-    def test_a_kept_comment_whose_picture_is_gone_opens_nothing(self):
+    def test_a_kept_comment_whose_picture_is_gone_is_said_and_keeps_its_words(self):
         self.open()
+        self.tab.wait_for_timeout(300)
         self.click_pic('P01', 1, 'render')
+        self.tab.fill('#v2d .side textarea', 'the nose is longer')
         self.mark()
         self.tab.wait_for_timeout(700)
         os.remove(os.path.join(self.folder, 'renders', 'P01-side.png'))
         self.tab.reload()
-        self.tab.wait_for_selector('.compose')
-        self.tab.wait_for_timeout(1000)
+        self.tab.wait_for_function('() => window.research && !document.querySelector("#toast").hidden')
+        self.assertEqual(self.tab.inner_text('#toast'), 'Your unsaved comment is gone, because its picture is. Its words are in the note box.')
         self.assertTrue(self.tab.is_hidden('#v2d'))
+        self.assertEqual(self.tab.input_value('.compose[data-part="P01"] textarea'), 'the nose is longer')
         self.no_errors()
+
+    def test_a_reload_right_after_save_brings_no_sent_comment_back(self):
+        # The clipboard's answer may take seconds: the comment is over once the note is saved.
+        self.tab.add_init_script("navigator.clipboard.write = () => new Promise(() => {});")
+        self.open()
+        self.tab.wait_for_timeout(300)
+        self.click_pic('P01', 0, 'render')
+        self.mark()
+        self.tab.wait_for_timeout(700)
+        self.assertTrue(self.entry()['viewer'])
+        self.tab.click('#v2d .exit .primary')
+        self.tab.wait_for_selector('#v2d.viewing')
+        self.assertEqual(len(self.notes()), 1)
+        self.assertTrue(self.tab.is_hidden('#toast'), 'still copying')
+        self.tab.reload()
+        self.tab.wait_for_selector('.compose')
+        self.tab.wait_for_timeout(700)
+        self.assertTrue(self.tab.is_hidden('#v2d'))
+        self.assertIsNone(self.entry())
+
+    def test_the_same_picture_drawn_again_keeps_the_crop(self):
+        self.open()
+        self.tab.wait_for_timeout(300)
+        self.click_pic('P01', 0, 'render')
+        self.tab.evaluate("(() => { const a = %s; a.crop = { x: 10, y: 10, w: 40, h: 30 }; a.draw(); })()" % self.ANN)
+        file = self.tab.evaluate(self.V + '.items(%s.part)[%s.at].file' % (self.V, self.V))
+        src = self.tab.evaluate(self.V + '.items(%s.part)[%s.at].src' % (self.V, self.V))
+        size = self.tab.evaluate('[%s.W, %s.H]' % (self.ANN, self.ANN))
+        png(os.path.join(self.folder, file), *size, (200, 60, 40))
+        self.tab.wait_for_function('(was) => { const v = %s; return v.items(v.part)[v.at].src !== was; }' % self.V, arg=src, timeout=5000)
+        self.tab.wait_for_timeout(300)
+        self.assertEqual(self.tab.evaluate(self.ANN + '.crop'), {'x': 10, 'y': 10, 'w': 40, 'h': 30})
+
+    def test_a_note_on_its_way_holds_its_button_until_the_page_shows_it(self):
+        self.open()
+        self.tab.wait_for_timeout(300)
+        held = []
+        self.tab.route('**/research.json', lambda r: held.append(r))
+        button = '.compose[data-part="P02"] .primary'
+        self.tab.fill('.compose[data-part="P02"] textarea', 'the tail is taller')
+        self.tab.click(button)
+        self.tab.wait_for_function('() => !document.querySelector(\'.compose[data-part="P02"] textarea\').value')
+        self.assertTrue(self.tab.is_disabled(button))
+        self.assertTrue(self.tab.is_enabled('.compose[data-part="P01"] .primary'))
+        self.tab.unroute('**/research.json')
+        self.saved(1)                                                 # unroute lets the held ones go on
+        self.assertTrue(self.tab.is_enabled(button))
 
     def test_what_came_while_marked_shows_after_discard(self):
         self.open()
@@ -1544,6 +1594,8 @@ class Live(Served):
         self.srv.code = {**start, next(f for f in start if f.endswith('serve.py')): (0, 0, '')}     # as if it changed since
         self.tab.wait_for_function('() => !document.getElementById("banner").hidden')
         self.assertIn('restart it, then reload this page', self.tab.inner_text('#banner'))
+        top, banner = (self.tab.locator(s).bounding_box() for s in ('#top', '#banner'))
+        self.assertGreaterEqual(banner['y'], top['y'] + top['height'], 'the top bar stays in sight')
         self.srv.code = start
         self.tab.wait_for_function('() => document.getElementById("banner").hidden')
 

@@ -378,7 +378,7 @@ def read_style(project):
             if not isinstance(v, STYLE_KEYS[k]):
                 raise BadInput('view-style.json: "%s": "%s" must be %s' % (
                     path, k, {'color': 'a color, such as "#b9bec4"', 'label': 'text, such as "Front right cover"'}.get(k, 'true or false')))
-            if k == 'label' and (not v.strip() or len(v) > LABEL_MAX or not v.isprintable()):
+            if k == 'label' and (not v.strip() or len(v) > LABEL_MAX or breaks_line(v)):
                 raise BadInput('view-style.json: "%s": "label" must be one line of 1 to %d characters' % (path, LABEL_MAX))
     return style
 
@@ -496,7 +496,7 @@ def read_decals(project):
                 raise BadInput('%s needs "%s"' % (at, k))
         for k in ('image', 'part'):
             if k == 'part' and isinstance(d[k], str) and not d[k].strip():
-                raise BadInput('%s: "part" is empty: name the part, its full path as the parts list shows it' % at)
+                raise BadInput('%s: "part" is empty: name the part by its full path, such as "Case / Lid"' % at)
             if k == 'image' and isinstance(d[k], str) and not d[k].strip():
                 raise BadInput('%s: "image" is empty: name the picture, such as "decals/roundel.svg"' % at)
             if not isinstance(d[k], str) or not d[k].strip():

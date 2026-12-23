@@ -3176,7 +3176,23 @@ class WindowTest(Note):
         W1, H1 = self.n('W'), self.n('H')
         js_round = lambda v: math.floor(v + 0.5)
         sx, sy = W1 / W0, H1 / H0
-        self.assertEqual(self.n('crop'), {'x': js_round(400 * sx), 'y': js_round(150 * sy), 'w': js_round(160 * sx), 'h': js_round(140 * sy)})
+        now = {'x': js_round(400 * sx), 'y': js_round(150 * sy), 'w': js_round(160 * sx), 'h': js_round(140 * sy)}
+        self.assertEqual(self.n('crop'), now)
+        self.key('Delete')
+        self.undo()
+        self.assertEqual(self.n('crop'), now)
+
+    def test_undo_brings_a_crop_back_to_its_place_after_a_new_window_size(self):
+        self.sized(WIDE)
+        self.tool('crop')
+        self.stroke((400, 150), (560, 290))
+        c, W0 = self.n('crop'), self.W
+        self.key('Delete')
+        self.page.set_viewport_size({'width': 1000, 'height': 800})
+        self.until('() => viewer.notes.W === 1000')
+        self.undo()
+        self.assertEqual(self.n('crop')['x'], math.floor(c['x'] * 1000 / W0 + 0.5))
+        self.assertLessEqual(self.n('crop')['x'] + self.n('crop')['w'], 1000)
 
 
 # ---------------------------------------------------------------------------------------------

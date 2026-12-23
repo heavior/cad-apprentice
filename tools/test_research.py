@@ -202,6 +202,12 @@ class Page(unittest.TestCase):
         self.assertIn('feature id overview is one the research page uses itself: give it another', out)
         self.assertIn('size id more-F01 is one the research page uses itself: give it another', out)
 
+    def test_every_id_the_page_uses_is_reserved(self):
+        with open(os.path.join(HERE, '..', 'viewer', 'research.js'), encoding='utf-8') as f:
+            added = set(re.findall(r'<\w+ id="([\w-]+)"', f.read()))
+        self.assertIn('banner', added)
+        self.assertEqual({i for i in added if i not in research_page.PAGE_IDS and not i.startswith('unseen-')}, set())
+
     def test_each_feature_keeps_its_own_more_box_and_each_fold_its_name(self):
         # Keyed by the feature, not by its place: a box opened stays with its feature when the page is
         # fetched again with a feature added above it. Folds by name, not by look: the traced fold looks

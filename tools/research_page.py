@@ -302,7 +302,7 @@ _EDGES_HASH = {}
 # The research page's own element ids (here, in viewer/research.js and viewer/photo2d.js): a part, feature,
 # source or size id is an element id on the page too, so none may be one of these.
 PAGE_IDS = {'docs', 'filebar', 'gaps', 'loose', 'model-notes', 'overview', 'research-data', 'served', 'sketches', 'sources', 'toc',
-            'top', 'wrap', 'printbtn', 'go3d', 'toast', 'unseen', 'big', 'v2d', 'ask'}
+            'top', 'wrap', 'printbtn', 'go3d', 'toast', 'banner', 'unseen', 'big', 'v2d', 'ask'}
 PAGE_ID_STARTS = ('more-', 'see-', 'unseen-')
 
 
@@ -575,7 +575,7 @@ details.problems summary .plain{margin-left:8px;color:var(--ink);font-weight:400
 #unseen.done{background:#ebfbee;border-color:#2f9e44}#unseen-pop{padding:0 14px 10px}#unseen-pop p{margin:0 0 6px}
 #unseen-cmd{display:block;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:4px;font-size:13px;overflow-wrap:anywhere;user-select:all}
 #unseen-copy{margin-top:6px;font:inherit;padding:3px 12px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
-#banner{top:12px;padding:8px 14px;background:#fff4e6;border-color:#f08c00;max-width:calc(100% - 24px)}
+#banner{top:62px;z-index:15;pointer-events:none;padding:8px 14px;background:#fff4e6;border-color:#f08c00;max-width:calc(100% - 24px)}
 #toast{bottom:64px;padding:8px 14px;background:#ebfbee;border-color:#2f9e44}#toast.bad{background:#fff5f5;border-color:#e03131}
 #v2d{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:#e9ecef;--panel:rgba(255,255,255,.92)}
 .v2bar{position:relative;z-index:2;outline:none}
