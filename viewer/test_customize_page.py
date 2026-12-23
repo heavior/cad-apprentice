@@ -2357,7 +2357,7 @@ class MoveParts(Near, unittest.TestCase):
         x, y = self.ev('(p) => T.screen(p)', [0, 10, 32])
         self.assertEqual(self.ev('([x, y]) => T.hitAt(x, y)?.path', [x, y]), 'lid')
         pg.mouse.click(x, y, button='right')
-        self.assertEqual(self.ev(menu), ['Isolate', 'Hide', 'Make Transparent'])
+        self.assertEqual(self.ev(menu), ['Isolate', 'Hide', 'See Through'])
         pg.get_by_role('menuitem', name='Isolate', exact=True).click()
         self.assertEqual(self.ev('() => viewer.parts.isolation.targets'), ['lid'])
         self.assertEqual(self.values(), {'lid_angle': 0, 'knob_angle': 0, 'drawer_slide': 0, 'flap_angle': 0})

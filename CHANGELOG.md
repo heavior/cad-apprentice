@@ -21,7 +21,7 @@ the git history.
   Isolate to hide every other part, as in Fusion. Unisolate and Unisolate All bring them back, and a
   part you hid with its eye stays hidden. ⌘-click (Ctrl-click on a PC) rows in the list to isolate
   several parts together. The isolation is kept when the page reloads.
-- **Hide and Make Transparent:** the same menu hides a part that's in the way or makes it see-through,
+- **Hide and See Through:** the same menu hides a part that's in the way or makes it see-through,
   or every row picked in the list. Its eye in the list brings it back, and so does Unisolate All, which
   is in the menu while anything is changed this way. Unisolate leaves it as it is.
 - **Parts that move can always be dragged:** the Move tool and its key M are gone. Drag a lid or a

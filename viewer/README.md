@@ -73,9 +73,9 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   Hovering a part in the view names it and puts a dotted underline under its row and the rows of
   the groups it's in (a folded group is as far as it goes). A long list scrolls under its title,
   so the **3D model | Project** switch, the title and its arrow stay in reach.
-- **Isolate, Hide, Make Transparent:** right-click a part, in the view or in the list. **Isolate**
-  hides every other part, **Hide** takes this one out of the way, **Make Transparent** makes it
-  see-through. ⌘-click rows in the list (Ctrl-click on a PC) to pick several, then right-click one of
+- **Isolate, Hide, See Through:** right-click a part, in the view or in the list. **Isolate**
+  hides every other part, **Hide** takes this one out of the way, **See Through** fades it so you can
+  look through it. ⌘-click rows in the list (Ctrl-click on a PC) to pick several, then right-click one of
   them. **Unisolate** ends the isolation; **Unisolate All** also brings back what the menu hid or
   made see-through. A part hidden with its eye stays hidden.
 - **Part colors:** click the colored square in a part's row to change its color. The part changes
@@ -800,7 +800,7 @@ To go back to jsDelivr, delete the copies.
 | `testkey.py` | Imported by the viewer's tests: the notes key goes in a temporary home, so a test run never makes or reads yours |
 | `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
-| `test_isolate.py` | Browser tests of the parts menu, run the same way (`… python -m unittest test_isolate`): Isolate, Hide, Make Transparent, picked rows and what a reload keeps |
+| `test_isolate.py` | Browser tests of the parts menu, run the same way (`… python -m unittest test_isolate`): Isolate, Hide, See Through, picked rows and what a reload keeps |
 | `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |
 | `test_remember.py` | Browser tests of what the page remembers across a reload, run the same way |
 | `test_research_page.py`, `test_research_more.py` | Browser tests of the research page, run the same way with `--with pypdf --with pillow` added: in print, and as the server sends it, with its notes, pens and the 2D viewer |

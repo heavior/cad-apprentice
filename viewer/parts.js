@@ -237,13 +237,13 @@ export class Parts {
     this.fromMemory = new Set();       // parts the last apply() gave their state from kept
     // Fusion's Isolate (R22): the paths isolated, and each part it changed: [state before, state it set].
     this.isolation = null;             // { targets: [path], changed: Map path → [before, after], away: true while no target is in the tree }
-    this.looks = new Map();              // parts set with Hide or Make Transparent in the menu, for Unisolate All: path → [before, after]
+    this.looks = new Map();              // parts set with Hide or See Through in the menu, for Unisolate All: path → [before, after]
     this.picks = new Set();            // rows picked with ⌘-click (Ctrl-click on a PC), to isolate together
     this.colors = new PartColors({ paint: (key) => this.recolor(key), toast });     // colors picked in the list
     // The panel outside the rows and its controls: a click there lets go of the picks.
     (list.parentElement ?? list).addEventListener('click', (e) => { if (!e.target.closest('.row, button, a')) this.unpick(); });
     // The panel outside the rows, its title above all: Unisolate All while isolated or something is set with
-    // Hide or Make Transparent, as the top of Fusion's tree. Not on its links, which keep the browser's own menu.
+    // Hide or See Through, as the top of Fusion's tree. Not on its links, which keep the browser's own menu.
     (list.parentElement ?? list).addEventListener('contextmenu', (e) => {
       if (e.target.closest('.row, a') || !this.canUnisolateAll()) return;
       e.preventDefault();
@@ -833,7 +833,7 @@ export class Parts {
   // Isolate hides every part outside the targets with the real eye states, as Fusion does, and keeps
   // what it changed. Unisolate puts back what it changed, unless the eye changed it since: a part hidden
   // before stays hidden. One isolation at a time; a new one replaces it. Kept across a reload.
-  // Unisolate All also brings back what Hide and Make Transparent in the menu changed, and is there while either has something to undo.
+  // Unisolate All also brings back what Hide and See Through in the menu changed, and is there while either has something to undo.
 
   // Every row's node by path: groups, parts and decals.
   nodes() {
@@ -1047,9 +1047,9 @@ export class Parts {
     return [...changed].some(([p, r]) => p.startsWith(`${l.path} / `) && by(r));
   }
 
-  // Hide and Make Transparent in the right-click menus: what the eye does, straight to that state, with
+  // Hide and See Through in the right-click menus: what the eye does, straight to that state, with
   // the eye's picture of it. The eye in the list brings a part back, and so does Unisolate All.
-  // Transparent only changes parts that are shown: one hidden in a group stays hidden. No item when it would change nothing.
+  // See Through only changes parts that are shown: one hidden in a group stays hidden. No item when it would change nothing.
   lookItems(paths) {
     const leaves = () => {
       const nodes = this.nodes();
@@ -1058,7 +1058,7 @@ export class Parts {
     };
     const now = leaves(), items = [];
     if (now.some((l) => l.state !== 'hidden')) items.push({ label: 'Hide', icon: EYE.hidden, run: () => this.look(leaves(), 'hidden') });
-    if (now.some((l) => l.state === 'shown')) items.push({ label: 'Make Transparent', icon: EYE.ghost, run: () => this.look(leaves().filter((l) => l.state === 'shown'), 'ghost') });
+    if (now.some((l) => l.state === 'shown')) items.push({ label: 'See Through', icon: EYE.ghost, run: () => this.look(leaves().filter((l) => l.state === 'shown'), 'ghost') });
     return items;
   }
 
@@ -1069,7 +1069,7 @@ export class Parts {
     // inner: a part to come inside one set: it takes the new state, so its own is noted even when it's the same.
     const record = (path, state, inner = false) => {
       const old = this.looks.get(path);
-      const before = old?.[1] === state ? old[0] : state;      // made transparent, then hidden: back to how it was first
+      const before = old?.[1] === state ? old[0] : state;      // made see-through, then hidden: back to how it was first
       if (inner || before !== to) was.set(path, [before, to]);
     };
     for (const l of leaves) {
