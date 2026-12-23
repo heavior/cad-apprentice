@@ -71,8 +71,6 @@ function load(src) {
   }
   return loaded.get(file).img;
 }
-// A photo's lines as data (renders/lines/<photo>.json, which tools/curves.py writes): fetched once per
-// address, as the pictures are, and read as numbers and words only. -> Promise of {size, lines} or null.
 // A path on this page's own server, as a picture kept over a reload must be: '/research/a.png', not
 // '//host/a.png', '/\\host' or '/\t/host', which a browser reads as another server.
 export function localPath(v) {
@@ -88,6 +86,8 @@ export function keptLoose(l) {
 }
 
 export const tracesLoaded = new Map();     // src without its ?v= → { src, data: Promise }
+// A photo's lines as data (renders/lines/<photo>.json, which tools/curves.py writes): fetched once per
+// address, as the pictures are, and read as numbers and words only. -> Promise of {size, lines} or null.
 function traces(src) {
   const file = src.replace(/\?.*$/, '');
   if (tracesLoaded.get(file)?.src !== src) {

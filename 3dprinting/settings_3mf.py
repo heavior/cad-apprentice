@@ -272,6 +272,13 @@ def preset(kind, name):
                 chain.append(parent)
             out = {}
             for d in reversed(chain):
+                # A preset's include files come over what it inherits, and its own keys over them,
+                # as in the slicer: the X1 Carbon's G-code is in its include files.
+                for inc in d.get('include') or []:
+                    e = named(maker, inc) if isinstance(inc, str) else None
+                    if e is None:
+                        return None
+                    out.update({k: v for k, v in e.items() if k not in NOT_SETTINGS})
                 out.update(d)
             return out
     return None
@@ -313,7 +320,7 @@ def standard(cfg):
                 continue
             if printer:     # the printer's settings are its own, not one slice of a list per filament: a
                 # list is copied whole, at the preset's length, as picking the preset in the slicer does
-                if type(cur) is not type(v) and not (k in gcode and isinstance(v, str)):
+                if k.startswith('filament_') or type(cur) is not type(v) and not (k in gcode and isinstance(v, str)):
                     skipped.append(k)
                 elif cur != v:
                     cfg[k] = v
@@ -321,7 +328,7 @@ def standard(cfg):
                 continue
             new = v if isinstance(v, list) else [v]
             if not isinstance(cur, list) or not cur or len(cur) % count:
-                if k in gcode:
+                if k in gcode and k.startswith('filament_'):    # the filament's own, in a shape that doesn't fit
                     skipped.append(k)
                 continue
             w = len(cur) // count

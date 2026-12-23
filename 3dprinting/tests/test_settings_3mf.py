@@ -308,13 +308,14 @@ class Presets(Case):
         if p is None:
             return self.skip_part("Bambu Studio's profiles aren't installed")
         cfg = self.cfg()
+        theirs = cfg['machine_start_gcode']                 # the template's: the printer's own, from its include file
         cfg['machine_start_gcode'] = 'G28 ; mine'
         m = S.marks(cfg)
         m[-1].add('machine_start_gcode')
         cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
         said = S.standard(cfg)
         self.assertTrue(any(l.startswith('printer') for l in said), said)
-        self.assertEqual(cfg['machine_start_gcode'], p['machine_start_gcode'])
+        self.assertEqual(cfg['machine_start_gcode'], theirs)
         self.assertEqual(S.custom_presets(cfg), [])
 
     def test_standard_keeps_the_projects_own_names_and_clears_gcode_the_preset_lacks(self):
@@ -337,7 +338,8 @@ class Presets(Case):
             cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
         # A printer list of its own length, and a marked G-code with no value at all.
         cfg['upward_compatible_machine'] = ['x']
-        other = next((k for k in cfg if k.endswith('_gcode') and k not in p and k != key), None)
+        other = next((k for k in cfg if k.endswith('_gcode') and k not in p and k != key
+                      and not k.startswith('filament_')), None)
         if other:
             cfg[other] = None
             m = S.marks(cfg)
@@ -354,6 +356,31 @@ class Presets(Case):
             if k:
                 self.assertEqual(cfg[k], '')
                 self.assertNotIn(k, S.marks(cfg)[-1])
+
+    def test_standard_keeps_marks_on_what_it_did_not_copy(self):
+        name = self.cfg()['printer_settings_id']
+        if S.preset('machine', name) is None:
+            return self.skip_part("Bambu Studio's profiles aren't installed")
+        cfg = self.cfg()
+        n = len(cfg['filament_settings_id'])
+        cfg['inherits_group'] = [''] * (n + 2)
+        cfg['inherits_group'][-1] = name + ' (an older one)'
+        # Printer: a list made a number is not copied and stays marked; a filament's G-code marked
+        # there is the filaments' own and is left alone.
+        cfg['upward_compatible_machine'] = 5
+        own = ['f%d own' % j for j in range(n)]
+        cfg['filament_start_gcode'] = own[:]
+        m = S.marks(cfg)
+        m[-1] |= {'upward_compatible_machine', 'filament_start_gcode'}
+        # Filament 1: the printer's G-code marked there has no place in a filament and goes.
+        m[1].add('machine_start_gcode')
+        cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        S.standard(cfg)
+        m = S.marks(cfg)
+        self.assertEqual(cfg['upward_compatible_machine'], 5)
+        self.assertEqual(cfg['filament_start_gcode'], own)
+        self.assertTrue({'upward_compatible_machine', 'filament_start_gcode'} <= m[-1], m[-1])
+        self.assertNotIn('machine_start_gcode', m[1])
 
     def save(self, path, change):
         """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""
