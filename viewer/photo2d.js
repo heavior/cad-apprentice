@@ -73,6 +73,20 @@ function load(src) {
 }
 // A photo's lines as data (renders/lines/<photo>.json, which tools/curves.py writes): fetched once per
 // address, as the pictures are, and read as numbers and words only. -> Promise of {size, lines} or null.
+// A path on this page's own server, as a picture kept over a reload must be: '/research/a.png', not
+// '//host/a.png', '/\\host' or '/\t/host', which a browser reads as another server.
+export function localPath(v) {
+  if (typeof v !== 'string' || !v.startsWith('/') || location.origin === 'null') return false;
+  try { return new URL(v, location.href).origin === location.origin; } catch { return false; }
+}
+
+// A kept picture as recall takes it back: each of its paths on this server, or null.
+export function keptLoose(l) {
+  const str = (v) => typeof v === 'string';
+  return l && str(l.kind) && str(l.file) && localPath(l.src)
+    && ['match', 'lines', 'traces'].every((k) => l[k] == null || localPath(l[k])) ? l : null;
+}
+
 export const tracesLoaded = new Map();     // src without its ?v= → { src, data: Promise }
 function traces(src) {
   const file = src.replace(/\?.*$/, '');
@@ -310,7 +324,7 @@ export class Viewer2D {
   // Opens it again as memory() left it; false when its picture is gone.
   async recall(part, m) {
     const it = m.item, str = (v) => typeof v === 'string';
-    this.loose = m.loose && str(m.loose.kind) && str(m.loose.file) && /^\/(?![/\\])/.test(m.loose.src) ? m.loose : null;
+    this.loose = keptLoose(m.loose);
     const at = it ? this.items(part).findIndex((x) => x.kind === it.kind && x.file === it.file) : null;
     if (at === -1 || (at == null && m.on !== 'paper')) { this.loose = null; return false; }
     Object.assign(this, { part, at, on: m.on === 'paper' ? 'paper' : it.kind, mode: null, paper: null });

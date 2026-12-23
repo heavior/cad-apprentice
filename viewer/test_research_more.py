@@ -269,6 +269,22 @@ class Research(unittest.TestCase):
         self.assertEqual(self.toast(), ['P02 is no longer in the research, so the 2D viewer closed.', False])
         self.no_errors()
 
+    def test_a_kept_picture_comes_back_only_from_this_server(self):
+        self.open()
+        r = self.ev('''async () => { const { localPath } = await import('./photo2d.js');
+          const ok = ['/research/a.png', '/project/decals/b.png', '/notes/c.png'];
+          const bad = ['//evil.com/a.png', '/\\\\evil.com/a.png', '/\\t/evil.com/a.png', '/\\t\\\\evil.com',
+                       '/\\n/evil.com', 'https://evil.com/a.png', 'research/a.png', '', null, 5];
+          return { ok: ok.filter((v) => !localPath(v)), bad: bad.filter((v) => localPath(v)) }; }''')
+        self.assertEqual(r, {'ok': [], 'bad': []})
+        # A kept picture comes back only when every path it has is on this server.
+        kept = self.ev('''async () => { const { keptLoose } = await import('./photo2d.js');
+          const l = { kind: 'photo', file: 'a.png', src: '/research/a.png', lines: '/research/a.lines.png' };
+          return [!!keptLoose(l), ...['src', 'match', 'lines', 'traces'].map((k) => !!keptLoose({ ...l, [k]: '//evil.com/x.png' })),
+                  !!keptLoose({ ...l, file: 5 }), !!keptLoose(null)]; }''')
+        self.assertEqual(kept, [True, False, False, False, False, False, False])
+        self.no_errors()
+
     def test_text_breaks_its_lines_at_the_pictures_edge(self):
         self.open()
         self.tab.locator('#P02 .pp .pair > .pic:first-child').click(position={'x': 20, 'y': 20})

@@ -1,5 +1,5 @@
 // A right-click menu: a small card at the pointer with one button per command, as Fusion's (R22).
-// One at a time. It closes on a click outside, Esc, the wheel, a scroll, the window losing focus or
+// One at a time. It closes on a click outside, Esc, the wheel or a scroll outside it, the window losing focus or
 // changing size, or a command. Its keys are heard first and go no further while it's open, so Esc
 // closes only the menu, not Measure's picks or the comment tool.
 
@@ -76,15 +76,17 @@ export function openMenu(x, y, items) {
       e.preventDefault();
       const n = e.key === 'ArrowDown' ? (i + 1) % all.length : (i <= 0 ? all.length : i) - 1;
       all[n].focus({ preventScroll: true });
+      all[n].scrollIntoView({ block: 'nearest' });     // in a menu taller than the window, which scrolls
       return;
     }
     if ((e.key === 'Enter' || e.key === ' ') && i < 0) { e.preventDefault(); all[0].click(); }
   };
   const shut = () => closeMenu();
+  const wheeled = (e) => { if (!el.contains(e.target)) closeMenu(); };   // the wheel scrolls a tall menu
   const scrolled = (e) => { if (!el.contains(e.target)) closeMenu(); };
   addEventListener('pointerdown', outside, true);
   addEventListener('keydown', keys, true);
-  addEventListener('wheel', shut, { capture: true, passive: true });
+  addEventListener('wheel', wheeled, { capture: true, passive: true });
   addEventListener('scroll', scrolled, true);
   addEventListener('blur', shut);
   addEventListener('resize', shut);
@@ -93,7 +95,7 @@ export function openMenu(x, y, items) {
     done: () => {
       removeEventListener('pointerdown', outside, true);
       removeEventListener('keydown', keys, true);
-      removeEventListener('wheel', shut, { capture: true });
+      removeEventListener('wheel', wheeled, { capture: true });
       removeEventListener('scroll', scrolled, true);
       removeEventListener('blur', shut);
       removeEventListener('resize', shut);

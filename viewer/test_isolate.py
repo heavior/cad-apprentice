@@ -923,13 +923,12 @@ class IsolateTest(Menus, SharedPage):
         self.assertTrue(b and 8 <= b['top'] and b['bottom'] <= 300 - 8, b)
         self.page.keyboard.press('Escape')
         # A window shorter than the menu: its top stays in the window, and it scrolls to its last item.
-        row = self.at(self.paths()[0]).locator('.name')
+        # (At 110 px the toolbar covers the list, so the menu is opened as a row's would be.)
         self.page.set_viewport_size({'width': 900, 'height': 110})
         self.until('() => innerHeight === 110')
         self.ev(FRAMES)
-        row.scroll_into_view_if_needed()
-        box = row.bounding_box()
-        self.page.mouse.click(box['x'] + 4, box['y'] + box['height'] / 2, button='right')
+        self.ev('''async () => (await import('./menu.js')).openMenu(60, 20,
+          ['Isolate', 'Hide', 'See Through', 'Color', 'Unisolate', 'Show All', 'Unisolate All'].map((label) => ({ label, run() {} })))''')
         items = self.menu()
         self.assertGreater(len(items), 3, items)
         b = self.ev(MENU_BOX)
@@ -939,6 +938,21 @@ class IsolateTest(Menus, SharedPage):
         last.scroll_into_view_if_needed()
         lb = last.bounding_box()
         self.assertTrue(lb['y'] >= 8 and lb['y'] + lb['height'] <= 110 - 8 + 1, lb)
+        # The wheel over the menu scrolls it and leaves it open; the arrow keys bring the lit item into view.
+        self.ev('() => { document.querySelector(".menu").scrollTop = 0; }')
+        self.page.mouse.move(b['left'] + 10, b['top'] + 10)
+        self.page.mouse.wheel(0, 40)
+        self.until('() => document.querySelector(".menu")?.scrollTop > 0')
+        self.ev('() => { document.querySelector(".menu").scrollTop = 0; }')
+        self.page.keyboard.press('ArrowUp')                                  # up from the item the pointer lit
+        shown = '''() => { const m = document.querySelector(".menu"), f = document.activeElement.getBoundingClientRect(),
+          r = m.getBoundingClientRect(); return f.top >= r.top - 1 && f.bottom <= r.bottom + 1; }'''
+        self.assertTrue(self.ev(shown))
+        self.page.keyboard.press('ArrowDown')
+        self.assertTrue(self.ev(shown))
+        for _ in range(len(items) - 1):
+            self.page.keyboard.press('ArrowDown')
+            self.assertTrue(self.ev(shown))
         self.page.set_viewport_size(WIDE)
         self.until('() => !document.querySelector(".menu")')                  # a resize closes it
 
