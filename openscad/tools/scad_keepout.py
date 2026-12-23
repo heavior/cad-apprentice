@@ -99,8 +99,8 @@ def main():
         sys.exit('%s is not a folder of STL files' % a.folder)
     try:
         stl, said, why = build(a.keepout, defines, a.timeout * 4)
-    except OSError as e:         # an included file that can't be read, such as one not in UTF-8
-        stl, said, why = None, '', 'the keep-out body or a file it includes can\'t be read: %s' % e
+    except OSError as e:         # a file it reads or writes: an include not in UTF-8, a folder it can't write to
+        stl, said, why = None, '', 'the keep-out body could not be built: %s' % e
     if why:
         print('PROBLEM: ' + why)
         sys.exit(1)

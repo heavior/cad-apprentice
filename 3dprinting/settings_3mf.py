@@ -304,15 +304,16 @@ def standard(cfg):
         # A G-code the person set where the preset has none goes back to none.
         for k in gcode:
             if k not in theirs and k in cfg:
-                theirs[k] = [''] if not printer else '' if isinstance(cfg[k], str) else [''] * len(cfg[k])
+                theirs[k] = [''] if not printer else [''] * len(cfg[k]) if isinstance(cfg[k], list) else ''
         for k, v in sorted(theirs.items()):
             if k in NOT_SETTINGS or k in OWN_KEYS or k in SLOT_KEYS or k not in cfg:
                 continue
             cur = cfg[k]
             if not (whole or k in gcode):
                 continue
-            if printer:     # the printer's settings are its own, not one slice of a list per filament
-                if type(cur) is not type(v) or (isinstance(v, list) and len(v) != len(cur)):
+            if printer:     # the printer's settings are its own, not one slice of a list per filament: a
+                # list is copied whole, at the preset's length, as picking the preset in the slicer does
+                if type(cur) is not type(v) and not (k in gcode and isinstance(v, str)):
                     skipped.append(k)
                 elif cur != v:
                     cfg[k] = v
@@ -320,6 +321,8 @@ def standard(cfg):
                 continue
             new = v if isinstance(v, list) else [v]
             if not isinstance(cur, list) or not cur or len(cur) % count:
+                if k in gcode:
+                    skipped.append(k)
                 continue
             w = len(cur) // count
             new = new * w if len(new) == 1 else new
@@ -328,7 +331,8 @@ def standard(cfg):
             elif cur[(i - 1) * w:i * w] != new:
                 cur[(i - 1) * w:i * w] = new
                 changed.append(k)
-        m[i] = set() if whole else m[i] - set(gcode)
+        # What wasn't copied stays marked: the project still has its own value there.
+        m[i] = m[i] & set(skipped) if whole else m[i] - (set(gcode) - set(skipped))
         if whole and groups:
             groups[i] = ''
         said.append('%s: back to the preset, %d settings changed%s' % (label, len(changed),

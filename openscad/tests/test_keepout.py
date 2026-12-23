@@ -110,7 +110,7 @@ class KeepOut(Folder):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn('Traceback', r.stderr)
-        self.assertIn("PROBLEM: the keep-out body or a file it includes can't be read", r.stdout)
+        self.assertIn('PROBLEM: the keep-out body could not be built', r.stdout)
         self.assertIn('sizes.scad', r.stdout)
 
 

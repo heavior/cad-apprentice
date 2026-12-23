@@ -335,13 +335,25 @@ class Presets(Case):
             m = S.marks(cfg)
             m[-1].add(key)
             cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
+        # A printer list of its own length, and a marked G-code with no value at all.
+        cfg['upward_compatible_machine'] = ['x']
+        other = next((k for k in cfg if k.endswith('_gcode') and k not in p and k != key), None)
+        if other:
+            cfg[other] = None
+            m = S.marks(cfg)
+            m[-1].add(other)
+            cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
         before = {k: cfg[k] for k in S.OWN_KEYS if k in cfg and k != S.MARKS and k != 'inherits_group'}
-        S.standard(cfg)
+        said = S.standard(cfg)
         self.assertEqual({k: cfg[k] for k in before}, before)
         self.assertEqual(cfg['printer_settings_id'], name)
-        if key:
-            self.assertEqual(cfg[key], '')
-            self.assertNotIn(key, S.marks(cfg)[-1])
+        self.assertNotIn('not copied', ' '.join(said), said)
+        if 'upward_compatible_machine' in p:
+            self.assertEqual(cfg['upward_compatible_machine'], p['upward_compatible_machine'])
+        for k in (key, other):
+            if k:
+                self.assertEqual(cfg[k], '')
+                self.assertNotIn(k, S.marks(cfg)[-1])
 
     def save(self, path, change):
         """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""

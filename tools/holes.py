@@ -407,7 +407,8 @@ def group(holes, near, overlap=0.0):
     lo = [h['rim'].min(0) - near for h in holes]
     hi = [h['rim'].max(0) + near for h in holes]
     # The places patches cover, for those seen from opposite sides: a box first, a tree only when boxes meet.
-    flat = {i: (h['plane'].min(0) - overlap, h['plane'].max(0) + overlap) for i, h in enumerate(holes) if 'd' in h}
+    flat = {i: (h['plane'].min(0) - overlap, h['plane'].max(0) + overlap) for i, h in enumerate(holes)
+            if 'd' in h and len(h.get('plane', ())) > 0}
     flat_trees = {}
 
     def covers(i, j):
