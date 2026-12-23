@@ -274,11 +274,12 @@ def preset(kind, name):
             for d in reversed(chain):
                 # A preset's include files come over what it inherits, and its own keys over them,
                 # as in the slicer: the X1 Carbon's G-code is in its include files.
-                for inc in d.get('include') or []:
-                    e = named(maker, inc) if isinstance(inc, str) else None
-                    if e is None:
-                        return None
-                    out.update({k: v for k, v in e.items() if k not in NOT_SETTINGS})
+                # One missing or not a name is passed over, as the slicer does.
+                incs = d.get('include')
+                for inc in [incs] if isinstance(incs, str) else incs if isinstance(incs, list) else []:
+                    e = named(maker, inc) if isinstance(inc, str) and inc else None
+                    if e is not None:
+                        out.update({k: v for k, v in e.items() if k not in NOT_SETTINGS and k != 'filament_id'})
                 out.update(d)
             return out
     return None
@@ -315,12 +316,14 @@ def standard(cfg):
         for k, v in sorted(theirs.items()):
             if k in NOT_SETTINGS or k in OWN_KEYS or k in SLOT_KEYS or k not in cfg:
                 continue
+            if k in gcode and kind(k, cfg) != ('printer' if printer else 'filament'):
+                continue    # marked in the wrong entry: its value is left alone and the mark goes
             cur = cfg[k]
             if not (whole or k in gcode):
                 continue
             if printer:     # the printer's settings are its own, not one slice of a list per filament: a
                 # list is copied whole, at the preset's length, as picking the preset in the slicer does
-                if k.startswith('filament_') or type(cur) is not type(v) and not (k in gcode and isinstance(v, str)):
+                if type(cur) is not type(v) and not (k in gcode and isinstance(v, str)):
                     skipped.append(k)
                 elif cur != v:
                     cfg[k] = v
@@ -328,7 +331,7 @@ def standard(cfg):
                 continue
             new = v if isinstance(v, list) else [v]
             if not isinstance(cur, list) or not cur or len(cur) % count:
-                if k in gcode and k.startswith('filament_'):    # the filament's own, in a shape that doesn't fit
+                if k in gcode:      # the filament's own, in a shape that doesn't fit
                     skipped.append(k)
                 continue
             w = len(cur) // count

@@ -308,14 +308,16 @@ class Presets(Case):
         if p is None:
             return self.skip_part("Bambu Studio's profiles aren't installed")
         cfg = self.cfg()
-        theirs = cfg['machine_start_gcode']                 # the template's: the printer's own, from its include file
         cfg['machine_start_gcode'] = 'G28 ; mine'
         m = S.marks(cfg)
         m[-1].add('machine_start_gcode')
         cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
         said = S.standard(cfg)
         self.assertTrue(any(l.startswith('printer') for l in said), said)
-        self.assertEqual(cfg['machine_start_gcode'], theirs)
+        self.assertEqual(cfg['machine_start_gcode'], p['machine_start_gcode'])
+        # The printer's own G-code, from its include file, not the generic one it inherits.
+        self.assertNotIn('G28', p['machine_start_gcode'].split('\n')[0])
+        self.assertTrue(p['machine_start_gcode'].startswith(';'), p['machine_start_gcode'][:80])
         self.assertEqual(S.custom_presets(cfg), [])
 
     def test_standard_keeps_the_projects_own_names_and_clears_gcode_the_preset_lacks(self):
@@ -339,7 +341,7 @@ class Presets(Case):
         # A printer list of its own length, and a marked G-code with no value at all.
         cfg['upward_compatible_machine'] = ['x']
         other = next((k for k in cfg if k.endswith('_gcode') and k not in p and k != key
-                      and not k.startswith('filament_')), None)
+                      and S.kind(k, cfg) == 'printer'), None)
         if other:
             cfg[other] = None
             m = S.marks(cfg)
@@ -365,13 +367,14 @@ class Presets(Case):
         n = len(cfg['filament_settings_id'])
         cfg['inherits_group'] = [''] * (n + 2)
         cfg['inherits_group'][-1] = name + ' (an older one)'
-        # Printer: a list made a number is not copied and stays marked; a filament's G-code marked
-        # there is the filaments' own and is left alone.
+        # Printer: a list made a number is not copied and stays marked. A filament's G-code and a
+        # process G-code marked there are left alone, and lose the mark.
         cfg['upward_compatible_machine'] = 5
         own = ['f%d own' % j for j in range(n)]
         cfg['filament_start_gcode'] = own[:]
         m = S.marks(cfg)
-        m[-1] |= {'upward_compatible_machine', 'filament_start_gcode'}
+        cfg['printing_by_object_gcode'] = 'G4 ; mine'
+        m[-1] |= {'upward_compatible_machine', 'filament_start_gcode', 'printing_by_object_gcode'}
         # Filament 1: the printer's G-code marked there has no place in a filament and goes.
         m[1].add('machine_start_gcode')
         cfg[S.MARKS] = [';'.join(sorted(x)) for x in m]
@@ -379,8 +382,22 @@ class Presets(Case):
         m = S.marks(cfg)
         self.assertEqual(cfg['upward_compatible_machine'], 5)
         self.assertEqual(cfg['filament_start_gcode'], own)
-        self.assertTrue({'upward_compatible_machine', 'filament_start_gcode'} <= m[-1], m[-1])
+        self.assertEqual(cfg['printing_by_object_gcode'], 'G4 ; mine')
+        self.assertIn('upward_compatible_machine', m[-1])
+        self.assertFalse({'filament_start_gcode', 'printing_by_object_gcode'} & m[-1], m[-1])
         self.assertNotIn('machine_start_gcode', m[1])
+
+    def test_a_preset_takes_its_include_files_under_its_own_keys(self):
+        f = S.preset('filament', 'Bambu PLA Basic @BBL X1C')
+        if f is None:
+            return self.skip_part("Bambu Studio's profiles aren't installed")
+        tpl = self.cfg()
+        slot = tpl['filament_settings_id'].index('Bambu PLA Basic @BBL X1C') if 'Bambu PLA Basic @BBL X1C' in tpl['filament_settings_id'] else None
+        self.assertEqual(f['filament_flow_ratio'][0], '0.98')      # its own, over its include's 0.95
+        if slot is not None and 'filament_preheat_temperature_delta' in tpl:
+            w = len(tpl['filament_preheat_temperature_delta']) // len(tpl['filament_settings_id'])
+            self.assertEqual(f['filament_preheat_temperature_delta'][:1],
+                             tpl['filament_preheat_temperature_delta'][slot * w:slot * w + 1])
 
     def save(self, path, change):
         """What save_3mf prints after change(cfg) on the project's settings; its SystemExit gets out."""
