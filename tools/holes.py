@@ -6,7 +6,7 @@
 The model is drawn as a flat silhouette, with no colour and no light, from 26 directions: the six square-on
 sides, the twelve between two of them and the eight corners, so straight below and straight above are among
 them. A hole is background the silhouette closes round: wholly inside it, or a slot no wider than --slot that
-opens to its edge. A part's colour can't hide a hole, and the drawing is exact, so an overlap of two faces
+opens to its edge and reaches in further than half that width (an inside corner is not one). A part's colour can't hide a hole, and the drawing is exact, so an overlap of two faces
 can't make one.
 
 A view is named for where it looks from, by the axes, as on the viewer's cube: front from -y, right
@@ -89,14 +89,21 @@ def read_stl(path):
         n = int.from_bytes(data[80:84], 'little')
         if len(data) == 84 + 50 * n:
             rec = np.dtype([('normal', '<f4', 3), ('v', '<f4', 9), ('attr', '<u2')])
-            return np.frombuffer(data, rec, n, 84)['v'].astype(float).reshape(-1, 3, 3)
+            return finite(np.frombuffer(data, rec, n, 84)['v'].astype(float).reshape(-1, 3, 3), path)
     v = re.findall(rb'vertex\s+(\S+)\s+(\S+)\s+(\S+)', data)
     if not v or len(v) % 3:
         raise HoleError('%s is not an STL with triangles' % path)
     try:
-        return np.array(v).astype(float).reshape(-1, 3, 3)
+        t = np.array(v).astype(float).reshape(-1, 3, 3)
     except ValueError:
         raise HoleError('%s has a vertex that is not a number' % path)
+    return finite(t, path)
+
+
+def finite(tris, path):
+    if not np.isfinite(tris).all():
+        raise HoleError('%s has a vertex that is not a number (nan or inf)' % path)
+    return tris
 
 
 def box_tris(b):
@@ -287,6 +294,16 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
         raise HoleError('a %d px picture is too big: give --px of at least %.3g mm' % (side, 2 * radius / (MAX_PX - 2 * margin)))
     W = H = side
     names = [n for n, _ in parts]
+    # A vertex far from the rest makes the model a few px in the picture, and then no hole can show.
+    def covered(d):
+        right, up = basis(d)
+        ids = raster(every, np.arange(len(every)), d, right, up, center @ right - radius - margin * px,
+                     center @ up + radius + margin * px, px, W, H)[1]
+        return int((ids >= 0).sum())
+    look = max(covered(np.array(d, float)) for d in ((0, 1, 0), (0, 0, 1), (1, 0, 0)))
+    if look < 400:
+        raise HoleError('the model covers only %d px of the picture at %.3g mm a px, too few to see a hole: is '
+                        'one vertex far from the rest? Give a smaller --px' % (look, px))
     holes, used, sticks = [], {p['name']: 0 for p in plugs}, {p['name']: 0 for p in plugs}
     for ps in passes:
         keep = [(n, t) for n, t in parts if not matches(n, ps.get('hide', []))]
@@ -314,16 +331,23 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
             if not n:
                 continue
             filled = ndimage.binary_fill_holes(cover | plugged)
+            deep = ndimage.distance_transform_edt(out)   # how far in from the outline's edge
             sizes = ndimage.sum(left, lab, range(1, n + 1))
             found = []
             for k in range(1, n + 1):
                 if sizes[k - 1] < min_px:
                     continue
                 m = lab == k
+                rows, cols = np.nonzero(m)
+                enclosed = bool(filled[rows[0], cols[0]])
+                # Closing also fills every inside corner of the outline, a notch that reaches in about r or
+                # less, more where a slanted view makes the corner sharp. A slot at the edge counts when it
+                # reaches in further than half the width --slot closes.
+                if not enclosed and deep[m].max() <= r + 1.5:
+                    continue
                 ring = ndimage.binary_dilation(m, structure=disk(2)) & cover
                 if not ring.any():
                     continue
-                rows, cols = np.nonzero(m)
                 rr, rc = np.nonzero(ring)
                 if len(rr) > RIM_POINTS:
                     pick = np.linspace(0, len(rr) - 1, RIM_POINTS).astype(int)
@@ -337,13 +361,15 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
                 found.append({
                     'pass': ps['name'], 'view': vname, 'rim': rim,
                     'parts': near, 'mm2': round(float(sizes[k - 1]) * px * px, 2), 'across_mm': round(across, 2),
-                    'kind': 'enclosed' if filled[rows[0], cols[0]] else 'slot at the edge',
+                    'kind': 'enclosed' if enclosed else 'slot at the edge',
                     'px': (int(round(rows.mean())), int(round(cols.mean()))),
+                    # the patch on the plane through the origin square to d, the same for -d
+                    'd': d, 'plane': plane_points(rows, cols, u0, v1, px, right, up),
                 })
             holes.extend(found)
             if pictures and found:
                 picture(pictures, ps['name'], vname, cover, plugged, left, found, px)
-    places = group(holes, max(min(SAME_MM, SAME_SHARE * 2 * radius), 4 * px))
+    places = group(holes, max(min(SAME_MM, SAME_SHARE * 2 * radius), 4 * px), 1.5 * px)
     bad = []
     for pl in plugs:
         if not used[pl['name']]:
@@ -358,10 +384,19 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
             'holes': places, 'bad_plugs': bad}
 
 
-def group(holes, near):
+def plane_points(rows, cols, u0, v1, px, right, up, most=RIM_POINTS):
+    if len(rows) > most:
+        pick = np.linspace(0, len(rows) - 1, most).astype(int)
+        rows, cols = rows[pick], cols[pick]
+    return (u0 + (cols + 0.5) * px)[:, None] * right + (v1 - (rows + 0.5) * px)[:, None] * up
+
+
+def group(holes, near, overlap=0.0):
     """Patches from many views that show one hole become one place, with every view that sees it. Two
     patches are one hole when their rims, as points on the model, come within near of each other: the rim of
-    a window seen from the front, the same window's inner sides seen at an angle, its back seen from behind."""
+    a window seen from the front, the same window's inner sides seen at an angle, its back seen from behind.
+    A hole deeper than near shows its front rim and its back rim far apart, so patches seen from opposite
+    sides are one hole too when they cover the same place, within overlap."""
     from scipy.spatial import cKDTree
     n = len(holes)
     root = list(range(n))
@@ -376,7 +411,13 @@ def group(holes, near):
         return i
     for i in range(n):
         for j in range(i + 1, n):
-            if (lo[i] > hi[j]).any() or (lo[j] > hi[i]).any() or find(i) == find(j):
+            if find(i) == find(j):
+                continue
+            if ('d' in holes[i] and 'd' in holes[j] and holes[i]['d'] @ holes[j]['d'] < -0.999
+                    and cKDTree(holes[i]['plane']).query(holes[j]['plane'])[0].min() <= overlap):
+                root[find(i)] = find(j)
+                continue
+            if (lo[i] > hi[j]).any() or (lo[j] > hi[i]).any():
                 continue
             if trees[i].query(holes[j]['rim'], distance_upper_bound=near)[0].min() <= near:
                 root[find(i)] = find(j)

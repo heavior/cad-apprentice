@@ -50,6 +50,18 @@ class KeepOut(Folder):
         _, said, _ = scad_keepout.build(self.keepout, [('wheel_d', 26)], 60)   # and a -D value
         self.assertIn('built', said)
 
+    def test_sizes_one_folder_up_count_from_anywhere(self):
+        sub = os.path.join(self.dir, 'fit')
+        os.makedirs(sub)
+        body = self.write('fit/keepout.scad', KEEPOUT.replace('<surroundings.scad>', '<../surroundings.scad>'))
+        here = os.getcwd()
+        os.chdir(sub)                                            # not the project's folder
+        self.addCleanup(os.chdir, here)
+        scad_keepout.build(body, [], 60)
+        self.write('surroundings.scad', 'wheel_d = 30;\n')
+        _, said, _ = scad_keepout.build(body, [], 60)
+        self.assertIn('built', said)
+
     def test_a_failed_build_says_so_and_keeps_no_stamp(self):
         stl, _, why = scad_keepout.build(self.keepout, [], 60)      # a good build first leaves a stamp
         self.assertEqual(why, '')
@@ -68,6 +80,12 @@ class KeepOut(Folder):
         self.assertIn('(between x -2 and 2, y -2 and 2, z 2 and 6)', r.stdout)
         self.assertIn('2 parts checked', r.stdout)
 
+
+    def test_the_command_fails_when_it_checked_no_part(self):
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_keepout.py'), self.keepout, self.stl,
+                            '--hide', '*'], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('PROBLEM: no part to check', r.stdout)
 
 if __name__ == '__main__':
     unittest.main()

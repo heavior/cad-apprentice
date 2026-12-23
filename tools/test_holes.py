@@ -127,6 +127,33 @@ class Holes(unittest.TestCase):
         wide = boxes([0, 0, 0, 40, 4, 20], [0, 0, 20, 14, 4, 40], [26, 0, 20, 40, 4, 40])
         self.assertEqual(H.run([('u', self.stl('u', wide))], px=PX, slot=2)['holes'], [])
 
+    def test_an_inside_corner_is_no_hole_with_a_wider_slot(self):
+        # An L: closing rounds its inside corner, which is the shape, not a slot.
+        ell = boxes([0, 0, 0, 40, 4, 10], [0, 0, 10, 10, 4, 40])
+        for slot in (1, 2, 4):
+            self.assertEqual(H.run([('l', self.stl('l', ell))], px=PX, slot=slot)['holes'], [], slot)
+
+    def test_a_hole_deeper_than_wide_is_one_place(self):
+        # A 3 mm square hole through a 5 mm plate of a 100 mm model: its front and back rims are 5 mm apart.
+        plate = boxes([0, 0, 0, 100, 5, 48.5], [0, 0, 51.5, 100, 5, 100], [0, 0, 48.5, 48.5, 5, 51.5],
+                      [51.5, 0, 48.5, 100, 5, 51.5])
+        res = H.run([('plate', self.stl('plate', plate))])
+        self.assertEqual(len(res['holes']), 1, res['holes'])
+        self.assertIn('front', res['holes'][0]['seen_from'])
+        self.assertIn('back', res['holes'][0]['seen_from'])
+
+    def test_a_vertex_not_a_number_or_far_off_stops_with_why(self):
+        bad = SOLID.copy()
+        bad[0, 0, 0] = np.nan
+        with self.assertRaises(H.HoleError) as e:
+            H.run([('nan', self.stl('nan', bad))])
+        self.assertIn('not a number', str(e.exception))
+        far = SOLID.copy()
+        far[0, 0, 0] = 1e30
+        with self.assertRaises(H.HoleError) as e:
+            H.run([('far', self.stl('far', far))])
+        self.assertIn('far from the rest', str(e.exception))
+
     def test_text_stl(self):
         res = H.run([('frame', self.stl('frame', FRAME, text=True))], px=PX)
         self.assertEqual(len(res['holes']), 1)

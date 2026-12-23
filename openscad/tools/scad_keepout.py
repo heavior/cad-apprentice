@@ -23,9 +23,10 @@ import scad, scad_params, scad_parts
 
 
 def stamp(path, defines):
-    """A hash of what the keep-out body is made from: its text, its own included files, the -D values."""
+    """A hash of what the keep-out body is made from: its text, every file it includes, the -D values.
+    Every included file, wherever it is: the hash only reads them, and the sizes are often one folder up."""
     h = hashlib.sha256()
-    for f in [path] + [str(f) for f in scad_params.includes(path)]:
+    for f in [path] + [str(f) for f in scad_params.includes(path, top=os.path.abspath(os.sep))]:
         h.update(os.path.basename(f).encode() + b'\0' + open(f, 'rb').read() + b'\0')
     h.update(json.dumps(sorted(defines), default=str).encode())
     return h.hexdigest()
@@ -102,14 +103,20 @@ def main():
     print(said)
     s = time.time()
     names, found = check(stl, a.folder, a.hide, a.timeout)
+    if not names:   # a check that ran on nothing is not a pass
+        print('PROBLEM: no part to check: %s has no STL file but the keep-out body%s'
+              % (a.folder, ', or --hide matched every part' if a.hide else ''))
+        sys.exit(1)
     for f in found:
         if f['mm3'] is None:
             print('PROBLEM: could not check part %s against the keep-out body: %s' % (f['part'], f['why']))
         else:
             print('CLASH: part %s reaches %.2f mm³ into the keep-out body, about %.2f mm deep%s'
                   % (f['part'], f['mm3'], f['deep'], scad_parts.where(f['box'])))
-    print('%d part%s checked in %.1f s, %d clash%s' % (len(names), '' if len(names) == 1 else 's', time.time() - s,
-                                                       len(found), '' if len(found) == 1 else 'es'))
+    clash = sum(f['mm3'] is not None for f in found)
+    print('%d part%s checked in %.1f s, %d clash%s%s' % (
+        len(names), '' if len(names) == 1 else 's', time.time() - s, clash, '' if clash == 1 else 'es',
+        ', %d could not be checked' % (len(found) - clash) if len(found) > clash else ''))
     if a.json:
         with open(a.json, 'w', encoding='utf8') as f:
             json.dump({'parts': names, 'clashes': found}, f, indent=1)

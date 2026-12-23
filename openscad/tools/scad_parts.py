@@ -59,22 +59,28 @@ def layout(path, text=None):
             raise SystemExit('%s: each pieces row is ["part", count] for a part in parts; %r is not' % (path, row))
         pieces[row[0]] = int(row[1])
     groups, grouped = {}, {}
-    for row in vals.get('groups') or []:
+    rows = vals.get('groups') or []
+    if not isinstance(rows, list):
+        raise SystemExit('%s: groups is a list of ["group", ["part", ...]] rows; %r is not' % (path, rows))
+    for row in rows:
         if not (isinstance(row, list) and len(row) == 2 and isinstance(row[0], str) and row[0].strip()
+                and '/' not in row[0]
                 and isinstance(row[1], list) and row[1] and all(isinstance(p, str) for p in row[1])):
-            raise SystemExit('%s: each groups row is ["group", ["part", ...]], such as ["chassis", ["tire_fl", "tire_fr"]]; '
-                             '%r is not' % (path, row))
+            raise SystemExit('%s: each groups row is ["group", ["part", ...]], such as ["chassis", ["tire_fl", "tire_fr"]], '
+                             'with no "/" in the group\'s name; %r is not' % (path, row))
         g = row[0]
         if g in colors or g in groups:
             raise SystemExit('%s: group "%s" has the name of a part or of another group; rename it' % (path, g))
         for p in row[1]:
             if p not in colors:
                 raise SystemExit('%s: group "%s" lists "%s", which is not in parts' % (path, g, p))
+            if grouped.get(p) == g:
+                raise SystemExit('%s: group "%s" lists "%s" twice' % (path, g, p))
             if p in grouped:
                 raise SystemExit('%s: part "%s" is in both group "%s" and group "%s"; a part goes in one'
                                  % (path, p, grouped[p], g))
             grouped[p] = g
-        groups[g] = list(dict.fromkeys(row[1]))
+        groups[g] = list(row[1])
     names = {}
     for p in parts:
         files = [safe(p)] + (['%s_%s' % (safe(p), safe(c)) for c in colors[p]] if len(colors[p]) > 1 else [])

@@ -1018,7 +1018,10 @@ class Layout(Folder):
                               ('[["box", ["tire"]]]', 'group "box" has the name of a part'),
                               ('[["g", ["tire"]], ["g", ["lid"]]]', 'group "g" has the name of a part or of another group'),
                               ('[["g", []]]', 'each groups row is ["group", ["part", ...]]'),
-                              ('[["g", "tire"]]', 'each groups row is')]:
+                              ('[["g", "tire"]]', 'each groups row is'),
+                              ('5', 'groups is a list of'),
+                              ('[["a/b", ["tire"]]]', 'no "/" in the group'),
+                              ('[["g", ["tire", "tire"]]]', 'group "g" lists "tire" twice')]:
             p = self.write('d.scad', design(TOP, BODY, parts=parts, colors=colors, hidden_extra='groups = %s;\n' % groups))
             with self.assertRaises(SystemExit) as e:
                 scad_parts.layout(p)
