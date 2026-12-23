@@ -27,7 +27,8 @@ def stamp(path, defines):
     Every included file, wherever it is: the hash only reads them, and the sizes are often one folder up."""
     h = hashlib.sha256()
     for f in [path] + [str(f) for f in scad_params.includes(path, top=os.path.abspath(os.sep))]:
-        h.update(os.path.basename(f).encode() + b'\0' + open(f, 'rb').read() + b'\0')
+        with open(f, 'rb') as g:
+            h.update(os.path.basename(f).encode() + b'\0' + g.read() + b'\0')
     h.update(json.dumps(sorted(defines), default=str).encode())
     return h.hexdigest()
 
@@ -96,7 +97,10 @@ def main():
             defines.append((k, v))
     if not os.path.isdir(a.folder):
         sys.exit('%s is not a folder of STL files' % a.folder)
-    stl, said, why = build(a.keepout, defines, a.timeout * 4)
+    try:
+        stl, said, why = build(a.keepout, defines, a.timeout * 4)
+    except OSError as e:         # an included file that can't be read, such as one not in UTF-8
+        stl, said, why = None, '', 'the keep-out body or a file it includes can\'t be read: %s' % e
     if why:
         print('PROBLEM: ' + why)
         sys.exit(1)
@@ -114,8 +118,9 @@ def main():
             print('CLASH: part %s reaches %.2f mm³ into the keep-out body, about %.2f mm deep%s'
                   % (f['part'], f['mm3'], f['deep'], scad_parts.where(f['box'])))
     clash = sum(f['mm3'] is not None for f in found)
+    done = len(names) - (len(found) - clash)
     print('%d part%s checked in %.1f s, %d clash%s%s' % (
-        len(names), '' if len(names) == 1 else 's', time.time() - s, clash, '' if clash == 1 else 'es',
+        done, '' if done == 1 else 's', time.time() - s, clash, '' if clash == 1 else 'es',
         ', %d could not be checked' % (len(found) - clash) if len(found) > clash else ''))
     if a.json:
         with open(a.json, 'w', encoding='utf8') as f:

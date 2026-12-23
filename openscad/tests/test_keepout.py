@@ -1,6 +1,7 @@
 """The keep-out check (rule DESIGN-27): the keep-out body built once and kept until what it is made
 from changes, and each part's STL intersected with it, a clash given with its place."""
-import os, subprocess, sys, unittest
+import contextlib, io, os, subprocess, sys, unittest
+from unittest import mock
 
 from helpers import Folder, cube_triangles, needs_openscad, write_stl, TOOLS
 
@@ -86,6 +87,32 @@ class KeepOut(Folder):
                             '--hide', '*'], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn('PROBLEM: no part to check', r.stdout)
+
+    def test_a_part_that_could_not_be_checked_is_not_counted_as_checked(self):
+        found = [{'part': 'hood', 'mm3': None, 'deep': None, 'box': None, 'why': 'OpenSCAD stopped'}]
+        said = io.StringIO()
+        with mock.patch.object(scad_keepout, 'check', return_value=(['fender', 'hood'], found)), \
+                mock.patch.object(sys, 'argv', ['scad_keepout.py', self.keepout, self.stl]), \
+                contextlib.redirect_stdout(said), self.assertRaises(SystemExit) as e:
+            scad_keepout.main()
+        self.assertEqual(e.exception.code, 1)
+        self.assertIn('PROBLEM: could not check part hood', said.getvalue())
+        self.assertIn('1 part checked', said.getvalue())
+        self.assertIn('0 clashes, 1 could not be checked', said.getvalue())
+
+    def test_an_include_that_cant_be_read_is_a_problem_not_a_crash(self):
+        sub = os.path.join(self.dir, 'fit')
+        os.makedirs(sub)
+        with open(os.path.join(self.dir, 'sizes.scad'), 'wb') as f:
+            f.write('// caf\xe9\nwheel_d = 20;\n'.encode('latin-1'))
+        body = self.write('fit/keepout.scad', KEEPOUT.replace('<surroundings.scad>', '<../sizes.scad>'))
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_keepout.py'), body, self.stl],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn("PROBLEM: the keep-out body or a file it includes can't be read", r.stdout)
+        self.assertIn('sizes.scad', r.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
