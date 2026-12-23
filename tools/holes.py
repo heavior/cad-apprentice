@@ -266,7 +266,10 @@ def read_plugs(path):
 def frame(tris, px):
     """The picture's size and place for every view: one size, so a px means the same in each."""
     lo, hi = tris.reshape(-1, 3).min(0), tris.reshape(-1, 3).max(0)
-    center, radius = (lo + hi) / 2, np.linalg.norm(hi - lo) / 2
+    with np.errstate(over='ignore', invalid='ignore'):
+        center, radius = (lo + hi) / 2, np.linalg.norm(hi - lo) / 2
+    if not (np.isfinite(radius) and np.isfinite(center).all()):
+        raise HoleError('the model is too big to look at: is one vertex far from the rest?')
     if px is None:
         px = max(2 * radius / LONG, 1e-6)
     return center, radius, px
@@ -303,7 +306,7 @@ def run(stls, hide=(), passes=None, plugs=(), px=None, slot=None, min_area=None,
     look = max(covered(np.array(d, float)) for d in ((0, 1, 0), (0, 0, 1), (1, 0, 0)))
     if look < 400:
         raise HoleError('the model covers only %d px of the picture at %.3g mm a px, too few to see a hole: is '
-                        'one vertex far from the rest? Give a smaller --px' % (look, px))
+                        'one vertex far from the rest? If not, give a smaller --px' % (look, px))
     holes, used, sticks = [], {p['name']: 0 for p in plugs}, {p['name']: 0 for p in plugs}
     for ps in passes:
         keep = [(n, t) for n, t in parts if not matches(n, ps.get('hide', []))]
@@ -403,6 +406,17 @@ def group(holes, near, overlap=0.0):
     trees = [cKDTree(h['rim']) for h in holes]
     lo = [h['rim'].min(0) - near for h in holes]
     hi = [h['rim'].max(0) + near for h in holes]
+    # The places patches cover, for those seen from opposite sides: a box first, a tree only when boxes meet.
+    flat = {i: (h['plane'].min(0) - overlap, h['plane'].max(0) + overlap) for i, h in enumerate(holes) if 'd' in h}
+    flat_trees = {}
+
+    def covers(i, j):
+        (li, hi_), (lj, hj) = flat[i], flat[j]
+        if (li > hj).any() or (lj > hi_).any():
+            return False
+        if i not in flat_trees:
+            flat_trees[i] = cKDTree(holes[i]['plane'])
+        return flat_trees[i].query(holes[j]['plane'], distance_upper_bound=overlap + 1e-9)[0].min() <= overlap
 
     def find(i):
         while root[i] != i:
@@ -413,8 +427,7 @@ def group(holes, near, overlap=0.0):
         for j in range(i + 1, n):
             if find(i) == find(j):
                 continue
-            if ('d' in holes[i] and 'd' in holes[j] and holes[i]['d'] @ holes[j]['d'] < -0.999
-                    and cKDTree(holes[i]['plane']).query(holes[j]['plane'])[0].min() <= overlap):
+            if i in flat and j in flat and holes[i]['d'] @ holes[j]['d'] < -0.999 and covers(i, j):
                 root[find(i)] = find(j)
                 continue
             if (lo[i] > hi[j]).any() or (lo[j] > hi[i]).any():

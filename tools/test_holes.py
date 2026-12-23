@@ -153,6 +153,11 @@ class Holes(unittest.TestCase):
         with self.assertRaises(H.HoleError) as e:
             H.run([('far', self.stl('far', far))])
         self.assertIn('far from the rest', str(e.exception))
+        huge = SOLID.copy()                      # finite, but too far for the picture's size to be a number
+        huge[0, 0, 0] = 1e200
+        with self.assertRaises(H.HoleError) as e:
+            H.run([('huge', self.stl('huge', huge, text=True))])
+        self.assertIn('far from the rest', str(e.exception))
 
     def test_text_stl(self):
         res = H.run([('frame', self.stl('frame', FRAME, text=True))], px=PX)
