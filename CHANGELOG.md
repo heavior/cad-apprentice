@@ -6,6 +6,13 @@ the git history.
 
 ## Unreleased
 
+- **Seams where the design wants them:** the agent decides where the seam, the thin line up a printed
+  part, should go, such as on the back of a show part, and paints it when it makes the `.3mf`. It asks
+  you when the place isn't clear. Before, the slicer always chose.
+- **Paint survives a design change:** seams, supports, colors and fuzzy skin you painted in the slicer
+  stay on the part when its mesh is updated. They used to be wiped. If a painted face is gone, the
+  agent tells you what to paint again. This needs numpy, which `uv` fetches when it isn't there.
+
 ## 1.2.0 2026-12-23
 
 ### The viewers and the parts list

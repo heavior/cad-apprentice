@@ -1,6 +1,6 @@
 """Run every 3MF test in the plan's order and write the results (3dprinting/3mf-test-scenarios.md § 4).
 
-Order: slicer.py's tests and the words test, B, R, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
+Order: slicer.py's tests, the words test and P, B, R, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
 own run/ folder) is read at the start and at the end of the run; one that changed in between is
 listed and fails the run.
 
@@ -144,8 +144,8 @@ def main():
     out = {'start': start, 'slicer_before': slicer_running(), 'rows': [], 'class_errors': []}
     if out['slicer_before']:
         log.write('a slicer is running: %s\n' % out['slicer_before'])
-    # slicer.py and the words of the rules first: they need no slicer and no project.
-    out['rows'] += run(['test_slicer', 'test_words'], log, out)
+    # slicer.py, the words of the rules and the paint functions first: they need no slicer and no project.
+    out['rows'] += run(['test_slicer', 'test_words', 'test_paint_3mf'], log, out)
     out['rows'] += run(['test_build_3mf'], log, out)
     # R runs with a slicer open too: it saves through its functions, and checks the command
     # line's refusal when it can't save through it.

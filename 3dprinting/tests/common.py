@@ -3,7 +3,7 @@
 Plan: 3dprinting/3mf-test-scenarios.md. Everything is written under run/, and the
 scripts run with TMPDIR set to run/tmp/.
 """
-import hashlib, json, math, os, shutil, struct, subprocess, sys, unittest, zipfile
+import hashlib, json, math, os, re, shutil, struct, subprocess, sys, unittest, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -237,6 +237,24 @@ def slice_project(path, outdir):
     ok = p.returncode == 0 and data.get('return_code') == 0 and not warnings
     msg = 'exit %d, %s%s' % (p.returncode, data.get('error_string', 'no result.json'), (' warnings: ' + ' | '.join(warnings)) if warnings else '')
     return ok, msg, data
+
+
+def wall_starts(gcode):
+    """Where each outer wall starts, which is its seam: [(z, x, y)], in the slicer's plate coordinates."""
+    out, x, y, z, fresh = [], None, None, None, False
+    with open(gcode) as f:
+        for l in f:
+            if l.startswith('; Z_HEIGHT'):
+                z = float(l.split(':')[1])
+            elif l.startswith('; FEATURE:'):
+                fresh = l.split(':')[1].strip() == 'Outer wall'
+            elif l.startswith(('G0 ', 'G1 ')):
+                at = {k: float(v) for k, v in re.findall(r' ([XYE])(-?[\d.]+)', l)}
+                if fresh and at.get('E', 0) > 0 and ('X' in at or 'Y' in at):
+                    out.append((z, x, y))
+                    fresh = False
+                x, y = at.get('X', x), at.get('Y', y)
+    return out
 
 
 class Case(unittest.TestCase):

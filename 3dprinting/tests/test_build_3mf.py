@@ -561,6 +561,52 @@ class B(Case):
         self.assertIsNone(zipfile.ZipFile(out).testzip())
         self.note('written to a temp file and linked in; no .tmp left, the zip reads')
 
+    def seams(self, d, data):
+        path = os.path.join(d, 'seams.json')
+        with open(path, 'w') as f:
+            json.dump(data, f)
+        return ['--seams', path]
+
+    def test_B24_seams_where_the_design_says(self):
+        d = workdir('b24')
+        stls = stl_set(d, [('up', box(30, 20, 20)), ('turned', box(30, 20, 24)), ('bare', box(20, 20, 10))])
+        # up: x = 12 on its front. turned: lies on its -y face, so its height is y and the line runs along y on its top as drawn.
+        extra = self.seams(d, {'up': [{'line': [[12, 0, 0], [12, 0, 20]]}], 'turned': [{'line': [[12, 0, 24], [12, 20, 24]]}]})
+        out = os.path.join(d, 'b24.3mf')
+        r = build(out, stls, down={'turned': '-y'}, extra=extra)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertRegex(r.stdout, r'up: the seam paint covers the whole height, 20.0 mm')
+        self.assertRegex(r.stdout, r'turned: the seam paint covers the whole height, 20.0 mm')
+        self.assertNotIn('bare: ', r.stdout)
+        notes = check_build(self, out, stls, down={'turned': '-y'}, stdout=r.stdout, name='b24')
+        with zipfile.ZipFile(out) as z:
+            has = [b'paint_seam="' in z.read('3D/Objects/object_%d.model' % n) for n in (1, 2, 3)]
+        self.assertEqual(has, [True, True, False])
+        if slice_supported():
+            # The bed's middle is 128, 128: x = 12 of a 30 mm part is 3 mm left of it.
+            for n in (1, 2):
+                starts = wall_starts(os.path.join(d, 'slice-b24', 'plate_%d.gcode' % n))
+                self.assertGreater(len(starts), 90)
+                self.assertEqual([s for s in starts if abs(s[1] - 125) > 1], [], 'plate %d: walls that start off the painted line' % n)
+                self.assertLess(max(s[2] for s in starts) - min(s[2] for s in starts), 1)    # on one face, not on two
+            notes.append('every outer wall of both parts starts on its line')
+        self.note('; '.join(notes))
+
+    def test_B25_seams_file_wrong(self):
+        d = workdir('b25')
+        stls = stl_set(d, [('a', box(30, 20, 20))])
+        out = os.path.join(d, 'b25.3mf')
+        on = [{'line': [[12, 0, 0], [12, 0, 20]]}]
+        for name, data, words in (('unknown part', {'ghost': on}, 'no part named ghost'), ('a list', [], 'must be'),
+                                  ('off the part', {'a': [{'line': [[12, 9, 5], [12, 9, 15]]}]}, 'nowhere on the part')):
+            with self.subTest(name):
+                r = build(out, stls, extra=self.seams(d, data))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(words, r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+                self.assertFalse(os.path.exists(out))
+        self.note('each stops with what is wrong, nothing written')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,7 +5,8 @@ a design round changes only the meshes. Each part whose source_file is the STL's
 mesh; transforms, settings, filaments and plates stay. See 3dprinting/rules.md.
 
 Usage:
-  python3 <kit>/3dprinting/update_3mf.py PROJECT.3mf --approved "<their words>" [--down PART=-y ...] a.stl b.stl ...
+  python3 <kit>/3dprinting/update_3mf.py PROJECT.3mf --approved "<their words>" [--down PART=-y ...]
+      [--seams seams.json] a.stl b.stl ...
 
 --approved "..."  the person's OK on the changed design, in their words, as in build_3mf.py. Required.
 
@@ -16,7 +17,12 @@ Usage:
 --down PART=FACE  for a new part only: the face that goes on the plate, as in build_3mf.py. A part
                   already in the project keeps the turn it was given. PART must be one of the STLs.
 
+--seams FILE      paint the seams the design asks for, as in build_3mf.py, in place of the seam paint
+                  the parts in the file have now. Without it, every part keeps its own.
+
 - A changed part keeps its spot: the middle of its outline stays put and its bottom stays on the plate.
+- A changed part keeps what is painted on it (seams, supports, color, fuzzy skin). Paint on a face
+  that is gone, or moved more than 2 mm, is lost, with a warning (paint_3mf.py).
 - An STL that matches no part becomes a new object on a new plate, named after it, on filament 1.
 - A part that now sticks out over its plate's edge, or is bigger than the bed, gets a warning.
 - On a plate that prints by object (the template does, on purpose), parts closer
@@ -35,6 +41,7 @@ import contextlib, json, math, os, re, shutil, stat, sys, tempfile, time, uuid, 
 import xml.parsers.expat
 import xml.etree.ElementTree as ET
 
+import paint_3mf
 import slicer
 from build_3mf import DOWN, GAP, approved, no_custom, zip_entries, bed_size, box, fmt, new_mesh, part_names, xml_attr, xml_text
 
@@ -277,13 +284,17 @@ def save_3mf(path, order, files, custom=''):
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    path, stls, down, ok, custom = sys.argv[1], [], {}, '', ''
+    path, stls, down, ok, custom, seams = sys.argv[1], [], {}, '', '', ''
     args = iter(sys.argv[2:])
     for a in args:
         if a == '--approved':
             ok = next(args, '')
         elif a == '--custom-approved':
             custom = next(args, '')
+        elif a == '--seams':
+            seams = next(args, '')
+            if not seams:
+                sys.exit('--seams: name the seams file after it')
         elif a == '--down':
             part, _, face = next(args, '').partition('=')
             if face not in DOWN:
@@ -296,6 +307,7 @@ def main():
     for part in down:
         if part not in known:
             sys.exit('--down %s: no part named %s. The parts are: %s' % (part, part, ', '.join(known)))
+    lines = paint_3mf.read_seams(seams) if seams else {}
     refuse_if_slicer_open(path)
     order, files = read_3mf(path)
     with bambu_only(path):
@@ -317,6 +329,23 @@ def main():
         def old_meshes(oid):
             return {a['objectid']: mesh_verts(files[a['p:path'].lstrip('/')], a['objectid']) for _, a in comps[oid]}
 
+        def upward(oid, a):
+            """The direction in a component's own mesh that points up from the plate."""
+            im = next((list(map(float, x.get('transform', IDENTITY).split())) for _, x in items if x['objectid'] == oid), [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            cm = list(map(float, a.get('transform', IDENTITY).split()))
+            u = [sum(cm[3 * k + j] * im[3 * j + 2] for j in range(3)) for k in range(3)]
+            size = math.hypot(*u) or 1
+            return tuple(x / size for x in u)
+
+        in_project = [os.path.splitext(os.path.basename(xml_text(f)))[0] for f in re.findall(r'key="source_file" value="([^"]*)"', ms)]
+        for part in lines:
+            if part not in known + in_project:
+                sys.exit('--seams %s: no part named %s. The parts are: %s' % (seams, part, ', '.join(sorted(set(known + in_project)))))
+
+        for part in lines:
+            if part not in known:
+                print('no STL given, seams left as they are: %s' % part)
+
         # Which parts each STL replaces, by the file name in source_file.
         edits, used = {}, set()  # (object id, part id) -> (stl, offset)
         for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
@@ -330,11 +359,23 @@ def main():
         # An STL whose mesh is already in the project, at the same place in its own frame, changes nothing.
         matched, objs = set(used), {oid for oid, _ in edits}
         meshes = {s: new_mesh(s) for s in used}
+        changed = set()  # the objects with a mesh that differs; the others in edits only get new paint
+        paints = {}  # (mesh file, part id) -> its new paint and what to say about it. Copies share a mesh.
         for (oid, pid), (stl, o) in list(edits.items()):
             a = next(a for _, a in comps[oid] if a['objectid'] == pid)
             old = re.search(r'<object id="%s"[^>]*>\s*<mesh>(.*?)</mesh>' % pid, files[a['p:path'].lstrip('/')], re.S).group(1)
             xml, verts, c, nf = meshes[stl]
-            if all(abs(c[k] - o[k]) < 1e-4 for k in range(3)) and same_mesh(mesh_tris(old), mesh_tris(xml)):
+            part = os.path.splitext(os.path.basename(stl))[0]
+            same = all(abs(c[k] - o[k]) < 1e-4 for k in range(3)) and same_mesh(mesh_tris(old), mesh_tris(xml))
+            if same and part not in lines:
+                del edits[(oid, pid)]
+                continue
+            if not same:
+                changed.add(oid)
+            key = (a['p:path'], pid)
+            if key not in paints:
+                paints[key] = paint_3mf.repaint(part, old, o, xml, c, upward(oid, a), lines.get(part))
+            if same and paint_3mf.same_seams(old, xml, paints[key][0]):
                 del edits[(oid, pid)]
         used = {stl for stl, _ in edits.values()}
         for s in sorted(matched - used):
@@ -348,12 +389,19 @@ def main():
         touched = sorted({oid for oid, _ in edits}, key=int)
         before = {oid: [world(oid, list(map(float, a.get('transform', IDENTITY).split())), old_meshes(oid)) for _, a in items if a['objectid'] == oid] for oid in touched}
 
-        faces = {}
+        faces, said = {}, set()
         for (oid, pid), (stl, o) in edits.items():
             xml, verts, c, nf = meshes[stl]
             d = [c[k] - o[k] for k in range(3)]
             tag, a = next((t, a) for t, a in comps[oid] if a['objectid'] == pid)
             fname = a['p:path'].lstrip('/')
+            painted = paints[(a['p:path'], pid)]
+            if painted:
+                xml = paint_3mf.with_paint(xml, painted[0])
+                if (fname, pid) not in said:
+                    said.add((fname, pid))
+                    for line in painted[1]:
+                        print(line if line.startswith('WARNING') else '%s: %s' % (os.path.splitext(os.path.basename(stl))[0], line))
             files[fname] = re.sub(r'(<object id="%s"[^>]*>\s*)<mesh>.*?</mesh>' % pid, lambda g: g.group(1) + xml, files[fname], count=1, flags=re.S)
             # The mesh is re-centred on its own outline, so the component moves by the same amount
             # and the part ends up where the old STL put it.
@@ -414,7 +462,10 @@ def main():
                 new_tag = re.sub(r'transform="[^"]*"', 'transform="%s"' % fmt(im), tag)
                 model = model.replace(tag, new_tag)
                 size = lambda l, h: 'x'.join('%.1f' % (h[k] - l[k]) for k in range(3))
-                print('new mesh: %-18s %s mm -> %s mm' % (names.get(oid, oid), size(olo, ohi), size(lo, hi)))
+                if oid in changed:
+                    print('new mesh: %-18s %s mm -> %s mm' % (names.get(oid, oid), size(olo, ohi), size(lo, hi)))
+                else:
+                    print('same mesh, new seam paint: %s' % names.get(oid, oid))
                 lo, hi = [lo[k] + shift[k] for k in range(3)], [hi[k] + shift[k] for k in range(3)]
                 boxes[(oid, n)] = (lo, hi)
                 k = plate_of.get((oid, n))
@@ -461,6 +512,12 @@ def main():
         for s in new:
             name = os.path.splitext(os.path.basename(s))[0]
             xml, verts, c, nf = new_mesh(s)
+            if lines.get(name):
+                r = DOWN[down.get(name, '-z')]
+                painted, said = paint_3mf.repaint(name, '', c, xml, c, (r[2], r[5], r[8]), lines[name])
+                xml = paint_3mf.with_paint(xml, painted)
+                for line in said:
+                    print('%s: %s' % (name, line))
             lo, hi = box(verts)
             mid, wid, num, k = max(ids) + 1, max(ids) + 2, max(nums) + 1, plates
             ids += [mid, wid]

@@ -7,7 +7,7 @@ as Bambu Studio writes a new project. It opens in any compatible slicer (3dprint
 Usage:
   python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<their words>" [--settings-from REF.3mf]
       [--slots "NAME=#RRGGBB,..."] [--object NAME=PART,PART ...] [--filament PART=N ...]
-      [--down OBJECT=-y ...] a.stl b.stl ...
+      [--down OBJECT=-y ...] [--seams seams.json] a.stl b.stl ...
 
 --approved       the person's OK on the design as it is now, in their words ("Looks good"), or their
                  words saying to skip that ("no need to show me"). Required: they see the design
@@ -37,11 +37,16 @@ Usage:
 --down OBJECT=FACE
                  the face of OBJECT (a joined object, or a part on its own) that goes on the plate:
                  -z (the default, as drawn), +z, -x, +x, -y or +y.
+--seams FILE     paint the seams the design asks for: a JSON file with the lines each part's seam follows,
+                 {"frame": [{"line": [[0, -15, 0], [0, -15, 40]]}]}, in the STL's coordinates
+                 (paint_3mf.py; 3dprinting/rules.md, "Seams").
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
 import argparse, json, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
+
+import paint_3mf
 
 # Rows of a 3MF matrix (a point times it) that turn the named face down onto the plate.
 DOWN = {
@@ -281,6 +286,7 @@ def main():
     ap.add_argument('--object', action='append', default=[])
     ap.add_argument('--filament', action='append', default=[])
     ap.add_argument('--down', action='append', default=[])
+    ap.add_argument('--seams')
     ap.add_argument('--approved', default='')
     ap.add_argument('--custom-approved', default='')
     a = ap.parse_args()
@@ -312,6 +318,10 @@ def main():
         if part not in order:
             sys.exit('--filament %s: no part named %s. The parts are: %s' % (f, part, ', '.join(order)))
         filament[part] = int(n)
+    lines = paint_3mf.read_seams(a.seams) if a.seams else {}
+    for part in lines:
+        if part not in order:
+            sys.exit('--seams %s: no part named %s. The parts are: %s' % (a.seams, part, ', '.join(order)))
     settings = read_settings(a.settings_from)
     try:
         cfg = json.loads(settings)
@@ -335,7 +345,14 @@ def main():
         if not os.path.isfile(path):
             sys.exit('%s: no such file' % path)
         meshes[part] = new_mesh(path)
-    build(a, objects, joined, filament, down, settings, meshes)
+    seams = {}
+    for part, wanted in lines.items():
+        xml, verts, c, nf = meshes[part]
+        tris = [tuple(tuple(p[k] + c[k] for k in range(3)) for p in t) for t in paint_3mf.read_mesh(xml)[0]]
+        codes, painted = paint_3mf.seam_paint(part, tris, wanted)
+        seams[part] = tris, painted
+        meshes[part] = paint_3mf.with_paint(xml, [(0, {paint_3mf.SEAM: code} if code else {}) for code in codes]), verts, c, nf
+    build(a, objects, joined, filament, down, settings, meshes, seams)
 
 
 def box(pts):
@@ -387,7 +404,7 @@ HEAD = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:la
 MODEL_REL = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel'
 
 
-def build(a, objects, joined, filament, down, settings, meshes):
+def build(a, objects, joined, filament, down, settings, meshes, seams):
     """Write the .3mf: the files inside it laid out as Bambu Studio itself writes a new project
     (seen in an export from its 2.09 command line), with the settings from --settings-from."""
     stl = {os.path.splitext(os.path.basename(x))[0]: x for x in a.stls}
@@ -461,6 +478,11 @@ def build(a, objects, joined, filament, down, settings, meshes):
             print('         parts: %s' % ', '.join('%s (filament %d)' % (part, filament.get(part, 1)) for part in parts))
         elif filament.get(name, 1) != 1:
             print('         filament %d' % filament[name])
+        for part in parts:
+            if part in seams:
+                high = paint_3mf.reach(*seams[part], (r[2], r[5], r[8]))
+                if high:
+                    print('         %s: %s' % (part, high))
     files['3D/3dmodel.model'] = (HEAD + ''.join(' <metadata name="%s">%s</metadata>\n' % kv for kv in meta) + ' <resources>\n' + ''.join(resources)
                                  + ' </resources>\n <build p:UUID="%s">\n%s </build>\n</model>\n' % (uuid.uuid4(), ''.join(items)))
     files['3D/_rels/3dmodel.model.rels'] = ('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'

@@ -19,6 +19,8 @@ the kit folder and follow them. In short:
   choice down in the project README.
 - **After the first build, update the `.3mf`, never rebuild it.** The person's own settings in the
   slicer must survive a new design iteration.
+- **Seams:** decide for each part whether the seam needs a place of its own, such as the back of a show
+  part. Paint it with `--seams` when the place is clear, ask when it isn't (rule BAMBU-20).
 - **Print settings through `settings_3mf.py`** (rule BAMBU-8), never by editing
   `project_settings.config`: a setting not marked changed from the preset goes back to the preset
   when Bambu Studio opens the file.

@@ -1,4 +1,4 @@
-"""Group U (U1-U17) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
+"""Group U (U1-U21) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
 into a project the person has tuned.
 
 Runs alone: update_3mf.py refuses while any Bambu Studio runs, and the B and P tests start its
@@ -14,7 +14,7 @@ Bambu Studio, by editing the files in the zip:
   stores copies), its plate locked
 - delta: renamed "delta renamed" in Bambu Studio, packed onto plate 1, its own plate removed
 """
-import math, os, re, shutil, subprocess, sys, time, unittest, uuid, zipfile
+import json, math, os, re, shutil, subprocess, sys, time, unittest, uuid, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
@@ -681,6 +681,113 @@ class U(Case):
             lines.append('alpha %d mm (%.0f mm from delta)%s: %s' % (w, gap(w), ', plate 1 by layer' if src else '',
                                                                     '"%s"' % warn[0] if warn else 'no warning'))
         self.note('; '.join(lines))
+
+    # ---------- paint ----------
+
+    FRONT = [{'line': [[12, 0, 0], [12, 0, 20]]}]    # on alpha's front
+
+    def painted_project(self, d, seams):
+        """The tuned project with seams painted on. Its STLs don't change."""
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'painted.3mf')
+        shutil.copyfile(self.tuned, p)
+        r = update(p, stl_files(d), self.seams(d, seams))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return p
+
+    def seams(self, d, data):
+        path = os.path.join(d, 'seams.json')
+        with open(path, 'w') as f:
+            json.dump(data, f)
+        return ['--seams', path]
+
+    def paint(self, path):
+        """{object name: the paint attributes in its mesh file}"""
+        out = {}
+        with zipfile.ZipFile(path) as z:
+            model = z.read('3D/3dmodel.model').decode()
+            for k, o in S.summarize(path)['objects'].items():
+                body = re.search(r'<object id="%s"[^>]*>(.*?)</object>' % k, model, re.S).group(1)
+                out[o['name']] = {a for f in re.findall(r'p:path="/([^"]+)"', body) for a in re.findall(r'\b(paint_\w+)="', z.read(f).decode())}
+        return out
+
+    def test_U19_seams_from_the_design(self):
+        d = workdir('u19')
+        p = self.painted_project(d, {'alpha': self.FRONT})
+        new = S.summarize(p)
+        self.assertEqual(self.others(new) + plates_same(self.old, new), [])
+        self.assertEqual({n for n, a in self.paint(p).items() if a}, {'alpha'})
+        # The same seams again change nothing; moved ones are painted anew; an empty list takes them off.
+        before = sha1(p)
+        r = update(p, stl_files(d), self.seams(d, {'alpha': self.FRONT}))
+        self.assertIn('nothing changed', r.stdout)
+        self.assertEqual(sha1(p), before)
+        r = update(p, stl_files(d), self.seams(d, {'alpha': [{'line': [[8, 20, 0], [8, 20, 20]]}]}))
+        self.assertIn('alpha: seams painted from the design', r.stdout)
+        self.assertNotEqual(sha1(p), before)
+        r = update(p, stl_files(d), self.seams(d, {'alpha': []}))
+        self.assertIn('alpha: seam paint taken off', r.stdout)
+        self.assertIn('same mesh, new seam paint: alpha', r.stdout)
+        self.assertNotIn('new mesh:', r.stdout)
+        self.assertFalse(self.paint(p)['alpha'])
+        # A new part's seam, and a part with no STL this time.
+        r = update(p, stl_files(d, leave_out=['alpha'], extra={'epsilon': box(30, 20, 20)}), self.seams(d, {'epsilon': self.FRONT, 'alpha': self.FRONT}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('no STL given, seams left as they are: alpha', r.stdout)
+        self.assertEqual({n for n, a in self.paint(p).items() if a}, {'epsilon'})
+        self.assertSlicesNote(p, 'u19')
+        self.note('painted, moved, taken off, on a new part; the same seams again change nothing')
+
+    def test_U20_paint_kept(self):
+        self.needs_numpy()
+        d = workdir('u20')
+        p = self.painted_project(d, {'alpha': self.FRONT})
+        # Support paint the person made, on the same triangles.
+        with zipfile.ZipFile(p) as z:
+            files = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n, b in files:
+                z.writestr(n, re.sub(rb'( paint_seam="[^"]*")', rb' paint_supports="4"\1', b) if n.startswith('3D/Objects/') else b)
+        r = update(p, stl_files(d, {'alpha': box(20, 20, 26)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('alpha: seam paint kept', r.stdout)
+        self.assertIn('alpha: support paint kept', r.stdout)
+        self.assertRegex(r.stdout, r'covers part of the height, 26.0 mm. The slicer picks the seam itself at 2\d.\d to 26.0 mm up')
+        self.assertEqual(self.paint(p)['alpha'], {'paint_seam', 'paint_supports'})
+        self.assertSlicesNote(p, 'u20')
+        # The painted face is gone: said, not silent.
+        r = update(p, stl_files(d, {'alpha': box(20, 14, 26, y0=6)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r'WARNING: alpha: [\d.]+ mm2 of its seam paint is lost')
+        self.note('seam and support paint stay on a taller part; a lost face is a warning')
+
+    def test_U21_nothing_written_on_a_stop(self):
+        d = workdir('u21')
+        p = self.painted_project(d, {'alpha': self.FRONT})
+        before = sha1(p)
+        stls = stl_files(d, {'alpha': box(20, 20, 26)}, extra={'epsilon': box(30, 20, 20)})
+        inside = [{'line': [[12, 9, 5], [12, 9, 15]]}]
+        for name, data, words in (('unknown part', {'ghost': self.FRONT}, 'no part named ghost'), ('off a part', {'alpha': inside}, 'nowhere on the part'),
+                                  ('off a new part', {'alpha': [], 'epsilon': inside}, 'nowhere on the part')):
+            with self.subTest(name):
+                r = update(p, stls, self.seams(d, data))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(words, r.stderr)
+                self.assertEqual(sha1(p), before)
+        # No numpy: a stand-in that fails to import.
+        with open(os.path.join(d, 'numpy.py'), 'w') as f:
+            f.write("raise ImportError('no numpy')\n")
+        r = subprocess.run([sys.executable, UPDATE, p, '--approved', 'test run'] + stls, capture_output=True, text=True, env=dict(env(), PYTHONPATH=d), cwd=RUN)
+        self.assertIn('uv run --with numpy python3', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertEqual(sha1(p), before)
+        self.note('a wrong seams file, or paint to move with no numpy: a clear stop, the file byte for byte the same')
+
+    def needs_numpy(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest('needs numpy: uv run --with numpy python3 ...')
 
 
 def wait_quiet(seconds=30):

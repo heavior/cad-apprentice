@@ -83,7 +83,8 @@ Then rules BAMBU-3–7, in order:
   - **A long part turned corner to corner must stay out of the bed's keepout.** Bambu beds keep a
     corner clear (`bed_exclude_area` in the project's settings, 18 × 28 mm at 0,0 on the X1C).
     Of the two diagonals, pick the one whose ends miss that corner (a rear fender, 2026-12-04).
-- BAMBU-7. **Build the `.3mf` project** with all parts, their counts, filaments and orientation, then open it
+- BAMBU-7. **Build the `.3mf` project** with all parts, their counts, filaments and orientation, and the seams
+  you decided on (rule BAMBU-20), then open it
   in the slicer for the person to look at (rule BAMBU-11). They send it to the printer themselves. Use the script below.
   - **Group parts onto plates by judgement:** one part per plate, similar parts
     together, or everything on one plate, whatever suits the parts and the print. `build_3mf.py`
@@ -140,15 +141,16 @@ The update, step by step:
 3. **Match each new STL to its parts by `source_file`.** Every copy of that part matches too.
 4. **Swap only the mesh** in its `object_N.model`. Keep every transform, setting, filament and plate.
    Use `source_offset` so the new mesh sits where the old one did and doesn't jump on the plate.
+   What's painted on the old mesh (seams, supports, colors, fuzzy skin) moves to the new one.
 5. **A new part** gets its own new plate. **A part that's gone** is only reported; never delete the person's
    objects or plates.
 6. Open the result in the slicer (rule BAMBU-11) and say what changed: which parts got a new mesh, any new
-   plate, any part that's gone.
+   plate, any part that's gone, any paint that was lost.
 
 The script: `<kit>/3dprinting/update_3mf.py`. It does steps 2–5; you do 1 and 6.
 
 ```
-python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their words>" [--down new_part=-y] <project>/stl/a.stl <project>/stl/b.stl ...
+python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their words>" [--down new_part=-y] [--seams <project>/seams.json] <project>/stl/a.stl <project>/stl/b.stl ...
 ```
 
 - `--down PART=FACE` turns a **new** part onto that face, like `build_3mf.py`. A part already in the
@@ -163,6 +165,10 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   stops and leaves the project as it was.
 - A changed part keeps the middle of its outline where it was and its bottom on the plate. It
   prints each part's old and new size.
+- Paint stays where it was on the part. On a face that is gone, or moved more than 2 mm, it's lost,
+  with a warning: pass that on, and say what needs painting again. Moving paint to a changed mesh
+  needs numpy: when the script asks for it, run it again as `uv run --with numpy python3 ...`.
+- `--seams` paints seams from the design in place of the ones in the file (rule BAMBU-20).
 - BAMBU-10. **Parts on one plate need about 70 mm between them when the plate prints by object.** The
   template prints by object on purpose: the head finishes one
   part before the next, and `extruder_clearance_max_radius` (68 mm) is the room the head needs. The
@@ -206,6 +212,39 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
   have and a part it can't find, and warns on a band outside the part.
 - An `update_3mf.py` run keeps the bands: it never touches that file. If the part's height changes,
   work the bands out again.
+
+## Seams
+
+Each layer's outer wall starts and ends at one spot, and those spots stack into a thin line up the
+part, the seam. The slicer picks the spot itself and prefers a corner, so a part with a sharp edge
+mostly hides its own seam. A smooth round part can't.
+
+- BAMBU-20. **Decide on each part's seam before you build the `.3mf`.** Ask: would a line up this part
+  show or get in the way where the slicer may put it, and is there a better place? Examples: a show
+  part has a back, or a side that's hidden once it's mounted; a round part has no corner to hide the
+  line; a wall slides, fits or seals against another part (not verified); a thin part bends, and the
+  seam is a weak spot; the design has a panel line or a groove the seam can run in.
+  - **The place is clear:** paint it, and tell the person which parts and where. **It isn't** (no side
+    is plainly the back, or every place costs something): ask, and name the places you'd pick from.
+    **A corner hides it already, or nobody will see it:** leave it to the slicer.
+  - **Run the line up the whole height,** bottom to top as the part prints. On a layer with no paint
+    the slicer picks again; both scripts say which heights are bare. A hole has its own wall and its
+    own seam, so it needs a line of its own.
+  - **Work the points out from the design,** and write them in `seams.json` in the project folder:
+
+```
+{"frame": [{"line": [[0, -15, 0], [0, -15, 40]]},
+           {"line": [[20, 0, 0], [20, 0, 40]], "width": 4, "block": true}]}
+```
+
+  Each part goes by its STL's name, and the points are on its surface, in mm, in the STL's own
+  coordinates. `width` is 2 mm when left out. `"block": true` keeps the seam away from that line.
+  `build_3mf.py --seams <project>/seams.json` paints them; a line that isn't on the part stops it.
+  - **An update keeps the paint without `--seams`.** Pass it only when a seam has to move, was lost or
+    no longer covers the height, with only those parts in the file: it replaces all the seam paint on
+    a part it names, the person's own too. If they painted that part themselves, ask first. An empty
+    list takes a part's seam paint off.
+  - **The person checks the seams** in the sliced preview, when they look at the project (rule BAMBU-11).
 
 ## Getting the 3MF ready to publish
 
@@ -317,12 +356,13 @@ What it does, and why:
    object's `transform` in `3D/3dmodel.model` puts it in the middle of its plate. Plates sit one bed
    plus a fifth apart, in rows of ⌈√n⌉, as Bambu Studio lays them out.
 4. `--down OBJECT=FACE` turns an object (a joined one turns as a whole) so that face lies on the plate (rule BAMBU-6).
+5. `--seams FILE` paints the seams the design asks for (rule BAMBU-20).
 
 It writes no plate pictures; Bambu Studio draws them when it opens the file (other slicers: not
 checked).
 
 Tests: [3mf-test-scenarios.md](3mf-test-scenarios.md), the plan for testing
-`build_3mf.py`, `update_3mf.py` and `ranges_3mf.py`; `settings_3mf.py` has its own,
+`build_3mf.py`, `update_3mf.py`, `ranges_3mf.py` and `paint_3mf.py`; `settings_3mf.py` has its own,
 `tests/test_settings_3mf.py`.
 
 ## Open questions

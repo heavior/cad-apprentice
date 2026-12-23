@@ -11,6 +11,8 @@ The scripts:
 - **`update_3mf.py`** (this folder): swaps new meshes into a project the person has tuned,
   keeping everything else (3dprinting/rules.md § Updating the 3MF). Built after this plan was
   written, so group U tests it as it is; it isn't rewritten.
+- **`paint_3mf.py`** (this folder): the seams a design asks for and the paint on the meshes, for the two
+  above.
 - **The STL export** in a design's build script. Here it only matters as the input to
   `build_3mf.py`.
 
@@ -128,6 +130,10 @@ The scripts:
   names.
 - **B23** The `.3mf` is written to a temp file next to it and linked in, so a crash leaves no
   half-written project and a file that appeared meanwhile is never overwritten: no `.tmp` is left.
+- **B24** `--seams`: a line up the front of one part, and one on a part turned with `--down`. Both are said to
+  cover the whole height, a part with no line gets no paint, and in the sliced result every outer wall of both
+  starts on its line.
+- **B25** A seams file with a part that isn't there, of the wrong shape, or with a line off the part: a clear error, nothing written.
 
 ### U. `update_3mf.py`: new meshes into a tuned project
 Runs alone, with every slicer quit (§ 1).
@@ -178,6 +184,25 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 - **U18** The modifier's mesh sits in the lowest-numbered object file, which new parts are built
   from. A new part is added: its file holds only its own object, no object id is used twice,
   alpha keeps its modifier, and the project slices.
+- **U19** `--seams`: painted on a part whose mesh didn't change, moved, taken off with an empty list, and on a new
+  part. The run doesn't call that a new mesh. The same seams again leave the file byte for byte the same. A part with no STL given keeps its
+  paint, with a note.
+- **U20** Seam and support paint stay when the part gets taller, and the run says which heights the seam paint
+  no longer covers. When the painted face is gone, a warning. Needs numpy; skipped without it.
+- **U21** A wrong seams file, or paint to move with no numpy: a clear error, and the file is byte for byte the
+  same.
+
+### P. `paint_3mf.py`: seams and paint
+Its functions only, with no slicer and no project, so it runs with a slicer open. P7 and P8 need numpy and are
+skipped without it: `uv run --with numpy python3 3dprinting/tests/run_tests.py` runs them all.
+- **P1** Paint codes read back as written, cut triangles too; a broken one is refused.
+- **P2** The seams file: lines, width and block; broken files stop with what is wrong.
+- **P3, P4** A line paints the skin it lies on, a later one wins where two overlap; one inside the part stops the
+  run, one that runs past the part is a warning.
+- **P5** The heights the paint leaves to the slicer, also for a part turned over.
+- **P6–P8** Paint moved to the same mesh in another order, to one cut up anew, and to one whose face moved 1 mm:
+  it stays. A face 5 mm away: lost, and counted.
+- **P9** The same seams are recognised, also when only the face differs.
 
 ### R. `ranges_3mf.py`: colour bands by height
 Runs with a slicer open too: R1–R5 and R7 call the script's functions and save copies in
@@ -268,7 +293,7 @@ change the results, and `--quit` only ever reaches the fake `osascript`.
    report.
 
 These need no Fusion, so in the overnight session they run while Fusion is busy, or first, if
-the Fusion runner isn't ready. One at a time: S and W, B, R, then U.
+the Fusion runner isn't ready. One at a time: S, W and P, B, R, then U.
 
 ## 5. Permissions and questions
 

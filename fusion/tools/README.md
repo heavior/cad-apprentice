@@ -101,7 +101,8 @@ it, so the add-in never reads half a file.
 
 ## 3MF tools
 
-For the print project, a `.3mf` in Bambu Studio's format. They need nothing installed: no slicer
+For the print project, a `.3mf` in Bambu Studio's format. They need nothing installed, except numpy
+when `update_3mf.py` moves paint to a changed mesh (`uv run --with numpy python3 ...`). No slicer
 is needed to build or change it, only to open it. How to use them in a design round:
 [../../3dprinting/rules.md](../../3dprinting/rules.md).
 
@@ -118,13 +119,16 @@ is needed to build or change it, only to open it. How to use them in a design ro
 
 - **[build_3mf.py](../../3dprinting/build_3mf.py)** makes a new `.3mf` from STLs, one plate per object,
   with the settings of a template project. It won't overwrite a `.3mf` that exists.
-  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--object NAME=PART,PART] [--filament PART=N] [--down OBJECT=-y] a.stl b.stl ...`
+  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--object NAME=PART,PART] [--filament PART=N] [--down OBJECT=-y] [--seams seams.json] a.stl b.stl ...`
   `--settings-from` takes the settings from another project instead of the template folder,
-  `3dprinting/template_3mf/`.
+  `3dprinting/template_3mf/`. `--seams` paints the seams the design asks for.
 - **[update_3mf.py](../../3dprinting/update_3mf.py)** swaps new STLs into an existing `.3mf` and
-  keeps everything the person set up in it: settings, turns, copies, plates.
-  `python3 <kit>/3dprinting/update_3mf.py PROJECT.3mf --approved "<the person's OK>" [--down PART=-y] a.stl b.stl ...`
-  `--down` turns only a new part; a part already in the project keeps its turn.
+  keeps everything the person set up in it: settings, turns, copies, plates, paint.
+  `python3 <kit>/3dprinting/update_3mf.py PROJECT.3mf --approved "<the person's OK>" [--down PART=-y] [--seams seams.json] a.stl b.stl ...`
+  `--down` turns only a new part; a part already in the project keeps its turn. `--seams` replaces
+  the seam paint of the parts the file names.
+- **[paint_3mf.py](../../3dprinting/paint_3mf.py)** holds what both use for paint, and the format of
+  `seams.json`. It has no command of its own.
 - **[make_template.py](../../3dprinting/make_template.py)** makes the empty template project from a
   tuned one: global settings only, one empty plate, no parts. It writes the template unpacked, as
   the folder `3dprinting/template_3mf/`; an `OUT` ending in `.3mf` gets one zipped file instead.
