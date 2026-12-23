@@ -59,7 +59,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   and makes the change: in Claude Code the moment you save it, in Codex and other agents at the start
   of their next turn.
 
-![The viewer: the parts list with the deck seen through and the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
+![The 3D viewer showing a suspension bridge, the parts list with the deck seen through and the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
 ### Robust and fast parametric designs
 
@@ -126,7 +126,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    [uv](https://docs.astral.sh/uv/) and `git`.
 
    ```bash
-   uvx --from git+https://github.com/heavior/cad-apprentice@v1.1.0 cad-apprentice install
+   uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.0 cad-apprentice install
    ```
 
    It clones the kit's newest release into `~/cad-apprentice` and links its skills for each agent it
@@ -434,7 +434,7 @@ What the agent sets up, the commands it runs, where it writes and what happens w
    - The plugin in Claude Code: remove it in `/plugin`. If you added it from this repository,
      `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
-   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.1.0 cad-apprentice uninstall`
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.0 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
      (`~/cad-apprentice` unless you picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder

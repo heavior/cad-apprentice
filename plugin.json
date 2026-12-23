@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cad-apprentice",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "User-friendly CAD (3D design) inside your AI agent. Give it paper sketches and a general description, and it designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion. Spin, measure and customize the 3D model in the built-in viewer. The agent tests and fixes the design, and keeps a turn-key project for your 3D printer up to date.",
   "author": {
     "name": "Evgeny Balashov",
@@ -51,7 +51,7 @@
         "logo": "./assets/icon.png"
       },
       "publication": {
-        "release_notes": "First release of CAD Apprentice in the directory. User-friendly CAD (3D design) inside your AI agent.\n- Give it paper sketches and a general description; the agent designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion.\n- Right after install, the agent checks your computer, shows how a design goes and offers a guided first design.\n- Spin, measure and customize the 3D model in the built-in viewer, and draw your notes on it. Paint, stickers and logos show on the model.\n- A project page keeps your sketches and pictures next to the agent's sketches, and you can draw a note on any of them.\n- Before modelling a real object, the agent finds its sources, pictures and sizes, and lists its parts.\n- The agent tests every parameter across its range and fixes what breaks. In OpenSCAD a lid, a door or a drawer moves on its slider, and the agent checks the moving parts don't run into each other.\n- It builds a turn-key project for your 3D printer and keeps it up to date between iterations.\n- A clean audit checks a finished design against 202 rules.\n- Your specs, decisions and version history are written down, so you can pick up your work anytime.\n- Needs OpenSCAD (free), or Autodesk Fusion on a Mac. Tested on macOS."
+        "release_notes": "What changed in 1.2.0:\n- In the 3D viewer, right-click a part to isolate it, hide it or make it see-through, as in Fusion.\n- Pick a part's color in its row of the parts list. It's saved with the project.\n- The parts list shows readable names, and an OpenSCAD design can put its parts in named groups.\n- Drag a lid or a drawer to move it. The Move tool and its key M are gone.\n- Commenting works the same in the 3D viewer and the project viewer.\n- ⌘C (Ctrl+C) copies a comment's picture with its marks.\n- Drag a text on a comment's picture to move it, or drag its handles to change its size or its width. Its lines break at the picture's edge.\n- Values you try in Customize go to the agent when you press Save or Tell my agent, not after 30 seconds.\n- New and changed rules: one module or component per part, a look at each version from every side, your open comments read together, approved parts checked, shared sizes defined once, small hinges on a pin, room for moving parts, quick and slow checks, and a print plan first.\n- Print projects take their filament slots from Bambu Studio's presets, and the agent adds no custom G-code or made-up filaments unless you ask.\n- Fixes: a kit update no longer breaks an open viewer, and a color set for one part no longer shifts the colors of others."
       }
     }
   }
