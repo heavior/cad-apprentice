@@ -40,6 +40,22 @@ export function makeNavModel(view) {
   const box = () => view.visibleBox();
   let seen = null, seenHalf = null;                  // the view as the library last read or set it
 
+  // Section view's "Move the plane": the library's turn is the plane's, about its own middle, and
+  // what's left of the step, the pan, is the view's. The library thinks the view turned, so both are
+  // taken in the axes of its view and used in ours.
+  function movePlane(from, to, about) {
+    const p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), p1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), one = new THREE.Vector3();
+    from.decompose(p0, q0, one);
+    to.decompose(p1, q1, one);
+    const turned = p0.sub(about).applyQuaternion(q1.clone().multiply(q0.clone().invert())).add(about);
+    const pan = p1.sub(turned).applyQuaternion(q1.clone().invert());
+    view.target.addScaledVector(view.right(), pan.x).addScaledVector(view.up(), pan.y);
+    const turn = q0.invert().multiply(q1), cam = view.camera.quaternion;       // in the view's own axes
+    if (turn.angleTo(new THREE.Quaternion()) > 1e-6) view.cut.turn(cam.clone().multiply(turn.invert()).multiply(cam.clone().invert()));
+    view.camera.position.copy(view.target).addScaledVector(view.back(), view.distance());
+    view.camera.updateMatrixWorld();
+  }
+
   // Matrices are 4×4, column major, as three.js keeps them; the view matrix is the camera's place and turn in the world.
   const navModel = {
     // Z up, the front view looks along +Y. The front view's pose, and the world in the library's
@@ -65,15 +81,24 @@ export function makeNavModel(view) {
       const now = new THREE.Matrix4().compose(      // the view as it is: the camera's place is only set each frame
         view.target.clone().addScaledVector(view.back(), dist), view.camera.quaternion, new THREE.Vector3(1, 1, 1));
       const to = new THREE.Matrix4().fromArray(m);
-      const step = to.clone().multiply((seen ?? now).clone().invert());
+      const from = (seen ?? now).clone(), step = to.clone().multiply(from.clone().invert());
       seen = to;
       if (!pages.shown || !view.free(true)) return;   // behind the project page, or a picture with marks: the view stays put
+      const about = view.pivot?.clone() ?? (box().isEmpty() ? view.target.clone() : box().getCenter(new THREE.Vector3()));
+      if (view.cut?.holdsTurns) return movePlane(from, to, about);
+      const p0 = new THREE.Vector3().setFromMatrixPosition(now), q0 = view.camera.quaternion.clone();
       const pos = new THREE.Vector3();
       step.multiply(now).decompose(pos, view.camera.quaternion, new THREE.Vector3());
+      const turn = view.camera.quaternion.clone().multiply(q0.invert());
       if (view.keepZUp) view.level();                  // each frame, so Z never leaves the top
       const b = box(), mid = b.isEmpty() ? view.target.clone() : b.getCenter(new THREE.Vector3());
       const fwd = view.back().negate();
+      // Where the middle goes with the turn alone, before it's put level with the parts: a cutting
+      // plane that stays on the screen counts from there.
+      const drift = pos.clone().sub(about).sub(p0.sub(about).applyQuaternion(turn)).dot(fwd);
+      const held = pos.clone().addScaledVector(fwd, dist - drift);
       view.target.copy(pos).addScaledVector(fwd, mid.sub(pos).dot(fwd));
+      view.cut?.slide(held, view.target);
       view.camera.position.copy(view.target).addScaledVector(view.back(), dist);   // ready for the next ask
       view.camera.updateMatrixWorld();
     },
@@ -102,7 +127,7 @@ export function makeNavModel(view) {
     setSelectionOnly() {},
     getLookAt() {
       view.raycaster.set(hit.from, hit.dir);
-      const h = view.raycaster.intersectObjects(view.solids(), false)[0];
+      const h = view.cut?.on ? view.cut.first(view.raycaster, view.solids()) : view.raycaster.intersectObjects(view.solids(), false)[0];
       return h ? h.point.toArray() : null;
     },
     getSelectionEmpty: () => true,

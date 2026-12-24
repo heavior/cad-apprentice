@@ -17,7 +17,7 @@ const SLOW = 2000;           // ms between looks otherwise (the design file may 
 const REBUILD_SHOWN = 600;   // seconds a failed rebuild after a Save stays in the status line
 // A Save's rebuild waits for the agent's round (D10).
 const SAVED_WAITING = 'Saved. The parts rebuild once your agent\'s build ends';
-const WIDE = matchMedia('(min-width: 700px)');
+export const WIDE = matchMedia('(min-width: 700px)');
 const MORE = 'More';
 // A group whose name says "optional" ("Towers (optional)") starts folded, like More (D25).
 const OPTIONAL = /\boptional\b/i;
@@ -118,6 +118,7 @@ export class Customize {
     this.sig = '';                     // the parameters the controls were built for
     this.open = localStorage.getItem('cz-open') !== 'no';
     this.docked = false;               // the Measure panel is open: it shares this panel, on top
+    this.cutting = false;              // Section view's bar is in the sheet, over Measure (narrow window)
     this.build();
     WIDE.addEventListener('change', () => this.layout());
     addEventListener('resize', () => this.layout());
@@ -230,7 +231,7 @@ export class Customize {
   // The size is kept in the browser for every project; a double-click on the edge puts the usual one back.
   limits(wide) {
     return wide ? [260, Math.max(260, Math.min(innerWidth - 300, Math.round(innerWidth * 0.7)))]
-      : ((lo) => [lo, Math.max(lo, innerHeight - 160)])(this.docked && this.open ? 240 : 140);   // both: room for each one's head and rows
+      : ((lo) => [lo, Math.max(lo, innerHeight - 160)])((this.docked && this.open ? 240 : 140) + this.cutHeight());   // both: room for each one's head and rows
   }
 
   // The person's size for this kind of window, inside today's limits, or null for the usual one.
@@ -293,6 +294,15 @@ export class Customize {
     this.layout();
   }
 
+  // Section view's bar goes into the sheet, or leaves it.
+  setSection(on) {
+    if (this.cutting === on) return;
+    this.cutting = on;
+    this.layout();
+  }
+
+  cutHeight() { return this.cutting ? document.getElementById('secbar').offsetHeight : 0; }
+
   // The bar between Measure and Customize: drag it, or the arrow keys on it, to share the height.
   // Kept in the browser; a double-click puts the usual share back.
   makeSplit(m) {
@@ -301,7 +311,7 @@ export class Customize {
     g.setAttribute('aria-orientation', 'horizontal');
     g.setAttribute('aria-label', 'Resize Measure and Customize');
     const set = (px) => {
-      const hi = Math.max(80, this.box.clientHeight - 140);
+      const hi = Math.max(80, this.box.clientHeight - 140 - this.cutHeight());
       localStorage.setItem('measure-height', String(Math.round(Math.min(hi, Math.max(64, px)))));
       this.layout();
     };
@@ -349,7 +359,7 @@ export class Customize {
     this.grip.setAttribute('aria-valuemax', hi);
     this.grip.setAttribute('aria-valuenow', Math.round(wide ? this.box.offsetWidth : this.box.offsetHeight));
     this.grip.title = 'Drag to resize. Double-click to reset.';
-    const mine = shown && this.open, seen = mine || this.docked;
+    const mine = shown && this.open, seen = mine || this.docked || this.cutting;
     this.box.hidden = !seen;
     this.box.classList.toggle('cz-off', !mine);           // Measure alone: the Customize part hides
     // Measure is as tall as its rows, never more: up to 45% of the panel, or up to the height the person dragged the bar to.
@@ -358,7 +368,7 @@ export class Customize {
     const m = document.getElementById('measure');
     if (m && !m.hidden) {
       this.split.setAttribute('aria-valuemin', '60');
-      this.split.setAttribute('aria-valuemax', String(Math.max(80, this.box.clientHeight - 140)));
+      this.split.setAttribute('aria-valuemax', String(Math.max(80, this.box.clientHeight - 140 - this.cutHeight())));
       this.split.setAttribute('aria-valuenow', String(Math.round(m.offsetHeight)));
     }
     this.tool.hidden = !shown;

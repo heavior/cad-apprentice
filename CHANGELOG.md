@@ -27,6 +27,9 @@ the git history.
   edge, hole or post you clicked, as well as in the panel.
 - **One circle inside another** gives the right Minimum Distance in Measure, the width of the ring
   between them.
+- **Section view:** the new Section button (or S) in the 3D viewer cuts the model open so you can look
+  inside. Slide the plane through the model, turn it, flip it, or lock it to the model to keep it for next
+  time. Your comments tell the agent where the cut was.
 - **Customize works with test pieces:** a design with a part that shows only when you pick it, such as a
   fit test, now previews. Customize used to refuse every value and say the part came out empty.
 

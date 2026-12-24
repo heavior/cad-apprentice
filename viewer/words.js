@@ -6,6 +6,7 @@ export const VIEW_LOCKED = 'Save or discard your marks to move the view';
 // While a comment has marks, the parameters can't change: the marks point at the model as it is.
 export const MEASURE_LOCKED = 'Save or discard your comment to measure';
 export const VALUES_LOCKED = 'Save or discard your marks to customize the model';
+export const SECTION_LOCKED = 'Save or discard your marks to change the cut';
 
 // The picture went on the clipboard, or didn't.
 export const NO_CLIPBOARD = 'This window may not let the page use the clipboard.';

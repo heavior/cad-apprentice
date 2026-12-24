@@ -1,0 +1,650 @@
+// Section view: one plane cuts the shown model open, and the cut faces are filled (README § Section
+// view). Unlocked, the plane stays on the screen and the model turns under it (or, with "Move the
+// plane" ticked, a turn moves the plane and the model stays). Locked, it belongs to the model.
+// The controls are in section-bar.js; view.cut is this, for picking and pictures.
+//
+// The plane is a turn (a quaternion) and a distance from the model's origin along its normal, the
+// turn's Z. The normal points to the removed side: a point p is cut away when normal · p > distance.
+import * as THREE from 'three';
+
+const MOVE_END = 150;              // ms without a change that end a move of the plane
+const NEAR = 0.005, FAR = 0.995;   // how much of the depth the slider reaches
+const TOUCH = 1e-4;                // mm: a part no more than this past the plane isn't cut by it
+const SAME = 1e4;                  // points closer than 1/SAME mm are one point
+const AT_ONCE = 60000, SLICE = 4;  // a mesh with more corners is checked in slices of SLICE ms
+const HATCH = 8;                   // px between the hatch lines of a cut face
+const Z = new THREE.Vector3(0, 0, 1);
+const OVER = new THREE.Quaternion(1, 0, 0, 0);     // half a turn about X: the plane seen from its other side
+const nums = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+const solidOf = (leaf) => leaf.obj?.children.find((o) => o.userData.solid);
+
+// Whether a mesh is closed: with its points matched, every edge has an even number of triangles on
+// it. Only a closed part has an inside, so only that one gets a filled cut face. step(ms) works that
+// long at most; closed is null until it's done.
+class ClosedCheck {
+  constructor(geom) {
+    this.pos = geom.attributes.position.array;
+    this.index = geom.index?.array ?? null;
+    this.n = this.index ? this.index.length : this.pos.length / 3;
+    this.n -= this.n % 3;
+    this.closed = null;
+    this.points = this.pos.length / 3;
+    let size = 16;
+    while (size < this.points * 2) size *= 2;
+    this.table = new Int32Array(size).fill(-1);    // a hash table of the points, by their place
+    this.id = new Int32Array(this.points);
+    this.odd = new Set();                          // edges with an odd number of triangles so far
+    this.at = 0;
+    this.t = 0;
+  }
+
+  step(ms) {
+    const end = performance.now() + ms, { pos, table, id } = this, mask = table.length - 1;
+    const r = (i) => Math.round(pos[i] * SAME);
+    while (this.at < this.points) {
+      for (let k = 0; k < 4096 && this.at < this.points; k++, this.at++) {
+        const i = this.at, x = r(3 * i), y = r(3 * i + 1), z = r(3 * i + 2);
+        let h = (Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663) ^ Math.imul(z | 0, 83492791)) & mask;
+        for (;;) {
+          const j = table[h];
+          if (j < 0) { table[h] = i; id[i] = i; break; }
+          if (r(3 * j) === x && r(3 * j + 1) === y && r(3 * j + 2) === z) { id[i] = j; break; }
+          h = (h + 1) & mask;
+        }
+      }
+      if (performance.now() > end) return;
+    }
+    const p = (k) => id[this.index ? this.index[k] : k];
+    while (this.t < this.n) {
+      for (let k = 0; k < 4096 && this.t < this.n; k++, this.t += 3) {
+        const v = [p(this.t), p(this.t + 1), p(this.t + 2)];
+        for (let e = 0; e < 3; e++) {
+          const a = v[e], b = v[(e + 1) % 3];
+          if (a === b) continue;
+          const key = Math.min(a, b) * this.points + Math.max(a, b);
+          if (!this.odd.delete(key)) this.odd.add(key);
+        }
+      }
+      if (performance.now() > end) return;
+    }
+    this.closed = this.n > 0 && !this.odd.size;
+    this.pos = this.index = this.table = this.id = this.odd = null;
+  }
+}
+
+// A cut face: the part's color with diagonal lines, one screen px wide, so it reads as a cut.
+const CAP_FRAGMENT = `uniform vec3 color; uniform vec3 line; uniform float dpr;
+  void main() {
+    float h = mod(gl_FragCoord.x + gl_FragCoord.y, ${HATCH}.0 * dpr);
+    gl_FragColor = vec4(h < dpr ? line : color, 1.0);
+    #include <colorspace_fragment>
+  }`;
+const PLAIN_VERTEX = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const PUSHED = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 };    // as the parts' own faces (parts.js)
+
+// The stencil's part in filling a cut: every back face the cut leaves adds one, every front face
+// takes one, so what isn't zero is inside the part where the plane crosses it.
+const counter = (planes, side, op) => new THREE.MeshBasicMaterial({ side, clippingPlanes: planes, colorWrite: false, depthWrite: false, depthTest: false,
+  stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
+const FILL = { side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
+  stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp };
+
+export class Section {
+  // changed: called when the plane or what it cuts changed. toast(text).
+  constructor(view, parts, { changed = () => {}, toast = () => {} } = {}) {
+    Object.assign(this, { view, parts, changed, toast });
+    this.mode = 'off';               // 'off', 'unlocked' or 'locked'
+    this.saved = null;               // the plane kept in the project's memory: { normal, distance, turn }
+    this.moveOn = false;             // "Move the plane": unlocked, a turn moves the plane and not the view
+    this.lo = this.hi = 0;           // where the shown parts start and end along the normal
+    this.onShow = null;              // the bar's update
+    this.live = null;                // after a reload with a comment open: the plane its picture shows
+    // The plane while it follows the camera: its turn and distance as seen from the view's middle…
+    this.turnIn = new THREE.Quaternion();
+    this.offset = 0;
+    // …and while it belongs to the model.
+    this.turnAt = new THREE.Quaternion();
+    this.distanceAt = 0;
+
+    this.clip = new THREE.Plane();   // three.js keeps the side its normal points to: the other way round
+    this.planes = [this.clip];
+    this.known = new Map();          // leaf → what was last measured and drawn of it
+    this.checks = new WeakMap();     // geometry → its ClosedCheck
+    this.key = '';
+    this.movedAt = 0;                // when the plane last moved with the view; 0: at rest
+    this.stale = false;
+
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    view.scene.add(this.group);
+    this.quad = new THREE.PlaneGeometry(1, 1);
+    this.countBack = counter(this.planes, THREE.BackSide, THREE.IncrementWrapStencilOp);
+    this.countFront = counter(this.planes, THREE.FrontSide, THREE.DecrementWrapStencilOp);
+    this.sheet = this.makeSheet();
+    this.group.add(this.sheet);
+    this.size = 1;
+    this.middle = new THREE.Vector3();
+    view.cut = this;
+  }
+
+  // The plane as people see it: a see-through square with an outline, solid when locked and dashed
+  // when not. Drawn after the parts; its face lies behind the cut faces, so they keep their color.
+  makeSheet() {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2';
+    const g = new THREE.Group();
+    const face = new THREE.Mesh(this.quad, new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.1, side: THREE.DoubleSide,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 }));
+    const line = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => new THREE.Vector3(x / 2, y / 2, 0)));
+    this.solid = new THREE.Line(line, new THREE.LineBasicMaterial({ color: accent }));
+    this.dashed = new THREE.Line(line, new THREE.LineDashedMaterial({ color: accent, dashSize: 0.025, gapSize: 0.018 }));
+    this.dashed.computeLineDistances();
+    g.add(face, this.solid, this.dashed);
+    for (const o of g.children) o.renderOrder = 3;
+    g.matrixAutoUpdate = false;
+    return g;
+  }
+
+  // ----- the plane -----
+  get on() { return this.mode !== 'off'; }
+  get follows() { return this.mode === 'unlocked' && !this.moveOn; }     // it stays on the screen
+  get holdsTurns() { return this.mode === 'unlocked' && this.moveOn; }   // a turn is the plane's
+  get turned() { return this.follows ? this.view.camera.quaternion.clone().multiply(this.turnIn) : this.turnAt.clone(); }
+  get normal() { return Z.clone().applyQuaternion(this.turned); }
+  get distance() { return this.follows ? this.normal.dot(this.view.target) + this.offset : this.distanceAt; }
+  get depth() { return this.hi - this.distance; }     // from the near end of the removed side, mm
+  get span() { return this.hi - this.lo; }
+
+  // Puts the plane at a turn and a distance in the model, whichever way it is kept now.
+  put(turn, distance) {
+    if (this.follows) {
+      this.turnIn.copy(this.view.camera.quaternion).invert().multiply(turn);
+      this.offset = distance - Z.clone().applyQuaternion(turn).dot(this.view.target);
+    } else {
+      this.turnAt.copy(turn);
+      this.distanceAt = distance;
+    }
+  }
+
+  // Changes how the plane is held (change()) without moving it.
+  hold(change) {
+    const turn = this.turned, distance = this.distance;
+    change();
+    this.put(turn, distance);
+  }
+
+  // The view's middle is about to go from one point to another with the picture unchanged (along the
+  // line of sight, or with the canvas): the plane stays where it is in the model.
+  slide(from, to) { if (this.follows) this.offset -= this.normal.dot(to.clone().sub(from)); }
+
+  // ----- what the person does -----
+  get ready() { return this.parts.leaves.size > 0 && [...this.parts.leaves.values()].some((l) => l.obj); }
+
+  toggle() {
+    if (this.on) this.off();
+    else if (this.ready) this.start();
+  }
+
+  // On again: the saved plane, locked; else a new one, facing the person, through the middle.
+  start() {
+    if (this.saved) {
+      this.mode = 'locked';
+      this.back(this.saved);
+      this.toast('Saved plane back');
+      this.refresh();
+    } else this.fresh();
+  }
+
+  off() {
+    if (this.mode === 'unlocked') this.keepSaved();       // a move may not have come to rest yet
+    this.mode = 'off';
+    this.live = null;
+    this.undress();
+    this.refresh();
+  }
+
+  fresh() {
+    this.mode = 'unlocked';
+    this.put(this.view.camera.quaternion, 0);
+    this.look();
+    this.range();
+    this.put(this.view.camera.quaternion, (this.lo + this.hi) / 2);
+    this.refresh();
+  }
+
+  lock() {
+    if (this.mode !== 'unlocked') return;
+    if (!this.saved) this.toast('Plane saved');
+    this.hold(() => { this.mode = 'locked'; });
+    this.store();
+    this.refresh();
+  }
+
+  unlock() {
+    if (this.mode !== 'locked') return;
+    this.hold(() => { this.mode = 'unlocked'; });
+    this.refresh();
+  }
+
+  // The other side goes. The cut stays in place.
+  flip() {
+    if (!this.on) return;
+    this.put(this.turned.multiply(OVER), -this.distance);
+    this.keepSaved();
+    this.refresh();
+  }
+
+  // Forgets the saved plane and starts a new one, facing the person.
+  reset() {
+    if (!this.on) return;
+    this.saved = null;
+    this.fresh();
+    this.toast('New plane, not saved');
+  }
+
+  // How deep the cut goes, mm from the near end.
+  setDepth(mm) {
+    if (!this.on || !(this.span > 0) || !Number.isFinite(mm)) return;
+    const depth = THREE.MathUtils.clamp(mm, NEAR * this.span, FAR * this.span);
+    this.put(this.turned, this.hi - depth);
+    this.keepSaved();
+    this.refresh();
+  }
+
+  // The slider's place, 0 to 1, and back.
+  get slider() { return this.span > 0 ? THREE.MathUtils.clamp((this.depth / this.span - NEAR) / (FAR - NEAR), 0, 1) : 0; }
+  setSlider(v) { this.setDepth((NEAR + (FAR - NEAR) * v) * this.span); }
+
+  // "Move the plane" on or off: the plane stays where it is.
+  setMove(on) {
+    this.hold(() => { this.moveOn = on; });
+    this.onShow?.();
+  }
+
+  // A turn of the plane by itself, about the sheet's middle; one move turns about one point.
+  turn(q) {
+    this.pin ??= this.sheetMiddle();
+    const turn = this.turned.premultiply(q);
+    this.put(turn, Z.clone().applyQuaternion(turn).dot(this.pin));
+    this.view.dirty = true;
+  }
+
+  // ----- what the page remembers -----
+  store() { this.saved = { normal: this.normal.toArray(), distance: this.distance, turn: this.turned.toArray() }; }
+  keepSaved() { if (this.saved) this.store(); }
+
+  // The plane from the page's memory.
+  back(m) { this.put(new THREE.Quaternion().fromArray(m.turn).normalize(), m.distance); }
+
+  // commenting: its picture shows the plane, so an unsaved one is kept too until the comment closes.
+  memory(commenting) {
+    if (!this.on && !this.saved) return undefined;
+    const live = commenting && this.on ? { turn: this.turned.toArray(), distance: this.distance, locked: this.mode === 'locked' } : undefined;
+    return { on: this.on, saved: this.saved, live };
+  }
+
+  recall(m) {
+    const plane = (p) => (p && nums(p.turn, 4) && Math.hypot(...p.turn) > 0.5 && Number.isFinite(p.distance) ? p : null);
+    if (!m || typeof m !== 'object') return;
+    const s = plane(m.saved);
+    if (s) {
+      const turn = new THREE.Quaternion().fromArray(s.turn).normalize();
+      this.saved = { normal: Z.clone().applyQuaternion(turn).toArray(), distance: s.distance, turn: turn.toArray() };
+    }
+    this.live = m.on === true ? plane(m.live) : null;
+    if (this.live) { this.mode = this.live.locked === true ? 'locked' : 'unlocked'; this.back(this.live); }
+    else if (m.on === true && this.saved) { this.mode = 'locked'; this.back(this.saved); }
+    this.refresh();
+  }
+
+  // The view got the place its comment was drawn at: the plane goes back to its own place in the model.
+  settle() {
+    if (this.live && this.on) this.back(this.live);
+    this.live = null;
+    this.refresh();
+  }
+
+  // ----- what it cuts -----
+  // Takes the parts as they are: which are here, shown or see-through, and where. true when
+  // something changed since the last time; moved: only their places did.
+  look() {
+    let changed = false, moved = false;
+    for (const leaf of this.known.keys()) if (!leaf.obj || this.parts.leaves.get(leaf.path) !== leaf) { this.forget(leaf); changed = true; }
+    for (const leaf of this.parts.leaves.values()) {
+      const mesh = solidOf(leaf);
+      if (!mesh) continue;
+      let k = this.known.get(leaf);
+      if (!k || k.mesh !== mesh) {
+        const drawn = k?.drawn ?? null;            // a new version of the part: as the last one until it's checked
+        if (k) this.forget(leaf);
+        this.known.set(leaf, k = { mesh, drawn, state: leaf.state, matrix: mesh.matrixWorld.clone(), at: null, box: null, lo: 0, hi: 0 });
+        changed = true;
+      }
+      if (k.state !== leaf.state) { k.state = leaf.state; changed = true; }
+      if (!k.matrix.equals(mesh.matrixWorld)) { k.matrix.copy(mesh.matrixWorld); k.at = k.box = null; moved = true; }
+      if (!k.box) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        k.box = mesh.geometry.boundingBox.clone().applyMatrix4(k.matrix);
+      }
+    }
+    if (changed || moved) this.place();
+    return { changed, moved };
+  }
+
+  // The parts with a say in the cut: shown and see-through ones, or every part when none is.
+  counted() {
+    const all = [...this.known.values()], seen = all.filter((k) => k.state !== 'hidden');
+    return seen.length ? seen : all;
+  }
+
+  // The sheet's size and the point it stays level with.
+  place() {
+    const box = new THREE.Box3();
+    for (const k of this.counted()) box.union(k.box);
+    if (box.isEmpty()) return;
+    const ball = box.getBoundingSphere(new THREE.Sphere());
+    this.size = Math.max(2.2 * ball.radius, 1e-3);
+    this.middle.copy(ball.center);
+  }
+
+  // Where a part starts and ends along the normal, from its mesh's own corners.
+  reach(k, n = this.normal) {
+    const at = n.toArray().join();
+    if (k.at === at) return k;
+    const m = k.matrix.elements, p = k.mesh.geometry.attributes.position.array;
+    const [a, b, c, d] = [0, 4, 8, 12].map((i) => n.x * m[i] + n.y * m[i + 1] + n.z * m[i + 2]);
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const v = a * p[i] + b * p[i + 1] + c * p[i + 2];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    return Object.assign(k, { at, lo: lo + d, hi: hi + d });
+  }
+
+  range() {
+    const n = this.normal;
+    let lo = Infinity, hi = -Infinity;
+    for (const k of this.counted()) { this.reach(k, n); lo = Math.min(lo, k.lo); hi = Math.max(hi, k.hi); }
+    if (lo <= hi) { this.lo = lo; this.hi = hi; }
+    this.stale = false;
+  }
+
+  // Which shown and see-through parts the plane cuts, and which are cut away whole, by path.
+  cuts() {
+    const cuts = [], removed = [];
+    if (!this.on) return { cuts, removed };
+    this.look();
+    const n = this.normal, d = this.distance;
+    for (const leaf of this.parts.leaves.values()) {
+      const k = this.known.get(leaf);
+      if (!k || k.state === 'hidden') continue;
+      this.reach(k, n);
+      if (k.lo >= d - TOUCH) removed.push(leaf.path);
+      else if (k.hi > d + TOUCH) cuts.push(leaf.path);
+    }
+    return { cuts, removed };
+  }
+
+  // Whether a point of the model is on the removed side.
+  removes(p) { return this.on && this.normal.dot(p) > this.distance + TOUCH; }
+
+  get anyShown() { return [...this.parts.leaves.values()].some((l) => l.obj && l.state !== 'hidden'); }
+  // Everything in sight is on the removed side.
+  get allGone() {
+    if (!this.on || !this.anyShown) return false;
+    const n = this.normal, d = this.distance;
+    return [...this.known.values()].every((k) => k.state === 'hidden' || this.reach(k, n).lo >= d - TOUCH);
+  }
+
+  // For a comment's note (README § The notes): undefined when off.
+  note() {
+    if (!this.on) return undefined;
+    const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d + 0;
+    const { cuts, removed } = this.cuts();
+    return { normal: this.normal.toArray().map((v) => round(v, 4)), distance_mm: round(this.distance, 2),
+      removed: 'the side the normal points to', locked: this.mode === 'locked', saved: !!this.saved, cuts, cut_away: removed };
+  }
+
+  // ----- each frame -----
+  // Something the person did, or a part that came or went: measured and shown at once.
+  refresh() {
+    this.view.dirty = true;
+    this.pin = null;
+    this.movedAt = 0;
+    if (this.on) {
+      this.look();
+      this.range();
+      this.key = this.planeKey();
+    }
+    this.onShow?.();
+    this.changed();
+  }
+
+  planeKey() { return [...this.turned.toArray(), this.distance].map((v) => v.toFixed(6)).join(); }
+
+  // Called by the view before it draws, with the camera in place.
+  update(now) {
+    if (!this.on) return;
+    const { changed, moved } = this.view.dirty ? this.look() : {};
+    const key = this.planeKey();
+    if (key !== this.key) {          // the view turned over it, or it was turned: measured once it rests
+      this.key = key;
+      this.movedAt = now;
+      this.stale = true;
+      this.view.dirty = true;
+      this.changed();
+    }
+    if (moved) { this.stale = true; this.movedAt ||= now; }
+    if (changed) { this.range(); this.onShow?.(); this.changed(); }
+    if (this.stale && now - this.movedAt >= MOVE_END) {
+      this.movedAt = 0;
+      if (!this.view.dragging) this.pin = null;
+      this.range();
+      if (this.mode === 'unlocked') this.keepSaved();
+      this.onShow?.();
+      this.changed();
+    }
+    this.check();
+    if (this.view.dirty) this.draw();
+  }
+
+  // Takes the next slice of the closed checks of the parts being cut.
+  check() {
+    let left = SLICE;
+    for (const k of this.waiting ?? []) {
+      const c = this.checks.get(k.mesh.geometry);
+      if (!c || c.closed !== null || left <= 0) continue;
+      const t = performance.now();
+      c.step(left);
+      left -= performance.now() - t;
+      if (c.closed !== null) this.view.dirty = true;
+    }
+  }
+
+  // How a part's cut is drawn: 'cap' filled, 'open' with its inside showing, or 'checking'.
+  kindOf(k) {
+    const g = k.mesh.geometry;
+    let c = this.checks.get(g);
+    if (!c) {
+      this.checks.set(g, c = new ClosedCheck(g));
+      if (c.points <= AT_ONCE) c.step(Infinity);
+    }
+    return c.closed === null ? 'checking' : c.closed ? 'cap' : 'open';
+  }
+
+  // Whether the plane may cross a part's box.
+  crosses(k, n, d) {
+    const c = k.box.getCenter(new THREE.Vector3()), s = k.box.getSize(new THREE.Vector3());
+    const mid = n.dot(c) - d, r = (Math.abs(n.x) * s.x + Math.abs(n.y) * s.y + Math.abs(n.z) * s.z) / 2;
+    return mid + r > TOUCH && mid - r < -TOUCH;
+  }
+
+  // A cut face for each part the plane crosses. A see-through part, or one faded while a row is
+  // pointed at, is cut but not filled: a solid face in it would hide what it lets through.
+  // → path → 'cap', 'open' or 'checking', in the parts list's order
+  get caps() {
+    const out = new Map(), n = this.normal, d = this.distance;
+    if (this.on) for (const leaf of this.parts.leaves.values()) {
+      const k = this.known.get(leaf);
+      if (k && k.state === 'shown' && this.crosses(k, n, d)) out.set(leaf.path, this.kindOf(k));
+    }
+    return out;
+  }
+
+  aim() {                            // three.js's plane, where ours is
+    this.clip.normal.copy(this.normal).negate();
+    this.clip.constant = this.distance;
+  }
+
+  sheetMiddle(n = this.normal) { return this.middle.clone().addScaledVector(n, this.distance - n.dot(this.middle)); }
+
+  sheetMatrix(middle, size) { return new THREE.Matrix4().compose(middle, this.turned, new THREE.Vector3(size, size, size)); }
+
+  draw() {
+    this.aim();
+    this.group.visible = true;
+    const n = this.normal, d = this.distance;
+    this.waiting = [];
+    let i = 0;
+    for (const leaf of this.parts.leaves.values()) {
+      const k = this.known.get(leaf);
+      if (!k) continue;
+      for (const o of leaf.obj.children) if (o.material.clippingPlanes !== this.planes) o.material.clippingPlanes = this.planes;
+      i++;
+      const show = k.state === 'shown' && !k.mesh.material.transparent && this.crosses(k, n, d);
+      if (show) {
+        const kind = this.kindOf(k);
+        if (kind === 'checking') this.waiting.push(k); else k.drawn = kind;
+      }
+      const kind = show ? k.drawn ?? 'open' : null;
+      if (kind || k.pieces) this.dress(leaf, k, kind, i);
+    }
+    this.sheet.matrix.copy(this.sheetMatrix(this.sheetMiddle(n), this.size));
+    this.sheet.matrixWorldNeedsUpdate = true;
+    this.solid.visible = this.mode === 'locked';
+    this.dashed.visible = !this.solid.visible;
+  }
+
+  // The meshes that draw one part's cut: two that count its faces, the filled face, and the inside of an open part.
+  dress(leaf, k, kind, i) {
+    if (!k.pieces) {
+      const g = k.mesh.geometry;
+      const cap = new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ ...FILL, ...PUSHED, vertexShader: PLAIN_VERTEX, fragmentShader: CAP_FRAGMENT,
+        uniforms: { color: { value: new THREE.Color() }, line: { value: new THREE.Color() }, dpr: { value: 1 } } }));
+      cap.onAfterRender = (r) => r.clearStencil();
+      const inside = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.BackSide, clippingPlanes: this.planes, ...PUSHED }));
+      k.pieces = [new THREE.Mesh(g, this.countBack), new THREE.Mesh(g, this.countFront), cap, inside];
+      for (const o of k.pieces) { o.matrixAutoUpdate = false; this.group.add(o); }
+    }
+    const [back, front, cap, inside] = k.pieces;
+    back.visible = front.visible = cap.visible = kind === 'cap';
+    inside.visible = kind === 'open';
+    if (!kind) return;
+    const color = new THREE.Color(leaf.color ?? 0x999999);
+    if (kind === 'open') inside.material.color.copy(color).multiplyScalar(0.6);
+    else {
+      const u = cap.material.uniforms, black = Math.max(color.r, color.g, color.b) < 0.05;
+      u.color.value.copy(color);
+      u.line.value.copy(color);
+      if (black) u.line.value.lerp(new THREE.Color(1, 1, 1), 0.12); else u.line.value.multiplyScalar(0.55);
+      u.dpr.value = this.view.renderer.getPixelRatio();
+      cap.matrix.copy(this.capMatrix(k));
+      back.renderOrder = front.renderOrder = 10 + i;
+      cap.renderOrder = 10 + i + 0.5;
+    }
+    for (const o of [back, front, inside]) o.matrix.copy(k.matrix);
+    for (const o of k.pieces) o.matrixWorldNeedsUpdate = true;
+  }
+
+  // A square on the plane that covers all of a part.
+  capMatrix(k) {
+    const n = this.normal, ball = k.box.getBoundingSphere(new THREE.Sphere());
+    return this.sheetMatrix(ball.center.addScaledVector(n, this.distance - n.dot(ball.center)), 2.1 * ball.radius);
+  }
+
+  forget(leaf) {
+    const k = this.known.get(leaf);
+    this.known.delete(leaf);
+    if (!k?.pieces) return;
+    for (const o of k.pieces) this.group.remove(o);
+    k.pieces[2].material.dispose();
+    k.pieces[3].material.dispose();
+    k.pieces = null;
+  }
+
+  // Off: the parts are whole again.
+  undress() {
+    for (const leaf of [...this.known.keys()]) {
+      for (const o of leaf.obj?.children ?? []) o.material.clippingPlanes = null;
+      this.forget(leaf);
+    }
+    this.group.visible = false;
+    this.waiting = [];
+    this.view.dirty = true;
+  }
+
+  // ----- what's under the pointer, and pictures of the parts -----
+  // The first thing a ray meets with the cut made: a kept face, a cut face (it has no triangle), or the
+  // inside of an open part. solids: the parts' meshes; the raycaster is set already.
+  first(raycaster, solids) {
+    const n = this.normal, d = this.distance, ray = raycaster.ray;
+    const sides = solids.map((s) => s.material.side);
+    let hits;
+    try {
+      for (const s of solids) s.material.side = THREE.DoubleSide;
+      hits = raycaster.intersectObjects(solids, false);
+    } finally { solids.forEach((s, i) => { s.material.side = sides[i]; }); }
+    const leafOf = (o) => o.parent.userData.leaf;
+    this.look();
+    const filled = (o) => {
+      const k = this.known.get(leafOf(o));
+      return !!k && k.state === 'shown' && !k.mesh.material.transparent && this.crosses(k, n, d) && this.kindOf(k) === 'cap';
+    };
+    const last = new Map();          // a ray through an edge meets both its triangles: that's one hit
+    const kept = [];
+    for (const h of hits) {
+      if (n.dot(h.point) > d + 1e-6) continue;
+      const front = h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(ray.direction) < 0;
+      const was = last.get(h.object);
+      if (was && was.front === front && h.distance - was.distance < 1e-6 * Math.max(1, this.size)) continue;
+      last.set(h.object, { front, distance: h.distance });
+      kept.push({ h, front });
+    }
+    // Looking at the cut from its open side, everything kept is past the plane: a part with more of
+    // its backs than of its fronts there is one the ray enters through the cut face.
+    const slope = ray.direction.dot(n);
+    if (slope < -1e-9 && n.dot(ray.origin) > d) {
+      const count = new Map();
+      for (const { h, front } of kept) count.set(h.object, (count.get(h.object) ?? 0) + (front ? -1 : 1));
+      let on = null;
+      for (const o of solids) if ((count.get(o) ?? 0) !== 0 && filled(o)) on = o;     // two in one place: the later one is drawn over
+      if (on) return { point: ray.at((d - n.dot(ray.origin)) / slope, new THREE.Vector3()), leaf: leafOf(on), tri: undefined };
+    }
+    for (const { h, front } of kept) {
+      if (!front && (leafOf(h.object).state !== 'shown' || filled(h.object))) continue;
+      return { point: h.point, leaf: leafOf(h.object), tri: h.faceIndex };
+    }
+    return null;
+  }
+
+  // view3d.js's partMap: the pieces that fill a part's cut with its id's color. → the side its own
+  // faces show: both for an open part, whose inside is in sight
+  map(scene, mesh, id, made, i) {
+    this.look();
+    this.aim();
+    const k = this.known.get(mesh.parent.userData.leaf);
+    if (!k || k.state !== 'shown' || !this.crosses(k, this.normal, this.distance)) return THREE.FrontSide;
+    if (this.kindOf(k) !== 'cap') return THREE.DoubleSide;
+    const fill = new THREE.ShaderMaterial({ ...FILL, uniforms: { id: { value: id } }, vertexShader: PLAIN_VERTEX,
+      fragmentShader: 'uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }' });
+    made.push(fill);
+    const cap = new THREE.Mesh(this.quad, fill);
+    cap.onAfterRender = (r) => r.clearStencil();
+    cap.matrix.copy(this.capMatrix(k));
+    const pieces = [new THREE.Mesh(k.mesh.geometry, this.countBack), new THREE.Mesh(k.mesh.geometry, this.countFront)];
+    for (const o of pieces) { o.matrix.copy(k.matrix); o.renderOrder = 10 + i; }
+    cap.renderOrder = 10 + i + 0.5;
+    for (const o of [...pieces, cap]) { o.matrixAutoUpdate = false; scene.add(o); }
+    return THREE.FrontSide;
+  }
+}

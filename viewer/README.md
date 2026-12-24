@@ -98,7 +98,7 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
 - **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
-  (below) and **Customize** (when the design has one, below). Each turns its tool on and off; the one that's on is blue.
+  (below), **Customize** (when the design has one, below) and **Section** (below). Each turns its tool on and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -151,6 +151,7 @@ is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any l
 | F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
 | Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
 | D | Measure on and off | OpenSCAD Measure Distance |
+| S | Section view on and off | the viewer's own |
 | ⌘Z | Undo a mark | both |
 
 Not taken: OpenSCAD's ⌘[ and ⌘] zoom (Chrome's back and forward on a Mac) and F6 (there is no
@@ -203,6 +204,36 @@ click the tool again, D, or × to close it. Closing drops the picks.
   changed. Pick again." A scaled part can't be measured.
 - While you comment, the picks stay and go into the picture and the note (its `measure` entry: each
   pick's part, kind and sizes, and the result), but you can't pick new ones.
+
+## Section view: look inside
+
+The **Section** tool (or S) cuts the model open with a flat plane. The half nearer you is taken away,
+and each cut part is filled with its own color and thin slanted lines, so it reads as solid. Nothing is
+built and no file changes. The first plane faces you, through the middle of the shown parts.
+
+- **Where.** A bar along the bottom of the view, between the tools and the view cube, or over them
+  when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
+  Customize. When the view gets narrow, the bar drops words and keeps every control.
+- **Unlocked**, the plane keeps facing you and the model turns under it. Panning and zooming, and
+  Fit, ISO, the view cube and the camera keys, leave the plane where it is in the model.
+- **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
+  unlock.
+- **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's
+  taken away. The slider stops just short of both ends.
+- **Flip** takes away the other half. **↺** drops the plane, a saved one too, and starts a new one that
+  faces you.
+- **Move the plane:** ticked, turning the view turns the plane and the model stays. It works while
+  the plane is unlocked, and the browser remembers the tick for every project.
+- **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
+  you turn Section off or reload. A saved one keeps what you change later, and comes back locked: Section off and
+  on, a reload, another day. Each project has its own.
+- **See-through parts** are cut and not filled. So is a part that isn't closed: it shows its inside
+  walls. Each part is cut on its own, so two that overlap both show their cut faces there.
+- Clicks, tips, the right-click menu, moving parts and marks work on what's left: the cut face
+  belongs to its part. **Measure** works on the parts' own faces, edges and corners that are left;
+  a cut face can't be measured.
+- **While you comment**, the first mark locks the cut along with the view. The note says where the
+  plane is (`section`, below).
 
 ## Customize: change the parameters and see the model
 
@@ -527,6 +558,11 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
   - the camera (where it looked from, in words and numbers);
   - the scale (`mm_per_px`);
   - which parts were shown, see-through or hidden;
+  - `section`, while Section view is on: the plane that cuts the picture, in the model's coordinates.
+    Every point `p` with `normal·p = distance_mm` is on it, and `normal` points to the half that is
+    cut away. `cuts` lists the parts the plane goes through; `cut_away` lists the parts that are
+    wholly gone from the picture, though `parts` still lists them as shown. `locked` and `saved`
+    are the plane's state in the viewer. A mark on a cut face has its point in `on` on that face, inside the part;
   - `params`;
   - the version of each file on screen;
   - each mark: its type, color, place in pixels, its text (the person's words are in the text
@@ -797,6 +833,8 @@ To go back to jsDelivr, delete the copies.
 | `save_values.py` | Writes the Customizer's saved values into the design file |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
+| `section.js`, `section-bar.js` | Section view: the plane, the cut faces and what a note says of them; its bar |
+| `test_section.py` | Browser tests of Section view, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_section` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the offline copies and the command line |

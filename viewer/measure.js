@@ -173,10 +173,12 @@ export class Measure {
     const f = m?.faceOf[h.tri];
     if (f === undefined || f < 0 || m.faces[f].kind === 'empty') return null;
     const M = leaf.obj.matrix, P = (v) => [m.pos[3 * v], m.pos[3 * v + 1], m.pos[3 * v + 2]];
+    // Section view: a corner, or the piece of an edge, that's cut away can't be seen, so it isn't picked.
+    const gone = (p) => !!this.view.cut?.removes(v3(p).applyMatrix4(M));
     let best = null, near = CORNER_PX;
     for (const v of m.faceCorners[f]) {
       const [sx, sy] = this.toScreen(P(v), M), d = Math.hypot(sx - x, sy - y);
-      if (d <= near) { near = d; best = { kind: 'corner', id: m.cornerOf.get(v), point: P(v) }; }
+      if (d <= near && !gone(P(v))) { near = d; best = { kind: 'corner', id: m.cornerOf.get(v), point: P(v) }; }
     }
     if (!best) {
       near = EDGE_PX;
@@ -187,12 +189,16 @@ export class Measure {
           const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
           const t = l2 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
           const d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
-          if (d <= near) { near = d; best = { kind: 'edge', id: e }; }
+          if (d > near) continue;
+          const a = P(pairs[i]), b = P(pairs[i + 1]), at = [0, 1, 2].map((k) => a[k] + t * (b[k] - a[k]));
+          if (!gone(at)) { near = d; best = { kind: 'edge', id: e, at }; }
         }
       }
       if (best) {                            // its tag goes at the middle of its middle segment
         const pairs = m.edges[best.id].pairs, i = 2 * Math.floor(pairs.length / 4), a = P(pairs[i]), b = P(pairs[i + 1]);
         best.point = [0, 1, 2].map((k) => (a[k] + b[k]) / 2);
+        if (gone(best.point)) best.point = best.at;
+        delete best.at;
       }
     }
     if (!best) best = { kind: 'face', id: f, point: h.point.clone().applyMatrix4(M.clone().invert()).toArray() };
@@ -317,7 +323,7 @@ export class Measure {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(a, 3));
       const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1a73e8, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }));
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, clippingPlanes: this.view.cut?.on ? this.view.cut.planes : null }));
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(t.leaf.obj.matrix);
       this.overlay.add(mesh);

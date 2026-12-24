@@ -20,7 +20,8 @@ export function niceStep(x) {       // 1, 2 or 5 times a power of ten, at least 
 export class View3D {
   constructor(host) {
     this.host = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });     // the stencil fills cut faces (section.js)
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setClearColor(0xffffff);
     this.canvas = this.renderer.domElement;
@@ -51,6 +52,7 @@ export class View3D {
     // onBlocked(steady), steady for the 3D mouse's stream of moves.
     this.locked = false;
     this.onBlocked = null;
+    this.cut = null;                         // Section view (section.js puts itself here)
 
     new ResizeObserver(() => this.resize()).observe(host);
     this.renderer.setSize(host.clientWidth, host.clientHeight);
@@ -96,6 +98,7 @@ export class View3D {
   // asks with the camera and the parts it was taken with.
   hitNdc(ndc, camera = this.camera, solids = this.solids()) {
     this.raycaster.setFromCamera(ndc, camera);
+    if (this.cut?.on) return this.cut.first(this.raycaster, solids);
     const h = this.raycaster.intersectObjects(solids, false)[0];
     return h ? { point: h.point, leaf: h.object.parent.userData.leaf, tri: h.faceIndex } : null;
   }
@@ -106,17 +109,29 @@ export class View3D {
   partMap(w, h, camera = this.camera, solids = this.solids()) {
     if (this.renderer.getContext().isContextLost()) throw new Error('the WebGL context is lost');
     const scene = new THREE.Scene();
-    const leaves = [], made = [];
+    const leaves = [], made = [], cut = this.cut?.on ? this.cut : null;
     for (const s of solids) {
       const leaf = s.parent.userData.leaf;
       let i = leaves.indexOf(leaf);
       if (i < 0) i = leaves.push(leaf) - 1;
       const n = i + 1;                       // 0 is empty space
+      const id = new THREE.Vector3((n & 255) / 255, ((n >> 8) & 255) / 255, ((n >> 16) & 255) / 255);
       const mat = new THREE.ShaderMaterial({
-        uniforms: { id: { value: new THREE.Vector3((n & 255) / 255, ((n >> 8) & 255) / 255, ((n >> 16) & 255) / 255) } },
-        vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }',
+        uniforms: { id: { value: id } },
+        vertexShader: `#include <clipping_planes_pars_vertex>
+          void main() {
+            #include <begin_vertex>
+            #include <project_vertex>
+            #include <clipping_planes_vertex>
+          }`,
+        fragmentShader: `#include <clipping_planes_pars_fragment>
+          uniform vec3 id;
+          void main() {
+            #include <clipping_planes_fragment>
+            gl_FragColor = vec4(id, 1.0);
+          }`,
         side: s.material.side,              // as on screen
+        clipping: !!cut, clippingPlanes: cut?.planes ?? null,
       });
       const mesh = new THREE.Mesh(s.geometry, mat);
       mesh.matrixAutoUpdate = false;
@@ -124,8 +139,9 @@ export class View3D {
       mesh.matrix.copy(s.matrixWorld);
       scene.add(mesh);
       made.push(mat);
+      if (cut) mat.side = cut.map(scene, s, id, made, n);
     }
-    const target = new THREE.WebGLRenderTarget(w, h);
+    const target = new THREE.WebGLRenderTarget(w, h, { stencilBuffer: !!cut });
     const r = this.renderer, was = r.getRenderTarget(), clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
     r.setRenderTarget(target);
     r.setClearColor(0x000000, 1);
@@ -251,6 +267,13 @@ export class View3D {
       half = Math.max(h, w / (this.width / this.height), 1) * 1.15;
     }
     this.pivot = null;
+    // The new middle is nearer or farther along the line of sight, which shows nowhere. That step is
+    // taken now, so a cutting plane that stays on the screen doesn't slide through the model with it.
+    if (this.cut?.follows) {
+      const was = this.target.clone(), b = this.back();
+      this.target.addScaledVector(b, target.clone().sub(was).dot(b));
+      this.cut.slide(was, this.target);
+    }
     if (!animate) { this.camera.quaternion.copy(q); this.target.copy(target); this.half = half; return; }
     this.look = { t0: performance.now(), q0: this.camera.quaternion.clone(), q1: q,
       p0: this.target.clone(), p1: target, h0: this.half, h1: half };
@@ -314,6 +337,12 @@ export class View3D {
   }
 
   orbit(dx, dy) {
+    if (this.cut?.holdsTurns) {              // "Move the plane": the plane follows the hand, the view stays
+      if (!this.free()) return;
+      const q = new THREE.Quaternion().setFromAxisAngle(this.up(), dx * TURN_PER_PX);
+      this.cut.turn(q.premultiply(new THREE.Quaternion().setFromAxisAngle(this.right(), dy * TURN_PER_PX)));
+      return;
+    }
     const spin = new THREE.Quaternion().setFromAxisAngle(this.keepZUp ? Z : this.up(), -dx * TURN_PER_PX);
     const tilt = new THREE.Quaternion().setFromAxisAngle(this.right(), -dy * TURN_PER_PX);
     const q = spin.clone().multiply(tilt);
@@ -368,6 +397,7 @@ export class View3D {
     cam.near = 0.1; cam.far = 2 * dist;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
+    this.cut?.update(now);
     const key = [...cam.quaternion.toArray(), ...this.target.toArray(), this.half, this.width, this.height]
       .map((v) => v.toFixed(6)).join();
     if (!force && !this.dirty && key === this.drawn) return false;

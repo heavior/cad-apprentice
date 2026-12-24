@@ -5,7 +5,7 @@ import { View3D, niceStep } from './view3d.js';
 import { Parts } from './parts.js';
 import { Cube } from './cube.js';
 import { Annotate, commentTool } from './annotate.js';
-import { MEASURE_LOCKED, NO_ANSWER, SERVER_OLD, VALUES_LOCKED, VIEW_LOCKED, httpWhy, humanNames } from './words.js';
+import { MEASURE_LOCKED, NO_ANSWER, SECTION_LOCKED, SERVER_OLD, VALUES_LOCKED, VIEW_LOCKED, httpWhy, humanNames } from './words.js';
 import { TOAST_FOR, postNote, saved } from './post-note.js';
 import { KEYS, MAC, isKey, keyName, fillTips } from './keys.js';
 import { openMenu, menuOpen } from './menu.js';
@@ -13,6 +13,8 @@ import { startSpaceMouse } from './spacemouse.js';
 import { Customize } from './customize.js';
 import { Measure } from './measure.js';
 import { Move } from './move.js';
+import { Section } from './section.js';
+import { SectionBar } from './section-bar.js';
 import { startUnseen } from './unseen.js';
 import { pages } from './pages.js';
 
@@ -21,7 +23,8 @@ const POLL = 2000;                 // ms between looks at the project
 const MAX_PICTURE = 1600;          // px on the picture's long side
 
 const view = new View3D($('stage'));
-const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); }, toast });
+let sectionBar = null;
+const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); sectionBar?.show(); }, toast });
 const cube = new Cube($('cube'), view);
 const notes = new Annotate($('annotate'), $('layer'), {
   save: saveNote,
@@ -58,9 +61,13 @@ const move = new Move(view, parts, {
   free: () => !measure.on,
 });
 measure.onGrow = () => custom.fitMeasure();
+// Section view: a plane that cuts the model open (README § Section view).
+const section = new Section(view, parts, { toast, changed: modelChanged });
+sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
+  turned: () => { measure.paint(); hideTip(); } });      // the picked faces are cut with their parts
 // Measure alone floats over the model on a wide window: it ends above the view cube.
 new ResizeObserver(() => document.documentElement.style.setProperty('--cube', `${$('cubebox').offsetHeight}px`)).observe($('cubebox'));
-window.viewer = { view, parts, cube, notes, nav, custom, measure, move };     // for the browser tests and for looking around in the console
+window.viewer = { view, parts, cube, notes, nav, custom, measure, move, section };     // for the browser tests and for looking around in the console
 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
 // OpenSCAD's view keys (Z up, the front seen from -Y): ⌘4 top … ⌘9 back.
@@ -148,6 +155,13 @@ function foldList(open) {
 addEventListener('keydown', (e) => {
   if (e.target.closest('textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
   if (document.getElementById('ask')?.open || document.querySelector('dialog[open]')) return;
+  // S turns Section view on and off, while commenting too, until the first mark.
+  if (isKey(e, KEYS.section)) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (view.locked) notes.nudge(false, null, SECTION_LOCKED); else section.toggle();
+    return;
+  }
   // D (OpenSCAD's Measure Distance) turns Measure on and off; Esc clears the picks, then turns it
   // off. Never while commenting: the comment tool has its own Esc, and one Esc does one thing.
   // Nor while the Customizer renders or stops: its Esc stops the render.
@@ -389,7 +403,9 @@ let barPx = 0;
 function setBar(px) {
   if (px === barPx || view.locked) return;
   const k = view.mmPerPx();
+  const was = view.target.clone();
   view.target.addScaledVector(view.up(), -((px - barPx) / 2) * k);   // the middle moves down by half the bar
+  section.slide(was, view.target);
   barPx = px;
   $('stage').style.top = `${px}px`;
   document.documentElement.style.setProperty('--bar', `${px}px`);
@@ -452,6 +468,7 @@ function lockView(locked) {
     e.title = locked ? VIEW_LOCKED : e.dataset.title;
   }
   if (!locked) { view.resize(); setBar($('annotate').offsetHeight); }    // the window may have changed meanwhile
+  sectionBar.show();
   $('cz').classList.toggle('locked', locked);
   if (locked) custom.show(); else custom.resume();     // values held back by the marks go out now
 }
@@ -466,6 +483,11 @@ $('cubebox').addEventListener('pointerdown', (e) => {
 $('cz').addEventListener('pointerdown', (e) => {
   if (view.locked && e.target.closest('#cz-set, #cz-head .exit'))
     notes.nudge(false, { x: e.clientX, y: e.clientY }, VALUES_LOCKED);
+}, true);
+
+// And for Section view: its tool and its bar.
+for (const id of ['t-section', 'secbar']) $(id).addEventListener('pointerdown', (e) => {
+  if (view.locked) notes.nudge(false, { x: e.clientX, y: e.clientY }, SECTION_LOCKED);
 }, true);
 
 // The picture's pixels per screen px: sharp, but at most MAX_PICTURE on its long side.
@@ -501,6 +523,7 @@ function noteState() {
     title, params, values: sceneValues(), changed: changedValues(),
     geometry: parts.versions(),
     measure: measure.state().picks.length ? measure.state() : undefined,
+    section: section.note(),
   };
 }
 
@@ -518,6 +541,7 @@ async function saveNote(r, s) {
     geometry: s.geometry,
     marks: r.marks,
     measure: s.measure,
+    section: s.section,
     png: r.png,
     svg: r.svg,
   });
@@ -548,7 +572,7 @@ function tick(now) {
 
 // ----- what the page remembers -----
 // A reload, or the viewer opened again, picks up where the page was: the parts list and each part,
-// the camera and Keep Z up, Measure and its picks, commenting with its marks not saved yet, and the
+// the camera and Keep Z up, Measure and its picks, Section view and its plane, commenting with its marks not saved yet, and the
 // Customizer's values not sent yet. Kept in the browser, one entry per project (the server's key for
 // its folder), written once something changed. The Customizer keeps its panel's size and folds
 // itself, and Measure its Precision and Advanced.
@@ -584,6 +608,7 @@ async function recall() {
   } else kept.notes &&= { ...kept.notes, marks: [], crop: null };   // marks need their camera
   if (typeof kept.zup === 'boolean') $('zup').checked = view.keepZUp = kept.zup;
   measure.recall(kept.measure);
+  section.recall(kept.section);
   if (kept.custom) custom.recall(kept.custom);
 }
 
@@ -611,6 +636,7 @@ function recallLate() {
         view.half = p.half;
         view.dirty = true;
       }
+      section.settle();
       if (notes.isOpen) { paintPicture(true); notes.recall(n); }
     } finally { recalled = true; }
   }));
@@ -647,7 +673,7 @@ function keep(leaving = false) {
   }
   const state = {
     v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('parts').scrollTop, parts: parts.memory(),
-    camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(),
+    camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(), section: section.memory(notes.isOpen),
     notes: notes.isOpen ? { ...notes.memory(), view: { target: view.target.toArray(), half: view.half } } : null,
     custom: custom.memory(),
   };

@@ -23,7 +23,7 @@
 
   /* the parts, top left: the switch and the title stay in sight while the list under them scrolls (the
      panel itself only when it's too low for both) */
-  #panel { top: 12px; left: 12px; width: 260px; max-height: calc(100% - 36px - var(--corner, 128px)); overflow: auto; padding: 6px 8px; display: flex; flex-direction: column; }
+  #panel { top: 12px; left: 12px; width: 260px; max-height: calc(100% - 20px - var(--sec-risen, calc(var(--corner, 128px) + 16px))); overflow: auto; padding: 6px 8px; display: flex; flex-direction: column; }
   /* the switch to the research page (D11 of the research viewer's plan): two plain links */
   .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: #f1f3f5; margin-bottom: 6px; flex: none; }
   .seg a { flex: 1; text-align: center; border-radius: 5px; padding: 3px 12px; font-weight: 600; color: var(--soft); text-decoration: none; }
@@ -112,7 +112,7 @@
 
   #banner { top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #fff4e6; border-color: #f08c00; max-width: 50%; }
   /* notes no agent has taken yet (app.js): any agent can be told how to take them */
-  #unseen { bottom: 12px; left: 50%; transform: translateX(-50%); background: #fff9db; border-color: #f59f00; max-width: min(560px, calc(100% - 24px)); }
+  #unseen { bottom: calc(var(--sec-top, 4px) + 8px); left: 50%; transform: translateX(-50%); background: #fff9db; border-color: #f59f00; max-width: min(560px, calc(100% - 24px)); }
   #unseen-btn { font: inherit; color: var(--ink); background: none; border: 0; padding: 7px 14px; cursor: pointer; }
   #unseen-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
   #unseen.done { background: #ebfbee; border-color: #2f9e44; }
@@ -120,7 +120,7 @@
   #unseen-pop p { margin: 0 0 6px; }
   #unseen-cmd { display: block; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
   #unseen-copy { margin-top: 6px; font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
-  #toast { bottom: 64px; left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
+  #toast { bottom: calc(var(--sec-top, 4px) + 60px); left: 50%; transform: translateX(-50%); padding: 8px 14px; background: #ebfbee; border-color: #2f9e44; }
   /* the right-click menu (menu.js): Isolate, Hide, Unisolate, Unisolate All */
   .menu { position: fixed; z-index: 30; padding: 4px; display: flex; flex-direction: column; min-width: 140px; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; outline: none; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
   .menu button { display: flex; align-items: center; gap: 8px; font: inherit; text-align: left; border: 0; background: none; color: var(--ink); padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
@@ -290,7 +290,7 @@
      where the side panel sits, at the side panel's width, so nothing moves when Customize opens; the model keeps its room. */
   #cz.cz-off > :is(#m-split, #cz-head, .cz-progress, #cz-body) { display: none; }
   #cz.cz-off #measure { height: auto; max-height: none; flex: 0 1 auto; }
-  body.cz-wide #cz.cz-off { bottom: auto; max-height: calc(100% - var(--bar, 0px) - var(--cube, 220px) - 24px); border-bottom: 1px solid var(--line); border-radius: 0 0 0 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+  body.cz-wide #cz.cz-off { bottom: auto; max-height: calc(100% - var(--bar, 0px) - var(--sec-risen, calc(var(--cube, 220px) + 16px)) - 8px); border-bottom: 1px solid var(--line); border-radius: 0 0 0 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
   body:not(.cz-wide) #cz.cz-off.sized { height: auto; max-height: min(58%, calc(100% - 300px)); }
   /* The bar between Measure and Customize: no room of its own; it shows on the line between them when the mouse is near. */
   #m-split { flex: none; position: relative; z-index: 2; height: 0; outline: none; }
@@ -301,9 +301,9 @@
   #cz-head, #measure .m-head { background: #f1f3f5; }
   #measure .m-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 4px; margin: 0 -12px 2px; padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--line); }
   #measure .m-name { font-size: 14px; font-weight: 600; margin-right: auto; }
-  #measure .m-reset { border: 0; background: none; color: var(--accent); border-radius: 4px; width: 26px; height: 22px; padding: 0; font-size: 15px; }
-  #measure .m-reset:hover { background: #e7f5ff; }
-  #m-close { border: 0; background: none; font-size: 16px; line-height: 1; padding: 0 4px; color: var(--ink); }
+  #measure .m-reset, #secbar.part #sec-reset { border: 0; background: none; color: var(--accent); border-radius: 4px; width: 26px; height: 22px; padding: 0; font-size: 15px; justify-content: center; }
+  #measure .m-reset:hover, #secbar.part #sec-reset:hover { background: #e7f5ff; }
+  #m-close, #sec-close { border: 0; background: none; font-size: 16px; line-height: 1; padding: 0 4px; color: var(--ink); }
   #m-note { color: #495057; margin: 4px 0; }
   #measure section { border-top: 1px solid var(--line); padding: 4px 0; }
   #measure #m-sel1 { border-top: 0; }                          /* the head's line is enough */
@@ -326,6 +326,48 @@
   #m-prec[hidden] { display: none; }
   body:not(.cz-wide) #cz.cz-off > #cz-grip { visibility: hidden; }   /* Measure alone is as tall as its rows: nothing to drag */
   #m-prec { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding: 4px 0; }
+
+  /* Section view's bar (section-bar.js): one row at the bottom of the view; on a narrow window (.part) the top part of the sheet */
+  #secbar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; }
+  #secbar:not(.part) :is(.s-head, .s-body) { display: contents; }
+  #secbar:not(.part) #sec-close { display: none; }
+  #sec-title { order: 0; font-weight: 600; white-space: nowrap; }
+  #secbar:not(.part) #sec-title { padding-right: 9px; border-right: 1px solid var(--line); }
+  #sec-lock { order: 1; min-width: 84px; justify-content: center; }
+  #sec-move-l { order: 1; display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
+  #sec-move-l.off { opacity: .45; cursor: default; }
+  #sec-move { margin: 0; }
+  #sec-slider { order: 2; flex: 1 1 0; min-width: 80px; margin: 0; accent-color: var(--accent); }
+  #secbar .depth { order: 3; display: flex; align-items: center; gap: 3px; color: var(--soft); }
+  #sec-depth { width: 62px; font: inherit; color: var(--ink); text-align: right; border: 1px solid var(--line); border-radius: 5px; padding: 3px 4px; background: #fff; }
+  #sec-away, #sec-unsaved { order: 4; white-space: nowrap; font-size: 11px; color: var(--soft); border: 1px dashed #adb5bd; border-radius: 8px; padding: 1px 7px; }
+  #sec-away { color: #8a5a00; background: #fff3bf; border: 0; }
+  #sec-flip { order: 5; }
+  #sec-reset { order: 6; }
+  .sb { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; white-space: nowrap; }
+  .sb svg { width: 16px; height: 16px; display: block; }
+  .sb:hover:not(.on) { border-color: var(--accent); color: var(--accent); }
+  .sb.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  #secbar.tight .wd { display: none; }
+  #secbar.tight :is(#sec-flip, #sec-reset) { padding: 4px 6px; }
+  #secbar.tighter :is(#sec-title, .wl) { display: none; }
+  #secbar.tighter #sec-lock { min-width: 0; padding: 4px 6px; }
+  #secbar.tightest { gap: 5px; }
+  #secbar.tightest #sec-slider { min-width: 60px; }
+  #secbar.tightest :is(.ww, .mm) { display: none; }
+  #secbar.tightest :is(#sec-away, #sec-unsaved) { width: 10px; height: 10px; padding: 0; border-radius: 5px; overflow: hidden; text-indent: 20px; flex: none; }
+  #secbar.tightest #sec-away { background: #f59f00; }
+  #secbar.part { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; flex: none; }
+  #secbar.part .s-head { display: flex; align-items: center; gap: 4px; padding: 5px 8px 5px 12px; background: #f1f3f5; border-bottom: 1px solid var(--line); }
+  #secbar.part #sec-title { font-size: 14px; margin-right: auto; }
+  #secbar.part .s-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  #secbar.part #sec-move-l { order: 6; }
+  #secbar.part #sec-away { order: 7; margin-left: auto; }
+  #secbar.part #sec-reset .wd { display: none; }
+  #secbar.part #sec-close { order: 7; }
+  /* once a comment has marks, the cut is locked with the view */
+  #secbar.locked, #t-section.locked { opacity: .35; }
+  #secbar.locked *, #t-section.locked { cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -363,6 +405,7 @@
       <button id="t-comment" class="tb" type="button" aria-pressed="false" title="Draw and comment on the snapshot of the view"><svg viewBox="0 0 20 20"><path d="M13.5 3.5l3 3L7 16H4v-3z M11.5 5.5l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Comment</button>
       <button id="t-measure" class="tb" type="button" aria-pressed="false" data-tip="Measure: sizes of a corner, an edge or a face, and the distance between two" data-key="measure"><svg viewBox="0 0 20 20"><path d="M2.5 13.5L13.5 2.5l4 4L6.5 17.5z M6 10l1.5 1.5 M8.5 7.5l2 2 M11 5l1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>Measure</button>
       <button id="t-custom" class="tb" type="button" aria-pressed="false" aria-controls="cz" hidden title="Customize design parameters"><svg viewBox="0 0 20 20"><path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h6M13 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="13" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="11" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Customize</button>
+      <button id="t-section" class="tb" type="button" aria-pressed="false" aria-controls="secbar" disabled data-tip="Section view: cut the model open to look inside, like a slicer" data-key="section"><svg viewBox="0 0 20 20"><path d="M4 6.5l6-3 6 3v7l-6 3-6-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M2 11h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2.5 1.5"/></svg>Section</button>
     </div>
     <div id="scale" class="card">
       <div id="bar-len"></div>
@@ -377,6 +420,20 @@
       <p>To have your agent read them, send it this:</p>
       <div id="unseen-cmd"></div>
       <button id="unseen-copy" type="button">Copy</button>
+    </div>
+  </div>
+  <div id="secbar" class="card" hidden>
+    <div class="s-head"><span id="sec-title">Section view</span>
+      <span id="sec-unsaved" data-tip="Lock the plane to keep it: it stays through Off and a reload">Not saved</span>
+      <button id="sec-reset" class="sb" type="button" aria-label="Reset" data-tip="Reset: forget the plane and start a new one, facing you"><span aria-hidden="true">↺</span><span class="wd">Reset</span></button>
+      <button id="sec-close" type="button" aria-label="Close" data-tip="Turn Section view off" data-key="section">×</button></div>
+    <div class="s-body">
+      <button id="sec-lock" class="sb" type="button" aria-pressed="false"></button>
+      <label id="sec-move-l"><input id="sec-move" type="checkbox">Move<span class="ww"> the plane</span></label>
+      <input id="sec-slider" type="range" min="0" max="1000" step="1" aria-label="How deep the cut goes" data-tip="How deep the cut goes">
+      <span class="depth"><input id="sec-depth" type="number" step="0.5" aria-label="Depth of the cut, mm" data-tip="Depth of the cut from the removed side, mm"><span class="mm">mm</span></span>
+      <span id="sec-away" title="Every part in sight is on the removed side" hidden>All cut away</span>
+      <button id="sec-flip" class="sb" type="button" aria-label="Flip" data-tip="Flip: cut away the other side"><svg viewBox="0 0 16 16"><path d="M3 5h9l-2.5-2.5 M13 11H4l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="wd">Flip</span></button>
     </div>
   </div>
 </div>

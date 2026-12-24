@@ -215,6 +215,23 @@ class Pages(unittest.TestCase):
         self.tab.keyboard.press('x')
         self.assertEqual([model.evaluate('keys'), project.evaluate('keys')], [1, 1])
 
+    def test_a_cut_is_as_it_was_after_a_switch_and_back(self):
+        """S on the project page cuts nothing on the 3D page behind it."""
+        plane = '() => { const s = viewer.section; return [s.mode, !!s.saved, s.normal.toArray(), s.distance]; }'
+        self.tab.goto(self.url + '/')
+        model = self.model()
+        self.tab.keyboard.press('s')
+        was = model.evaluate(plane)
+        self.assertEqual(was[:2], ['unlocked', False])
+        project = self.to_project(model)
+        self.tab.keyboard.press('s')
+        self.assertEqual(model.evaluate(plane), was)
+        self.to_model(project)
+        self.assertEqual(model.evaluate(plane), was)
+        self.assertTrue(model.is_visible('#secbar'))
+        self.tab.keyboard.press('s')
+        self.assertEqual(model.evaluate(plane)[0], 'off')
+
     def test_a_hidden_3d_page_takes_new_parts_and_no_3d_mouse(self):
         self.tab.goto(self.url + '/')
         model = self.model()

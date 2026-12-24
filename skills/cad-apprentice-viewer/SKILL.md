@@ -118,7 +118,10 @@ me see it" means the viewer, with the pictures. Full guide: `viewer/README.md`.
   a text to a part means those words are about that part. Open the `.svg` or the `.png` only when the JSON isn't enough.
   The anchor point of a mark with `clipped: true` is outside the crop. A `measure` entry holds
   the person's Measure picks (part, kind, sizes in mm) and the distance between them: trust those
-  numbers. Look from the note's camera before you change anything, and keep that view (rule BASIC-11). In
+  numbers. A `section` entry means the person was looking at the model cut open: every point `p` with
+  `normal·p = distance_mm` is on the plane, `normal` points to the half that was cut away, `cuts` lists the
+  parts it goes through and `cut_away` the shown parts that weren't in the picture. A mark there is
+  about the inside, so cut your own picture at the same plane; `--shot-from-note` draws the model whole. Look from the note's camera before you change anything, and keep that view (rule BASIC-11). In
   OpenSCAD it becomes a saved picture: `scad_pictures.py out/scene.scad --shot-from-note
   notes/NAME.json --name gallery/NAME`; keep a copy of it, take it again after the fix, and show both
   side by side. Don't tell the person to tell you about the note.

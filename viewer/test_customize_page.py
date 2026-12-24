@@ -281,12 +281,12 @@ class Panel(unittest.TestCase):
                     self.assertEqual(box['width'], 340)
                     self.assertAlmostEqual(box['x'] + box['width'], vw, delta=1)
                     self.assertAlmostEqual(stage['width'], vw - 340, delta=1, msg='the model is not under the panel')
-                # The tool bar: bottom left over the scale, in the model's room (D32); no Section until it's built.
+                # The tool bar: bottom left over the scale, in the model's room (D32); Section is always there.
                 tools, scale = pg.locator('#tools').bounding_box(), pg.locator('#scale').bounding_box()
                 self.assertLessEqual(tools['y'] + tools['height'], scale['y'] + 1)
                 self.assertLessEqual(tools['y'] + tools['height'], stage['y'] + stage['height'])
                 self.assertLess(tools['x'], 40)
-                self.assertEqual(pg.locator('#t-section').count(), 0)
+                self.assertTrue(pg.is_visible('#t-section'))
                 self.assertEqual((pg.get_attribute('#t-custom', 'aria-pressed'), pg.get_attribute('#t-custom', 'class')),
                                  ('true', 'tb on'))
                 # The Customize tool closes it, the whole of it (no folded sheet, D19): the model gets the room.
@@ -2007,7 +2007,7 @@ class MoveParts(Near, unittest.TestCase):
         # A part that moves can always be dragged: no button, no key.
         pg = self.page
         self.assertEqual(pg.eval_on_selector_all('#tools button', 'bs => bs.filter((b) => !b.hidden).map((b) => b.textContent)'),
-                         ['Comment', 'Measure', 'Customize'])
+                         ['Comment', 'Measure', 'Customize', 'Section'])
         pg.keyboard.press('m')
         self.press('lid', [15, 5, 32])
         self.assertIsNotNone(self.ev(GRABBED))

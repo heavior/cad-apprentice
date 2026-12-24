@@ -1,0 +1,123 @@
+// Section view's bar (README § Section view): along the bottom of the view on a wide window, in the
+// sheet on a narrow one. section.js has the plane; this has its controls and their words.
+import { KEYS, tip } from './keys.js';
+import { SECTION_LOCKED } from './words.js';
+import { WIDE } from './customize.js';
+
+const $ = (id) => document.getElementById(id);
+const GAP = 12;                    // px to the view's edges and to the cards beside the bar
+const SLIDER = 100, SHORT = 60;    // px the slider gets at least, and on the narrowest view
+const WIDEST = 860;                // px: a longer slider helps nobody
+const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
+const TIGHTER = ['tight', 'tighter', 'tightest'];     // each drops more words, on a narrower view (index.html)
+const short = (v) => +v.toFixed(v < 100 ? 2 : v < 1000 ? 1 : 0);     // mm, no longer than its box
+const MOVE_KEY = 'sec-move';       // the browser's store: "Move the plane" ticked, for every project
+
+export class SectionBar {
+  // dock(on): the bar went into the side panel's sheet, or left it. turned(on): Section view went on or off.
+  constructor(section, view, { dock = () => {}, turned = () => {} } = {}) {
+    Object.assign(this, { section, view, dock, turned });
+    this.box = $('secbar');
+    this.button = $('t-section');
+    this.was = false;                // on, when last shown
+    this.typing = this.sliding = false;
+    const act = (fn) => (e) => { if (!view.locked) fn(e); this.show(); };
+    this.button.onclick = act(() => section.toggle());
+    $('sec-close').onclick = act(() => { section.off(); this.button.focus(); });
+    $('sec-lock').onclick = act(() => (section.mode === 'locked' ? section.unlock() : section.lock()));
+    $('sec-flip').onclick = act(() => section.flip());
+    $('sec-reset').onclick = act(() => section.reset());
+    $('sec-slider').oninput = act((e) => { this.sliding = true; section.setSlider(e.target.value / 1000); this.sliding = false; });
+    const depth = $('sec-depth');
+    depth.oninput = () => { this.typing = !view.locked; this.show(); };
+    depth.onchange = act(() => { this.typing = false; if (depth.value !== '') section.setDepth(Number(depth.value)); });
+    depth.onblur = () => { this.typing = false; this.show(); };
+    const move = $('sec-move');
+    try { section.moveOn = localStorage.getItem(MOVE_KEY) === '1'; } catch { /* no storage: off */ }
+    move.onchange = act(() => {
+      section.setMove(move.checked);
+      try { if (move.checked) localStorage.setItem(MOVE_KEY, '1'); else localStorage.removeItem(MOVE_KEY); } catch { /* not kept */ }
+    });
+    section.onShow = () => this.show();
+    WIDE.addEventListener('change', () => this.place());
+    const sized = new ResizeObserver(() => this.place());
+    for (const id of ['stage', 'corner', 'cubebox']) sized.observe($(id));
+    this.show();
+  }
+
+  // The controls as the plane is.
+  show() {
+    const s = this.section, held = this.view.locked, locked = s.mode === 'locked';
+    this.button.disabled = !s.on && !s.ready;
+    this.button.classList.toggle('on', s.on);
+    this.button.classList.toggle('locked', held);
+    this.button.setAttribute('aria-pressed', String(s.on));
+    this.button.title = held ? SECTION_LOCKED : this.button.disabled ? 'Nothing to cut yet: no part has loaded' : tip(this.button.dataset.tip, KEYS.section);
+    this.box.classList.toggle('locked', held);
+    const lock = $('sec-lock');
+    if (lock.dataset.locked !== String(locked)) { lock.dataset.locked = String(locked); lock.innerHTML = locked ? SHUT : OPEN; lock.setAttribute('aria-label', locked ? 'Locked' : 'Lock'); }
+    lock.classList.toggle('on', locked);
+    lock.setAttribute('aria-pressed', String(locked));
+    const title = (e, words) => { e.title = held ? SECTION_LOCKED : words; };
+    title(lock, locked ? 'Locked: the plane turns with the model. Click to unlock and turn the model under it' : 'Lock the plane to the model and save it');
+    const move = $('sec-move');
+    move.checked = s.moveOn;
+    move.disabled = locked;
+    move.parentElement.classList.toggle('off', locked);
+    title(move.parentElement, locked ? 'Used while unlocked' : 'On: turning moves the plane and the model stays. Off: the model turns under the plane');
+    const slider = $('sec-slider'), depth = $('sec-depth'), none = s.on && !s.anyShown;
+    slider.disabled = depth.disabled = none;
+    if (!this.sliding) slider.value = Math.round(s.slider * 1000);
+    if (!this.typing) depth.value = short(Math.min(Math.max(s.depth, 0), s.span));
+    for (const e of [slider, depth]) title(e, none ? 'Every part is hidden' : e.dataset.tip);
+    for (const id of ['sec-flip', 'sec-reset', 'sec-unsaved']) title($(id), $(id).dataset.tip);
+    title($('sec-close'), tip($('sec-close').dataset.tip, KEYS.section));
+    const unsaved = !s.saved, gone = s.allGone;
+    const moved = $('sec-unsaved').hidden === unsaved || $('sec-away').hidden === gone || this.box.hidden === s.on;
+    $('sec-unsaved').hidden = !unsaved;
+    $('sec-away').hidden = !gone;
+    this.box.hidden = !s.on;
+    if (this.was !== s.on) { this.was = s.on; this.turned(s.on); }
+    if (moved) this.place();
+  }
+
+  // Where the bar goes: between the tools and the view cube if one row fits there, else over them
+  // both; on a narrow window, on top of the sheet.
+  place() {
+    const box = this.box, stage = $('stage'), root = document.documentElement.style, wide = WIDE.matches;
+    const inSheet = !wide && !box.hidden;
+    if (wide && box.classList.contains('part')) { box.classList.remove('part'); stage.append(box); }
+    if (!wide && !box.classList.contains('part')) { box.classList.add('part'); box.removeAttribute('style'); box.classList.remove(...TIGHTER); $('cz-grip').after(box); }
+    this.dock(inSheet);
+    if (!wide || box.hidden) { root.removeProperty('--sec-top'); root.removeProperty('--sec-risen'); return; }
+    const at = stage.getBoundingClientRect(), corner = $('corner').getBoundingClientRect(), cube = $('cubebox').getBoundingClientRect();
+    const left = corner.right - at.left + GAP, room = cube.left - at.left - GAP - left, all = at.width - 2 * GAP;
+    const fits = (px, steps) => {
+      box.classList.remove(...TIGHTER);
+      for (const c of [null, ...steps]) { if (c) box.classList.add(c); if (this.need() <= px) return true; }
+      return false;
+    };
+    const between = fits(room, ['tight', 'tighter']);
+    if (!between) fits(all, TIGHTER);
+    const bottom = between ? GAP : Math.max(corner.height, cube.height) + 2 * GAP;
+    const width = Math.min(Math.max(this.need(), Math.min(between ? room : all, WIDEST)), all);
+    const from = between ? left + (room - width) / 2 : GAP + (all - width) / 2;
+    Object.assign(box.style, { left: `${from}px`, width: `${width}px`, bottom: `${bottom}px` });
+    const top = `${bottom + box.offsetHeight}px`;
+    root.setProperty('--sec-top', top);
+    if (between) root.removeProperty('--sec-risen'); else root.setProperty('--sec-risen', top);
+  }
+
+  // The width one row takes with the slider at its shortest.
+  need() {
+    const slider = this.box.classList.contains('tightest') ? SHORT : SLIDER, gap = parseFloat(getComputedStyle(this.box).columnGap) || 8;
+    let w = 0, n = 0;
+    for (const e of this.box.querySelectorAll('.s-head > *, .s-body > *')) {
+      if (!e.offsetParent) continue;
+      w += e.id === 'sec-slider' ? slider : e.offsetWidth;
+      n++;
+    }
+    return Math.ceil(w + gap * (n - 1) + 18);     // its gaps, its sides and its border
+  }
+}
