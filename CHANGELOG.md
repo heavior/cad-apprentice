@@ -9,9 +9,9 @@ the git history.
 ### The 3D viewer
 
 - **Section view:** the new Section button (or S) in the 3D viewer cuts the model open with a flat
-  plane so you can look inside. Slide the plane through the model, turn it, flip it to see the
-  other half, or lock it to the model, which also saves it for next time. Your comments tell the
-  agent where the cut was.
+  plane so you can look inside. Click the part you want to see into, then move and turn the plane,
+  flip it to see the other half, or lock it to the model, which also saves it for next time. Your
+  comments tell the agent where the cut was.
 - **Measure from center to center:** a round edge, such as the rim of a hole, is now measured from
   its center, so clicking two rims gives the distance between their centers. Click the wall of the
   hole to measure from its side.

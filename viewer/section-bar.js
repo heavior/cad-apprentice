@@ -6,7 +6,7 @@ import { WIDE } from './customize.js';
 
 const $ = (id) => document.getElementById(id);
 const GAP = 12;                    // px to the view's edges and to the cards beside the bar
-const SLIDER = 100, SHORT = 60;    // px the slider gets at least, and on the narrowest view
+const SLIDER = 100, SHORT = 50;    // px the slider gets at least, and on the narrowest view
 const WIDEST = 860;                // px: a longer slider helps nobody
 const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
@@ -15,7 +15,7 @@ const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
 // A depth in mm, no longer than its box, with more decimals on a tiny model; and the step of its arrows.
 const short = (v, span) => +v.toFixed(v >= 1000 ? 0 : v >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
 const stepOf = (span) => (span >= 5 || !(span > 0) ? 0.5 : 10 ** (place10(span) - 1));
-const MOVE_KEY = 'sec-move';       // the browser's store: "Move the plane" ticked, for every project
+const MOVE_KEY = 'sec-move';       // the browser's store: "Move the plane" cleared ('0'), for every project
 
 export class SectionBar {
   // dock(on): the bar went into the side panel's sheet, or left it. turned(on): Section view went on or off.
@@ -25,6 +25,7 @@ export class SectionBar {
     this.box = $('secbar');
     this.button = $('t-section');
     this.was = false;                // on, when last shown
+    this.asked = false;              // asking for a part, when last shown
     this.typing = false;
     let keyed = false;               // the last thing done to it came from the keyboard
     for (const e of [this.box, this.button]) {
@@ -32,11 +33,11 @@ export class SectionBar {
       e.addEventListener('pointerdown', () => { keyed = false; }, true);
     }
     const act = (fn) => (e) => { if (!view.locked) fn(e); else if (keyed) blocked(); this.show(); };
-    this.button.onclick = act(() => section.toggle());
+    this.button.onclick = act(() => section.toggle(keyed));
     $('sec-close').onclick = act(() => section.off());
     $('sec-lock').onclick = act(() => (section.mode === 'locked' ? section.unlock() : section.lock()));
     $('sec-flip').onclick = act(() => section.flip());
-    $('sec-reset').onclick = act(() => section.reset());
+    $('sec-reset').onclick = act(() => section.reset(keyed));
     $('sec-slider').oninput = act((e) => section.setSlider(e.target.value / 1000));
     const depth = $('sec-depth');
     depth.oninput = () => { this.typing = !view.locked; this.show(); };
@@ -49,10 +50,10 @@ export class SectionBar {
     };
     depth.onblur = () => { this.typing = false; this.show(); };
     const move = $('sec-move');
-    try { section.moveOn = localStorage.getItem(MOVE_KEY) === '1'; } catch { /* no storage: off */ }
+    try { section.moveOn = localStorage.getItem(MOVE_KEY) !== '0'; } catch { /* no storage: on */ }
     move.onchange = act(() => {
       section.setMove(move.checked);
-      try { if (move.checked) localStorage.setItem(MOVE_KEY, '1'); else localStorage.removeItem(MOVE_KEY); } catch { /* not kept */ }
+      try { if (move.checked) localStorage.removeItem(MOVE_KEY); else localStorage.setItem(MOVE_KEY, '0'); } catch { /* not kept */ }
     });
     section.onShow = () => this.show();
     WIDE.addEventListener('change', () => this.place());
@@ -63,11 +64,11 @@ export class SectionBar {
 
   // The controls as the plane is.
   show() {
-    const s = this.section, held = this.view.locked, locked = s.mode === 'locked';
-    this.button.disabled = !s.on && !s.ready;
-    this.button.classList.toggle('on', s.on);
+    const s = this.section, held = this.view.locked, locked = s.mode === 'locked', here = s.on || s.asking;
+    this.button.disabled = !here && !s.ready;
+    this.button.classList.toggle('on', here);
     this.button.classList.toggle('locked', held);
-    this.button.setAttribute('aria-pressed', String(s.on));
+    this.button.setAttribute('aria-pressed', String(here));
     this.button.title = held ? SECTION_LOCKED : this.button.disabled ? 'Nothing to cut yet: no part has loaded' : tip(this.button.dataset.tip, KEYS.section);
     this.box.classList.toggle('locked', held);
     const lock = $('sec-lock');
@@ -75,14 +76,14 @@ export class SectionBar {
     lock.classList.toggle('on', locked);
     lock.setAttribute('aria-pressed', String(locked));
     const title = (e, words) => { e.title = held ? SECTION_LOCKED : words; };
-    title(lock, locked ? 'Locked: the plane turns with the model. Click to unlock and turn the model under it' : 'Lock the plane to the model and save it');
+    title(lock, locked ? 'Locked: the plane turns with the model. Click to unlock it' : 'Lock the plane to the model and save it');
     const move = $('sec-move');
     move.checked = s.moveOn;
     move.disabled = locked;
     move.parentElement.classList.toggle('off', locked);
     title(move.parentElement, locked ? 'Used while unlocked' : 'On: turning moves the plane and the model stays. Off: the model turns under the plane');
     const slider = $('sec-slider'), depth = $('sec-depth');
-    const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn it to cut it' : '';
+    const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn the plane to cut it' : '';
     slider.disabled = depth.disabled = !!none;
     slider.value = Math.round(s.slider * 1000);
     const mm = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
@@ -96,12 +97,15 @@ export class SectionBar {
       if (held) e.setAttribute('aria-disabled', 'true'); else e.removeAttribute('aria-disabled');
     }
     const unsaved = !s.saved, gone = s.allGone;
-    const moved = $('sec-unsaved').hidden === unsaved || $('sec-away').hidden === gone || this.box.hidden === s.on;
+    const moved = $('sec-unsaved').hidden === unsaved || $('sec-away').hidden === gone || this.box.hidden === here || this.asked !== s.asking;
     $('sec-unsaved').hidden = !unsaved;
     $('sec-away').hidden = !gone;
-    const focused = !s.on && this.box.contains(document.activeElement);
-    this.box.hidden = !s.on;
-    if (focused) this.button.focus();                     // it was on a control that just went away
+    const focused = this.box.contains(document.activeElement);
+    this.box.hidden = !here;
+    this.box.classList.toggle('asking', s.asking);
+    if (focused && !here) this.button.focus();            // it was on a control that just went away
+    else if (focused && s.asking && !this.asked) $('sec-close').focus();
+    this.asked = s.asking;
     if (this.was !== s.on) { this.was = s.on; this.turned(s.on); }
     if (moved) this.place();
   }
@@ -137,7 +141,7 @@ export class SectionBar {
     const between = fits(room, ['tight', 'tighter']);
     if (!between) fits(all, TIGHTER);
     const bottom = between ? GAP : Math.max(corner.height, cube.height) + 2 * GAP;
-    const width = Math.min(Math.max(this.need(), Math.min(between ? room : all, WIDEST)), all);
+    const width = Math.min(Math.max(this.need(), this.asked ? 0 : Math.min(between ? room : all, WIDEST)), all);
     const from = between ? left + (room - width) / 2 : GAP + (all - width) / 2;
     Object.assign(box.style, { left: `${from}px`, width: `${width}px`, bottom: `${bottom}px` });
     const top = `${bottom + box.offsetHeight}px`;

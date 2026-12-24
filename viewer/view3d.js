@@ -296,6 +296,7 @@ export class View3D {
   // Drag turns about the point under the mouse; right-drag, middle-drag or shift-drag moves;
   // the wheel (or a trackpad pinch) zooms toward the mouse. No glide after letting go.
   // The comment layer over the view hands its presses here too, until the first mark.
+  // While Section view's plane is unlocked to move, the turn is the plane's.
   // onPress(e) sees each press first: true when it takes it (a part being moved, move.js).
   mouse() {
     const el = this.canvas;
@@ -348,7 +349,7 @@ export class View3D {
   }
 
   orbit(dx, dy) {
-    if (this.cut?.holdsTurns) {              // "Move the plane": the plane follows the hand, the view stays
+    if (this.cut?.holds) {                   // "Move the plane": the plane follows the hand, the view stays
       if (!this.free()) return;
       const q = new THREE.Quaternion().setFromAxisAngle(this.up(), dx * TURN_PER_PX);
       this.cut.turn(q.premultiply(new THREE.Quaternion().setFromAxisAngle(this.right(), dy * TURN_PER_PX)));

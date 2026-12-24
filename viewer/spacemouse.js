@@ -40,20 +40,20 @@ export function makeNavModel(view) {
   const box = () => view.visibleBox();
   let seen = null, seenHalf = null;                  // the view as the library last read or set it
 
-  // Section view's "Move the plane": the library's turn is the plane's, about its own middle, and
-  // what's left of the step, the pan, is the view's. The library thinks the view turned, so both are
-  // taken in the axes of its view and used in ours.
+  // Section view's "Move the plane": the plane goes where the model would have gone on the screen,
+  // and the view stays. The turn is about the plane's own middle, and of what's left of the step, the pan,
+  // it takes the part along its normal. The library thinks the view moved, so both are taken in the
+  // axes of its view and used in ours.
   function movePlane(from, to, about) {
     const p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), p1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), one = new THREE.Vector3();
     from.decompose(p0, q0, one);
     to.decompose(p1, q1, one);
-    const dist = view.distance(), turned = p0.sub(about).applyQuaternion(q1.clone().multiply(q0.clone().invert())).add(about);
+    const turned = p0.sub(about).applyQuaternion(q1.clone().multiply(q0.clone().invert())).add(about);
     const pan = p1.sub(turned).applyQuaternion(q1.clone().invert());
-    view.target.addScaledVector(view.right(), pan.x).addScaledVector(view.up(), pan.y);
     const turn = q0.invert().multiply(q1), cam = view.camera.quaternion;       // in the view's own axes
+    const n = view.cut.normal;
+    view.cut.push(-pan.x * n.dot(view.right()) - pan.y * n.dot(view.up()));
     if (turn.angleTo(new THREE.Quaternion()) > 1e-6) view.cut.turn(cam.clone().multiply(turn.invert()).multiply(cam.clone().invert()));
-    view.camera.position.copy(view.target).addScaledVector(view.back(), dist);
-    view.camera.updateMatrixWorld();
   }
 
   // Matrices are 4×4, column major, as three.js keeps them; the view matrix is the camera's place and turn in the world.
@@ -85,7 +85,7 @@ export function makeNavModel(view) {
       seen = to;
       if (!pages.shown || !view.free(true)) return;   // behind the project page, or a picture with marks: the view stays put
       const about = view.pivot?.clone() ?? (box().isEmpty() ? view.target.clone() : box().getCenter(new THREE.Vector3()));
-      if (view.cut?.holdsTurns) return movePlane(from, to, about);
+      if (view.cut?.holds) return movePlane(from, to, about);
       const p0 = new THREE.Vector3().setFromMatrixPosition(now), q0 = view.camera.quaternion.clone();
       const pos = new THREE.Vector3();
       step.multiply(now).decompose(pos, view.camera.quaternion, new THREE.Vector3());
@@ -110,7 +110,9 @@ export function makeNavModel(view) {
       const h = (e[4] - e[1]) / 2, was = seenHalf ?? view.half;
       if (!(h > 0 && Number.isFinite(h))) return;
       seenHalf = h;
-      if (pages.shown && view.free(true)) view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
+      if (!pages.shown || !view.free(true)) return;
+      if (view.cut?.holds) { view.cut.zoom(Math.log(was / h)); return; }
+      view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
     },
     getModelExtents() { const b = box(); return [...b.min.toArray(), ...b.max.toArray()]; },
     getPivotPosition: () => (view.pivot ?? box().getCenter(new THREE.Vector3())).toArray(),

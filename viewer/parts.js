@@ -1239,6 +1239,7 @@ export class Parts {
       el.onclick = (e) => {
         const add = MAC ? e.metaKey : e.ctrlKey;
         if (e.target.closest(add ? 'button:not(.swatch)' : 'button')) return;
+        if (!add && this.onRow?.(node.decal ? [this.leaves.get(node.part)] : leaves)) return;
         if (!add || this.isDecal(node)) { this.unpick(); return; }
         if (this.picks.has(node.path)) this.picks.delete(node.path); else this.picks.add(node.path);
         this.draw();

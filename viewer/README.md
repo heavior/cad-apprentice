@@ -133,7 +133,7 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   value back. A drag on a part that doesn't move, or on empty space, turns the view, and so
   does an Option-drag (Alt on a PC) that starts on a part that moves; Linux desktops often take
   Alt-drag to move the window. While Measure is on every drag turns the view, and nothing moves while
-  a comment is open. Nothing is built: the slider in Customize moves with the part
+  a comment is open, or while Section view's mouse turns the plane. Nothing is built: the slider in Customize moves with the part
   (below). In a design with nothing to customize, the part stays where you leave it. A part whose
   shape changes as it moves says so in its tip and moves on its slider only.
 
@@ -211,26 +211,35 @@ click the tool again, D, or × to close it. Closing drops the picks.
 
 The **Section** tool (or S) cuts the model open with a flat plane. The half nearer you is taken away,
 and each cut part is filled with its own color and thin slanted lines, so it reads as solid. Nothing is
-built and no file changes. The first plane faces you, through the middle of the shown parts.
+built and no file changes.
+
+It asks which part you want to look inside. Click one, in the view or in the parts list, and the plane
+goes through it, facing you. Esc, S or × leaves without a cut. It doesn't ask when only one part is
+shown, when a comment is open, or when you press the Section button from the keyboard: the plane then
+goes through the middle of the shown parts.
 
 - **Where.** A bar along the bottom of the view, between the tools and the view cube, or above them
   when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
-  Customize. When the view gets narrow, the bar drops words and keeps every control.
-- **Unlocked**, with Move the plane (below) off, the plane keeps its place on the screen and the
-  model turns under it: a drag, ISO, the view cube and the camera keys all change where it cuts. If
-  a turn takes the plane out of the model, it comes back to the nearest end. Moving, zooming and
-  Fit leave a plane that faces you where it is in the model; one at a slant (you turned it, or
-  turned the model while it was locked) stays on the screen and slides through the model.
+  Customize. When the view gets narrow, the bar drops words and keeps its name and every control.
+- **Move the plane** is ticked to start with, and works while the plane is unlocked. Ticked, a drag that
+  turns the view turns the plane instead, and the model stays. A 3D mouse turns and pushes the plane;
+  its zoom brings the plane nearer you or takes it away. The wheel, a pinch and a right drag still
+  zoom and move the view, and the slider and the number move the plane. A plane turned out of the
+  model comes back to the nearest end. ISO, Fit, the view cube and the camera keys still move the
+  view. The browser remembers the box for every project.
+- **Move the plane, cleared:** the plane keeps its place on the screen and the model turns under it: a
+  drag, ISO, the view cube and the camera keys all change where it cuts. If a turn takes the plane out
+  of the model, it comes back to the nearest end. Moving, zooming and Fit leave a plane that faces you
+  where it is in the model; one at a slant (you turned it, or turned the model while it was locked)
+  stays on the screen and slides through the model.
+- **The grid** on the plane shows how it moves. When the plane faces you straight on, moving it changes
+  only the cut.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
   away. The slider and the number both stop just short of the ends.
-- **Flip** takes away the other half. **Reset** (↺) drops the plane, a saved one too, and starts a
-  new one that faces you.
-- **Move the plane:** ticked, a drag that turns the view turns the plane instead, and the model
-  stays; so does a 3D mouse. ISO, the view cube and the camera keys still turn the view, and the
-  plane stays in the model. It works while the plane is unlocked, and the browser remembers the
-  tick for every project.
+- **Flip** takes away the other half. **Reset** (↺) drops the plane, a saved one too, and asks for a
+  part again.
 - **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
   you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what
   you change later, and comes back locked: Section off and on, a reload, another day. Each project

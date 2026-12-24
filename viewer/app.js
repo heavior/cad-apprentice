@@ -48,7 +48,8 @@ const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
 measure.onToggle = (on) => { custom.setDocked(on); if (on) { move.end(false); move.hover(null); } };
 // Moving parts by dragging them (README § What the person can do, Move parts): always, except while
-// measuring, when a drag turns the view so the picks stay, or commenting.
+// measuring, when a drag turns the view so the picks stay, commenting, or while the mouse has Section
+// view's plane.
 const move = new Move(view, parts, {
   drive: (name, v, end, exact) => custom.slide(name, v, end, exact),
   about: (name) => custom.rows.get(name)?.p,
@@ -58,12 +59,14 @@ const move = new Move(view, parts, {
     tip.textContent = text;
     placeTip(x, y);
   },
-  free: () => !measure.on,
+  free: () => !measure.on && !section.holds && !section.asking,
 });
 measure.onGrow = () => custom.fitMeasure();
 fillTips();
 // Section view: a plane that cuts the model open (README § Section view).
-const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true) !== false });
+const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true) !== false, busy: () => notes.isOpen });
+section.onAsk = () => { move.hover(null); tipAt ??= mouseAt; };          // the pointer over a part changes
+parts.onRow = (leaves) => section.through(leaves);
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
   turned: () => { measure.paint(); hideTip(); }, blocked: () => notes.nudge(false, null, SECTION_LOCKED) });      // the picked faces are cut with their parts
 // Measure alone floats over the model on a wide window: it ends above the view cube.
@@ -81,9 +84,10 @@ $('zup').onchange = (e) => {
 };
 $('fit').onclick = () => view.fit();
 // Double-click a part to fill the view with it. A click then a drag isn't one: the drag turned the view.
-let downAt = [0, 0];
+let downAt = [0, 0], answeredAt = -Infinity;
 view.canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
 view.canvas.addEventListener('dblclick', (e) => {
+  if (performance.now() - answeredAt < 1000) return;     // its first click chose the part to look inside
   if (measure.on) return;          // measuring, a double-click is two picks (D15)
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   const r = view.canvas.getBoundingClientRect();
@@ -91,7 +95,7 @@ view.canvas.addEventListener('dblclick', (e) => {
   if (h) view.fitTo([h.leaf.obj]);
 });
 $('iso').onclick = () => view.setLook(ISO);
-// Measure picks on a plain left click: never 4 px from the press before the release, no modifier key.
+// Measure picks, and Section view gets the part to look inside, on a plain left click: never 4 px from the press before the release, no modifier key.
 let measureAt = null;
 view.canvas.addEventListener('pointerdown', (e) => {
   measureAt = e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? { x: e.clientX, y: e.clientY } : null;
@@ -104,9 +108,12 @@ view.canvas.addEventListener('pointermove', (e) => {      // gone that far, it's
 view.canvas.addEventListener('pointerup', (e) => {
   const at = measureAt;
   measureAt = null;
-  if (e.button !== 0 || !at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4 || !measure.on || measure.paused) return;
-  const r = view.canvas.getBoundingClientRect();
-  measure.pickAt(e.clientX - r.left, e.clientY - r.top);
+  if (e.button !== 0 || !at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4) return;
+  const r = view.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (section.asking) {
+    const h = view.hit(x, y) ?? view.hit(x, y, true);      // a see-through part, when there's no other
+    if (h && section.through([h.leaf], view.raycaster)) answeredAt = performance.now();
+  } else if (measure.on && !measure.paused) measure.pickAt(x, y);
 });
 // Right-click a part for Isolate, as in Fusion (R22), and Hide: a press that never goes 4 px before the
 // release, so a right-drag still moves the view. On a Mac a Ctrl-click is a right-click. See-through parts count.
@@ -170,6 +177,7 @@ addEventListener('keydown', (e) => {
     // Not while the Customizer renders: its Esc stops the render.
     if (isKey(e, KEYS.stop) && [...document.querySelectorAll('#parts .row.picked')].some((r) => r.offsetParent)
         && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); parts.unpick(); return; }
+    if (isKey(e, KEYS.stop) && section.asking && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); section.off(); return; }
     if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
       e.preventDefault();
@@ -375,6 +383,7 @@ function drawTip() {
   const r = view.canvas.getBoundingClientRect();
   const h = view.hit(e.clientX - r.left, e.clientY - r.top);
   const moving = move.hover(h, e.keyed);      // over a part to drag: the hand, and the tip names its driver
+  if (h && section.asking) view.canvas.style.cursor = 'pointer';
   if (!h) return hideTip();
   tip.hidden = false;
   parts.trace(h.leaf.path);
@@ -423,6 +432,7 @@ new ResizeObserver(() => { if (notes.isOpen) setBar($('annotate').offsetHeight);
 
 function openComments() {
   if (notes.isOpen) return;
+  if (section.asking) section.off();     // the marks take the clicks now
   document.body.classList.add('commenting');
   showComment(true);
   hideTip();
@@ -679,7 +689,7 @@ function keep(leaving = false) {
     if (Date.now() - askedKey > 5000) askKey().catch(() => {});
     return;
   }
-  if (leaving && !view.locked) section.catchUp();        // the plane as the camera has it, not as it last rested
+  if (leaving && !view.locked) section.catchUp();        // the plane where it is now, not as it last rested
   const state = {
     v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('parts').scrollTop, parts: parts.memory(),
     camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(), section: section.memory(notes.isOpen),

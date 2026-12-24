@@ -221,6 +221,7 @@ class Pages(unittest.TestCase):
         self.tab.goto(self.url + '/')
         model = self.model()
         self.tab.keyboard.press('s')
+        model.evaluate('() => viewer.section.start(true)')          # through the middle, with no part to click
         was = model.evaluate(plane)
         self.assertEqual(was[:2], ['unlocked', False])
         project = self.to_project(model)

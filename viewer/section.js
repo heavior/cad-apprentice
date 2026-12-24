@@ -1,11 +1,13 @@
 // Section view: one plane cuts the shown model open, and the cut faces are filled (README § Section
-// view). Unlocked, the plane stays on the screen and the model turns under it (or, with "Move the
-// plane" ticked, a turn moves the plane and the model stays). Locked, it belongs to the model.
+// view). It starts through a part the person clicks. Unlocked, a drag that turns and the 3D mouse
+// move the plane and the model stays; or, with "Move the plane" cleared, the plane stays on the screen and the
+// model turns under it. Locked, it belongs to the model.
 // The controls are in section-bar.js; view.cut is this, for picking and pictures.
 //
 // The plane is a turn (a quaternion) and a distance from the model's origin along its normal, the
 // turn's Z. The normal points to the removed side: a point p is cut away when normal · p > distance.
 import * as THREE from 'three';
+import { niceStep } from './view3d.js';
 
 const MOVE_END = 150;              // ms without a change that end a move of the plane
 const NEAR = 0.005, FAR = 0.995;   // how much of the depth the slider reaches
@@ -17,6 +19,10 @@ const SLICE = 8, BUDGET = 50;      // ms a frame gives to the slices, and to the
 const MANY = 2 ** 23;             // unmatched edges: past this the mesh is taken as open (a Map holds 2 ** 24)
 const FAR_OFF = 1e20;              // mm: past any model
 const HATCH = 8;                   // px between the hatch lines of a cut face
+const SQUARE = 30;                 // px a square of the plane's grid is at least
+const PUSH = 0.3;                  // how far a zoom step moves the plane: this share of what the same step would zoom
+const HOW = 'Drag turns the plane, the slider moves it. Lock it to turn the model';
+const HOW_VIEW = 'Drag turns the model under the plane. Lock fixes the plane to the model';
 const Z = new THREE.Vector3(0, 0, 1);
 const OVER = new THREE.Quaternion(1, 0, 0, 0);     // half a turn about X: the plane seen from its other side
 const HERE = [0];
@@ -97,12 +103,26 @@ const CAP_FRAGMENT = `uniform vec3 color; uniform vec3 line; uniform float dpr;
     #include <colorspace_fragment>
   }`;
 const PLAIN_VERTEX = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+// The plane's grid: lines one pixel of the screen wide, counted from the sheet's middle, so they move and turn with it.
+// They fade where the plane is so steep to the view that they would run together.
+const GRID_VERTEX = `varying vec2 at; uniform float squares;
+  void main() { at = position.xy * squares; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const GRID_FRAGMENT = `uniform vec3 color; varying vec2 at;
+  void main() {
+    vec2 px = fwidth(at), off = abs(at - floor(at + 0.5)) / px;
+    vec2 on = (1.0 - smoothstep(0.0, 1.0, off)) * (1.0 - smoothstep(0.08, 0.25, px));
+    float a = max(on.x, on.y) * 0.3;
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(color, a);
+    #include <colorspace_fragment>
+  }`;
 const PUSHED = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 };    // as the parts' own faces (parts.js)
 
 // The stencil's part in filling a cut: every back face the cut leaves adds one, every front face
 // takes one, so what isn't zero is inside the part where the plane crosses it.
 const counter = (planes, side, op) => new THREE.MeshBasicMaterial({ side, clippingPlanes: planes, colorWrite: false, depthWrite: false, depthTest: false,
   stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
+const BEHIND = { depthWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 };     // the sheet: behind a cut face on it
 const FILL = { side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
   stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp };
 
@@ -130,14 +150,16 @@ const onlyThere = (cap, k) => {
 
 export class Section {
   // changed: called when the plane or what it cuts changed. toast(text). write(): puts the page's memory
-  // in the browser's store now; false when the browser refuses.
-  constructor(view, parts, { changed = () => {}, toast = () => {}, write = () => true } = {}) {
-    Object.assign(this, { view, parts, changed, toast, write });
+  // in the browser's store now; false when the browser refuses. busy(): a comment is open.
+  constructor(view, parts, { changed = () => {}, toast = () => {}, write = () => true, busy = () => false } = {}) {
+    Object.assign(this, { view, parts, changed, toast, write, busy });
     this.mode = 'off';               // 'off', 'unlocked' or 'locked'
     this.saved = null;               // the plane kept in the project's memory: { distance, turn }
-    this.moveOn = false;             // "Move the plane": unlocked, a turn moves the plane and not the view
+    this.asking = false;             // turned on with no plane yet: a click on a part gives it one
+    this.moveOn = true;              // "Move the plane": unlocked, a turn is the plane's and not the view's
     this.lo = this.hi = 0;           // where the shown parts start and end along the normal
     this.onShow = null;              // the bar's update
+    this.onAsk = null;               // it started or stopped asking for a part
     this.live = null;                // after a reload with a comment open: the plane its picture shows
     // The plane while it follows the camera: its turn and distance as seen from the view's middle…
     this.turnIn = new THREE.Quaternion();
@@ -145,6 +167,7 @@ export class Section {
     // …and while it belongs to the model.
     this.turnAt = new THREE.Quaternion();
     this.distanceAt = 0;
+    this.along = null;               // the normal its lo and hi were measured along
 
     this.clip = new THREE.Plane();   // three.js keeps the side its normal points to: the other way round
     this.planes = [this.clip];
@@ -158,9 +181,9 @@ export class Section {
     this.checks = new WeakMap();     // geometry → its ClosedCheck
     this.waiting = [];
     this.key = '';
-    this.movedAt = 0;                // when the plane last moved with the view; 0: at rest
+    this.movedAt = 0;                // when the plane last moved; 0: at rest
     this.stale = false;
-    this.loose = false;              // the view or a turn moved the plane, which may have left the model
+    this.loose = false;              // a hand or the view moved the plane, which may have left the model
 
     this.group = new THREE.Group();
     this.group.visible = false;
@@ -181,12 +204,14 @@ export class Section {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2';
     const g = new THREE.Group();
     const face = new THREE.Mesh(this.quad, new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.1, side: THREE.DoubleSide,
-      depthWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 16 }));
+      ...BEHIND }));
+    this.grid = new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ vertexShader: GRID_VERTEX, fragmentShader: GRID_FRAGMENT, transparent: true, side: THREE.DoubleSide,
+      ...BEHIND, uniforms: { color: { value: new THREE.Color(accent) }, squares: { value: 1 } } }));
     const line = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => new THREE.Vector3(x / 2, y / 2, 0)));
     this.solid = new THREE.Line(line, new THREE.LineBasicMaterial({ color: accent }));
     this.dashed = new THREE.Line(line, new THREE.LineDashedMaterial({ color: accent, dashSize: 0.025, gapSize: 0.018 }));
     this.dashed.computeLineDistances();
-    g.add(face, this.solid, this.dashed);
+    g.add(face, this.grid, this.solid, this.dashed);
     for (const o of g.children) o.renderOrder = 3;
     g.matrixAutoUpdate = false;
     return g;
@@ -195,7 +220,7 @@ export class Section {
   // ----- the plane -----
   get on() { return this.mode !== 'off'; }
   get follows() { return this.mode === 'unlocked' && !this.moveOn; }     // it stays on the screen
-  get holdsTurns() { return this.mode === 'unlocked' && this.moveOn; }   // a turn is the plane's
+  get holds() { return this.mode === 'unlocked' && this.moveOn; }        // a turn and the 3D mouse are the plane's
   get turned() { return this.follows ? this.view.camera.quaternion.clone().multiply(this.turnIn) : this.turnAt.clone(); }
   get normal() { return Z.clone().applyQuaternion(this.turned); }
   get distance() { return this.follows ? this.normal.dot(this.view.target) + this.offset : this.distanceAt; }
@@ -229,13 +254,14 @@ export class Section {
   // ----- what the person does -----
   get ready() { return this.parts.leaves.size > 0 && [...this.parts.leaves.values()].some((l) => l.obj); }
 
-  toggle() {
-    if (this.on) this.off();
-    else if (this.ready) this.start();
+  // straight: without asking for a part, for a hand on the keyboard, which has no way to click one.
+  toggle(straight = false) {
+    if (this.on || this.asking) this.off();
+    else if (this.ready) this.start(straight);
   }
 
-  // What a turn or a view key did to the plane, taken now and not when the view rests: what is set or
-  // saved next counts from where the model starts and ends this way round.
+  // What a hand did to the plane, taken now and not when it rests: what is set or saved next counts
+  // from where the model starts and ends this way round.
   rest() {
     if (!this.on) return;
     const over = this.loose || this.planeKey() !== this.key;
@@ -245,14 +271,51 @@ export class Section {
     if (over) this.stay();
   }
 
-  // On again: the saved plane, locked; else a new one, facing the person, through the middle.
-  start() {
+  // On again: the saved plane, locked; else a new one.
+  start(straight = false) {
     if (this.saved) {
       this.mode = 'locked';
       this.back(this.saved);
       this.toast('Saved plane back');
       this.refresh();
-    } else this.fresh();
+    } else this.ask(straight);
+  }
+
+  // Asks for the part to look inside. With one part in sight there's nothing to ask. Nor is there over
+  // a comment, whose layer takes the clicks: that plane goes through the middle of what's in sight.
+  ask(straight = false) {
+    this.look();
+    const seen = [...this.known.values()].filter((k) => k.state !== 'hidden').length;
+    if (straight || seen < 2 || this.busy()) return this.fresh();
+    this.mode = 'off';
+    this.undress();
+    this.setAsking(true);
+    this.refresh();
+  }
+
+  setAsking(on) {
+    if (this.asking === on) return;
+    this.asking = on;
+    this.onAsk?.(on);
+  }
+
+  // The answer: these parts. false when none of them is in sight. The plane goes through their middle,
+  // or, clicked in the view (raycaster: the line of sight there), through the middle of the part at
+  // that spot: a part may be long, or in pieces far from each other.
+  through(leaves, raycaster = null) {
+    if (!this.asking) return false;
+    this.look();
+    const cut = leaves.map((l) => this.known.get(l)).filter((k) => k && k.state !== 'hidden');
+    if (cut.length) this.fresh(cut, raycaster && this.inside(cut[0], raycaster));
+    return cut.length > 0;
+  }
+
+  // The point of a part halfway between where a line of sight goes in and where it last comes out; null when it only grazes it.
+  inside(k, raycaster) {
+    const both = new THREE.Mesh(k.mesh.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    both.matrixWorld.copy(k.matrix);
+    const hits = raycaster.intersectObject(both, false), last = hits.at(-1);
+    return hits.length && last.distance - hits[0].distance > 2 * TOUCH ? hits[0].point.clone().lerp(last.point, 0.5) : null;
   }
 
   // A move may not have come to rest yet: the saved plane goes where it got to.
@@ -263,20 +326,25 @@ export class Section {
 
   off() {
     this.catchUp();
+    this.setAsking(false);
     this.mode = 'off';
     this.live = null;
     this.undress();
     this.refresh();
   }
 
-  fresh() {
+  // A new plane, facing the person, through a point, or the middle of these parts: all in sight when none is given.
+  fresh(cut = null, point = null) {
+    this.setAsking(false);
     this.view.endLook();
     this.mode = 'unlocked';
     this.put(this.view.camera.quaternion, 0);
     this.look();
     this.range();
-    this.put(this.view.camera.quaternion, (this.lo + this.hi) / 2);
+    const ends = cut ?? [this];
+    this.put(this.view.camera.quaternion, point ? this.normal.dot(point) : (Math.min(...ends.map((k) => k.lo)) + Math.max(...ends.map((k) => k.hi))) / 2);
     this.refresh();
+    this.toast(this.moveOn ? HOW : HOW_VIEW);
   }
 
   lock() {
@@ -294,6 +362,7 @@ export class Section {
     if (this.mode !== 'locked') return;
     this.hold(() => { this.mode = 'unlocked'; });
     this.refresh();
+    this.toast(this.moveOn ? HOW : HOW_VIEW);
   }
 
   // The other side goes. The cut stays in place.
@@ -305,12 +374,11 @@ export class Section {
     this.refresh();
   }
 
-  // Forgets the saved plane and starts a new one, facing the person.
-  reset() {
+  // Forgets the plane, a saved one too, and starts again.
+  reset(straight = false) {
     if (!this.on) return;
     this.saved = null;
-    this.fresh();
-    this.toast('New plane, not saved');
+    this.ask(straight);
   }
 
   // How deep the cut goes, mm from the near end.
@@ -340,6 +408,22 @@ export class Section {
     this.put(turn, Z.clone().applyQuaternion(turn).dot(this.pin));
     this.view.dirty = true;
   }
+
+  // Moves the plane along its normal, mm, as far as the model goes. In the middle of a turn the model's
+  // ends aren't measured yet: then the ball around it is the limit.
+  push(mm) {
+    const n = this.normal, known = along(this, n), c = n.dot(this.middle), r = this.size / 2.2, was = this.distance;
+    if (!Number.isFinite(mm) || (known && this.flat)) return;
+    const [lo, hi] = known ? [this.hi - FAR * this.span, this.hi - NEAR * this.span] : [c - r, c + r];
+    this.distanceAt = THREE.MathUtils.clamp(was + mm, lo, hi);
+    this.pin?.addScaledVector(n, this.distance - was);
+    this.view.dirty = true;
+    if (known) this.onShow?.();      // else the depth isn't known until it rests
+  }
+
+  // The 3D mouse's zoom by a factor of e^-step, done to the plane: zooming in brings it nearer the
+  // person, out takes it away, as far as it faces them. Zoomed in on a detail, it moves in finer steps.
+  zoom(step) { this.push(step * this.normal.dot(this.view.back()) * PUSH * Math.min(this.size, 2 * this.view.half)); }
 
   // ----- what the page remembers -----
   store() { this.saved = { distance: this.distance, turn: this.turned.toArray() }; }
@@ -436,7 +520,7 @@ export class Section {
     const n = this.normal;
     let lo = Infinity, hi = -Infinity;
     for (const k of this.counted()) { this.reach(k, n); lo = Math.min(lo, k.lo); hi = Math.max(hi, k.hi); }
-    if (lo <= hi) { this.lo = lo; this.hi = hi; }
+    if (lo <= hi) { this.lo = lo; this.hi = hi; this.along = n; }
     this.stale = false;
   }
 
@@ -512,7 +596,7 @@ export class Section {
     this.spent = 0;
     const { changed, moved } = this.view.dirty ? this.look() : {};
     const key = this.planeKey();
-    if (key !== this.key) {          // the view turned over it, or it was turned: measured once it rests
+    if (key !== this.key) {          // a hand or the view moved it: measured once it rests
       this.key = key;
       this.movedAt = now;
       this.stale = this.loose = true;
@@ -613,6 +697,7 @@ export class Section {
     this.waiting = [];               // the parts still to be checked
     this.sheet.matrix.copy(this.sheetMatrix(this.sheetMiddle(n), this.size));
     this.sheet.matrixWorldNeedsUpdate = true;
+    this.grid.material.uniforms.squares.value = this.size / niceStep(this.view.mmPerPx() * SQUARE);
     for (const leaf of this.parts.leaves.values()) {
       const k = this.known.get(leaf);
       if (!k) continue;
