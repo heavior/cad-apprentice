@@ -6,36 +6,43 @@ the git history.
 
 ## Unreleased
 
-- **Seams where the design wants them:** the agent decides where the seam, the thin line up a printed
-  part, should go, such as on the back of a show part, and paints it when it makes the `.3mf`. It asks
-  you when the place isn't clear. Before, the slicer always chose.
-- **Paint survives a design change:** seams, supports, colors and fuzzy skin you painted in the slicer
-  stay on the part when its mesh is updated. They used to be wiped. If a painted face is gone, the
-  agent tells you what to paint again. This needs numpy, which `uv` fetches when it isn't there.
-- **Height ranges follow the design:** when a part changes, a color band or a finer stretch you set by
-  height moves with the feature it's on and keeps its settings. Before, it stayed at the old height. If
-  the agent can't tell where a range belongs now, it works it out from the design or asks you. This
-  needs numpy too.
-- **Layer heights you set by hand** are kept when a part gets taller or lower. The slicer used to drop
-  them all without a word.
-- **Color bands keep the part's layer height.** They used to take the project's, even on a part with its
-  own.
+### The 3D viewer
+
+- **Section view:** the new Section button (or S) in the 3D viewer cuts the model open with a flat
+  plane so you can look inside. Slide the plane through the model, turn it, flip it to see the
+  other half, or lock it to the model, which also saves it for next time. Your comments tell the
+  agent where the cut was.
 - **Measure from center to center:** a round edge, such as the rim of a hole, is now measured from
   its center, so clicking two rims gives the distance between their centers. Click the wall of the
   hole to measure from its side.
-- **One pick shows its size on the model:** Measure draws the length, diameter or radius right on the
-  edge, hole or post you clicked, as well as in the panel.
-- **One circle inside another** gives the right Minimum Distance in Measure, the width of the ring
-  between them.
-- **Section view:** the new Section button (or S) in the 3D viewer cuts the model open so you can look
-  inside. Slide the plane through the model, turn it, flip it, or lock it to the model to keep it for next
-  time. Your comments tell the agent where the cut was.
-- **Customize works with test pieces:** a design with a part that shows only when you pick it, such as a
-  fit test, now previews. Customize used to refuse every value and say the part came out empty.
-- **A part you drag stays where you leave it** in a design with nothing to customize too, and your
-  comments tell the agent where that is. It used to jump back on its own.
-- **A damaged STL file no longer blanks the 3D viewer:** the viewer skips the broken triangles and draws
-  the rest of the model.
+- **One pick shows its size on the model:** Measure draws the length, diameter or radius right on
+  the edge, hole or post you clicked, as well as in the panel.
+- **Dragged parts stay put:** in a design with nothing to customize, a lid or a drawer you drag now
+  stays where you leave it, also after a reload, and your comments tell the agent where it is. It
+  used to jump back on its own.
+- **Fixes in the 3D viewer:** a damaged STL file no longer blanks the viewer: it skips the broken
+  triangles and draws the rest of the model. For one circle inside another, Measure's Minimum
+  Distance, under Advanced, is now the width of the ring between them. Customize previews a design
+  with a part that shows only when you pick it, such as a fit test; it used to refuse every value
+  and say the part came out empty.
+
+### Print projects for Bambu Studio
+
+- **Seams where the design wants them (BAMBU-20):** the agent decides where the seam, the thin line
+  up a printed part, should go, such as on the back of a show part, and paints it when it makes the
+  `.3mf`. It asks you when the place isn't clear. Before, the slicer always chose.
+- **Paint survives a design change:** seams, supports, colors and fuzzy skin you painted in the
+  slicer stay on the part when its mesh is updated. They used to be wiped. If a painted face is
+  gone or has moved more than 2 mm, the agent tells you what to paint again.
+- **Height ranges follow the design:** when a part changes, a color band or a finer stretch you set
+  by height moves with the feature it's on and keeps its settings. Before, it stayed at the old
+  height. If the agent can't tell where a range belongs now, it works it out from the design or
+  asks you. Pauses and filament changes stay at their heights, and the agent tells you to check
+  them.
+- **Layer heights set by hand:** they're kept when a part gets taller or lower. The slicer used to
+  drop them all without a word.
+- **Color bands keep the part's layer height:** they used to take the project's, even on a part
+  with its own.
 
 ## 1.2.0 2026-12-23
 

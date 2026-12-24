@@ -98,7 +98,8 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
 - **3D mouse (SpaceMouse):** connects by itself through the 3Dconnexion driver. The dot in the view
   box is green when it works; click it to see what is wrong when it isn't. See below.
 - **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
-  (below), **Customize** (when the design has one, below) and **Section** (below). Each turns its tool on and off; the one that's on is blue.
+  (below), **Customize** (when the design has one, below) and **Section** (below). Each turns its tool on
+  and off; the one that's on is blue.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -133,13 +134,14 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   does an Option-drag (Alt on a PC) that starts on a part that moves; Linux desktops often take
   Alt-drag to move the window. While Measure is on every drag turns the view, and nothing moves while
   a comment is open. Nothing is built: the slider in Customize moves with the part
-  (below). A part whose shape changes as it moves says so in its tip and moves on its slider only.
+  (below). In a design with nothing to customize, the part stays where you leave it. A part whose
+  shape changes as it moves says so in its tip and moves on its slider only.
 
 ## Keys
 
-New features follow OpenSCAD's keys and words; where OpenSCAD has nothing, Fusion's. ⌘ is Ctrl on a
-PC, and each button's tooltip ends with its key the way that computer writes it (⇧⌘V on a Mac,
-Ctrl+Shift+V on a PC). The keys don't work while typing in a box or with a dialog open, except the Customizer's F5
+New features follow OpenSCAD's keys and words; where OpenSCAD has nothing, Fusion's, and a key of
+the viewer's own where neither has one. ⌘ is Ctrl on a PC, and each button's tooltip ends with its
+key the way that computer writes it (⇧⌘V on a Mac, Ctrl+Shift+V on a PC). The keys don't work while typing in a box or with a dialog open, except the Customizer's F5
 and Esc, which work in its boxes too. A letter key
 is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any layout.
 
@@ -211,35 +213,36 @@ The **Section** tool (or S) cuts the model open with a flat plane. The half near
 and each cut part is filled with its own color and thin slanted lines, so it reads as solid. Nothing is
 built and no file changes. The first plane faces you, through the middle of the shown parts.
 
-- **Where.** A bar along the bottom of the view, between the tools and the view cube, or over them
+- **Where.** A bar along the bottom of the view, between the tools and the view cube, or above them
   when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
   Customize. When the view gets narrow, the bar drops words and keeps every control.
-- **Unlocked**, the plane keeps its place on the screen and the model turns under it: a drag, ISO,
-  the view cube and the camera keys all change where it cuts. If a turn takes the plane out of the
-  model, it comes back to the nearest end. Moving, zooming and Fit leave a plane that faces you
-  where it is in the model; one at a slant stays on the screen and slides through the model.
+- **Unlocked**, with Move the plane (below) off, the plane keeps its place on the screen and the
+  model turns under it: a drag, ISO, the view cube and the camera keys all change where it cuts. If
+  a turn takes the plane out of the model, it comes back to the nearest end. Moving, zooming and
+  Fit leave a plane that faces you where it is in the model; one at a slant (you turned it, or
+  turned the model while it was locked) stays on the screen and slides through the model.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
-- **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's
-  taken away. The slider stops just short of both ends.
-- **Flip** takes away the other half. **↺** drops the plane, a saved one too, and starts a new one that
-  faces you.
+- **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
+  away. The slider and the number both stop just short of the ends.
+- **Flip** takes away the other half. **Reset** (↺) drops the plane, a saved one too, and starts a
+  new one that faces you.
 - **Move the plane:** ticked, a drag that turns the view turns the plane instead, and the model
   stays; so does a 3D mouse. ISO, the view cube and the camera keys still turn the view, and the
-  plane stays in the model. It works while the plane is unlocked, and the browser remembers the tick
-  for every project.
+  plane stays in the model. It works while the plane is unlocked, and the browser remembers the
+  tick for every project.
 - **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
-  you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what you
-  change later, and comes back locked: Section off and on, a reload, another day. Each project has
-  its own.
-- **See-through parts** are cut and not filled. So is a part whose mesh isn't closed or has
-  triangles facing the wrong way: it shows its inside walls. Each part is cut on its own. Where two
-  overlap, the cut shows the one lower in the parts list.
+  you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what
+  you change later, and comes back locked: Section off and on, a reload, another day. Each project
+  has its own.
+- **See-through parts** are cut but not filled. A part whose mesh isn't closed, or has triangles
+  facing the wrong way, isn't filled either: you see its inside walls. Each part is cut on its own.
+  Where two overlap, the cut shows the one lower in the parts list.
 - Clicks, tips, the right-click menu, moving parts and marks work on what's left: the cut face
   belongs to its part. **Measure** works on the parts' own faces, edges and corners that are left;
   a cut face can't be measured.
-- **While you comment**, the first mark locks the cut along with the view. The note says where the
-  plane is (`section`, below).
+- **While you comment**, from the first mark on, the cut can't be changed, like the view. The note
+  says where the plane is (`section`, below).
 
 ## Customize: change the parameters and see the model
 
@@ -568,8 +571,8 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
     Every point `p` with `normal·p = distance_mm` is on it, and `normal` points to the half that is
     cut away, as `removed` says in words. `cuts` lists the parts the plane goes through; `cut_away`
     lists the parts that are wholly gone from the picture, though `parts` still lists them as shown
-    or see-through. `locked` and `saved`
-    are the plane's state in the viewer. A mark on a cut face has its point in `on` on that face, inside the part;
+    or see-through. `locked` and `saved` are the plane's state in the viewer. For a mark on a cut
+    face, the point in `on` lies on that face, inside the part;
   - `params`;
   - the version of each file on screen;
   - each mark: its type, color, place in pixels, its text (the person's words are in the text
