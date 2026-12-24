@@ -230,7 +230,7 @@ built and no file changes. The first plane faces you, through the middle of the 
   you turn Section off or reload. A saved one keeps what you change later, and comes back locked: Section off and
   on, a reload, another day. Each project has its own.
 - **See-through parts** are cut and not filled. So is a part that isn't closed: it shows its inside
-  walls. Each part is cut on its own, so two that overlap both show their cut faces there.
+  walls. Each part is cut on its own. Where two overlap, the cut shows the one lower in the parts list.
 - Clicks, tips, the right-click menu, moving parts and marks work on what's left: the cut face
   belongs to its part. **Measure** works on the parts' own faces, edges and corners that are left;
   a cut face can't be measured.

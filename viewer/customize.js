@@ -106,6 +106,7 @@ export class Customize {
     this.okd = new Map();              // name → the value outside its limits the person said yes to
     this.rows = new Map();             // name → { p, row, set(v), reset, err }
     this.exact = null;                 // a dragged part's driver at its exact value: {name: value}
+    this.loose = {};                   // dragged drivers the panel has no slider for: {name: value}
     this.timer = null;                 // a render waiting for the values to rest
     this.sending = 0;                  // POSTs on their way
     this.posts = 0;                    // POSTs sent so far: a look sent before the last one is old news
@@ -464,6 +465,7 @@ export class Customize {
       this.out.clear();
       this.okd.clear();
       this.fill();
+      for (const n of this.rows.keys()) delete this.loose[n];       // a slider has it now
     } else if (!this.timer && !this.sending && !this.unsent && !this.bad.size && s.values && !sameVals(s.values, this.vals)) {
       // Another page changed them, or the server kept them across a reload of this one.
       this.vals = { ...s.values };
@@ -476,6 +478,8 @@ export class Customize {
 
   // The scene's joint table (or null): the parts pose again at the panel's values.
   joints(table) {
+    const facts = (t) => JSON.stringify([t?.moving, t?.joints, t?.drivers]);
+    if (facts(table) !== facts(this.table)) this.loose = {};      // the design moves another way now
     this.table = table;
     this.posed();
   }
@@ -483,8 +487,9 @@ export class Customize {
   // Poses the moving parts at the panel's values at once, before any answer from the server (a driver
   // builds nothing), and says so when they sit as the object never does (a NOT_TOGETHER box).
   posed() {
-    this.pose?.({ ...(this.vals ?? {}), ...this.exact });
-    const box = together(this.table, this.vals);
+    const vals = { ...this.vals, ...this.loose };
+    this.pose?.({ ...vals, ...this.exact });
+    const box = together(this.table, vals);
     this.apart.hidden = !box;
     if (box) {
       const [a, b] = box.map((n) => this.rows.get(n)?.p.label || n);
@@ -496,10 +501,14 @@ export class Customize {
   // parts): the parts pose at the exact value, and the slider, its box and the server get it rounded to
   // the slider's step. end: the drag is over, and the parts pose at the rounded value too. exact: the
   // value as it is, not rounded (Esc puts back the value the drag began at, whatever it was). The value
-  // as shown, or null when the panel has no such slider.
+  // as shown. A driver the panel has no slider for (a design with nothing to customize) keeps its value here.
   slide(name, v, end = false, exact = false) {
     const r = this.rows.get(name);
-    if (!r?.set || !this.vals) return null;
+    if (!r?.set || !this.vals) {
+      this.loose[name] = v;
+      this.posed();
+      return v;
+    }
     const { low, step } = r.p;
     const shown = step > 0 && !exact ? +((isNum(low) ? low : 0) + Math.round((v - (isNum(low) ? low : 0)) / step) * step).toPrecision(12) : v;
     this.exact = end ? null : { [name]: v };

@@ -140,7 +140,7 @@ export class View3D {
       mesh.matrix.copy(s.matrixWorld);
       scene.add(mesh);
       made.push(mat);
-      if (cut) Object.assign(mat, cut.map(scene, s, id, made, n));
+      if (cut) Object.assign(mat, cut.map(scene, s, id, made));
     }
     const target = new THREE.WebGLRenderTarget(w, h, { stencilBuffer: !!cut });
     const r = this.renderer, was = r.getRenderTarget(), clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();

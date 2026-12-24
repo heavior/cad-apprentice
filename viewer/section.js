@@ -333,7 +333,9 @@ export class Section {
   look() {
     let changed = false, moved = false;
     for (const leaf of this.known.keys()) if (!leaf.obj || this.parts.leaves.get(leaf.path) !== leaf) { this.forget(leaf); changed = true; }
+    let order = 0;
     for (const leaf of this.parts.leaves.values()) {
+      order++;
       const mesh = solidOf(leaf);
       if (!mesh) continue;
       let k = this.known.get(leaf);
@@ -343,6 +345,7 @@ export class Section {
         this.known.set(leaf, k = { mesh, drawn, state: leaf.state, matrix: mesh.matrixWorld.clone(), along: null, box: null, lo: 0, hi: 0 });
         changed = true;
       }
+      k.order = order;               // of cut faces in one place, the last in the list is the one in sight
       if (k.state !== leaf.state) { k.state = leaf.state; changed = true; }
       if (!k.matrix.equals(mesh.matrixWorld)) { k.matrix.copy(mesh.matrixWorld); k.along = k.box = null; moved = true; }
       if (!k.box) {
@@ -563,7 +566,6 @@ export class Section {
     this.group.visible = true;
     const n = this.normal, d = this.distance;
     this.waiting = [];               // the parts still to be checked
-    let i = 0;
     this.sheet.matrix.copy(this.sheetMatrix(this.sheetMiddle(n), this.size));
     this.sheet.matrixWorldNeedsUpdate = true;
     for (const leaf of this.parts.leaves.values()) {
@@ -571,21 +573,19 @@ export class Section {
       if (!k) continue;
       const planes = this.planesOf(k, n, d);
       for (const o of leaf.obj.children) o.material.clippingPlanes = planes;
-      i++;
       const kind = this.cutOf(k, n, d);
-      if (kind || k.pieces) this.dress(leaf, k, kind, i);
+      if (kind || k.pieces) this.dress(leaf, k, kind);
     }
     this.solid.visible = this.mode === 'locked';
     this.dashed.visible = !this.solid.visible;
   }
 
   // The meshes that draw one part's cut: two that count its faces, the filled face, and the inside of an open part.
-  dress(leaf, k, kind, i) {
+  dress(leaf, k, kind) {
     if (!k.pieces) {
       const g = k.mesh.geometry;
       const cap = new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ ...FILL, ...PUSHED, vertexShader: PLAIN_VERTEX, fragmentShader: CAP_FRAGMENT,
         uniforms: { color: { value: new THREE.Color() }, line: { value: new THREE.Color() }, dpr: { value: 1 } } }));
-      cap.onAfterRender = (r) => r.clearStencil();
       const inside = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.BackSide, clippingPlanes: this.planes, ...PUSHED }));
       k.pieces = [new THREE.Mesh(g, this.countBack), new THREE.Mesh(g, this.countFront), cap, inside];
       for (const o of k.pieces) { o.matrixAutoUpdate = false; this.group.add(o); }
@@ -603,8 +603,8 @@ export class Section {
       if (black) u.line.value.lerp(new THREE.Color(1, 1, 1), 0.12); else u.line.value.multiplyScalar(0.55);
       u.dpr.value = this.view.renderer.getPixelRatio();
       cap.matrix.copy(this.sheet.matrix);      // the same for all, or two in one place would flicker
-      back.renderOrder = front.renderOrder = 10 + i;
-      cap.renderOrder = 10 + i + 0.5;
+      back.renderOrder = front.renderOrder = 10 + k.order;
+      cap.renderOrder = 10 + k.order + 0.5;
     }
     for (const o of [back, front, inside]) o.matrix.copy(k.matrix);
     for (const o of k.pieces) o.matrixWorldNeedsUpdate = true;
@@ -665,7 +665,7 @@ export class Section {
       const count = new Map();
       for (const { h, front } of kept) count.set(h.object, (count.get(h.object) ?? 0) + (front ? -1 : 1));
       let on = null;
-      for (const o of solids) if ((count.get(o) ?? 0) !== 0 && filled(o)) on = o;     // two in one place: the later one is drawn over
+      for (const o of solids) if ((count.get(o) ?? 0) !== 0 && filled(o) && !(on && known(on).order > known(o).order)) on = o;
       if (on) return { point: ray.at((d - n.dot(ray.origin)) / slope, new THREE.Vector3()), leaf: leafOf(on), tri: undefined };
     }
     for (const { h, front } of kept) {
@@ -677,7 +677,7 @@ export class Section {
 
   // view3d.js's partMap: how one part's own faces are drawn there (side, clippingPlanes), and the
   // pieces that fill its cut with its id's color. Both sides show on an open part: its inside is in sight.
-  map(scene, mesh, id, made, i) {
+  map(scene, mesh, id, made) {
     this.look();
     this.aim();
     const k = this.known.get(mesh.parent.userData.leaf), n = this.normal, d = this.distance;
@@ -688,11 +688,10 @@ export class Section {
       fragmentShader: 'uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }' });
     made.push(fill);
     const cap = new THREE.Mesh(this.quad, fill);
-    cap.onAfterRender = (r) => r.clearStencil();
     cap.matrix.copy(this.sheetMatrix(this.sheetMiddle(), this.size));
     const pieces = [new THREE.Mesh(k.mesh.geometry, this.countBack), new THREE.Mesh(k.mesh.geometry, this.countFront)];
-    for (const o of pieces) { o.matrix.copy(k.matrix); o.renderOrder = 10 + i; }
-    cap.renderOrder = 10 + i + 0.5;
+    for (const o of pieces) { o.matrix.copy(k.matrix); o.renderOrder = 10 + k.order; }
+    cap.renderOrder = 10 + k.order + 0.5;
     for (const o of [...pieces, cap]) { o.matrixAutoUpdate = false; scene.add(o); }
     return { clippingPlanes, side: THREE.FrontSide };
   }

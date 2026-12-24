@@ -50,7 +50,7 @@ measure.onToggle = (on) => { custom.setDocked(on); if (on) { move.end(false); mo
 // Moving parts by dragging them (README § What the person can do, Move parts): always, except while
 // measuring, when a drag turns the view so the picks stay, or commenting.
 const move = new Move(view, parts, {
-  drive: (name, v, end, exact) => custom.slide(name, v, end, exact) ?? (parts.pose({ ...parts.values, [name]: v }), v),
+  drive: (name, v, end, exact) => custom.slide(name, v, end, exact),
   about: (name) => custom.rows.get(name)?.p,
   tip: (text, x, y) => {
     if (text == null) { hideTip(); return; }
@@ -61,6 +61,7 @@ const move = new Move(view, parts, {
   free: () => !measure.on,
 });
 measure.onGrow = () => custom.fitMeasure();
+fillTips();
 // Section view: a plane that cuts the model open (README § Section view).
 const section = new Section(view, parts, { toast, changed: modelChanged });
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
@@ -72,7 +73,6 @@ window.viewer = { view, parts, cube, notes, nav, custom, measure, move, section 
 const ISO = new THREE.Vector3(1, -1, 1);     // from the front, the right and above
 // OpenSCAD's view keys (Z up, the front seen from -Y): ⌘4 top … ⌘9 back.
 const VIEWS = { top: [0, 0, 1], bottom: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], front: [0, -1, 0], back: [0, 1, 0] };
-fillTips();
 $('cube').title = `Click a face, an edge or a corner to look from there. Keys: ${
   Object.keys(VIEWS).map((v) => `${v} ${keyName(KEYS[v])}`).join(', ')}`;
 $('zup').onchange = (e) => {
