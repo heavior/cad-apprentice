@@ -86,7 +86,9 @@ export class SectionBar {
     const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn it to cut it' : '';
     slider.disabled = depth.disabled = !!none;
     if (!this.sliding) slider.value = Math.round(s.slider * 1000);
-    if (!this.typing) depth.value = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
+    const mm = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
+    if (!this.typing) depth.value = mm;
+    slider.setAttribute('aria-valuetext', `${mm} mm`);
     depth.step = stepOf(s.span);
     for (const e of [slider, depth]) title(e, none || e.dataset.tip);
     for (const id of ['sec-flip', 'sec-reset', 'sec-unsaved', 'sec-away']) title($(id), $(id).dataset.tip);

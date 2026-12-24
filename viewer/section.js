@@ -106,10 +106,33 @@ const counter = (planes, side, op) => new THREE.MeshBasicMaterial({ side, clippi
 const FILL = { side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
   stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp };
 
+// Draws what comes next only where the box is on the screen: the sheet that fills a part's cut is as
+// big as the whole model, and hundreds of them would be as many full screens to paint.
+const port = new THREE.Vector4(), frame = new THREE.Vector4(), corner = new THREE.Vector3();
+function within(renderer, camera, box) {
+  renderer.getCurrentViewport(port);
+  let left = Infinity, low = Infinity, right = -Infinity, high = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
+    left = Math.min(left, corner.x); right = Math.max(right, corner.x);
+    low = Math.min(low, corner.y); high = Math.max(high, corner.y);
+  }
+  const px = (v, size) => ((THREE.MathUtils.clamp(v, -1, 1) + 1) / 2) * size;
+  const x = Math.floor(px(left, port.z)) - 1, y = Math.floor(px(low, port.w)) - 1;       // a pixel more on each side
+  frame.set(port.x + x, port.y + y, Math.ceil(px(right, port.z)) + 1 - x, Math.ceil(px(high, port.w)) + 1 - y);
+  renderer.state.scissor(frame);
+  renderer.state.setScissorTest(true);
+}
+const onlyThere = (cap, k) => {
+  cap.onBeforeRender = (renderer, scene, camera) => within(renderer, camera, k.box);
+  cap.onAfterRender = (renderer) => renderer.state.setScissorTest(false);
+};
+
 export class Section {
-  // changed: called when the plane or what it cuts changed. toast(text).
-  constructor(view, parts, { changed = () => {}, toast = () => {} } = {}) {
-    Object.assign(this, { view, parts, changed, toast });
+  // changed: called when the plane or what it cuts changed. toast(text). write(): puts the page's memory
+  // in the browser's store now; false when the browser refuses.
+  constructor(view, parts, { changed = () => {}, toast = () => {}, write = () => true } = {}) {
+    Object.assign(this, { view, parts, changed, toast, write });
     this.mode = 'off';               // 'off', 'unlocked' or 'locked'
     this.saved = null;               // the plane kept in the project's memory: { distance, turn }
     this.moveOn = false;             // "Move the plane": unlocked, a turn moves the plane and not the view
@@ -232,9 +255,14 @@ export class Section {
     } else this.fresh();
   }
 
-  off() {
+  // A move may not have come to rest yet: the saved plane goes where it got to.
+  catchUp() {
     this.rest();
-    if (this.mode === 'unlocked') this.keepSaved();       // a move may not have come to rest yet
+    if (this.mode === 'unlocked') this.keepSaved();
+  }
+
+  off() {
+    this.catchUp();
     this.mode = 'off';
     this.live = null;
     this.undress();
@@ -253,12 +281,13 @@ export class Section {
 
   lock() {
     if (this.mode !== 'unlocked') return;
-    if (!this.saved) this.toast('Plane saved');
+    const first = !this.saved;
     this.view.endLook();
     this.rest();
     this.hold(() => { this.mode = 'locked'; });
     this.store();
     this.refresh();
+    if (first) this.toast(this.write() ? 'Plane saved' : "Plane locked. This browser won't keep it after a reload");
   }
 
   unlock() {
@@ -604,6 +633,7 @@ export class Section {
       const cap = new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ ...FILL, ...PUSHED, vertexShader: PLAIN_VERTEX, fragmentShader: CAP_FRAGMENT,
         uniforms: { color: { value: new THREE.Color() }, line: { value: new THREE.Color() }, dpr: { value: 1 } } }));
       const inside = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.BackSide, clippingPlanes: this.planes, ...PUSHED }));
+      onlyThere(cap, k);
       k.pieces = [new THREE.Mesh(g, this.countBack), new THREE.Mesh(g, this.countFront), cap, inside];
       for (const o of k.pieces) { o.matrixAutoUpdate = false; this.group.add(o); }
     }
@@ -705,6 +735,7 @@ export class Section {
       fragmentShader: 'uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }' });
     made.push(fill);
     const cap = new THREE.Mesh(this.quad, fill);
+    onlyThere(cap, k);
     cap.matrix.copy(this.sheetMatrix(this.sheetMiddle(), this.size));
     const pieces = [new THREE.Mesh(k.mesh.geometry, this.countBack), new THREE.Mesh(k.mesh.geometry, this.countFront)];
     for (const o of pieces) { o.matrix.copy(k.matrix); o.renderOrder = 10 + k.order; }

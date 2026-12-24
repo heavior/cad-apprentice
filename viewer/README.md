@@ -99,7 +99,7 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   box is green when it works; click it to see what is wrong when it isn't. See below.
 - **Tools:** a column of buttons above the scale, at the bottom left: **Comment**, **Measure**
   (below), **Customize** (when the design has one, below) and **Section** (below). Each turns its tool on
-  and off; the one that's on is blue.
+  and off; the one that's on is blue. In a low window they sit in a row, or in two beside Customize.
 - **Add comments:** the Comment tool. Opens the drawing tools in a bar over the top; the
   marks go right on the view. The tools: select, pen (smoothed, picked at the start), line, arrow,
   box, ellipse, text and crop. Five colors and a custom one, three widths, undo with ⌘Z (Ctrl+Z on a PC).
@@ -234,7 +234,7 @@ built and no file changes. The first plane faces you, through the middle of the 
 - **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
   you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what
   you change later, and comes back locked: Section off and on, a reload, another day. Each project
-  has its own.
+  has its own. If the browser stores nothing for the page, Lock says so.
 - **See-through parts** are cut but not filled. A part whose mesh isn't closed, or has triangles
   facing the wrong way, isn't filled either: you see its inside walls. Each part is cut on its own.
   Where two overlap, the cut shows the one lower in the parts list.

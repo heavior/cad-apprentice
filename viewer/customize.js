@@ -482,7 +482,11 @@ export class Customize {
   joints(table) {
     const facts = (t) => JSON.stringify([t?.moving, t?.joints, t?.drivers]);
     const now = facts(table), kept = this.keptLoose;
-    if (now !== facts(this.table)) this.loose = kept?.facts === now ? { ...kept.values } : {};      // the design moves another way now
+    if (now !== facts(this.table)) {                                // the design moves another way now
+      const was = this.loose;
+      this.loose = kept?.facts === now ? { ...kept.values } : {};
+      if (!table && Object.keys(was).length) this.keptLoose = { facts: this.facts, values: was };   // the same table may come back
+    }
     if (table) this.keptLoose = null;
     this.facts = now;
     this.table = table;

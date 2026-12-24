@@ -276,6 +276,15 @@
     /* With the sheet open the view is short: the tools go in two columns, so the parts list keeps its rows. */
     body:has(#cz:not([hidden])) #tools { display: grid; grid-template-columns: repeat(2, auto); }
   }
+  /* A low window: the tools in a row, in two columns beside Customize, and the cube's buttons beside a smaller cube,
+     so the parts list and Measure keep some rows. */
+  @media (max-height: 500px) {
+    #cubebox { width: auto; padding: 4px 8px 4px 4px; display: grid; grid-template-columns: auto auto; align-content: center; gap: 4px 6px; }
+    #cube { width: 104px !important; height: 104px !important; grid-row: span 3; }     /* over the size cube.js gives it */
+    #cubebox label, #mouse { font-size: 11px; }
+    #tools { display: grid; grid-template-columns: repeat(4, auto); }
+    body:has(#cz:not([hidden]):not(.cz-off)) #tools { grid-template-columns: repeat(2, auto); }
+  }
   /* The measure tool (README § Measure): its marks over the model, under the cards. */
   #measure-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   /* Its panel is the side panel's top part, over Customize, with a bar between them (README § Measure). */

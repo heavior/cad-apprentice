@@ -917,8 +917,12 @@ class IsolateTest(Menus, SharedPage):
         self.page.set_viewport_size({'width': 900, 'height': 300})       # the list's last row near the bottom
         self.until('() => innerHeight === 300')
         self.ev(FRAMES)
-        box = self.at(self.paths()[-1]).locator('.name').bounding_box()
+        name = self.at(self.paths()[-1]).locator('.name')
+        name.scroll_into_view_if_needed()
+        self.ev(FRAMES)                                # the scroll, which closes a menu, is past
+        box = name.bounding_box()
         self.page.mouse.click(box['x'] + box['width'] - 2, box['y'] + box['height'] / 2, button='right')
+        self.assertIn('Isolate', self.menu(), "the row's own menu")
         b = self.ev(MENU_BOX)
         self.assertTrue(b and 8 <= b['top'] and b['bottom'] <= 300 - 8, b)
         self.page.keyboard.press('Escape')

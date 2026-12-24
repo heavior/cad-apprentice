@@ -63,7 +63,7 @@ const move = new Move(view, parts, {
 measure.onGrow = () => custom.fitMeasure();
 fillTips();
 // Section view: a plane that cuts the model open (README § Section view).
-const section = new Section(view, parts, { toast, changed: modelChanged });
+const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true) !== false });
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
   turned: () => { measure.paint(); hideTip(); }, blocked: () => notes.nudge(false, null, SECTION_LOCKED) });      // the picked faces are cut with their parts
 // Measure alone floats over the model on a wide window: it ends above the view cube.
@@ -351,7 +351,7 @@ function paintScaleBar(g, k) {
 const tip = $('tip');
 let tipAt = null;
 // Where the mouse rests on the view: what's under it is looked up again when the view moves by itself (a
-// view key, Fit, the 3D mouse) or a key that changes what a drag does goes down or up.
+// view key, Fit, the 3D mouse), the cut changes, or a key that changes what a drag does goes down or up.
 let mouseAt = null, seenFrom = '';
 const HELD = { Alt: 'altKey', Shift: 'shiftKey', Meta: 'metaKey', Control: 'ctrlKey' };
 for (const kind of ['keydown', 'keyup']) addEventListener(kind, (e) => {
@@ -365,8 +365,9 @@ view.canvas.addEventListener('pointermove', (e) => {
 });
 view.canvas.addEventListener('pointerleave', () => { tipAt = mouseAt = null; if (!move.grab) hideTip(); });
 function drawTip() {
-  if (view.drawn !== seenFrom && !move.grab) tipAt ??= mouseAt;
-  seenFrom = view.drawn;
+  const from = `${view.drawn}|${section.on ? section.planeKey() : ''}`;
+  if (from !== seenFrom && !move.grab) tipAt ??= mouseAt;
+  seenFrom = from;
   if (!tipAt) return;
   const e = tipAt;
   tipAt = null;
@@ -670,13 +671,15 @@ function cameraMemory() {
 }
 
 // leaving: the page is going away or out of sight. It writes even with nothing changed, so a reload
-// gets this tab's state and not the one another tab of the same project wrote last.
+// gets this tab's state and not the one another tab of the same project wrote last. false: the browser
+// refused.
 function keep(leaving = false) {
   if (!recalled) return;
   if (!memoryKey) {                // the server didn't answer at the start: ask again now and then
     if (Date.now() - askedKey > 5000) askKey().catch(() => {});
     return;
   }
+  if (leaving && !view.locked) section.catchUp();        // the plane as the camera has it, not as it last rested
   const state = {
     v: MEMORY, listOpen: !$('parts').hidden, scroll: scrollWanted ?? $('parts').scrollTop, parts: parts.memory(),
     camera: cameraMemory(), zup: view.keepZUp, measure: measure.memory(), section: section.memory(notes.isOpen),
@@ -684,13 +687,14 @@ function keep(leaving = false) {
     custom: custom.memory(),
   };
   const text = JSON.stringify(state);
-  if (text === keptText && !leaving) return;
+  if (text === keptText && !leaving) return true;
   state.at = Date.now();           // for making room: the oldest entry goes first
   for (let tries = 0; tries < 20; tries++) {
-    try { localStorage.setItem(memoryKey, JSON.stringify(state)); keptText = text; return; } catch (e) {
-      if (e?.name !== 'QuotaExceededError' || !dropOldest()) return;   // blocked, or nothing left to drop
+    try { localStorage.setItem(memoryKey, JSON.stringify(state)); keptText = text; return true; } catch (e) {
+      if (e?.name !== 'QuotaExceededError' || !dropOldest()) return false;   // blocked, or nothing left to drop
     }
   }
+  return false;
 }
 
 // The browser's storage is full: the entry of the project seen longest ago goes. false: none left.

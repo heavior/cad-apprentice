@@ -906,6 +906,22 @@ class BoxesTest(Cut):
         self.assertEqual(self.ev('() => ["A", "B", "C"].map((n) => T.leaf(n).state)'), ['hidden', 'shown', 'hidden'])
         self.assertGreaterEqual(self.share((15, 15, 50), GREEN), 0.6)
 
+    def test_the_tip_of_a_mouse_at_rest_follows_the_cut(self):
+        pg = self.page
+        x, y = self.ev('() => T.screen([10, 10, 50])')
+        pg.mouse.move(x, y)
+        pg.mouse.move(x + 1, y)
+        says = '(n) => { const e = document.getElementById("tip"); return !e.hidden && e.textContent.includes(n); }'
+        self.until(says, arg='B')
+        for do in ('flip', 'flip', 'off', 'start'):
+            with self.subTest(do=do):
+                self.ev('(f) => { viewer.section[f](); T.draw(); }', do)
+                path = self.ev('([x, y]) => { const r = viewer.view.canvas.getBoundingClientRect(); return viewer.view.hit(x - r.left, y - r.top)?.leaf.path ?? null; }', [x + 1, y])
+                if path:
+                    self.until(says, arg=path)
+                else:
+                    self.until('() => document.getElementById("tip").hidden')
+
     def test_a_double_click_on_a_cut_fits_that_part(self):
         x, y = self.ev('() => T.screen([10, 10, 50])')
         self.page.mouse.dblclick(x, y)
@@ -1074,6 +1090,14 @@ class MovingTest(Cut):
         self.page.goto(self.project.url)
         self.page.wait_for_function(LOADED, timeout=30000)
         self.assertIsNone(self.ev('() => viewer.parts.values.up ?? null'), 'the design moves another way since: as built')
+
+    def test_a_dragged_part_stays_when_the_joints_are_gone_for_a_moment(self):
+        self.ev('() => viewer.custom.slide("up", 25, true)')
+        got = self.ev("""() => { const c = viewer.custom, t = c.table, all = [];
+          c.joints(null); all.push(c.loose.up ?? null, c.memory()?.loose?.values.up ?? null);
+          c.joints(t); all.push(c.loose.up ?? null);
+          c.joints(null); c.joints({ ...t, drivers: { up: { ...t.drivers.up, max: 50 } } }); all.push(c.loose.up ?? null); return all; }""")
+        self.assertEqual(got, [None, 25, 25, None])
 
     def test_a_part_is_dragged_by_what_is_left_of_it(self):
         x, y = self.ev('() => T.screen([10, 0, 18])')
@@ -1270,6 +1294,36 @@ class LimitsTest(Cut):
         for d in dirs:
             self.look(*d)
             yield d
+
+    def test_many_cuts_paint_only_where_the_parts_are(self):
+        """The sheet that fills a cut is as big as the model: a part's takes only the part's place on the
+        screen, or hundreds of parts would be hundreds of screens to paint. The picture is the same."""
+        self.with_parts(boxes(*[('P%d' % i, (12 * (i % 8), 12 * (i // 8), 0, 12 * (i % 8) + 10, 12 * (i // 8) + 10, 10 + i % 7),
+                                 (RED, GREEN, BLUE)[i % 3]) for i in range(48)]))
+        self.ev("""() => { const v = viewer.view, gl = v.renderer.getContext(), draw = gl.drawElements;
+          window.screens = 0;
+          gl.drawElements = function (mode, count, ...more) {
+            if (count === 6 && gl.getParameter(gl.STENCIL_FUNC) === gl.NOTEQUAL) {
+              const p = gl.getParameter(gl.VIEWPORT), b = gl.isEnabled(gl.SCISSOR_TEST) ? gl.getParameter(gl.SCISSOR_BOX) : p;
+              window.screens += b[2] * b[3] / (p[2] * p[3]);
+            }
+            return draw.call(this, mode, count, ...more);
+          };
+          window.map = () => { const m = v.partMap(v.width, v.height); return Array.from(m.id).map((i) => m.leaves[i]?.path ?? '').join(); };
+          window.whole = (f) => { const all = viewer.section.known.values(), was = [];
+            for (const k of all) { const c = k.pieces?.[2]; if (c) { was.push([c, c.onBeforeRender]); c.onBeforeRender = () => {}; } }
+            const got = f(); for (const [c, g] of was) c.onBeforeRender = g; return got; }; }""")
+        for look in ((0.3, -1, 0.8), (0, 0, 1), (-1, 0.2, 0.3)):
+            self.look(*look)
+            self.cut((0, 0.1, 1), 7)
+            for zoom in (1, 6):
+                with self.subTest(look=look, zoom=zoom):
+                    self.ev('(z) => { viewer.view.half /= z; T.draw(); }', zoom)
+                    got = self.ev('() => { screens = 0; T.draw(); const main = screens; screens = 0; map(); return [main, screens]; }')
+                    self.assertGreater(min(got), 0)
+                    self.assertLess(max(got), 10, 'and not one for each of the 48')
+                    self.assertTrue(self.ev('() => S.picture() === whole(() => S.picture())'), 'the same picture')
+            self.ev('() => viewer.view.fit()')
 
     def test_a_plane_on_the_seam_between_two_parts(self):
         """The part above is gone whole and the one below is whole: its face is its own, not a cut."""
@@ -1588,6 +1642,23 @@ class ReloadTest(Cut):
         self.same_plane(b, a, 1e-6)
         self.assertTrue(self.page.is_visible('#secbar'))
         self.assertEqual(self.picture(), shot)
+
+    def test_a_turn_just_before_leaving_is_kept(self):
+        """The saved plane, unlocked, goes with the turn, also when the page closes before the view rests."""
+        self.on()
+        self.tap('sec-lock')
+        self.tap('sec-lock')
+        self.page.wait_for_timeout(700)
+        kept = self.ev("""() => { const v = viewer.view; v.pivot = v.target.clone(); v.orbit(120, 40);
+          dispatchEvent(new Event('pagehide')); return S.memory().saved.normal; }""")
+        self.assertNear(kept, self.ev('() => viewer.view.back().toArray()'), 1e-4)
+
+    def test_a_browser_that_keeps_nothing(self):
+        self.ev("""() => { Storage.prototype.setItem = () => { throw new DOMException('no', 'SecurityError'); }; }""")
+        self.on()
+        self.tap('sec-lock')
+        self.assertEqual(self.plane()['mode'], 'locked')
+        self.assertEqual(self.toast(), "Plane locked. This browser won't keep it after a reload")
 
     def test_unsaved_is_off(self):
         self.on()
@@ -2027,6 +2098,26 @@ class BarTest(unittest.TestCase):
             self.assertEqual(self.page.input_value('#sec-depth'), says)
             self.assertTrue(self.ev('() => { const e = document.getElementById("sec-depth"); return e.scrollWidth <= e.clientWidth; }'), says)
 
+    def test_a_low_window_keeps_the_list_and_measure(self):
+        seen = lambda q, card: self.ev("""([q, card]) => { const a = S.rect(q), b = S.rect(card);
+          return a && b ? Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) : 0; }""", [q, card])
+        for w, h in ((844, 390), (700, 420), (1000, 480)):
+            self.open(w, h)
+            self.page.click('#t-section')
+            for custom, measure in ((False, False), (False, True), (True, True)):
+                with self.subTest(size=(w, h), custom=custom, measure=measure):
+                    self.set_tools(custom, measure)
+                    self.check(True)
+                    self.assertGreaterEqual(seen('#parts', '#panel'), 47)
+                    if measure:
+                        self.assertGreaterEqual(seen('#measure', '#cz'), 63)
+            self.set_tools(False, False)
+            self.page.click('#t-comment')
+            self.page.locator('#annotate').wait_for(state='visible')
+            self.page.wait_for_timeout(200)
+            with self.subTest(size=(w, h), comment=True):
+                self.assertGreaterEqual(seen('#parts', '#panel'), 47)
+
     def test_locked_and_all_cut_away_fit_too(self):
         for w, h in ((1280, 800), (700, 800), (390, 844)):
             with self.subTest(size=(w, h)):
@@ -2111,6 +2202,8 @@ class BarTest(unittest.TestCase):
         self.assertEqual(lock(), ['Lock', 'false'])
         pg.click('#sec-lock')
         self.assertEqual(lock(), ['Lock', 'true'])
+        self.ev('() => viewer.section.setDepth(12.5)')
+        self.assertEqual([pg.get_attribute('#sec-slider', 'aria-valuetext'), pg.input_value('#sec-depth')], ['12.5 mm', '12.5'])
         for id, says in (('sec-unsaved', 'Lock the plane to keep it'), ('sec-away', 'Every part in sight is on the removed side')):
             self.assertEqual(pg.get_attribute('#' + id, 'role'), 'status')
             self.assertIn(says, pg.get_attribute('#' + id, 'title'))

@@ -24,7 +24,8 @@ the git history.
   triangles and draws the rest of the model. For one circle inside another, Measure's Minimum
   Distance, under Advanced, is now the width of the ring between them. Customize previews a design
   with a part that shows only when you pick it, such as a fit test; it used to refuse every value
-  and say the part came out empty.
+  and say the part came out empty. In a window only a few rows high, such as a phone on its side,
+  the tools sit in a row and the view cube is smaller, so the parts list keeps its place.
 
 ### Print projects for Bambu Studio
 
