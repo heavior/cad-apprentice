@@ -1305,6 +1305,32 @@ no_range = 3;
         self.assertTrue(res['error'])
 
     @needs_openscad
+    def test_a_part_drawn_only_when_picked_does_not_stop_a_preview(self):
+        # A test piece listed in parts that the whole view leaves out: a round passes, so the preview shows
+        # the rest. A part the values empty on its own too still stops it, as it stops a round.
+        top = ('/* [Size] */\n// Width\nwidth = 20; // [10:5:40]\n'
+               '// Show the test piece\ntest_piece = "no"; // [yes, no]\n')
+        p = self.write('t.scad', design(top, """if (test_piece == "no" || part == "box") in_part("box") paint("white") cube([width, 10, 10]);
+if (test_piece == "yes" || part == "fit") in_part("fit") paint("red") cube([5, 5, 5]);
+if (width < 40) in_part("pin") paint("white") translate([60, 0, 0]) cube([5, 5, 5]);""",
+                                        parts='"box", "fit", "pin"',
+                                        colors='["box", ["white"]], ["fit", ["red"]], ["pin", ["white"]]'))
+
+        def preview(name, **values):
+            out = os.path.join(self.dir, name)
+            subprocess.run([sys.executable, os.path.join(TOOLS, 'scad_preview.py'), p, out, '--values', json.dumps(values)],
+                           capture_output=True, text=True, timeout=300)
+            return read_json(os.path.join(out, 'result.json'))
+
+        for i, (values, parts) in enumerate([({'width': 25}, ['box', 'pin']), ({'test_piece': 'yes'}, ['fit', 'pin'])]):
+            res = preview('v%d' % i, **values)
+            self.assertTrue(res['ok'], res)
+            self.assertEqual([f['part'] for f in res['files']], parts)
+        res = preview('empty', width=40)
+        self.assertFalse(res['ok'])
+        self.assertEqual(res['short'], 'pin is empty with these values')
+
+    @needs_openscad
     def test_a_preview_renders_the_snapshot_while_the_design_does_not_read(self):
         # --from: the worker renders the snapshot's text, from the design's folder (its include
         # resolves), while the design file holds the agent's half-done edit (D4).

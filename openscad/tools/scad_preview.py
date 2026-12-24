@@ -142,9 +142,22 @@ def render(path, outdir, values, text=None):
     files = [{'stl': os.path.abspath(t['stl']), 'part': t['part'], 'color': t['color']} for t in done]
     if not files:
         return {'ok': False, 'short': 'These values give an empty model', 'you': True, 'error': 'every part came out empty with these values'}
-    # A part with nothing left: export_view() drops it as a color switched off, but the agent's next
-    # round would stop on it ("the model is empty"), so the preview says so now.
-    gone = [p for p in lay['parts'] if p != 'all' and not any(t['part'] == p for t in done)]
+    # A part the view doesn't draw may still draw when it is picked (a test piece): a round is fine with
+    # it, so the preview shows the rest. One that comes out empty on its own stops the agent's next round
+    # ("the model is empty"), so the preview says so now.
+    gone = []
+    for p in lay['parts']:
+        if p == 'all' or any(t['part'] == p for t in done):
+            continue
+        try:
+            r = scad.run(path, os.path.join(outdir, 'alone.stl'), defines=defines + [('part', p)], timeout=TIMEOUT, text=text)
+        except RuntimeError as e:          # stopped while it ran
+            return {'ok': False, 'short': 'Stopped', 'you': True, 'error': str(e)}
+        if r.empty and not r.timed_out and not r.warnings:
+            gone.append(p)
+        elif not r.ok:
+            return {'ok': False, 'you': True, 'short': ('%s took too long' if r.timed_out else '%s failed with these values') % p,
+                    'error': '%s: %s' % (p, r.why())}
     if gone:
         return {'ok': False, 'short': '%s is empty with these values' % gone[0], 'you': True,
                 'error': '%s came out empty with these values: a round would stop on it' % ', '.join(gone)}

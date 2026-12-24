@@ -27,6 +27,8 @@ the git history.
   edge, hole or post you clicked, as well as in the panel.
 - **One circle inside another** gives the right Minimum Distance in Measure, the width of the ring
   between them.
+- **Customize works with test pieces:** a design with a part that shows only when you pick it, such as a
+  fit test, now previews. Customize used to refuse every value and say the part came out empty.
 
 ## 1.2.0 2026-12-23
 
