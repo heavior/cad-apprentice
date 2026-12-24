@@ -485,7 +485,7 @@ export class Customize {
     if (now !== facts(this.table)) {                                // the design moves another way now
       const was = this.loose;
       this.loose = kept?.facts === now ? { ...kept.values } : {};
-      if (!table && Object.keys(was).length) this.keptLoose = { facts: this.facts, values: was };   // the same table may come back
+      this.keptLoose = { facts: this.facts, values: was };         // the same table may come back
     }
     if (table) this.keptLoose = null;
     this.facts = now;

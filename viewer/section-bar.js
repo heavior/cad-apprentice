@@ -25,7 +25,7 @@ export class SectionBar {
     this.box = $('secbar');
     this.button = $('t-section');
     this.was = false;                // on, when last shown
-    this.typing = this.sliding = false;
+    this.typing = false;
     let keyed = false;               // the last thing done to it came from the keyboard
     for (const e of [this.box, this.button]) {
       e.addEventListener('keydown', () => { keyed = true; }, true);
@@ -37,14 +37,13 @@ export class SectionBar {
     $('sec-lock').onclick = act(() => (section.mode === 'locked' ? section.unlock() : section.lock()));
     $('sec-flip').onclick = act(() => section.flip());
     $('sec-reset').onclick = act(() => section.reset());
-    $('sec-slider').oninput = act((e) => { this.sliding = true; section.setSlider(e.target.value / 1000); this.sliding = false; });
+    $('sec-slider').oninput = act((e) => section.setSlider(e.target.value / 1000));
     const depth = $('sec-depth');
     depth.oninput = () => { this.typing = !view.locked; this.show(); };
     depth.onchange = act(() => { this.typing = false; if (depth.value !== '') section.setDepth(Number(depth.value)); });
     depth.onkeydown = (e) => {       // Esc puts the plane's own number back
       if (e.key !== 'Escape' || !this.typing) return;
       e.preventDefault();
-      e.stopPropagation();
       this.typing = false;
       this.show();
     };
@@ -85,7 +84,7 @@ export class SectionBar {
     const slider = $('sec-slider'), depth = $('sec-depth');
     const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn it to cut it' : '';
     slider.disabled = depth.disabled = !!none;
-    if (!this.sliding) slider.value = Math.round(s.slider * 1000);
+    slider.value = Math.round(s.slider * 1000);
     const mm = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
     if (!this.typing) depth.value = mm;
     slider.setAttribute('aria-valuetext', `${mm} mm`);

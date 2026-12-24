@@ -119,7 +119,7 @@ function within(renderer, camera, box) {
   }
   const px = (v, size) => ((THREE.MathUtils.clamp(v, -1, 1) + 1) / 2) * size;
   const x = Math.floor(px(left, port.z)) - 1, y = Math.floor(px(low, port.w)) - 1;       // a pixel more on each side
-  frame.set(port.x + x, port.y + y, Math.ceil(px(right, port.z)) + 1 - x, Math.ceil(px(high, port.w)) + 1 - y);
+  frame.set(x, y, Math.ceil(px(right, port.z)) + 1 - x, Math.ceil(px(high, port.w)) + 1 - y);
   renderer.state.scissor(frame);
   renderer.state.setScissorTest(true);
 }
@@ -413,7 +413,6 @@ export class Section {
   place() {
     const box = new THREE.Box3();
     for (const k of this.counted()) box.union(k.box);
-    if (box.isEmpty()) return;
     const ball = box.getBoundingSphere(new THREE.Sphere());
     this.size = Math.max(2.2 * ball.radius, 1e-3);
     this.middle.copy(ball.center);
