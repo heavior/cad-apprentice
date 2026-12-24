@@ -671,9 +671,10 @@ export class Parts {
       let geom;
       try { geom = loader.parse(data); } catch (e) { throw new Error(`not a valid STL file (${e.message})`); }
       mend(geom);
-      // A file may leave a triangle's direction as 0 0 0, for the reader to work out; drawn as it is, it's black.
+      // A file may leave a triangle's direction as 0 0 0, for the reader to work out, or have one that's
+      // no number; drawn as it is, it's black.
       const n = geom.attributes.normal?.array;
-      if (n) for (let i = 0; i < n.length; i += 9) if (!n[i] && !n[i + 1] && !n[i + 2]) { geom.computeVertexNormals(); break; }
+      if (n) for (let i = 0; i < n.length; i += 9) if (!(Math.abs(n[i]) + Math.abs(n[i + 1]) + Math.abs(n[i + 2]) > 0)) { geom.computeVertexNormals(); break; }
       if (this.leaves.get(leaf.path) !== leaf) { geom.dispose(); return; }   // the part left the list meanwhile
       if (!geom.attributes.position?.count) { geom.dispose(); throw new Error('no shapes in the file'); }
       this.drop(leaf);

@@ -47,12 +47,12 @@ export function makeNavModel(view) {
     const p0 = new THREE.Vector3(), q0 = new THREE.Quaternion(), p1 = new THREE.Vector3(), q1 = new THREE.Quaternion(), one = new THREE.Vector3();
     from.decompose(p0, q0, one);
     to.decompose(p1, q1, one);
-    const turned = p0.sub(about).applyQuaternion(q1.clone().multiply(q0.clone().invert())).add(about);
+    const dist = view.distance(), turned = p0.sub(about).applyQuaternion(q1.clone().multiply(q0.clone().invert())).add(about);
     const pan = p1.sub(turned).applyQuaternion(q1.clone().invert());
     view.target.addScaledVector(view.right(), pan.x).addScaledVector(view.up(), pan.y);
     const turn = q0.invert().multiply(q1), cam = view.camera.quaternion;       // in the view's own axes
     if (turn.angleTo(new THREE.Quaternion()) > 1e-6) view.cut.turn(cam.clone().multiply(turn.invert()).multiply(cam.clone().invert()));
-    view.camera.position.copy(view.target).addScaledVector(view.back(), view.distance());
+    view.camera.position.copy(view.target).addScaledVector(view.back(), dist);
     view.camera.updateMatrixWorld();
   }
 

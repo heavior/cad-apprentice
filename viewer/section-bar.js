@@ -41,6 +41,13 @@ export class SectionBar {
     const depth = $('sec-depth');
     depth.oninput = () => { this.typing = !view.locked; this.show(); };
     depth.onchange = act(() => { this.typing = false; if (depth.value !== '') section.setDepth(Number(depth.value)); });
+    depth.onkeydown = (e) => {       // Esc puts the plane's own number back
+      if (e.key !== 'Escape' || !this.typing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.typing = false;
+      this.show();
+    };
     depth.onblur = () => { this.typing = false; this.show(); };
     const move = $('sec-move');
     try { section.moveOn = localStorage.getItem(MOVE_KEY) === '1'; } catch { /* no storage: off */ }
@@ -82,7 +89,7 @@ export class SectionBar {
     if (!this.typing) depth.value = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
     depth.step = stepOf(s.span);
     for (const e of [slider, depth]) title(e, none || e.dataset.tip);
-    for (const id of ['sec-flip', 'sec-reset', 'sec-unsaved']) title($(id), $(id).dataset.tip);
+    for (const id of ['sec-flip', 'sec-reset', 'sec-unsaved', 'sec-away']) title($(id), $(id).dataset.tip);
     title($('sec-close'), tip($('sec-close').dataset.tip, KEYS.section));
     for (const e of [this.button, ...this.box.querySelectorAll('button, input')]) {
       if (held) e.setAttribute('aria-disabled', 'true'); else e.removeAttribute('aria-disabled');

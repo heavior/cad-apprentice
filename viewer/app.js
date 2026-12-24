@@ -261,22 +261,28 @@ function apply(text) {
   if (!recalled) recallLate();
 }
 
+// The values the saved parts were built with. A design with nothing to customize still has its drivers'.
+function builtValues() {
+  const drivers = Object.entries(parts.table?.drivers ?? {}).map(([k, d]) => [k, d?.value]);
+  return { ...Object.fromEntries(drivers), ...custom.status?.baseline };
+}
+
 // The Customizer values of the scene the picture shows: the preview's, with the drivers at the values
 // the parts are posed at (a driver moves the parts without a build); null: the saved parts at the file's pose.
 function sceneValues() {
-  const base = custom.status?.baseline;
+  const base = builtValues();
   const posed = Object.fromEntries(Object.keys(parts.table?.drivers ?? {})
     .filter((k) => Number.isFinite(parts.values[k])).map((k) => [k, parts.values[k]]));
   if (shownValues) return { ...shownValues, ...posed };
-  if (!base || Object.entries(posed).every(([k, v]) => v === base[k])) return null;
+  if (Object.entries(posed).every(([k, v]) => v === base[k])) return null;
   return { ...base, ...posed };
 }
 
 // The values in the picture that aren't the ones the design was built with: what the person changed.
 function changedValues() {
   const values = sceneValues();
-  const base = custom.status?.baseline;
-  if (!values || !base) return null;
+  if (!values || (shownValues && !custom.status?.baseline)) return null;
+  const base = builtValues();
   return Object.fromEntries(Object.entries(values).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k])));
 }
 

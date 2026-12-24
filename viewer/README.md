@@ -224,13 +224,17 @@ built and no file changes. The first plane faces you, through the middle of the 
   taken away. The slider stops just short of both ends.
 - **Flip** takes away the other half. **↺** drops the plane, a saved one too, and starts a new one that
   faces you.
-- **Move the plane:** ticked, turning the view turns the plane and the model stays. It works while
-  the plane is unlocked, and the browser remembers the tick for every project.
+- **Move the plane:** ticked, a drag that turns the view turns the plane instead, and the model
+  stays; so does a 3D mouse. ISO, the view cube and the camera keys still turn the view, and the
+  plane stays in the model. It works while the plane is unlocked, and the browser remembers the tick
+  for every project.
 - **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
-  you turn Section off or reload. A saved one keeps what you change later, and comes back locked: Section off and
-  on, a reload, another day. Each project has its own.
-- **See-through parts** are cut and not filled. So is a part that isn't closed: it shows its inside
-  walls. Each part is cut on its own. Where two overlap, the cut shows the one lower in the parts list.
+  you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what you
+  change later, and comes back locked: Section off and on, a reload, another day. Each project has
+  its own.
+- **See-through parts** are cut and not filled. So is a part whose mesh isn't closed or has
+  triangles facing the wrong way: it shows its inside walls. Each part is cut on its own. Where two
+  overlap, the cut shows the one lower in the parts list.
 - Clicks, tips, the right-click menu, moving parts and marks work on what's left: the cut face
   belongs to its part. **Measure** works on the parts' own faces, edges and corners that are left;
   a cut face can't be measured.

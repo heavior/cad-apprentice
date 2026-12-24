@@ -32,8 +32,8 @@ the git history.
   time. Your comments tell the agent where the cut was.
 - **Customize works with test pieces:** a design with a part that shows only when you pick it, such as a
   fit test, now previews. Customize used to refuse every value and say the part came out empty.
-- **A part you drag stays where you leave it** in a design with nothing to customize too. It used to jump
-  back on its own.
+- **A part you drag stays where you leave it** in a design with nothing to customize too, and your
+  comments tell the agent where that is. It used to jump back on its own.
 - **A damaged STL file no longer blanks the 3D viewer:** the viewer skips the broken triangles and draws
   the rest of the model.
 

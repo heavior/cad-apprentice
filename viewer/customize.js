@@ -107,6 +107,8 @@ export class Customize {
     this.rows = new Map();             // name → { p, row, set(v), reset, err }
     this.exact = null;                 // a dragged part's driver at its exact value: {name: value}
     this.loose = {};                   // dragged drivers the panel has no slider for: {name: value}
+    this.facts = '';                   // how the design moves, as joints() last had it
+    this.keptLoose = null;             // { facts, values }: the loose ones from before a reload
     this.timer = null;                 // a render waiting for the values to rest
     this.sending = 0;                  // POSTs on their way
     this.posts = 0;                    // POSTs sent so far: a look sent before the last one is old news
@@ -479,7 +481,10 @@ export class Customize {
   // The scene's joint table (or null): the parts pose again at the panel's values.
   joints(table) {
     const facts = (t) => JSON.stringify([t?.moving, t?.joints, t?.drivers]);
-    if (facts(table) !== facts(this.table)) this.loose = {};      // the design moves another way now
+    const now = facts(table), kept = this.keptLoose;
+    if (now !== facts(this.table)) this.loose = kept?.facts === now ? { ...kept.values } : {};      // the design moves another way now
+    if (table) this.keptLoose = null;
+    this.facts = now;
     this.table = table;
     this.posed();
   }
@@ -519,12 +524,20 @@ export class Customize {
     return shown;
   }
 
-  // What a reload should bring back: values edited but not sent yet, with the parameters they were for.
-  memory() { return this.unsent && this.vals ? { sig: this.sig, vals: this.vals } : this.keptVals ?? null; }
+  // What a reload should bring back: values edited but not sent yet, with the parameters they were for,
+  // and the parts dragged with no slider for them.
+  memory() {
+    const vals = this.unsent && this.vals ? { sig: this.sig, vals: this.vals } : this.keptVals;
+    const loose = Object.keys(this.loose).length ? { facts: this.facts, values: this.loose } : this.keptLoose;
+    return vals || loose ? { ...vals, loose: loose ?? undefined } : null;
+  }
 
-  // What memory() kept. The first status may have come already: then the controls take them now.
+  // What memory() kept, before the first parts come. The first status may have come already: then the
+  // controls take them now.
   recall(m) {
-    this.keptVals = m;
+    const l = m?.loose;
+    this.keptLoose = l && typeof l.facts === 'string' && l.values && typeof l.values === 'object' ? l : null;
+    this.keptVals = m?.vals ? { sig: m.sig, vals: m.vals } : null;
     if (!this.status) return;           // the first status takes them
     if (m?.sig === this.sig && !this.unsent) { this.sig = ''; this.take(this.status); }
     this.keptVals = null;               // other parameters now: nothing to put back

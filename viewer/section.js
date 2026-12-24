@@ -14,17 +14,20 @@ const SAME = 1e4;                  // points closer than 1/SAME mm are one point
 const NEXT = 0.45;                 // a point this far from the middle of its cell may match one in the next cell
 const AT_ONCE = 60000;             // a mesh with more corners is checked in slices, not in one go
 const SLICE = 8, BUDGET = 50;      // ms a frame gives to the slices, and to the checks made in one go
+const MANY = 2 ** 23;             // unmatched edges: past this the mesh is taken as open (a Map holds 2 ** 24)
 const FAR_OFF = 1e20;              // mm: past any model
 const HATCH = 8;                   // px between the hatch lines of a cut face
 const Z = new THREE.Vector3(0, 0, 1);
 const OVER = new THREE.Quaternion(1, 0, 0, 0);     // half a turn about X: the plane seen from its other side
 const HERE = [0];
 const nums = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+// Whether a part's ends are measured along this normal, but for the last digits a slider step changes.
+const along = (k, n) => !!k.along && k.along.distanceToSquared(n) < 1e-24;
 const solidOf = (leaf) => leaf.obj?.children.find((o) => o.userData.solid);
 
-// Whether a mesh is closed: with its points matched, every edge has an even number of triangles on
-// it. Only a closed part has an inside, so only that one gets a filled cut face. step(ms) works that
-// long at most; closed is null until it's done.
+// Whether a mesh is closed: with its points matched, as many triangles run along each edge one way as
+// the other, so none is missing and none faces the wrong way. Only a closed part has an inside, so only
+// that one gets a filled cut face. step(ms) works that long at most; closed is null until it's done.
 class ClosedCheck {
   constructor(geom) {
     this.pos = geom.attributes.position.array;
@@ -37,7 +40,7 @@ class ClosedCheck {
     while (size < this.points * 2) size *= 2;
     this.table = new Int32Array(size).fill(-1);    // a hash table of the points, by their place
     this.id = new Int32Array(this.points);
-    this.odd = new Set();                          // edges with an odd number of triangles so far
+    this.odd = new Map();                          // edge → how many more triangles so far run along it one way than the other
     this.at = 0;
     this.t = 0;
   }
@@ -74,10 +77,11 @@ class ClosedCheck {
         for (let e = 0; e < 3; e++) {
           const a = v[e], b = v[(e + 1) % 3];
           if (a === b) continue;
-          const key = Math.min(a, b) * this.points + Math.max(a, b);
-          if (!this.odd.delete(key)) this.odd.add(key);
+          const key = Math.min(a, b) * this.points + Math.max(a, b), sum = (this.odd.get(key) ?? 0) + (a < b ? 1 : -1);
+          if (sum) this.odd.set(key, sum); else this.odd.delete(key);
         }
       }
+      if (this.odd.size > MANY) break;
       if (performance.now() > end) return;
     }
     this.closed = this.n > 0 && !this.odd.size;
@@ -107,7 +111,7 @@ export class Section {
   constructor(view, parts, { changed = () => {}, toast = () => {} } = {}) {
     Object.assign(this, { view, parts, changed, toast });
     this.mode = 'off';               // 'off', 'unlocked' or 'locked'
-    this.saved = null;               // the plane kept in the project's memory: { normal, distance, turn }
+    this.saved = null;               // the plane kept in the project's memory: { distance, turn }
     this.moveOn = false;             // "Move the plane": unlocked, a turn moves the plane and not the view
     this.lo = this.hi = 0;           // where the shown parts start and end along the normal
     this.onShow = null;              // the bar's update
@@ -207,6 +211,17 @@ export class Section {
     else if (this.ready) this.start();
   }
 
+  // What a turn or a view key did to the plane, taken now and not when the view rests: what is set or
+  // saved next counts from where the model starts and ends this way round.
+  rest() {
+    if (!this.on) return;
+    const over = this.loose || this.planeKey() !== this.key;
+    if (!over && !this.stale) return;
+    this.look();
+    this.range();
+    if (over) this.stay();
+  }
+
   // On again: the saved plane, locked; else a new one, facing the person, through the middle.
   start() {
     if (this.saved) {
@@ -218,6 +233,7 @@ export class Section {
   }
 
   off() {
+    this.rest();
     if (this.mode === 'unlocked') this.keepSaved();       // a move may not have come to rest yet
     this.mode = 'off';
     this.live = null;
@@ -238,6 +254,8 @@ export class Section {
   lock() {
     if (this.mode !== 'unlocked') return;
     if (!this.saved) this.toast('Plane saved');
+    this.view.endLook();
+    this.rest();
     this.hold(() => { this.mode = 'locked'; });
     this.store();
     this.refresh();
@@ -252,6 +270,7 @@ export class Section {
   // The other side goes. The cut stays in place.
   flip() {
     if (!this.on) return;
+    this.rest();
     this.put(this.turned.multiply(OVER), -this.distance);
     this.keepSaved();
     this.refresh();
@@ -267,6 +286,7 @@ export class Section {
 
   // How deep the cut goes, mm from the near end.
   setDepth(mm) {
+    this.rest();
     if (!this.on || this.flat || !Number.isFinite(mm)) return;
     const depth = THREE.MathUtils.clamp(mm, NEAR * this.span, FAR * this.span);
     this.put(this.turned, this.hi - depth);
@@ -276,7 +296,7 @@ export class Section {
 
   // The slider's place, 0 to 1, and back.
   get slider() { return this.span > 0 ? THREE.MathUtils.clamp((this.depth / this.span - NEAR) / (FAR - NEAR), 0, 1) : 0; }
-  setSlider(v) { this.setDepth((NEAR + (FAR - NEAR) * v) * this.span); }
+  setSlider(v) { this.rest(); this.setDepth((NEAR + (FAR - NEAR) * v) * this.span); }
 
   // "Move the plane" on or off: the plane stays where it is.
   setMove(on) {
@@ -293,7 +313,7 @@ export class Section {
   }
 
   // ----- what the page remembers -----
-  store() { this.saved = { normal: this.normal.toArray(), distance: this.distance, turn: this.turned.toArray() }; }
+  store() { this.saved = { distance: this.distance, turn: this.turned.toArray() }; }
   keepSaved() { if (this.saved) this.store(); }
 
   // The plane from the page's memory.
@@ -310,10 +330,7 @@ export class Section {
     const plane = (p) => (p && nums(p.turn, 4) && Math.hypot(...p.turn) > 0.5 && Number.isFinite(p.distance) ? p : null);
     if (!m || typeof m !== 'object') return;
     const s = plane(m.saved);
-    if (s) {
-      const turn = new THREE.Quaternion().fromArray(s.turn).normalize();
-      this.saved = { normal: Z.clone().applyQuaternion(turn).toArray(), distance: s.distance, turn: turn.toArray() };
-    }
+    if (s) this.saved = { distance: s.distance, turn: new THREE.Quaternion().fromArray(s.turn).normalize().toArray() };
     this.live = m.on === true ? plane(m.live) : null;
     if (this.live) { this.mode = this.live.locked === true ? 'locked' : 'unlocked'; this.back(this.live); }
     else if (m.on === true && this.saved) { this.mode = 'locked'; this.back(this.saved); }
@@ -375,7 +392,7 @@ export class Section {
 
   // Where a part starts and ends along the normal, from its mesh's own corners.
   reach(k, n = this.normal) {
-    if (k.along?.equals(n)) return k;
+    if (along(k, n)) return k;
     const m = k.matrix.elements, p = k.mesh.geometry.attributes.position.array;
     const [a, b, c, d] = [0, 4, 8, 12].map((i) => n.x * m[i] + n.y * m[i + 1] + n.z * m[i + 2]);
     let lo = Infinity, hi = -Infinity;
@@ -399,7 +416,7 @@ export class Section {
   // From its corners once they are measured this way round, before that (the plane moves) from its box.
   side(k, n = this.normal, d = this.distance) {
     let { lo, hi } = k;
-    if (!k.along?.equals(n)) {
+    if (!along(k, n)) {
       const c = k.box.getCenter(new THREE.Vector3()), s = k.box.getSize(new THREE.Vector3());
       const r = (Math.abs(n.x) * s.x + Math.abs(n.y) * s.y + Math.abs(n.z) * s.z) / 2;
       lo = n.dot(c) - r; hi = n.dot(c) + r;
@@ -669,7 +686,7 @@ export class Section {
       if (on) return { point: ray.at((d - n.dot(ray.origin)) / slope, new THREE.Vector3()), leaf: leafOf(on), tri: undefined };
     }
     for (const { h, front } of kept) {
-      if (!front && (leafOf(h.object).state !== 'shown' || filled(h.object))) continue;
+      if (!front && this.cutOf(known(h.object), n, d) !== 'open') continue;     // a back is in sight only in an open part's cut
       return { point: h.point, leaf: leafOf(h.object), tri: h.faceIndex };
     }
     return null;
