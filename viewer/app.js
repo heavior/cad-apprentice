@@ -64,7 +64,7 @@ measure.onGrow = () => custom.fitMeasure();
 // Section view: a plane that cuts the model open (README § Section view).
 const section = new Section(view, parts, { toast, changed: modelChanged });
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
-  turned: () => { measure.paint(); hideTip(); } });      // the picked faces are cut with their parts
+  turned: () => { measure.paint(); hideTip(); }, blocked: () => notes.nudge(false, null, SECTION_LOCKED) });      // the picked faces are cut with their parts
 // Measure alone floats over the model on a wide window: it ends above the view cube.
 new ResizeObserver(() => document.documentElement.style.setProperty('--cube', `${$('cubebox').offsetHeight}px`)).observe($('cubebox'));
 window.viewer = { view, parts, cube, notes, nav, custom, measure, move, section };     // for the browser tests and for looking around in the console

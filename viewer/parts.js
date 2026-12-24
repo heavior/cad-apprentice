@@ -39,6 +39,24 @@ const PX_PER_MM = 8, PX_MIN = 256, PX_MAX = 2048;     // a decal's picture, alon
 const FACING = Math.cos(THREE.MathUtils.degToRad(80));  // a face takes a decal when it faces out this much
 const fileUrl = (rel, v) => `project/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(v)}`;
 
+// A broken file can have a triangle with a corner that is no number, and one of those is enough to
+// blank the whole view: it's drawn as a single point. The others keep their numbers in the file.
+function mend(geom) {
+  const p = geom.attributes.position?.array ?? [], n = geom.attributes.normal?.array;
+  const bad = [];
+  let good = -1;
+  for (let i = 0; i < p.length; i += 9) {
+    let sum = 0;
+    for (let k = 0; k < 9; k++) sum += p[i + k];
+    if (!Number.isFinite(sum)) bad.push(i); else if (good < 0) good = i;
+  }
+  if (bad.length && good < 0) throw new Error('its corners are not numbers');
+  for (const i of bad) {
+    for (let k = 0; k < 9; k++) p[i + k] = p[good + k % 3];
+    n?.fill(0, i, i + 9);
+  }
+}
+
 // A part's own move and turn, after its group's.
 function place(p, outer) {
   if (!p.at && !p.turn) return outer;
@@ -652,6 +670,7 @@ export class Parts {
       if (!data.byteLength) throw new Error('the file is empty');
       let geom;
       try { geom = loader.parse(data); } catch (e) { throw new Error(`not a valid STL file (${e.message})`); }
+      mend(geom);
       // A file may leave a triangle's direction as 0 0 0, for the reader to work out; drawn as it is, it's black.
       const n = geom.attributes.normal?.array;
       if (n) for (let i = 0; i < n.length; i += 9) if (!n[i] && !n[i + 1] && !n[i + 2]) { geom.computeVertexNormals(); break; }

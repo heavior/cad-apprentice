@@ -323,7 +323,7 @@ export class Measure {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(a, 3));
       const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1a73e8, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, clippingPlanes: this.view.cut?.on ? this.view.cut.planes : null }));
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, clippingPlanes: this.view.cut?.on ? this.view.cut.overlay : null }));
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(t.leaf.obj.matrix);
       this.overlay.add(mesh);

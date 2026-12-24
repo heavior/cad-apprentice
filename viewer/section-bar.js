@@ -11,20 +11,29 @@ const WIDEST = 860;                // px: a longer slider helps nobody
 const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
 const TIGHTER = ['tight', 'tighter', 'tightest'];     // each drops more words, on a narrower view (index.html)
-const short = (v) => +v.toFixed(v < 100 ? 2 : v < 1000 ? 1 : 0);     // mm, no longer than its box
+const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
+// A depth in mm, no longer than its box, with more decimals on a tiny model; and the step of its arrows.
+const short = (v, span) => +v.toFixed(v >= 1000 ? 0 : v >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
+const stepOf = (span) => (span >= 5 || !(span > 0) ? 0.5 : 10 ** (place10(span) - 1));
 const MOVE_KEY = 'sec-move';       // the browser's store: "Move the plane" ticked, for every project
 
 export class SectionBar {
   // dock(on): the bar went into the side panel's sheet, or left it. turned(on): Section view went on or off.
-  constructor(section, view, { dock = () => {}, turned = () => {} } = {}) {
+  // blocked(): a key was pressed on a control while a comment's marks hold the cut.
+  constructor(section, view, { dock = () => {}, turned = () => {}, blocked = () => {} } = {}) {
     Object.assign(this, { section, view, dock, turned });
     this.box = $('secbar');
     this.button = $('t-section');
     this.was = false;                // on, when last shown
     this.typing = this.sliding = false;
-    const act = (fn) => (e) => { if (!view.locked) fn(e); this.show(); };
+    let keyed = false;               // the last thing done to it came from the keyboard
+    for (const e of [this.box, this.button]) {
+      e.addEventListener('keydown', () => { keyed = true; }, true);
+      e.addEventListener('pointerdown', () => { keyed = false; }, true);
+    }
+    const act = (fn) => (e) => { if (!view.locked) fn(e); else if (keyed) blocked(); this.show(); };
     this.button.onclick = act(() => section.toggle());
-    $('sec-close').onclick = act(() => { section.off(); this.button.focus(); });
+    $('sec-close').onclick = act(() => section.off());
     $('sec-lock').onclick = act(() => (section.mode === 'locked' ? section.unlock() : section.lock()));
     $('sec-flip').onclick = act(() => section.flip());
     $('sec-reset').onclick = act(() => section.reset());
@@ -56,7 +65,7 @@ export class SectionBar {
     this.button.title = held ? SECTION_LOCKED : this.button.disabled ? 'Nothing to cut yet: no part has loaded' : tip(this.button.dataset.tip, KEYS.section);
     this.box.classList.toggle('locked', held);
     const lock = $('sec-lock');
-    if (lock.dataset.locked !== String(locked)) { lock.dataset.locked = String(locked); lock.innerHTML = locked ? SHUT : OPEN; lock.setAttribute('aria-label', locked ? 'Locked' : 'Lock'); }
+    if (lock.dataset.locked !== String(locked)) { lock.dataset.locked = String(locked); lock.innerHTML = locked ? SHUT : OPEN; }
     lock.classList.toggle('on', locked);
     lock.setAttribute('aria-pressed', String(locked));
     const title = (e, words) => { e.title = held ? SECTION_LOCKED : words; };
@@ -66,18 +75,25 @@ export class SectionBar {
     move.disabled = locked;
     move.parentElement.classList.toggle('off', locked);
     title(move.parentElement, locked ? 'Used while unlocked' : 'On: turning moves the plane and the model stays. Off: the model turns under the plane');
-    const slider = $('sec-slider'), depth = $('sec-depth'), none = s.on && !s.anyShown;
-    slider.disabled = depth.disabled = none;
+    const slider = $('sec-slider'), depth = $('sec-depth');
+    const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn it to cut it' : '';
+    slider.disabled = depth.disabled = !!none;
     if (!this.sliding) slider.value = Math.round(s.slider * 1000);
-    if (!this.typing) depth.value = short(Math.min(Math.max(s.depth, 0), s.span));
-    for (const e of [slider, depth]) title(e, none ? 'Every part is hidden' : e.dataset.tip);
+    if (!this.typing) depth.value = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
+    depth.step = stepOf(s.span);
+    for (const e of [slider, depth]) title(e, none || e.dataset.tip);
     for (const id of ['sec-flip', 'sec-reset', 'sec-unsaved']) title($(id), $(id).dataset.tip);
     title($('sec-close'), tip($('sec-close').dataset.tip, KEYS.section));
+    for (const e of [this.button, ...this.box.querySelectorAll('button, input')]) {
+      if (held) e.setAttribute('aria-disabled', 'true'); else e.removeAttribute('aria-disabled');
+    }
     const unsaved = !s.saved, gone = s.allGone;
     const moved = $('sec-unsaved').hidden === unsaved || $('sec-away').hidden === gone || this.box.hidden === s.on;
     $('sec-unsaved').hidden = !unsaved;
     $('sec-away').hidden = !gone;
+    const focused = !s.on && this.box.contains(document.activeElement);
     this.box.hidden = !s.on;
+    if (focused) this.button.focus();                     // it was on a control that just went away
     if (this.was !== s.on) { this.was = s.on; this.turned(s.on); }
     if (moved) this.place();
   }
@@ -87,9 +103,21 @@ export class SectionBar {
   place() {
     const box = this.box, stage = $('stage'), root = document.documentElement.style, wide = WIDE.matches;
     const inSheet = !wide && !box.hidden;
-    if (wide && box.classList.contains('part')) { box.classList.remove('part'); stage.append(box); }
-    if (!wide && !box.classList.contains('part')) { box.classList.add('part'); box.removeAttribute('style'); box.classList.remove(...TIGHTER); $('cz-grip').after(box); }
-    this.dock(inSheet);
+    if (wide === box.classList.contains('part')) {
+      const at = box.contains(document.activeElement) ? document.activeElement : null, body = box.querySelector('.s-body');
+      box.classList.toggle('part', !wide);
+      // The controls in the order they are drawn, for the Tab key.
+      if (wide) { stage.append(box); $('sec-lock').after($('sec-move-l')); body.append($('sec-reset')); }
+      else {
+        box.removeAttribute('style');
+        box.classList.remove(...TIGHTER);
+        $('cz-grip').after(box);
+        body.append($('sec-move-l'));
+        $('sec-close').before($('sec-reset'));
+      }
+      this.dock(inSheet);
+      at?.focus({ preventScroll: true });                // moving an element takes the focus off it
+    } else this.dock(inSheet);
     if (!wide || box.hidden) { root.removeProperty('--sec-top'); root.removeProperty('--sec-risen'); return; }
     const at = stage.getBoundingClientRect(), corner = $('corner').getBoundingClientRect(), cube = $('cubebox').getBoundingClientRect();
     const left = corner.right - at.left + GAP, room = cube.left - at.left - GAP - left, all = at.width - 2 * GAP;

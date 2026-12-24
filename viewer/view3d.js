@@ -26,6 +26,7 @@ export class View3D {
     this.renderer.setClearColor(0xffffff);
     this.canvas = this.renderer.domElement;
     host.prepend(this.canvas);
+    this.canvas.addEventListener('webglcontextrestored', () => { this.renderer.setClearColor(0xffffff); this.dirty = true; });
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
@@ -131,7 +132,7 @@ export class View3D {
             gl_FragColor = vec4(id, 1.0);
           }`,
         side: s.material.side,              // as on screen
-        clipping: !!cut, clippingPlanes: cut?.planes ?? null,
+        clipping: !!cut,
       });
       const mesh = new THREE.Mesh(s.geometry, mat);
       mesh.matrixAutoUpdate = false;
@@ -139,7 +140,7 @@ export class View3D {
       mesh.matrix.copy(s.matrixWorld);
       scene.add(mesh);
       made.push(mat);
-      if (cut) mat.side = cut.map(scene, s, id, made, n);
+      if (cut) Object.assign(mat, cut.map(scene, s, id, made, n));
     }
     const target = new THREE.WebGLRenderTarget(w, h, { stencilBuffer: !!cut });
     const r = this.renderer, was = r.getRenderTarget(), clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
@@ -279,7 +280,17 @@ export class View3D {
       p0: this.target.clone(), p1: target, h0: this.half, h1: half };
   }
 
+  // The view at a share t of the change in progress.
+  lookStep(t) {
+    const L = this.look, e = t * t * (3 - 2 * t);
+    this.camera.quaternion.slerpQuaternions(L.q0, L.q1, e);
+    this.target.lerpVectors(L.p0, L.p1, e);
+    this.half = L.h0 * (L.h1 / L.h0) ** e;
+    if (t === 1) this.look = null;
+  }
+
   stopLook() { this.look = null; }
+  endLook() { if (this.look) this.lookStep(1); }
 
   // ----- the mouse -----
   // Drag turns about the point under the mouse; right-drag, middle-drag or shift-drag moves;
@@ -375,11 +386,7 @@ export class View3D {
   // force: draw anyway (a picture copies the canvas right after). true when it drew.
   frame(now, force = false) {
     if (this.look) {
-      const L = this.look, t = Math.min((now - L.t0) / LOOK_TIME, 1), e = t * t * (3 - 2 * t);
-      this.camera.quaternion.slerpQuaternions(L.q0, L.q1, e);
-      this.target.lerpVectors(L.p0, L.p1, e);
-      this.half = L.h0 * (L.h1 / L.h0) ** e;
-      if (t === 1) this.look = null;
+      this.lookStep(Math.min((now - this.look.t0) / LOOK_TIME, 1));
     } else if (this.keepZUp && !this.locked) this.level();
 
     // The camera sits outside everything, the grid included, so nothing gets cut off however the

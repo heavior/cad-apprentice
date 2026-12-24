@@ -32,6 +32,8 @@ the git history.
   time. Your comments tell the agent where the cut was.
 - **Customize works with test pieces:** a design with a part that shows only when you pick it, such as a
   fit test, now previews. Customize used to refuse every value and say the part came out empty.
+- **A damaged STL file no longer blanks the 3D viewer:** the viewer skips the broken triangles and draws
+  the rest of the model.
 
 ## 1.2.0 2026-12-23
 

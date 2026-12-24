@@ -214,8 +214,10 @@ built and no file changes. The first plane faces you, through the middle of the 
 - **Where.** A bar along the bottom of the view, between the tools and the view cube, or over them
   when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
   Customize. When the view gets narrow, the bar drops words and keeps every control.
-- **Unlocked**, the plane keeps facing you and the model turns under it. Panning and zooming, and
-  Fit, ISO, the view cube and the camera keys, leave the plane where it is in the model.
+- **Unlocked**, the plane keeps its place on the screen and the model turns under it: a drag, ISO,
+  the view cube and the camera keys all change where it cuts. If a turn takes the plane out of the
+  model, it comes back to the nearest end. Moving, zooming and Fit leave a plane that faces you
+  where it is in the model; one at a slant stays on the screen and slides through the model.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's
@@ -560,8 +562,9 @@ Each saved note is three files in `PROJECT_DIR/notes/`, named by time, such as
   - which parts were shown, see-through or hidden;
   - `section`, while Section view is on: the plane that cuts the picture, in the model's coordinates.
     Every point `p` with `normal·p = distance_mm` is on it, and `normal` points to the half that is
-    cut away. `cuts` lists the parts the plane goes through; `cut_away` lists the parts that are
-    wholly gone from the picture, though `parts` still lists them as shown. `locked` and `saved`
+    cut away, as `removed` says in words. `cuts` lists the parts the plane goes through; `cut_away`
+    lists the parts that are wholly gone from the picture, though `parts` still lists them as shown
+    or see-through. `locked` and `saved`
     are the plane's state in the viewer. A mark on a cut face has its point in `on` on that face, inside the part;
   - `params`;
   - the version of each file on screen;
