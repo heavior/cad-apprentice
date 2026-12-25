@@ -7,7 +7,7 @@ checks that refusal instead. R7 slices.
 The base project: build_3mf.py from two test STLs, `tall` (a 20 x 20 x 40 box) and `small` (a 10 mm
 cube), on the template's two filaments.
 """
-import json, os, re, shutil, sys, unittest
+import contextlib, io, json, os, re, shutil, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa
@@ -308,6 +308,13 @@ class Ranges(Case):
                 files[R.RANGES] = R.write_ranges(old)
                 R.change(files, args(ranges={'tall': [(*new, 1)]}))
                 self.assertEqual([x[3] for x in layers()], [height])
+        # Other settings that go with an old band are named, and only when no new band has them.
+        for new, said in (((10, 15), False), ((0, 25), True)):
+            files[R.RANGES] = R.write_ranges({1: [(10, 15, {'extruder': '2', 'layer_height': '0.08', 'wall_loops': '4'})]})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                R.change(files, args(ranges={'tall': [(*new, 1)]}))
+            self.assertEqual('the old 10-15 mm are not in the new ranges: wall_loops 4' in out.getvalue(), said, out.getvalue())
 
     def test_R11_checked_before_saving(self):
         """check() finds a band that isn't as asked: another height, or another layer height."""

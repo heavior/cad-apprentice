@@ -227,7 +227,11 @@ class Paint(Case):
                 got, said = self.moved(old, paint, new)
                 m = re.search(r'WARNING: part: ([\d.]+) mm2 of its support paint is lost', said)
                 self.assertAlmostEqual(float(m.group(1)) if m else 0, lost, delta=70 if lost == 300 else 25, msg=said)
-        self.note('the lost area is counted for a face, a top and a part of a face')
+        # A small pocket in a big painted face: little is lost, and said all the same.
+        pocket = grid_solid([0, 12, 18, 30], [0, 5, 20], [0, 7, 13, 20], lambda i, j, k: not (i == 1 and j == 0 and k == 1))
+        _, said = self.moved(old, on(old, front), pocket)
+        self.assertRegex(said, r'WARNING: part: [1-9][.\d]* mm2 of its support paint is lost')
+        self.note('the lost area is counted for a face, a top, a part of a face and a small pocket')
 
     def test_P13_unreadable_paint(self):
         self.needs_numpy()
@@ -238,6 +242,41 @@ class Paint(Case):
             self.assertIn("WARNING: part: the support paint on 2 of its triangles can't be read", said(box(30, 20, 30)))
             self.assertNotIn('WARNING', said(old))    # nothing moved, nothing lost
         self.note('one line with the count, and none when the face is the same')
+
+        got, said = self.moved(old, on(old, lambda p: p[1] == 0, 'xyz'), box(30, 20, 30))
+        self.assertNotIn('paint kept', said)
+        # Seam paint that can't be read, with new seams from the design in its place: nothing is lost.
+        bad = [(0, {P.SEAM: 'xyz'} if all(p[1] == 0 for p in t) else {}) for t in old]
+        got, said = self.moved(old, bad, box(30, 20, 30), lines=seam((8, 0, 0), (8, 0, 30)))
+        self.assertGreater(self.area(got[P.SEAM]), 58)
+        self.assertNotIn('WARNING', said)
+
+    def test_P14_a_part_that_grew_where_it_is(self):
+        self.needs_numpy()
+        # 1.5 mm on every side: no corner is where one was, and the seam still stays where it was.
+        old, new = box(30, 20, 20), box(33, 23, 23, -1.5, -1.5, -1.5)
+        paint = [(0, c) for c in self.codes(old, seam((8, 0, 0), (8, 0, 20)))[0]]
+        got, said = self.moved(old, paint, new)
+        self.assertGreater(self.area(got[P.SEAM]), 38, said)
+        self.assertTrue(all(6.4 < q[0] < 9.6 for _, p in got[P.SEAM] for q in p), got)
+
+        def tube(r, n=48):
+            p = [(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+            out = []
+            for i in range(n):
+                a, b = p[i], p[(i + 1) % n]
+                out += [(a + (0.,), b + (0.,), b + (20.,)), (a + (0.,), b + (20.,), a + (20.,))]
+                if 0 < i < n - 1:
+                    out += [(p[0] + (20.,), a + (20.,), b + (20.,)), (p[0] + (0.,), b + (0.,), a + (0.,))]
+            return out
+        for r in (18.5, 21, 21.5):
+            with self.subTest(r):
+                a, b = tube(20), tube(r)
+                wall = [(0, {'paint_supports': '4'} if len({p[2] for p in t}) > 1 else {}) for t in a]
+                got, said = self.moved(a, wall, b)
+                self.assertNotIn('WARNING', said)
+                self.assertGreater(self.area(got['paint_supports']), .85 * 2 * math.pi * r * 20)
+        self.note('a box and a round part made a little larger or smaller in place keep their paint')
 
     def needs_numpy(self):
         try:

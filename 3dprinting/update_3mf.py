@@ -62,9 +62,17 @@ def attrs(tag):
     return dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
 
 
+def plain(name):
+    """A name to compare: a Mac may write an accent as a letter of its own."""
+    return unicodedata.normalize('NFC', name)
+
+
 def file_name(path):
-    """A path's file name, to compare: a Mac may write an accent as a letter of its own."""
-    return unicodedata.normalize('NFC', os.path.basename(path))
+    return plain(os.path.basename(path))
+
+
+def part_name(path):
+    return os.path.splitext(file_name(path))[0]
 
 
 def apply(m, p, move=True):
@@ -264,7 +272,7 @@ def save_3mf(path, order, files, custom=''):
         except (ValueError, RecursionError, TypeError):
             return None
     no_custom(settings(files), path + ', not saved', custom, settings(read_3mf(path)[1]))
-    backups = os.path.join(os.path.dirname(os.path.abspath(path)), '.backups')
+    backups = os.path.join(os.path.dirname(os.path.realpath(path)), '.backups')
     if os.path.islink(backups):     # a project from elsewhere could aim the copy at another folder
         sys.exit("%s is a link, so the backup isn't made there and %s isn't changed. Delete the link "
                  "and run this again" % (backups, path))
@@ -311,24 +319,24 @@ def main():
             if not seams:
                 sys.exit('--seams: name the seams file after it')
         elif a == '--heights':
-            m = re.fullmatch(r'(.+):([\d.]+)=([\d.]+)', next(args, ''))
+            m = re.fullmatch(r'(.+):(-?[\d.]+)=(-?[\d.]+)', next(args, ''))
             try:
-                pinned.setdefault(m.group(1), {})[float(m.group(2))] = float(m.group(3))
+                pinned.setdefault(plain(m.group(1)), {})[float(m.group(2))] = float(m.group(3))
             except (AttributeError, ValueError):
                 sys.exit('--heights: write it as PART:OLD=NEW, for example rear_fender:29.4=31.4')
         elif a == '--down':
             part, _, face = next(args, '').partition('=')
             if face not in DOWN:
                 sys.exit('--down: write it as PART=FACE, where FACE is one of %s' % ' '.join(DOWN))
-            down[part] = face
+            down[plain(part)] = face
         else:
             stls.append(a)
     approved(ok)
-    known = part_names(stls)
+    known = [plain(x) for x in part_names(stls)]
     for part in down:
         if part not in known:
             sys.exit('--down %s: no part named %s. The parts are: %s' % (part, part, ', '.join(known)))
-    lines = paint_3mf.read_seams(seams) if seams else {}
+    lines = {plain(k): v for k, v in paint_3mf.read_seams(seams).items()} if seams else {}
     refuse_if_slicer_open(path)
     order, files = read_3mf(path)
     with bambu_only(path):
@@ -356,7 +364,7 @@ def main():
             cm = list(map(float, a.get('transform', IDENTITY).split()))
             return tuple(sum(cm[3 * k + j] * im[3 * j + 2] for j in range(3)) for k in range(3))
 
-        in_project = [os.path.splitext(os.path.basename(xml_text(f)))[0] for f in re.findall(r'key="source_file" value="([^"]*)"', ms)]
+        in_project = [part_name(xml_text(f)) for f in re.findall(r'key="source_file" value="([^"]*)"', ms)]
         for part in lines:
             if part not in known + in_project:
                 sys.exit('--seams %s: no part named %s. The parts are: %s' % (seams, part, ', '.join(sorted(set(known + in_project)))))
@@ -375,8 +383,8 @@ def main():
                     o = [float((re.search(r'key="source_offset_%s" value="([^"]*)"' % k, pbody) or [0, 0])[1]) for k in 'xyz']
                     edits[(oid, pid)] = (stl, o)
                     used.add(stl)
-        for oid, _ in edits:
-            if not all('p:path' in a for _, a in comps.get(oid, [('', {})])):
+        for oid in dict.fromkeys([a['objectid'] for _, a in items] + [oid for oid, _ in edits]):
+            if oid in names and not all('p:path' in a for _, a in comps.get(oid, [('', {})])):
                 sys.exit('%s keeps the mesh of %s inside %s, not in a file of its own, so it can\'t be updated. Nothing written. '
                          'Ask the person to open it in Bambu Studio and save it as a project' % (path, names[oid], '3D/3dmodel.model'))
         # An STL whose mesh is already in the project, at the same place in its own frame, changes nothing.
@@ -388,7 +396,7 @@ def main():
             a = next(a for _, a in comps[oid] if a['objectid'] == pid)
             old = re.search(r'<object id="%s"[^>]*>\s*<mesh>(.*?)</mesh>' % pid, files[a['p:path'].lstrip('/')], re.S).group(1)
             xml, verts, c, nf = meshes[stl]
-            part = os.path.splitext(os.path.basename(stl))[0]
+            part = part_name(stl)
             same = all(abs(c[k] - o[k]) < 1e-4 for k in range(3)) and same_mesh(mesh_tris(old), mesh_tris(xml))
             if same and part not in lines:
                 del edits[(oid, pid)]
@@ -533,10 +541,10 @@ def main():
             sys.exit('%s has no part with a mesh file of its own to add the new ones like. Nothing written. Make the project '
                      'again with build_3mf.py' % path)
         for part in down:
-            if part not in [os.path.splitext(os.path.basename(s))[0] for s in new]:
+            if part not in [part_name(s) for s in new]:
                 print('--down %s: %s is already in the project and keeps its turn' % (part, part))
         for s in new:
-            name = os.path.splitext(os.path.basename(s))[0]
+            name = part_name(s)
             xml, verts, c, nf = new_mesh(s)
             if lines.get(name):
                 r = DOWN[down.get(name, '-z')]
@@ -550,7 +558,7 @@ def main():
             nums.append(num)
             fname = '3D/Objects/object_%d.model' % num
             files[fname] = re.sub(r'<object id="\d+"([^>]*)>(\s*)<mesh>.*?</mesh>',
-                                  lambda g: '<object id="%d"%s>%s%s' % (mid, re.sub(r'p:UUID="[^"]*"', 'p:UUID="%s"' % uuid.uuid4(), g.group(1)), g.group(2), xml), template, count=1, flags=re.S)
+                                  lambda g: '<object id="%d"%s>%s%s' % (mid, re.sub(r'p:UUID="[^"]*"', 'p:UUID="%s"' % uuid.uuid4(), g.group(1)).replace('type="other"', 'type="model"'), g.group(2), xml), template, count=1, flags=re.S)
             # The template file can also hold a modifier's mesh. Keep only the new part's object, or the
             # modifier comes along with an id another file already uses.
             files[fname] = re.sub(r'\s*<object id="(\d+)"[^>]*>.*?</object>',
@@ -566,8 +574,10 @@ def main():
             model = model.replace(' </build>', '  <item objectid="%d" p:UUID="%s" transform="%s" printable="1"/>\n </build>'
                                   % (wid, uuid.uuid4(), fmt(r + [px - (qlo[0] + qhi[0]) / 2, py - (qlo[1] + qhi[1]) / 2, -qlo[2]])), 1)
             lo, hi = qlo, qhi
-            rels = files['3D/_rels/3dmodel.model.rels']
-            files['3D/_rels/3dmodel.model.rels'] = rels.replace('</Relationships>', ' <Relationship Target="/%s" Id="rel-%d" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>' % (fname, num))
+            rels, rel = files['3D/_rels/3dmodel.model.rels'], num
+            while 'Id="rel-%d"' % rel in rels:
+                rel += 1
+            files['3D/_rels/3dmodel.model.rels'] = rels.replace('</Relationships>', ' <Relationship Target="/%s" Id="rel-%d" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>' % (fname, rel))
             part = ('  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="1"/>\n    <metadata face_count="%d"/>\n'
                     '    <part id="%d" subtype="normal_part">\n      <metadata key="name" value="%s"/>\n      <metadata key="matrix" value="%s"/>\n'
                     '      <metadata key="source_file" value="%s"/>\n      <metadata key="source_object_id" value="0"/>\n      <metadata key="source_volume_id" value="0"/>\n'
@@ -598,9 +608,10 @@ def main():
                 print('WARNING: %s has brim ears put on by hand, left where they were. Tell the person: check them in the slicer' % name)
         # A name the XML can't hold, or an insertion point that wasn't found (Bambu Studio changed its
         # spacing), leaves a file Bambu Studio can't open. Read it all back before anything is written.
-        problems = check_xml(files, orig, [os.path.splitext(os.path.basename(s))[0] for s in new])
+        problems = check_xml(files, orig, [part_name(s) for s in new])
         if not problems:
-            said, problems, ranges = heights_3mf.update(files, orig, changed, pinned)
+            own = {plain(n): n for n in names.values()}
+            said, problems, ranges = heights_3mf.update(files, orig, changed, {own.get(k, k): v for k, v in pinned.items()})
             for line in said:
                 print(line)
             if problems:

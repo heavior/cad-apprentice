@@ -77,6 +77,26 @@ class Follow(Case):
         got, _, problems = self.moved(box(20, 20, 30), box(20, 20, 30), (2, 8), (12, 18), pinned={12: 6})
         self.assertIn('overlap', problems[0])
 
+    def test_H9_the_same_height_in_a_file(self):
+        # A project's corners are rounded to 32 bits, so a part's top is a hair off the range's end.
+        for h in (17.35, 20.1, 31.94, 12.6, 9.7):
+            with self.subTest(h):
+                top = float(np.float32(h / 2)) * 2
+                knob = grid_solid([0, 15, 21, 40], [0, 10, 16, 30], [0, h, h + 5], lambda i, j, k: k == 0 or (i == 1 and j == 1))
+                for off in (-2e-6, 0, 2e-6):
+                    self.assertEqual(self.moved(box(40, 30, top + off), knob, (2, h)), ([(2, round(h + 5, 2))], [], []))
+
+    def test_H10_as_tall_as_before(self):
+        # Another base under a border, or another top on it: the border stays, and there is nothing to ask.
+        def slab(hole=()):
+            return grid_solid([0, 15, 25, 32, 40], [0, 10, 18, 30], [0, 6, 20], lambda i, j, k: (i, j) not in hole if k == 0 else i == 0 and j == 0)
+        self.assertEqual(self.moved(slab(), slab({(2, 1), (3, 1), (2, 2), (3, 2), (3, 0)}), (6, 14)), ([(6, 14)], [], []))
+        # A floor 0.4 mm thicker, the part no taller: an end far up its plain wall may belong to either.
+        cup = lambda f: grid_solid([0, 2, 38, 40], [0, 2, 28, 30], [0, f, 20], lambda i, j, k: k == 0 or i != 1 or j != 1)
+        got, warnings, problems = self.moved(cup(2), cup(2.4), (2, 10))
+        self.assertEqual((got[0][0], problems), (2.4, []))
+        self.assertEqual([w for w in warnings if 'for where 2 mm' in w], [])
+        self.assertEqual(len([w for w in warnings if 'for where 10 mm' in w]), 1, warnings)
 
     def test_H8_two_ends_at_one_height(self):
         # Two old ends now at one height: --heights can't tell them apart any more, so the warning doesn't offer it.
@@ -88,6 +108,11 @@ class Follow(Case):
         for w in warnings:
             self.assertIn('give the ranges again with ranges_3mf.py, as 8 and 10 mm all went there', w)
             self.assertNotIn('--heights', w)
+        # The one of them that was taken out as asked doesn't count: --heights still works for the other.
+        where = lambda z: (5, False) if z == 6 else (z, True)
+        out, lines, problems = H.move_ranges('part', [(1, 2, FINE), (6, 9, FINE)], where, {1: 5, 2: 5})
+        self.assertEqual(([r[:2] for r in out], problems), ([(5, 9)], []))
+        self.assertIn('--heights part:5=HEIGHT', [l for l in lines if 'WARNING' in l][0])
 
 
 class Curves(Case):

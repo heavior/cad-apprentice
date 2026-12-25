@@ -648,17 +648,26 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
     new = place(new, centre)
     there, ends = {tuple(round(x, 2) for x in p) for t in new for p in t}, {p for t in old for p in t}
     # A part drawn somewhere else since then matches when both sit on their middles.
-    at = offset if fit(offset) >= fit(centre) else centre
-    if ends and not fit(at):    # drawn somewhere else and another size: a side or a corner may still match
+    at = other = offset if fit(offset) >= fit(centre) else centre
+    if ends and not fit(at):    # drawn somewhere else and another size, maybe: a side or a corner may still match
         a, b = box_of(ends), box_of(there)
         ways = [[b[k] - a[k], (b[k] + b[k + 3] - a[k] - a[k + 3]) / 2, b[k + 3] - a[k + 3]] for k in range(3)]
-        at = max([at] + [(x, y, z) for x in ways[0] for y in ways[1] for z in ways[2]], key=fit)
-    old = place(old, at)
+        other = max([at] + [(x, y, z) for x in ways[0] for y in ways[1] for z in ways[2]], key=fit)
     if any(paint) and len(old) + len(new) > MANY:
         print('%s: moving the paint to a mesh this fine takes minutes' % part, flush=True)
-    say, size = [], math.hypot(*up) or 1
-    out, report = carry(old, paint, new, tuple(x / size for x in up), part, say)
-    before = report.pop(SEAM, (0, 0, 0))[0] if lines is not None else 0
+    size, before = math.hypot(*up) or 1, 0
+    if lines is not None:    # its own seam paint goes, so there is nothing to carry of it
+        before = sum(area(p) for codes, t in zip(paint, old) if readable(codes.get(SEAM, '')) for s, p in leaves(read_code(codes[SEAM]), t) if s)
+        paint = [{k: c for k, c in codes.items() if k != SEAM} for codes in paint]
+
+    def carried(o):
+        said = []
+        return carry(place(old, o), paint, new, tuple(x / size for x in up), part, said) + (said,)
+    out, report, say = carried(at)
+    if other != at and sum(r[2] for r in report.values()) > .5:    # the part's own place comes first; the other only if it loses less
+        again = carried(other)
+        if sum(r[2] for r in again[1].values()) < sum(r[2] for r in report.values()):
+            out, report, say = again
     if lines is not None:
         # The design's seams are worked out on the triangles as carry() turned them for the other paint.
         codes, painted = seam_paint(part, [t[turn:] + t[:turn] for (turn, _), t in zip(out, new)], lines)
@@ -673,10 +682,12 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
             say.append('seam paint taken off: %.1f mm2' % before)
     for kind, (was, now, lost) in report.items():
         what = WHAT.get(kind, kind)
+        if not was:    # none of it could be read, and carry() said so
+            continue
         say.append('%s paint kept: %.1f mm2, it was %.1f' % (what, now, was))
         if lost > 0.5:
             say.append('WARNING: %s: %.1f mm2 of its %s paint is lost, on faces that are gone, changed or moved more than %g mm. '
-                       'Tell the person: it needs painting again' % (part, lost, what, MOVED))
+                       'Tell the person: where the face is still there, it needs painting again' % (part, lost, what, MOVED))
     high = reach(new, [x for (turn, kinds), t in zip(out, new) if readable(kinds.get(SEAM, ''))
                        for x in leaves(read_code(kinds[SEAM]), t[turn:] + t[:turn])], up)
     if high:

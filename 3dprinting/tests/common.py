@@ -224,8 +224,14 @@ def slice_project(path, outdir):
     if os.path.exists(outdir):
         shutil.rmtree(outdir)
     os.makedirs(outdir)
-    p = subprocess.run([BAMBU, '--slice', '0', '--outputdir', outdir, os.path.abspath(path)],
-                       capture_output=True, text=True, env=env(), timeout=1800, cwd=outdir)
+    for last in (False, True):
+        try:
+            p = subprocess.run([BAMBU, '--slice', '0', '--outputdir', outdir, os.path.abspath(path)],
+                               capture_output=True, text=True, env=env(), timeout=180, cwd=outdir)
+            break
+        except subprocess.TimeoutExpired:    # on a busy machine it may wait for its own threads for ever: once more
+            if last:
+                raise
     with open(os.path.join(outdir, 'bambu.log'), 'w') as f:
         f.write(p.stdout + p.stderr)
     res = os.path.join(outdir, 'result.json')

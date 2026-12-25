@@ -252,6 +252,7 @@ def follow(np, old, new):
         kept = grown = align(np, scaled(np, a, a), scaled(np, b, a), exact=True)
     cost, best, diff = min(kept, grown, key=lambda r: r[1])
     fits = cost <= best + 3 * STEP
+    level = abs(h - h2) < 1e-3                       # as tall as before
 
     def place(z):
         """The range of new heights that old height z could be, and whether it is one range with no gaps."""
@@ -270,6 +271,11 @@ def follow(np, old, new):
         i, j, r = round(z / h * n), round(z2 / h2 * m), max(1, round(1 / step))
         d = [diff[i + k, j + k] for k in range(-r, r) if 0 <= i + k < n and 0 <= j + k < m]
         return (sum(d) / len(d), max(d)) if d else (1, 1)
+
+    def stays(z):
+        """The part is as tall as before, and within a millimeter above z, or below it, nothing changed."""
+        i, r = round(z / h * n), max(1, round(1 / step))
+        return level and any(all(diff[k, k] < EXACT for k in range(max(0, i + a), min(n, m, i + b))) and 0 < i < n for a, b in ((0, r), (-r, 0)))
 
     # The flat faces both shapes have: (old height, new height, whether no other face could be the one).
     anchors, faces, alone = [(0., 0., True), (h, h2, True)], flats(np, new), []
@@ -290,19 +296,21 @@ def follow(np, old, new):
     def where(z):
         if z <= 0:
             return z, True
-        if z >= h:                                   # a range may reach past the top; it goes on doing so
+        if z >= h - NEAR:                            # a range may reach past the top; it goes on doing so
             return z + h2 - h, True
         near, near2, only = min(anchors, key=lambda p: abs(p[0] - z))
         by_face = z + near2 - near
         lo, hi, one = place(z)
         room = min((abs(p[0] - near) for p in anchors if (p[0] - near) * (z - near) > 0), default=0)
         if only and one and abs(z - near) <= max(NEAR, CLOSE * room) and lo - NEAR <= by_face <= hi + NEAR:
-            return by_face, abs(z - near) > NEAR or not put_in(z, lo, hi)    # at that face, or just past it
+            return by_face, abs(z - near) > NEAR or not put_in(z, lo, hi) or abs(by_face - z) < NEAR and stays(z)    # at that face, or just past it
         moved = gone_to(z)
         if moved:
             return min(moved, key=lambda f: abs(f - by_face)), False
         if hi - lo > 4 * NEAR:                       # plain walls on both sides: nothing says where it went
-            return by_face, h == h2 and by_face == z and lo - NEAR <= z <= hi + NEAR and unlike(z, z)[1] < EXACT
+            return by_face, level and by_face == z and lo - NEAR <= z <= hi + NEAR and unlike(z, z)[1] < EXACT
+        if level and abs(by_face - z) > NEAR and lo - NEAR <= z <= hi + NEAR:    # a face near it moved, the part didn't grow
+            return by_face, False
         if lo - NEAR <= by_face <= hi + NEAR:
             return by_face, True
         mid = (lo + hi) / 2
@@ -326,10 +334,6 @@ def move_ranges(name, ranges, where, pinned=None):
     for lo, hi, opts in ranges:
         (a, sure_a), (b, sure_b) = go(lo), go(hi)
         a, b = round(a, 4), round(b, 4)
-        for z, new, sure in ((lo, a, sure_a), (hi, b, sure_b)):
-            came.setdefault(new, set()).add(z)
-            if not sure:
-                guesses[z] = new
         what = ', '.join('%s %s' % ('filament' if k == 'extruder' else k, v) for k, v in opts.items())
         if b - a < .04:
             if abs(b - a) < .04 and all(any(abs(old - z) < 5e-3 for old in pinned) for z in (lo, hi)):
@@ -337,6 +341,10 @@ def move_ranges(name, ranges, where, pinned=None):
             else:
                 problems.append(name + ': range %g-%g mm (%s) has no place on the new shape' % (lo, hi, what))
             continue
+        for z, new, sure in ((lo, a, sure_a), (hi, b, sure_b)):
+            came.setdefault(new, set()).add(z)
+            if not sure:
+                guesses[z] = new
         out.append((a, b, opts))
         moved = abs(a - lo) > 1e-4 or abs(b - hi) > 1e-4
         lines.append(name + ': range %g-%g mm %s, settings kept (%s)' % (lo, hi, 'is now %g-%g mm' % (a, b) if moved else 'stays', what))
@@ -456,7 +464,7 @@ def lost(files, orig, ranges):
             out.append('object %d would lose layer heights set by hand' % n)
     now = read_ranges(files.get(RANGES))
     for n, rs in ranges.items():
-        kept = now.get(n, [])
+        kept, rs = [sorted(x, key=lambda r: r[:2]) for x in (now.get(n, []), rs)]
         if len(kept) != len(rs) or any(max(abs(p[0] - q[0]), abs(p[1] - q[1])) > 1e-4 or p[2] != q[2] for p, q in zip(kept, rs)):
             out.append('object %d has other height ranges than it should' % n)
     return out

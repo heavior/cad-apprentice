@@ -134,11 +134,11 @@ The scripts:
   names.
 - **B23** The `.3mf` is written to a temp file next to it and linked in, so a crash leaves no
   half-written project and a file that appeared meanwhile is never overwritten: no `.tmp` is left.
+- **B25** A seams file with a part that isn't there, of the wrong shape, or with a line off the part: a clear error, nothing written.
 - **B26** `--seams`: a line up the front of one part, and one on a part turned with `--down`. Both are said to
   cover the whole height, a part with no line gets no paint, and in the sliced result every outer wall of both
   starts on its line.
 - **B27** An STL with a word for a number, a missing corner or a point that is no number: a clear error, nothing written.
-- **B25** A seams file with a part that isn't there, of the wrong shape, or with a line off the part: a clear error, nothing written.
 
 ### U. `update_3mf.py`: new meshes into a tuned project
 Runs alone, with every slicer quit (§ 1).
@@ -206,12 +206,15 @@ a filament change, and a modifier inside one object. Then the STLs change and th
 - **U25** A part on its side, and one scaled to twice its height: seams and ranges use the heights on the plate.
   Needs numpy.
 - **U26** The check before saving finds a changed setting, order, layer height curve or range, and stops the save.
-- **U27** Mesh files with other names and no `p:UUID`, and a link to the project: updated, and the link stays. A mesh
-  kept inside `3D/3dmodel.model`: a clear error, and the file is byte for byte the same.
+- **U27** Mesh files with other names and no `p:UUID`, and a link to the project: updated, and the link stays, with
+  the backup beside the project. A mesh kept inside `3D/3dmodel.model`, of any part: a clear error, and the file is byte
+  for byte the same. A new part gets a link number no other has.
 - **U28** Brim ears put on by hand stay, with a warning when their part changed.
+- **U29** A name with an accent finds its part, however the accent is written, also in the seams file and `--heights`.
+  Needs numpy.
 
 ### H. `heights_3mf.py`: height ranges and layer heights
-Its functions only, with no slicer and no project, so it runs with a slicer open. H1–H6 and H8 need numpy.
+Its functions only, with no slicer and no project, so it runs with a slicer open. H1–H6 and H8–H10 need numpy.
 - **H1** A range on a neck between a foot and a head stays on the neck when any of the three gets taller or
   lower, also when the total stays the same.
 - **H2** An end 1 mm past a feature stays 1 mm past it. One past the part's top stays past it.
@@ -221,10 +224,13 @@ Its functions only, with no slicer and no project, so it runs with a slicer open
 - **H6** A height given wins over the shape. Ranges that would overlap are refused.
 - **H7** Layer heights set by hand keep their points, digit for digit; only the end moves to the new top.
 - **H8** Two ends that landed at one height: the warning asks for the ranges again, since `--heights` can't tell them
-  apart.
+  apart. One that was taken out doesn't count.
+- **H9** A range that ends at the part's top still does after the project rounded its numbers.
+- **H10** A part as tall as before with another base: the ends stay, with no guess. With a thicker floor, an end on
+  its plain wall is a guess.
 
 ### P. `paint_3mf.py`: seams and paint
-Its functions only, with no slicer and no project, so it runs with a slicer open. P7, P8 and P11–P13 need numpy and
+Its functions only, with no slicer and no project, so it runs with a slicer open. P7, P8 and P11–P14 need numpy and
 are skipped without it: `uv run --no-project --with numpy python3 3dprinting/tests/run_tests.py` runs them all.
 - **P1** Paint codes read back as written, cut triangles too; a broken one is refused.
 - **P2** The seams file: lines, width and block; broken files stop with what is wrong.
@@ -237,11 +243,14 @@ are skipped without it: `uv run --no-project --with numpy python3 3dprinting/tes
 - **P10** The design's seam beside support paint on the same face, with every triangle cut from another corner: both
   at their place.
 - **P11** A part drawn somewhere else, and taller too: the paint finds its face.
-- **P12** Lost paint is counted: one face of two, a top, half a face, and a face that moved a little over 2 mm.
+- **P12** Lost paint is counted: one face of two, a top, half a face, a small pocket, and a face that moved a
+  little over 2 mm.
 - **P13** Paint that can't be read: one line with the number of triangles, and none when the face didn't change.
+  With new seams from the design in its place, nothing is said.
+- **P14** A box and a round part made a little larger or smaller where they are: the paint stays.
 
 ### R. `ranges_3mf.py`: colour bands by height
-Runs with a slicer open too: R1–R5, R7 and R10 call the script's functions and save copies in
+Runs with a slicer open too: R1–R5, R7, R10 and R11 call the script's functions and save copies in
 `run/`; R6 starts the command line, which then only gets as far as its refusal. The base project:
 `tall` (20 × 20 × 40 mm) and `small` (a 10 mm cube), built by `build_3mf.py`.
 
@@ -262,6 +271,7 @@ Runs with a slicer open too: R1–R5, R7 and R10 call the script's functions and
   copies only the settings Bambu Studio's filament profiles name.
 - **R10** A new band takes the part's own layer height, or the project's when it has none. A band in the place of
   an old one, moved or resized a little too, keeps the old one's other settings.
+  Its other settings are named when no new band has them.
 - **R11** The check before saving finds a band with another height or layer height than asked.
 
 ### T. `make_template.py`: the template's filaments

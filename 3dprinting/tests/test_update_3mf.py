@@ -959,17 +959,34 @@ class U(Case):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('epsilon', {o['name'] for o in S.summarize(p)['objects'].values()})
 
+        def links(files):    # its links numbered another way, and a mesh saved as "other"
+            rels = '3D/_rels/3dmodel.model.rels'
+            n = len([n for n in files if n.startswith('3D/Objects/')])
+            count = iter(range(n + 1, 0, -1))
+            files[rels] = re.sub(rb'Id="[^"]*"', lambda m: b'Id="rel-%d"' % next(count), files[rels])
+            for k in [k for k in files if k.startswith('3D/Objects/')]:
+                files[k] = re.sub(rb'(<object id="\d+"[^>]*?) type="model"', rb'\1 type="other"', files[k])
+        p, _ = self.edited(os.path.join(d, 'links'), links)
+        r = update(p, stl_files(d, extra={'epsilon': box(30, 20, 20)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ids = re.findall(r'\bId="([^"]*)"', self.zip_text(p, '3D/_rels/3dmodel.model.rels'))
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        new = re.search(r'Target="/(3D/Objects/[^"]*)"[^>]*/>\s*</Relationships>', self.zip_text(p, '3D/_rels/3dmodel.model.rels')).group(1)
+        self.assertNotIn('type="other"', self.zip_text(p, new))
+
         def inside(files):     # alpha's mesh in the main file, as other programs save it
             a = self.oid['alpha'][0]
             files[self.MODEL] = re.sub(r'(<object id="%s"[^>]*>).*?(</object>)' % a, lambda m: m.group(1) + mesh_xml(V1['alpha']) + m.group(2),
                                        files[self.MODEL].decode(), count=1, flags=re.S).encode()
         p, _ = self.edited(os.path.join(d, 'inside'), inside)
         before = sha1(p)
-        r = update(p, stl_files(d, {'alpha': box(20, 20, 26)}))
-        self.assertNotEqual(r.returncode, 0)
-        self.assertNotIn('Traceback', r.stderr)
-        self.assertIn('save it as a project', r.stderr)
-        self.assertEqual(sha1(p), before)
+        for change in ({'alpha': box(20, 20, 26)}, {'gamma': box(15, 15, 12)}):    # that part, or another one
+            r = update(p, stl_files(d, change))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn('Traceback', r.stderr)
+            self.assertIn('keeps the mesh of alpha', r.stderr)
+            self.assertIn('save it as a project', r.stderr)
+            self.assertEqual(sha1(p), before)
 
         # A link to the project stays one, and the file it names is updated.
         p, _ = self.with_heights(os.path.join(d, 'link'))
@@ -980,7 +997,31 @@ class U(Case):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(os.path.islink(link))
         self.assertNotEqual(sha1(p), before)
+        os.makedirs(os.path.join(d, 'elsewhere'))
+        far = os.path.join(d, 'elsewhere', 'today.3mf')    # a link from another folder: the backup goes by the project
+        os.symlink(p, far)
+        self.assertEqual(update(far, stl_files(d, {'alpha': box(20, 20, 28)})).returncode, 0)
+        self.assertEqual(os.listdir(os.path.dirname(far)), ['today.3mf'])
         self.note('other mesh file names, no ids, a link: updated; a mesh in the main file: a clear stop')
+
+    def test_U29_accents(self):
+        # A Mac may hand over an accent as a letter of its own; the project has it in one piece.
+        self.needs_numpy()
+        d = workdir('u29')
+        one, two = 'caf\u00e9', 'cafe\u0301'
+
+        def named(files):
+            for n in files:
+                if n.endswith(('.model', '.config')):
+                    files[n] = files[n].replace(b'"alpha', ('"' + one).encode())
+        p, num = self.edited(d, named, ranges={'alpha': [(4, 8, self.FINE)]})
+        stl = os.path.join(d, two + '.stl')
+        write_stl(stl, box(20, 20, 26))
+        r = update(p, [stl], self.seams(d, {two: self.FRONT}) + ['--heights', two + ':4=5', '--heights', two + ':8=9'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('seams painted from the design', r.stdout)
+        self.assertEqual([x[:2] for x in H.read_ranges(self.zip_text(p, H.RANGES))[num['alpha']]], [(5, 9)])
+        self.assertNotIn('new part', r.stdout)
 
     def test_U28_brim_ears(self):
         d = workdir('u28')
