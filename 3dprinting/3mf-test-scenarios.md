@@ -11,6 +11,7 @@ The scripts:
 - **`update_3mf.py`** (this folder): swaps new meshes into a project the person has tuned,
   keeping everything else (3dprinting/rules.md § Updating the 3MF). Built after this plan was
   written, so group U tests it as it is; it isn't rewritten.
+- **`ranges_3mf.py`** (this folder): colour bands by height in a project that exists.
 - **`paint_3mf.py`** (this folder): the seams a design asks for and the paint on the meshes, for the two
   above.
 - **`heights_3mf.py`** (this folder): where height ranges and layer heights set by hand go when a part changes,
@@ -20,7 +21,8 @@ The scripts:
 
 ## 1. How the tests run
 
-- **No Fusion, no screen.** Plain Python (stdlib `unittest`). Bambu Studio's command line only
+- **No Fusion, no screen.** Plain Python (stdlib `unittest`), and numpy for the tests that move paint or height ranges:
+  without it they are skipped. Bambu Studio's command line only
   slices the results (below). Nothing is opened in Bambu Studio, and no screenshots are
   taken (3dprinting/rules.md: do it all in the background). So these tests can run any time, not
   only at night.
@@ -132,7 +134,7 @@ The scripts:
   names.
 - **B23** The `.3mf` is written to a temp file next to it and linked in, so a crash leaves no
   half-written project and a file that appeared meanwhile is never overwritten: no `.tmp` is left.
-- **B24** `--seams`: a line up the front of one part, and one on a part turned with `--down`. Both are said to
+- **B26** `--seams`: a line up the front of one part, and one on a part turned with `--down`. Both are said to
   cover the whole height, a part with no line gets no paint, and in the sliced result every outer wall of both
   starts on its line.
 - **B25** A seams file with a part that isn't there, of the wrong shape, or with a line off the part: a clear error, nothing written.
@@ -244,7 +246,7 @@ Runs with a slicer open too: R1–R5, R7 and R10 call the script's functions and
   filaments), and the bed lost its shape: "One of the plate is empty". `make_template.py` now
   copies only the settings Bambu Studio's filament profiles name.
 - **R10** A new band takes the part's own layer height, or the project's when it has none. A band in the place of
-  an old one keeps the old one's other settings.
+  an old one, moved or resized a little too, keeps the old one's other settings.
 
 ### T. `make_template.py`: the template's filaments
 - **T1** `--filament 1=OTHER.3mf:1` copies one filament slot's settings from another project: every
@@ -328,7 +330,7 @@ must-ask ones.
 |---|---|
 | Run `/Applications/BambuStudio.app/Contents/MacOS/BambuStudio` from the shell (slice only) | Slicing test projects. No window, no printer |
 | `python3` on the tests, `build_3mf.py` and `update_3mf.py` | Running them |
-| Edit `build_3mf.py` and `update_3mf.py`; create the tests in `scripts/print/` | Fixes and tests |
+| Edit `build_3mf.py` and `update_3mf.py`; create the tests in `3dprinting/tests/` | Fixes and tests |
 | Read the `.3mf` that `B11_REF_3MF` names and copy it into the test folder | B11 |
 | `mkdir`, `cp`, `rm` in `<kit>/3dprinting/tests/run/` only, and a stand-in `sleep` there (U11) | Test output |
 

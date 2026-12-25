@@ -119,7 +119,7 @@ is needed to build or change it, only to open it. How to use them in a design ro
 
 - **[build_3mf.py](../../3dprinting/build_3mf.py)** makes a new `.3mf` from STLs, one plate per object,
   with the settings of a template project. It won't overwrite a `.3mf` that exists.
-  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--object NAME=PART,PART] [--filament PART=N] [--down OBJECT=-y] [--seams seams.json] a.stl b.stl ...`
+  `python3 <kit>/3dprinting/build_3mf.py OUT.3mf --approved "<the person's OK>" [--settings-from REF.3mf] [--slots SLOTS] [--object NAME=PART,PART] [--filament PART=N] [--down OBJECT=-y] [--seams seams.json] a.stl b.stl ...`
   `--settings-from` takes the settings from another project instead of the template folder,
   `3dprinting/template_3mf/`. `--seams` paints the seams the design asks for.
 - **[update_3mf.py](../../3dprinting/update_3mf.py)** swaps new STLs into an existing `.3mf` and
@@ -128,6 +128,8 @@ is needed to build or change it, only to open it. How to use them in a design ro
   `--down` turns only a new part; a part already in the project keeps its turn. `--seams` replaces
   the seam paint of the parts the file names. `--heights` says where the end of a height range goes,
   when the script can't tell from the shape.
+- **[ranges_3mf.py](../../3dprinting/ranges_3mf.py)** adds, changes or clears colour bands by height in
+  an existing `.3mf`. With no change asked it lists the filament slots and each part's bands.
 - **[paint_3mf.py](../../3dprinting/paint_3mf.py)** holds what both use for paint, and the format of
   `seams.json`. It has no command of its own.
 - **[heights_3mf.py](../../3dprinting/heights_3mf.py)** works out where height ranges go on a changed

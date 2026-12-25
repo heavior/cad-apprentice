@@ -125,10 +125,13 @@ What a Bambu `.3mf` holds (it is a zip):
 
 | File inside | What it holds |
 |---|---|
-| `3D/Objects/object_N.model` | the mesh of each object (one object can hold several parts, like modifiers) |
+| `3D/Objects/object_N.model` | the mesh of each object, with what's painted on it (one object can hold several parts, like modifiers) |
 | `3D/3dmodel.model` | where each object sits on the plate (a transform per part and per copy) |
 | `Metadata/model_settings.config` | object and part names, per-object and per-part settings, the filament (`extruder`), `source_file` (the STL it came from) and `source_offset`, and the plate list: name, locked, which objects are on it |
 | `Metadata/project_settings.config` | the global printer, filament and print settings |
+| `Metadata/layer_config_ranges.xml` | height ranges: colour bands, and stretches with their own settings |
+| `Metadata/layer_heights_profile.txt` | layer heights set by hand |
+| `Metadata/custom_gcode_per_layer.xml` | pauses and filament changes by height |
 | `Metadata/plate_N.png`, `top_N.png` | plate pictures |
 
 The update, step by step:
@@ -151,7 +154,7 @@ The update, step by step:
 The script: `<kit>/3dprinting/update_3mf.py`. It does steps 2–5; you do 1 and 6.
 
 ```
-python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their words>" [--down new_part=-y] [--seams <project>/seams.json] <project>/stl/a.stl <project>/stl/b.stl ...
+python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their words>" [--down new_part=-y] [--seams <file with only the parts to change>] [--heights PART:OLD=NEW] <project>/stl/a.stl <project>/stl/b.stl ...
 ```
 
 - `--down PART=FACE` turns a **new** part onto that face, like `build_3mf.py`. A part already in the
@@ -170,6 +173,8 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   with a warning: pass that on, and say what needs painting again. Moving paint to a changed mesh
   needs numpy: when the script asks for it, run it again as `uv run --with numpy python3 ...`.
 - `--seams` paints seams from the design in place of the ones in the file (rule BAMBU-20).
+- `--heights PART:OLD=NEW` says where the end of a height range goes, when the script can't tell
+  (§ Colour bands by height).
 - BAMBU-10. **Parts on one plate need about 70 mm between them when the plate prints by object.** The
   template prints by object on purpose: the head finishes one
   part before the next, and `extruder_clearance_max_radius` (68 mm) is the room the head needs. The
@@ -206,8 +211,8 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
 - BAMBU-12. **Work the heights out from the design**, not by eye: where the part sits on the plate and which
   model axis is the print height. Keep a feature one colour by starting the band past it, and past
   its rounds (the fender's clamp: the ring plus the 2 mm round).
-- A new band prints at the part's own layer height. One that takes the place of an old band keeps the
-  old one's other settings.
+- A new band prints at the part's own layer height. One that takes the place of an old band
+  (at least half of it lies there) keeps the old one's other settings.
 - The `.3mf` keeps the bands in `Metadata/layer_config_ranges.xml`, numbered from 1 in the order
   of the build items in `3D/3dmodel.model`, not by object id.
 - It refuses while a slicer runs (when it can't tell, it goes on with a note), backs the file up to `.backups/`, and reads
@@ -221,7 +226,8 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
   (`uv run --with numpy python3 ...`).
 - Layer heights the person set by hand stay as they set them. Only their end moves to the part's new top,
   because Bambu Studio drops them all when they end anywhere else.
-- Pauses and filament changes stay at their heights. The script warns when a part on their plate changed.
+- Pauses and filament changes stay at their heights. The script warns when a part on
+  their plate changed: tell the person to check them.
 
 ## Seams
 
@@ -250,8 +256,9 @@ mostly hides its own seam. A smooth round part can't.
   Each part goes by its STL's name, and the points are on its surface, in mm, in the STL's own
   coordinates. `width` is 2 mm when left out. `"block": true` keeps the seam away from that line.
   `build_3mf.py --seams <project>/seams.json` paints them; a line that isn't on the part stops it.
-  - **An update keeps the paint without `--seams`.** Pass it only when a seam has to move, was lost or
-    no longer covers the height, with only those parts in the file: it replaces all the seam paint on
+  - **An update keeps the paint without `--seams`.** Pass it only for a new part that needs a
+    seam, or when a seam has to move, was lost or no longer covers the height, with only those parts in
+    the file: it replaces all the seam paint on
     a part it names, the person's own too. If they painted that part themselves, ask first. An empty
     list takes a part's seam paint off.
   - **The person checks the seams** in the sliced preview, when they look at the project (rule BAMBU-11).

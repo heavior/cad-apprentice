@@ -68,6 +68,13 @@ def own_layer(files, oid, cfg):
     return m.group(1) if m else str(cfg.get('layer_height', '0.2'))
 
 
+def replaced(old, a, b):
+    """The settings of the old range a new one from a to b takes the place of: the one that holds the most
+    of it, at least half. {} when none does."""
+    share, opts = max(((min(b, d) - max(a, c), o) for c, d, o in old), key=lambda s: s[0], default=(0, {}))
+    return opts if share >= (b - a) / 2 - 1e-6 else {}
+
+
 def set_colour(cfg, n, colour, like=None):
     """Slot n gets this colour; with like, slot like's filament first. Returns the settings changed."""
     count = len(cfg['filament_settings_id'])
@@ -176,7 +183,7 @@ def change(files, args):
         # A range's layer height wins over the part's, and the slicer needs one in each range (without it
         # Bambu Studio's command line crashed, 2026-12-23): the old range's there, or else the part's own.
         own = own_layer(files, objs[k - 1][0], cfg)
-        want[k] = [(a, b, {'layer_height': own, **next((o for c, d, o in rng.get(k, []) if c - 1e-6 <= a and b <= d + 1e-6), {}), 'extruder': str(n)})
+        want[k] = [(a, b, {'layer_height': own, **replaced(rng.get(k, []), a, b), 'extruder': str(n)})
                    for a, b, n in rs]
         print('%s: %s' % (part, ', '.join('%g-%g mm filament %d' % r for r in rs)))
     rng.update(want)

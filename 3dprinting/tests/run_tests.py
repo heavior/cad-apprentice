@@ -1,10 +1,10 @@
 """Run every 3MF test in the plan's order and write the results (3dprinting/3mf-test-scenarios.md § 4).
 
-Order: slicer.py's tests, the words test and P, B, R, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
+Order: slicer.py's tests, the words test, P, H, B and R, the settings and slots tests, then the U group alone. Every .3mf under CAD_PROJECTS (but not the tests'
 own run/ folder) is read at the start and at the end of the run; one that changed in between is
 listed and fails the run.
 
-Usage: python3 3dprinting/tests/run_tests.py
+Usage: uv run --with numpy python3 3dprinting/tests/run_tests.py (without numpy some tests are skipped)
 Writes run/results/results.json, run/results/results.txt, run/results/sha1-start.txt and sha1-after.txt.
 """
 import json, os, re, sys, time, unittest
@@ -161,7 +161,7 @@ def main():
     after = snapshot('after')
     out['projects_changed'] = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
     out['end'] = time.strftime('%Y-%m-%d %H:%M:%S')
-    key = lambda r: ('BRPUSTW'.index(r['id'][0]) if r['id'][0] in 'BRPUSTW' else 7, int(re.sub(r'\D', '', r['id']) or 0))
+    key = lambda r: ('BRPHUSTW'.index(r['id'][0]) if r['id'][0] in 'BRPHUSTW' else 8, int(re.sub(r'\D', '', r['id']) or 0))
     out['rows'].sort(key=key)
     with open(os.path.join(RESULTS, 'results.json'), 'w') as f:
         json.dump(out, f, indent=1)

@@ -567,7 +567,7 @@ class B(Case):
             json.dump(data, f)
         return ['--seams', path]
 
-    def test_B24_seams_where_the_design_says(self):
+    def test_B26_seams_where_the_design_says(self):
         d = workdir('b24')
         stls = stl_set(d, [('up', box(30, 20, 20)), ('turned', box(30, 20, 24)), ('bare', box(20, 20, 10))])
         # up: x = 12 on its front. turned: lies on its -y face, so its height is y and the line runs along y on its top as drawn.

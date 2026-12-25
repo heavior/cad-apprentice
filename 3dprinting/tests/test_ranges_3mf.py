@@ -299,6 +299,15 @@ class Ranges(Case):
         files[R.RANGES] = R.write_ranges({1: [(10, 15, {'extruder': '2', 'layer_height': '0.08', 'wall_loops': '4'})]})
         R.change(files, args(ranges={'tall': [(10, 15, 1), (20, 25, 2)]}))
         self.assertEqual(layers(), [(10, 15, '1', '0.08', '4'), (20, 25, '2', '0.12', None)])
+        # A band moved or made a little taller still takes the old one's place; one that only touches it, or is
+        # much larger, doesn't. Of two old ones, the one that holds more of it counts.
+        old = {1: [(10, 14, {'extruder': '2', 'layer_height': '0.08'}), (14, 20, {'extruder': '2', 'layer_height': '0.16'})]}
+        for new, height in (((9.5, 13.5), '0.08'), ((12, 18), '0.16'), ((8, 12), '0.08'), ((7, 11), '0.12'),
+                            ((20, 24), '0.12'), ((0, 40), '0.12'), ((11, 13), '0.08')):
+            with self.subTest(new):
+                files[R.RANGES] = R.write_ranges(old)
+                R.change(files, args(ranges={'tall': [(*new, 1)]}))
+                self.assertEqual([x[3] for x in layers()], [height])
 
     def test_R6_command_line(self):
         """The command line: no --approved stops it; with a slicer open it refuses; else it saves

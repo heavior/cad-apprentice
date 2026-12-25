@@ -57,7 +57,7 @@ Give the auditor only the project folder and the kit's folder, never the designe
   printed, and the report says that was inferred: from the pictures, the
   STL and `.3mf` files and the print rules (rules PRINT-1–19, BAMBU-1–20, DESIGN-5, DESIGN-16): the
   face on the plate, its edges, overhangs and spots that need support, walls under one printed line,
-  parts that should be one, filaments, and the publish settings when it is going to be published
+  parts that should be one, filaments, seams, and the publish settings when it is going to be published
   (rule BAMBU-13). A design that won't be printed gets n/a here, naming what the README says about how
   it will be made.
 - AUDIT-9. **Before publishing, check names and words:** no trademark in a name or a file (rule
