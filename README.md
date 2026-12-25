@@ -59,7 +59,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   and makes the change: in Claude Code the moment you save it, in Codex and other agents at the start
   of their next turn.
 
-![The 3D viewer showing a suspension bridge, the parts list with the deck seen through and the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
+![The 3D viewer showing a suspension bridge cut along its middle in Section view, the parts list with the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
 ### Robust and fast parametric designs
 
