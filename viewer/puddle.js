@@ -6,7 +6,8 @@ import * as THREE from 'three';
 const N = 512;                     // points across the picture of the cut
 const LEAST = 8;                   // the puddle goes at least this many points past the cut, or its border would look stepped
 const FAR = 1.6;                   // distances are kept up to this many times that
-const SMOOTH = 5;                  // points the smoothing takes on each side
+const SMOOTH = 0.9;                // the smoothing takes in this much of that on each side, so the border goes round corners and dents in the cut
+const STEPS = 12;                  // points it takes there
 
 const half = { type: THREE.HalfFloatType, depthBuffer: false };
 const PASS = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -100,10 +101,10 @@ export class Puddle {
         for (int i = -most; i <= most; i++) if (p.y + i >= 0 && p.y + i < ${N}) d = min(d, length(vec2(texelFetch(from, p + ivec2(0, i), 0).r, float(i) / reach)));
         gl_FragColor = vec4(d);
       }`, { from, reach });
-    this.smooth = pass(`uniform sampler2D from; uniform vec2 way; varying vec2 at;
+    this.smooth = pass(`uniform sampler2D from; uniform vec2 way; varying vec2 at;      // way: from one point it takes to the next
       void main() {
         float sum = 0.0, all = 0.0;
-        for (int i = -${SMOOTH}; i <= ${SMOOTH}; i++) { float k = exp(-${(3 / SMOOTH ** 2).toFixed(4)} * float(i * i)); sum += k * texture2D(from, at + way * float(i)).r; all += k; }
+        for (int i = -${STEPS}; i <= ${STEPS}; i++) { float k = exp(-${(3 / STEPS ** 2).toFixed(4)} * float(i * i)); sum += k * texture2D(from, at + way * float(i)).r; all += k; }
         gl_FragColor = vec4(sum / all);
       }`, { from, way: { value: new THREE.Vector2() } });
     this.screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.seed);
@@ -150,9 +151,10 @@ export class Puddle {
     run(this.seed, this.cut, this.marks);
     run(this.rows, this.marks, this.b);
     run(this.columns, this.b, this.a);
-    this.smooth.uniforms.way.value.set(1 / N, 0);
+    const way = SMOOTH * this.reach / across / STEPS;
+    this.smooth.uniforms.way.value.set(way, 0);
     run(this.smooth, this.a, this.b);
-    this.smooth.uniforms.way.value.set(0, 1 / N);
+    this.smooth.uniforms.way.value.set(0, way);
     run(this.smooth, this.b, this.a);
     r.setRenderTarget(was);
     r.setClearColor(clear, alpha);

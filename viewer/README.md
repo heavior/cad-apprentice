@@ -213,8 +213,9 @@ The **Section** tool (or S) cuts the model open with a flat plane. The half near
 and stays as a very faint shadow you can click through. Each cut part is filled with its own color and
 thin slanted lines, so it reads as solid. Nothing is built and no file changes.
 
-A blue bar asks which part you want to look inside, and stays until you answer. Click one, in the view or in the parts list, and the plane
-goes through it, facing you. Esc, S or × leaves without a cut. It doesn't ask when only one part is
+A blue bar asks which part you want to look inside, and stays until you answer. The part under the pointer turns blue. Click one, in the view or in the parts list, and the plane
+goes through its middle, parallel to the origin plane (XY, XZ or YZ) that faces you most. Seen from a corner, where all three face you the same, it's XZ. Where the
+middle of a part is empty, between pieces far from each other, the plane goes through the piece you clicked. Esc, S or × leaves without a cut. It doesn't ask when only one part is
 shown, when a comment is open, or when you press the Section button from the keyboard: the plane then
 goes through the middle of the shown parts. If you hide parts until one is left, that one is the answer.
 
@@ -223,7 +224,7 @@ goes through the middle of the shown parts. If you hide parts until one is left,
   Customize. When the view gets narrow, the bar drops words and keeps its name and every control.
   It stays where it is while you zoom.
 - **Moving the plane.** Unlocked, a drag that turns the view turns the plane instead, and the model
-  stays. A 3D mouse turns and pushes the plane; its zoom brings the plane nearer you or takes it away.
+  stays. It turns about the middle of the part you clicked; once you've pushed the plane away, about the point of the plane nearest to it. A 3D mouse turns and pushes the plane; its zoom brings the plane nearer you or takes it away.
   A twist of the plane in place, which would cut the same, does nothing.
   The wheel, a pinch and a right drag still zoom and move the view, and so do ISO, Fit, the view cube
   and the camera keys. To turn the model with a drag, lock the plane.
@@ -236,7 +237,7 @@ goes through the middle of the shown parts. If you hide parts until one is left,
   rectangle. With no cut there's no patch. Close up, the rectangle is only a part of the plane, and its
   edges may be out of the view. It stays where it is on the plane until a zoom or a pan makes it too large
   for the view, or leaves too little of it there; then it's drawn again at a middle size, around the cut
-  you see. The patch's border is thin while unlocked and twice as wide when locked.
+  you see. The patch's border is a little wider when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock. A saved plane comes back without asking.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken

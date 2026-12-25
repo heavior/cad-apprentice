@@ -65,7 +65,7 @@ measure.onGrow = () => custom.fitMeasure();
 fillTips();
 // Section view: a plane that cuts the model open (README § Section view).
 const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true), busy: () => notes.isOpen });
-section.onAsk = (on) => { move.hover(null); if (measure.on && !on) hideTip(); else tipAt ??= mouseAt; };          // the pointer over a part changes
+section.onAsk = (on) => { move.hover(null); parts.light(null); if (measure.on && !on) hideTip(); else tipAt ??= mouseAt; };          // the pointer over a part changes
 measure.still = () => section.asking;      // a click answers Section view then, and picks nothing
 parts.onRow = (leaves) => section.through(leaves);
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
@@ -114,7 +114,7 @@ view.canvas.addEventListener('pointerup', (e) => {
   const r = view.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (section.asking) {
     const h = view.hit(x, y) ?? view.hit(x, y, true);      // a see-through part, when there's no other
-    if (h && section.through([h.leaf], view.raycaster)) answers[0] = true;
+    if (h && section.through([h.leaf], h.point)) answers[0] = true;
   } else if (measure.on && !measure.paused) measure.pickAt(x, y);
 });
 // Right-click a part for Isolate, as in Fusion (R22), and Hide: a press that never goes 4 px before the
@@ -369,7 +369,7 @@ for (const kind of ['keydown', 'keyup']) addEventListener(kind, (e) => {
   if (mouseAt && HELD[e.key] && !e.repeat) tipAt = mouseAt = { clientX: mouseAt.clientX, clientY: mouseAt.clientY, keyed: Object.values(HELD).some((k) => e[k]) };
 });
 // Its rows in the parts list get a dotted underline while the tip shows.
-function hideTip() { tip.hidden = true; parts.trace(null); }
+function hideTip() { tip.hidden = true; parts.trace(null); parts.light(null); }
 view.canvas.addEventListener('pointermove', (e) => {
   tipAt = mouseAt = e.buttons ? null : { clientX: e.clientX, clientY: e.clientY, keyed: Object.values(HELD).some((k) => e[k]) };
   if (!tipAt && !move.grab) { hideTip(); move.hover(null); }
@@ -389,6 +389,7 @@ function drawTip() {
   const moving = move.hover(h, e.keyed);      // over a part to drag: the hand, and the tip names its driver
   if (h && section.asking) view.canvas.style.cursor = 'pointer';
   if (!h) return hideTip();
+  parts.light(section.asking ? h.leaf : null);      // the part a click would choose
   tip.hidden = false;
   parts.trace(h.leaf.path);
   tip.textContent = moving ?? parts.called(h.leaf.path);

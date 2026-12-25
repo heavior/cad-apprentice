@@ -355,11 +355,10 @@
   #secbar.asking #sec-close { color: #fff; }
   #secbar.asking #sec-ask { font-weight: 600; }
   #sec-ask { order: 1; white-space: nowrap; line-height: 1.2; }
-  #secbar:not(.asking) #sec-ask, #secbar.asking :is(#sec-lock, #sec-depth-l, #sec-slider, .depth, #sec-away, #sec-flip, #sec-reset) { display: none; }
+  #secbar:not(.asking) #sec-ask, #secbar.asking :is(#sec-lock, #sec-depth-l, #sec-slider, .depth, #sec-flip, #sec-reset) { display: none; }
   #sec-slider { order: 2; flex: 1 1 0; min-width: 80px; margin: 0; accent-color: var(--accent); }
   #secbar .depth { order: 3; display: flex; align-items: center; gap: 3px; color: var(--soft); }
   #sec-depth { width: 62px; font: inherit; color: var(--ink); text-align: right; border: 1px solid var(--line); border-radius: 5px; padding: 3px 4px; background: #fff; }
-  #sec-away { order: 4; white-space: nowrap; font-size: 11px; color: #8a5a00; background: #fff3bf; border-radius: 8px; padding: 2px 8px; }
   #sec-flip { order: 5; }
   #sec-reset { order: 6; }
   .sb { display: flex; align-items: center; gap: 4px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; white-space: nowrap; }
@@ -376,12 +375,10 @@
   #secbar.tightest #sec-slider { min-width: 50px; }
   #secbar.tightest .mm { display: none; }
   #secbar.tightest #sec-ask { white-space: normal; }
-  #secbar.dots #sec-away { width: 10px; height: 10px; padding: 0; border-radius: 5px; overflow: hidden; text-indent: 20px; flex: none; background: #f59f00; }
   #secbar.part { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; flex: none; }
   #secbar.part .s-head { display: flex; align-items: center; gap: 4px; padding: 5px 8px 5px 12px; background: #f1f3f5; border-bottom: 1px solid var(--line); }
   #secbar.part #sec-title { font-size: 14px; margin-right: auto; }
   #secbar.part .s-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  #secbar.part #sec-away { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #secbar.part #sec-reset .wd { display: none; }
   #secbar.part #sec-close { order: 7; }
   /* once a comment has marks, the cut is locked with the view */
@@ -450,7 +447,6 @@
       <label id="sec-depth-l" for="sec-slider">Depth:</label>
       <input id="sec-slider" type="range" min="0" max="1000" step="1" aria-label="How deep the cut goes" data-tip="How deep the cut goes">
       <span class="depth"><input id="sec-depth" type="number" step="0.5" aria-label="Depth of the cut, mm" data-tip="Depth of the cut from the removed side, mm"><span class="mm">mm</span></span>
-      <span id="sec-away" role="status" data-tip="Every part in sight is on the removed side" hidden>All cut away</span>
       <button id="sec-flip" class="sb" type="button" aria-label="Flip" data-tip="Flip: cut away the other side"><svg viewBox="0 0 16 16"><path d="M3 5h9l-2.5-2.5 M13 11H4l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="wd">Flip</span></button>
       <button id="sec-reset" class="sb" type="button" aria-label="Reset" data-tip="Reset: forget the plane and pick a part again"><span aria-hidden="true">↺</span><span class="wd">Reset</span></button>
     </div>

@@ -10,7 +10,7 @@ const SLIDER = 100, SHORT = 50;    // px the slider gets at least, and on the na
 const WIDEST = 860;                // px: a longer slider helps nobody
 const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
-const TIGHTER = ['tight', 'tighter', 'dots', 'tightest'];     // each drops more words, on a narrower view (index.html)
+const TIGHTER = ['tight', 'tighter', 'tightest'];     // each drops more words, on a narrower view (index.html)
 const SCALE = 222;                 // px, the scale's card at its longest (app.js): its length changes with the zoom
 const ASK = 'Click the part you want to look inside';
 const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
@@ -82,14 +82,12 @@ export class SectionBar {
     depth.step = stepOf(s.span);
     for (const e of [slider, depth]) title(e, none || e.dataset.tip);
     $('sec-depth-l').title = slider.title;
-    for (const id of ['sec-flip', 'sec-reset', 'sec-away']) title($(id), $(id).dataset.tip);
+    for (const id of ['sec-flip', 'sec-reset']) title($(id), $(id).dataset.tip);
     title($('sec-close'), tip($('sec-close').dataset.tip, KEYS.section));
     for (const e of [this.button, ...this.box.querySelectorAll('button, input')]) {
       if (held) e.setAttribute('aria-disabled', 'true'); else e.removeAttribute('aria-disabled');
     }
-    const gone = s.allGone;
-    const moved = $('sec-away').hidden === gone || this.box.hidden === here || this.asked !== s.asking;
-    $('sec-away').hidden = !gone;
+    const moved = this.box.hidden === here || this.asked !== s.asking;
     const focused = this.box.contains(document.activeElement);
     this.box.hidden = !here;
     this.box.classList.toggle('asking', s.asking);
@@ -125,8 +123,8 @@ export class SectionBar {
   }
 
   // Where the bar goes: between the tools and the view cube if one row fits there, else below them
-  // both, which move up (--sec-low, index.html); on a narrow window, on top of the sheet. The zoom, and
-  // what the bar says of the plane, don't move it: it keeps room for the longest scale and for its label.
+  // both, which move up (--sec-low, index.html); on a narrow window, on top of the sheet. The zoom
+  // doesn't move it: it keeps room for the longest scale.
   arrange() {
     const box = this.box, stage = $('stage'), root = document.documentElement.style, wide = WIDE.matches;
     const inSheet = !wide && !box.hidden;
@@ -134,7 +132,7 @@ export class SectionBar {
       const at = box.contains(document.activeElement) ? document.activeElement : null, body = box.querySelector('.s-body');
       box.classList.toggle('part', !wide);
       // The controls in the order they are drawn, for the Tab key.
-      const moved = [$('sec-away'), $('sec-flip'), $('sec-reset')];
+      const moved = [$('sec-flip'), $('sec-reset')];
       if (wide) { stage.append(box); body.append(...moved); }
       else {
         box.removeAttribute('style');
@@ -153,12 +151,9 @@ export class SectionBar {
       for (const c of [null, ...steps]) { if (c) box.classList.add(c); if (this.need() <= px) return true; }
       return false;
     };
-    const away = $('sec-away'), hidden = away.hidden;
-    away.hidden = false;                   // while it asks, index.html keeps it out of sight
-    const between = fits(room, ['tight', 'tighter', 'dots']);
+    const between = fits(room, ['tight', 'tighter']);
     if (!between) fits(all, TIGHTER);
     const width = Math.min(Math.max(this.need(), this.asked ? 0 : Math.min(between ? room : all, WIDEST)), all);
-    away.hidden = hidden;
     const from = between ? left + (room - width) / 2 : GAP + (all - width) / 2;
     Object.assign(box.style, { left: `${from}px`, width: `${width}px`, bottom: `${GAP}px` });
     const high = box.offsetHeight;

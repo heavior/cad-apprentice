@@ -19,6 +19,7 @@ import { PartColors } from './part-color.js';
 const PALETTE = [0xb9bec4, 0x6f8fb3, 0xd9a441, 0x7fa66a, 0xa77bb0, 0xc77b5c];
 const EDGE = 0x1d232a;
 const DIM = 0.25, DIM_EDGE = 0.15;     // while a row is hovered, every other part fades to this
+const GLOW = 0.25;                     // how much of its blue the part a click would choose shows in the shade
 const NEXT = { shown: 'ghost', ghost: 'hidden', hidden: 'shown', mixed: 'shown' };
 const SAY = { shown: 'Shown', ghost: 'See-through', hidden: 'Hidden', mixed: 'Some shown' };
 const EYE = {
@@ -239,6 +240,8 @@ export class Parts {
       if (!e.target.closest?.('.row')) off();
     });
     document.documentElement.addEventListener('mouseleave', () => { this.mouse = null; off(); });
+    this.lit = null;                   // the leaf a click would choose, while Section view asks for one (light)
+    this.blue = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2');
     this.changed = changed;            // called after a mesh loads or a part's state changes
     this.tree = [];
     this.leaves = new Map();           // path → leaf
@@ -770,15 +773,18 @@ export class Parts {
     const hot = this.isHot(leaf);
     const faint = !!this.hotSet && !hot;
     const peek = this.peeks(leaf);
+    const lit = this.lit === leaf;
     leaf.obj.visible = leaf.state !== 'hidden' || peek;
     const see = ghost || faint || peek;
-    if (mesh.material.vertexColors !== leaf.vcol || mesh.material.transparent !== see) mesh.material.needsUpdate = true;   // these change the shader
-    mesh.material.vertexColors = leaf.vcol;
-    mesh.material.color.setHex(leaf.vcol ? 0xffffff : leaf.color);
+    const vcol = leaf.vcol && !lit;
+    if (mesh.material.vertexColors !== vcol || mesh.material.transparent !== see) mesh.material.needsUpdate = true;   // these change the shader
+    mesh.material.vertexColors = vcol;
+    mesh.material.color.setHex(vcol ? 0xffffff : leaf.color);
     mesh.material.transparent = see;
-    mesh.material.opacity = ghost ? (hot ? 0.45 : 0.2) : faint ? DIM : peek ? 0.4 : 1;
+    mesh.material.opacity = ghost ? (hot || lit ? 0.45 : 0.2) : faint ? DIM : peek ? 0.4 : 1;
     mesh.material.depthWrite = !(ghost || faint || peek);
     mesh.material.emissive.setHex(0);
+    if (lit) { mesh.material.color.copy(this.blue); mesh.material.emissive.copy(this.blue).multiplyScalar(GLOW); }
     mesh.renderOrder = ghost || faint || peek ? 1 : 0;
     edges.material.color.setHex(EDGE);
     edges.material.opacity = faint ? DIM_EDGE : ghost ? 0.18 : peek ? 0.3 : 0.55;
@@ -822,6 +828,15 @@ export class Parts {
     for (const leaf of leaves) { this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();
+  }
+
+  // The part a click would choose turns blue, one at a time; null: none.
+  light(leaf) {
+    if (this.lit === leaf) return;
+    const was = this.lit;
+    this.lit = leaf;
+    if (was) this.paint(was);
+    if (leaf) this.paint(leaf);
   }
 
   hover(leaves, on) {
