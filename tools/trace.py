@@ -1,7 +1,7 @@
 """Traces a real object's shape from square-on photos into tables of numbers, and checks them against the
 photos (rules DESIGN-32 and DESIGN-36). For the research skill's "Trace the shape".
 
-  uv run --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND RESEARCH_DIR [...]
+  uv run --no-project --with numpy --with pillow --with scipy python3 <kit>/tools/trace.py COMMAND RESEARCH_DIR [...]
 
 RESEARCH_DIR holds references/ (the photos) and trace/config.json (below). Everything is written to
 RESEARCH_DIR/trace/, which gets a .gitignore for its pictures (they hold the photos).
@@ -112,7 +112,7 @@ except ImportError:                  # Windows: no lock, as before
     fcntl = None
 
 sys.dont_write_bytecode = True
-LIBS = 'uv run --with numpy --with pillow --with scipy python3'
+LIBS = 'uv run --no-project --with numpy --with pillow --with scipy python3'
 try:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont

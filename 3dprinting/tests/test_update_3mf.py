@@ -1,4 +1,4 @@
-"""Group U (U1-U24) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
+"""Group U (U1-U28) of 3dprinting/3mf-test-scenarios.md: update_3mf.py swaps new meshes
 into a project the person has tuned.
 
 Runs alone: update_3mf.py refuses while any Bambu Studio runs, and the B and P tests start its
@@ -779,7 +779,7 @@ class U(Case):
         with open(os.path.join(d, 'numpy.py'), 'w') as f:
             f.write("raise ImportError('no numpy')\n")
         r = subprocess.run([sys.executable, UPDATE, p, '--approved', 'test run'] + stls, capture_output=True, text=True, env=dict(env(), PYTHONPATH=d), cwd=RUN)
-        self.assertIn('uv run --with numpy python3', r.stderr)
+        self.assertIn('uv run --no-project --with numpy python3', r.stderr)
         self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(sha1(p), before)
         self.note('a wrong seams file, or paint to move with no numpy: a clear stop, the file byte for byte the same')
@@ -869,7 +869,7 @@ class U(Case):
         with open(os.path.join(d, 'numpy.py'), 'w') as f:
             f.write("raise ImportError('no numpy')\n")
         r = subprocess.run([sys.executable, UPDATE, p, '--approved', 'test run'] + flat, capture_output=True, text=True, env=dict(env(), PYTHONPATH=d), cwd=RUN)
-        self.assertIn('uv run --with numpy python3', r.stderr)
+        self.assertIn('uv run --no-project --with numpy python3', r.stderr)
         self.assertNotIn('Traceback', r.stderr)
         self.assertEqual(sha1(p), before)
         r = update(p, flat, ['--heights', 'beta:12=0', '--heights', 'beta:25=0'])
@@ -877,11 +877,131 @@ class U(Case):
         self.assertEqual(list(H.read_ranges(self.zip_text(p, H.RANGES))), [num['gamma']])
         self.note('no silent loss: it stops, unless told to take the range out')
 
+    def edited(self, d, change, **kw):
+        """with_heights()'s project after change(files), which edits {name: bytes}. Returns (path, numbers)."""
+        p, num = self.with_heights(d, **kw)
+        with zipfile.ZipFile(p) as z:
+            files = {i.filename: z.read(i.filename) for i in z.infolist()}
+        change(files)
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n, b in files.items():
+                z.writestr(n, b)
+        return p, num
+
+    MODEL = '3D/3dmodel.model'
+
+    def test_U25_a_turned_part(self):
+        self.needs_numpy()
+        d = workdir('u25')
+        alpha = self.oid['alpha'][0]
+        for name, turn, line, tall in (('on its side', '1 0 0 0 0 -1 0 1 0', [[8, 0, 0], [8, 20, 0]], '20.0'),
+                                       ('twice as tall', '1 0 0 0 1 0 0 0 2', [[8, 0, 0], [8, 0, 20]], '40.0')):
+            with self.subTest(name):
+                def put(files):
+                    files[self.MODEL] = set_item(files[self.MODEL].decode(), alpha, [float(x) for x in turn.split()] + [100, 100, 20]).encode()
+                top = float(tall)
+                p, num = self.edited(os.path.join(d, name), put, ranges={'alpha': [(top - 8, top, self.FINE)]})
+                r = update(p, stl_files(d), self.seams(d, {'alpha': [{'line': line}]}))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn('covers the whole height, %s mm' % tall, r.stdout)
+                # 6 mm more in the direction that is up now: 6 mm on the plate, 12 when twice as tall.
+                r = update(p, stl_files(d, {'alpha': box(20, 26, 20) if name == 'on its side' else box(20, 20, 26)}))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                up = 6 if name == 'on its side' else 12
+                self.assertAlmostEqual(H.read_ranges(self.zip_text(p, H.RANGES))[num['alpha']][0][1], top + up, places=3)
+        self.note('heights are the ones on the plate, for a part on its side and one scaled')
+
+    def test_U26_checked_before_saving(self):
+        import contextlib, io
+        from unittest import mock
+        import update_3mf as U
+        d = workdir('u26')
+        p, num = self.with_heights(d, {'beta': [(1, 3, self.FINE)]}, {'alpha': [(0, .2), (8, .2), (20, .1)]})
+        with zipfile.ZipFile(p) as z:
+            f = {n: z.read(n) for n in z.namelist()}
+        f = {n: b.decode() if n.endswith(('.model', '.config', '.xml')) else b for n, b in f.items()}
+        ranges = H.read_ranges(f[H.RANGES])
+        self.assertEqual(H.lost(f, f, ranges), [])
+        ms, model = f['Metadata/model_settings.config'], f[self.MODEL]
+        items = re.findall(r'<item [^>]*/>', model)
+        for words, change in (('settings', {'Metadata/model_settings.config': re.sub(r'<metadata key="sparse_infill_density" value="40%"/>', '', ms)}),
+                              ('order', {self.MODEL: model.replace(items[0], '@').replace(items[-1], items[0]).replace('@', items[-1])}),
+                              ('layer heights', {H.CURVES: b''}),
+                              ('ranges', {H.RANGES: H.write_ranges({num['beta']: [(1, 3.5, self.FINE)]})})):
+            with self.subTest(words):
+                self.assertIn(words, ' '.join(H.lost({**f, **change}, f, ranges)))
+        # And what it finds stops the save.
+        before, real = sha1(p), H.update
+
+        def drops(files, *a):
+            r = real(files, *a)
+            files[H.CURVES] = b''
+            return r
+        with mock.patch.object(U.heights_3mf, 'update', drops), mock.patch.object(sys, 'argv', ['update_3mf.py', p, '--approved', 'test run'] + stl_files(d, {'alpha': box(20, 20, 26)})), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, 'layer heights set by hand'):
+            U.main()
+        self.assertEqual(sha1(p), before)
+        self.note('settings, order, layer heights and ranges are each compared; a difference stops the save')
+
+    def test_U27_saved_by_someone_else(self):
+        d = workdir('u27')
+        first = lambda files: next(n for n in files if n.startswith('3D/Objects/'))
+
+        def renamed(files):    # mesh files with names of their own, and no p:UUID on the objects in them
+            for n in [n for n in files if n.startswith('3D/Objects/')]:
+                new = n.replace('object_', 'mesh-')
+                files[new] = re.sub(rb'(<object id="\d+") p:UUID="[^"]*"', rb'\1', files.pop(n))
+                for k in files:
+                    if k.endswith(('.model', '.rels')):
+                        files[k] = files[k].replace(n.encode(), new.encode())
+        p, _ = self.edited(os.path.join(d, 'names'), renamed)
+        r = update(p, stl_files(d, extra={'epsilon': box(30, 20, 20)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('epsilon', {o['name'] for o in S.summarize(p)['objects'].values()})
+
+        def inside(files):     # alpha's mesh in the main file, as other programs save it
+            a = self.oid['alpha'][0]
+            files[self.MODEL] = re.sub(r'(<object id="%s"[^>]*>).*?(</object>)' % a, lambda m: m.group(1) + mesh_xml(V1['alpha']) + m.group(2),
+                                       files[self.MODEL].decode(), count=1, flags=re.S).encode()
+        p, _ = self.edited(os.path.join(d, 'inside'), inside)
+        before = sha1(p)
+        r = update(p, stl_files(d, {'alpha': box(20, 20, 26)}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn('save it as a project', r.stderr)
+        self.assertEqual(sha1(p), before)
+
+        # A link to the project stays one, and the file it names is updated.
+        p, _ = self.with_heights(os.path.join(d, 'link'))
+        link = os.path.join(d, 'link', 'today.3mf')
+        os.symlink(p, link)
+        before = sha1(p)
+        r = update(link, stl_files(d, {'alpha': box(20, 20, 26)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.islink(link))
+        self.assertNotEqual(sha1(p), before)
+        self.note('other mesh file names, no ids, a link: updated; a mesh in the main file: a clear stop')
+
+    def test_U28_brim_ears(self):
+        d = workdir('u28')
+
+        def ears(files):
+            num = {name: n for n, (_, name) in reversed(list(enumerate(H.objects({k: v.decode() for k, v in files.items() if k.endswith(('.model', '.config'))}), 1)))}
+            files['Metadata/brim_ear_points.txt'] = b'brim_points_format_version=0\nobject_id=%d|1 1 0 5\n' % num['alpha']
+        p, _ = self.edited(d, ears)
+        r = update(p, stl_files(d, {'gamma': box(15, 15, 12)}))
+        self.assertNotIn('brim ears', r.stdout)
+        r = update(p, stl_files(d, {'gamma': box(15, 15, 12), 'alpha': box(20, 20, 26)}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('WARNING: alpha has brim ears', r.stdout)
+        self.assertIn('object_id=', self.zip_text(p, 'Metadata/brim_ear_points.txt'))
+        self.note('kept, with a warning only for the part that changed')
+
     def needs_numpy(self):
         try:
             import numpy  # noqa: F401
         except ImportError:
-            self.skipTest('needs numpy: uv run --with numpy python3 ...')
+            self.skipTest('needs numpy: uv run --no-project --with numpy python3 ...')
 
 
 def wait_quiet(seconds=30):

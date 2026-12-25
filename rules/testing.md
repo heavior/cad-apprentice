@@ -117,7 +117,7 @@ These rules come from fixing that.
   facet on a smooth surface, a bottom that isn't flat on the bed, one part reaching into another, or
   a detail that comes through the back of the wall it sits on are examples. Fix each in the part it
   belongs to (rule DESIGN-43).
-  - **For a body that is meant to be closed,** a tool finds the gaps you can see through: `uv run --with
+  - **For a body that is meant to be closed,** a tool finds the gaps you can see through: `uv run --no-project --with
     numpy --with scipy --with pillow python3 <kit>/tools/holes.py STL_FOLDER` looks at the viewer's
     STLs (OpenSCAD: `stl/view`) from 26 sides and names each place and the parts round it. Leave
     out objects that aren't printed with `--hide '*do_not_print*'`, or they block the gaps. A `--plugs`

@@ -1,6 +1,6 @@
 """Tests for trace.py. Run from the kit folder: python3 -m unittest discover tools
 They need numpy, pillow and scipy (and OpenSCAD for the model check) and skip without them:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_trace.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_trace.py
 """
 import json, os, shutil, subprocess, sys, tempfile, unittest
 

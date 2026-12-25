@@ -1,6 +1,6 @@
 """Tests for trace.py verdict and the check trace.py match keeps (R20, D25): the record, its guards, the check a
 redraw starts or carries over, past, and when a part is done. Run from the kit folder:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_verdict.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_verdict.py
 They skip without numpy, pillow and scipy; the loop end to end skips without OpenSCAD too.
 """
 import io, json, os, re, shutil, subprocess, sys, tempfile, threading, unittest

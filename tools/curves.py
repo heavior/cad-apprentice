@@ -2,7 +2,7 @@
 belong to, each fitted with a smooth spline and saved with how sure it is (rule DESIGN-33). For the research
 skill's "Read the surface".
 
-  uv run --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND RESEARCH_DIR PHOTO [...]
+  uv run --no-project --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND RESEARCH_DIR PHOTO [...]
 
   edges RESEARCH_DIR PHOTO [--crop X0 Y0 X1 Y1] [--mirror]
         finds the photo's edges in two passes, a plain one and a low-contrast one for soft edges (a fairing,
@@ -91,7 +91,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
-LIBS = 'uv run --with numpy --with pillow --with scipy python3'
+LIBS = 'uv run --no-project --with numpy --with pillow --with scipy python3'
 try:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont, ImageOps

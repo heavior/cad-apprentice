@@ -102,7 +102,7 @@ it, so the add-in never reads half a file.
 ## 3MF tools
 
 For the print project, a `.3mf` in Bambu Studio's format. They need nothing installed, except numpy
-when `update_3mf.py` moves paint or height ranges to a changed mesh (`uv run --with numpy python3 ...`). No slicer
+when `update_3mf.py` moves paint or height ranges to a changed mesh (`uv run --no-project --with numpy python3 ...`). No slicer
 is needed to build or change it, only to open it. How to use them in a design round:
 [../../3dprinting/rules.md](../../3dprinting/rules.md).
 

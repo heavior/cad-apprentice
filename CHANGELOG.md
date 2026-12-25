@@ -45,7 +45,10 @@ the git history.
   the agent tells you to check them.
 - **Layer heights set by hand:** they now stay when a part gets taller or lower. The slicer used to
   drop them all.
-- **Fixes:** a new color band prints at the part's own layer height. It used to take the project's.
+- **Fixes:**
+  - A new color band prints at the part's own layer height. It used to take the project's.
+  - An STL with broken points is refused with a clear message. It used to go into the project.
+  - When a part changes and you had placed brim ears on it by hand, the agent tells you to check them.
 
 ## 1.2.0 2026-12-23
 

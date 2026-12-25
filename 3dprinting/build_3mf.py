@@ -43,7 +43,7 @@ Usage:
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
-import argparse, json, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
+import argparse, json, math, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
 
 import paint_3mf
@@ -367,7 +367,8 @@ def fmt(vals):
 
 def read_stl(path):
     """The triangles of a binary or text STL, each as three points."""
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        data = f.read()
     n = struct.unpack_from('<I', data, 80)[0] if len(data) >= 84 else -1
     if len(data) == 84 + 50 * n:
         return [(t[0:3], t[3:6], t[6:9]) for t in (struct.unpack_from('<9f', data, 84 + 50 * i + 12) for i in range(n))]
@@ -379,7 +380,15 @@ def new_mesh(path):
     """The STL as a Bambu mesh: shared vertices, centred on its outline like Bambu Studio does.
     Returns the mesh's XML, its vertices, the centre it was moved from and its triangle count."""
     idx, verts, faces = {}, [], []
-    for t in read_stl(path):
+    try:
+        tris = read_stl(path)
+    except OSError as e:
+        sys.exit('%s: %s. Nothing written' % (path, e.strerror or e))
+    except ValueError:    # a word where a text STL has a number
+        tris = []
+    if not all(len(t) == 3 and all(math.isfinite(x) for p in t for x in p) for t in tris):
+        sys.exit('%s has points that are not numbers (a broken STL), nothing written. Export it again' % path)
+    for t in tris:
         f = []
         for p in t:
             if p not in idx:

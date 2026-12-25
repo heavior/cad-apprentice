@@ -171,7 +171,7 @@ python3 <kit>/3dprinting/update_3mf.py <project>/<p>.3mf --approved "<their word
   prints each part's old and new size.
 - Paint stays where it was on the part. On a face that is gone, or moved more than 2 mm, it's lost,
   with a warning: pass that on, and say what needs painting again. Moving paint to a changed mesh
-  needs numpy: when the script asks for it, run it again as `uv run --with numpy python3 ...`.
+  needs numpy: when the script asks for it, run it again as `uv run --no-project --with numpy python3 ...`.
 - `--seams` paints seams from the design in place of the ones in the file (rule BAMBU-20).
 - `--heights PART:OLD=NEW` says where the end of a height range goes, when the script can't tell
   (§ Colour bands by height).
@@ -223,7 +223,7 @@ python3 <kit>/3dprinting/ranges_3mf.py <project>/<p>.3mf --approved "<their word
   It prints each move: check it against what the range is for. Where it warns that an end is a guess, or
   stops because a range has no place, work the height out from the design and give it with
   `--heights PART:OLD=NEW`; ask the person when the design doesn't say. This needs numpy
-  (`uv run --with numpy python3 ...`).
+  (`uv run --no-project --with numpy python3 ...`).
 - Layer heights the person set by hand stay as they set them. Only their end moves to the part's new top,
   because Bambu Studio drops them all when they end anywhere else.
 - Pauses and filament changes stay at their heights. The script warns when a part on

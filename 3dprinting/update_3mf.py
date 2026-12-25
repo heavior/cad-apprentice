@@ -46,7 +46,7 @@ Usage:
 - Reads back every file it changed before saving, and refuses to save if one doesn't parse or the
   count of objects, parts, copies or plates isn't the one expected.
 """
-import contextlib, json, math, os, re, shutil, stat, sys, tempfile, time, uuid, zipfile
+import contextlib, json, math, os, re, shutil, stat, sys, tempfile, time, unicodedata, uuid, zipfile
 import xml.parsers.expat
 import xml.etree.ElementTree as ET
 
@@ -60,6 +60,11 @@ IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
 
 def attrs(tag):
     return dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
+
+
+def file_name(path):
+    """A path's file name, to compare: a Mac may write an accent as a letter of its own."""
+    return unicodedata.normalize('NFC', os.path.basename(path))
 
 
 def apply(m, p, move=True):
@@ -274,7 +279,7 @@ def save_3mf(path, order, files, custom=''):
         n += 1
         backup = '%s-%d.3mf' % (stem, n)
     shutil.copy2(path, backup)
-    full = os.path.abspath(path)
+    full = os.path.realpath(path)    # a link stays a link, and the file it names gets the update
     # A name of its own, made new: a fixed "<name>.tmp" a project brought as a link would aim the
     # write at another file.
     fd, tmp = tempfile.mkstemp(prefix=os.path.basename(full) + '.', suffix='.tmp', dir=os.path.dirname(full))
@@ -346,12 +351,10 @@ def main():
             return {a['objectid']: mesh_verts(files[a['p:path'].lstrip('/')], a['objectid']) for _, a in comps[oid]}
 
         def upward(oid, a):
-            """The direction in a component's own mesh that points up from the plate."""
+            """The direction in a component's own mesh that points up from the plate, as long as its scale that way."""
             im = next((list(map(float, x.get('transform', IDENTITY).split())) for _, x in items if x['objectid'] == oid), [1, 0, 0, 0, 1, 0, 0, 0, 1])
             cm = list(map(float, a.get('transform', IDENTITY).split()))
-            u = [sum(cm[3 * k + j] * im[3 * j + 2] for j in range(3)) for k in range(3)]
-            size = math.hypot(*u) or 1
-            return tuple(x / size for x in u)
+            return tuple(sum(cm[3 * k + j] * im[3 * j + 2] for j in range(3)) for k in range(3))
 
         in_project = [os.path.splitext(os.path.basename(xml_text(f)))[0] for f in re.findall(r'key="source_file" value="([^"]*)"', ms)]
         for part in lines:
@@ -367,11 +370,15 @@ def main():
         for oid, body in re.findall(r'<object id="(\d+)">(.*?)</object>', ms, re.S):
             for pid, pbody in re.findall(r'<part id="(\d+)"[^>]*>(.*?)</part>', body, re.S):
                 sf = re.search(r'key="source_file" value="([^"]*)"', pbody)
-                stl = next((s for s in stls if sf and os.path.basename(xml_text(sf.group(1))) == os.path.basename(s)), None)
+                stl = next((s for s in stls if sf and file_name(xml_text(sf.group(1))) == file_name(s)), None)
                 if stl:
                     o = [float((re.search(r'key="source_offset_%s" value="([^"]*)"' % k, pbody) or [0, 0])[1]) for k in 'xyz']
                     edits[(oid, pid)] = (stl, o)
                     used.add(stl)
+        for oid, _ in edits:
+            if not all('p:path' in a for _, a in comps.get(oid, [('', {})])):
+                sys.exit('%s keeps the mesh of %s inside %s, not in a file of its own, so it can\'t be updated. Nothing written. '
+                         'Ask the person to open it in Bambu Studio and save it as a project' % (path, names[oid], '3D/3dmodel.model'))
         # An STL whose mesh is already in the project, at the same place in its own frame, changes nothing.
         matched, objs = set(used), {oid for oid, _ in edits}
         meshes = {s: new_mesh(s) for s in used}
@@ -521,7 +528,10 @@ def main():
             if moved:
                 print('plates now in %d columns: moved plate %s along with its parts' % (cols, ', '.join(map(str, sorted(moved)))))
         ident = max([int(i) for i in re.findall(r'key="identify_id" value="(\d+)"', ms)] or [100])
-        template = files['3D/Objects/object_%d.model' % min(nums)]
+        template = next((t for n, t in sorted(files.items()) if re.fullmatch(r'3D/Objects/[^/]+\.model', n) and '<mesh>' in t), None)
+        if new and not template:
+            sys.exit('%s has no part with a mesh file of its own to add the new ones like. Nothing written. Make the project '
+                     'again with build_3mf.py' % path)
         for part in down:
             if part not in [os.path.splitext(os.path.basename(s))[0] for s in new]:
                 print('--down %s: %s is already in the project and keeps its turn' % (part, part))
@@ -535,12 +545,12 @@ def main():
                 for line in said:
                     print('%s: %s' % (name, line))
             lo, hi = box(verts)
-            mid, wid, num, k = max(ids) + 1, max(ids) + 2, max(nums) + 1, plates
+            mid, wid, num, k = max(ids) + 1, max(ids) + 2, max(nums, default=0) + 1, plates
             ids += [mid, wid]
             nums.append(num)
             fname = '3D/Objects/object_%d.model' % num
-            files[fname] = re.sub(r'<object id="\d+" p:UUID="[^"]*"([^>]*)>(\s*)<mesh>.*?</mesh>',
-                                  lambda g: '<object id="%d" p:UUID="%s"%s>%s%s' % (mid, uuid.uuid4(), g.group(1), g.group(2), xml), template, count=1, flags=re.S)
+            files[fname] = re.sub(r'<object id="\d+"([^>]*)>(\s*)<mesh>.*?</mesh>',
+                                  lambda g: '<object id="%d"%s>%s%s' % (mid, re.sub(r'p:UUID="[^"]*"', 'p:UUID="%s"' % uuid.uuid4(), g.group(1)), g.group(2), xml), template, count=1, flags=re.S)
             # The template file can also hold a modifier's mesh. Keep only the new part's object, or the
             # modifier comes along with an id another file already uses.
             files[fname] = re.sub(r'\s*<object id="(\d+)"[^>]*>.*?</object>',
@@ -580,6 +590,12 @@ def main():
             print('new part:  %-18s %s mm, plate %d, filament 1, %s down' % (name, 'x'.join('%.1f' % (hi[j] - lo[j]) for j in range(3)), k + 1, down.get(name, '-z')))
 
         files['3D/3dmodel.model'], files['Metadata/model_settings.config'] = model, ms
+        # Brim ears are points the person put in place, kept as they are.
+        ears = files.get('Metadata/brim_ear_points.txt', b'').decode('utf-8', 'replace')
+        ears = {int(n) for n, row in re.findall(r'^object_id=(\d+)\|(.*)$', ears, re.M) if row.strip()}
+        for n, (oid, name) in enumerate(heights_3mf.objects(orig), 1):
+            if n in ears and oid in changed:
+                print('WARNING: %s has brim ears put on by hand, left where they were. Tell the person: check them in the slicer' % name)
         # A name the XML can't hold, or an insertion point that wasn't found (Bambu Studio changed its
         # spacing), leaves a file Bambu Studio can't open. Read it all back before anything is written.
         problems = check_xml(files, orig, [os.path.splitext(os.path.basename(s))[0] for s in new])

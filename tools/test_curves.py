@@ -1,6 +1,6 @@
 """Tests for curves.py. Run from the kit folder: python3 -m unittest discover tools
 They need numpy, pillow and scipy and skip without them:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_curves.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_curves.py
 """
 import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 import xml.etree.ElementTree as ET

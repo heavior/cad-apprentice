@@ -561,6 +561,29 @@ class B(Case):
         self.assertIsNone(zipfile.ZipFile(out).testzip())
         self.note('written to a temp file and linked in; no .tmp left, the zip reads')
 
+    def test_B27_broken_stl(self):
+        d = workdir('b27')
+        good = write_stl(os.path.join(d, 'stl', 'good.stl'), box(20, 20, 20))
+        word = write_stl(os.path.join(d, 'stl', 'word.stl'), box(20, 20, 20), ascii=True)
+        with open(word) as f:
+            text = f.read()
+        with open(word, 'w') as f:
+            f.write(text.replace('vertex 20.000000', 'vertex twenty', 1))
+        nan = write_stl(os.path.join(d, 'stl', 'nan.stl'), [((0, 0, float('nan')), (9, 0, 0), (0, 9, 0))] + box(20, 20, 20))
+        cut = os.path.join(d, 'stl', 'cut.stl')
+        with open(cut, 'w') as f:
+            f.write('\n'.join([l for l in text.splitlines() if 'vertex' in l][:-1]))
+        out = os.path.join(d, 'b27.3mf')
+        for bad, words in ((word, 'no triangles'), (nan, 'not numbers'), (cut, 'not numbers')):
+            with self.subTest(os.path.basename(bad)):
+                r = build(out, [good, bad])
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(words, r.stderr)
+                self.assertIn('othing written', r.stderr)
+                self.assertNotIn('Traceback', r.stderr)
+                self.assertFalse(os.path.exists(out))
+        self.note('a word, a missing corner, a point that is no number: each stops, nothing written')
+
     def seams(self, d, data):
         path = os.path.join(d, 'seams.json')
         with open(path, 'w') as f:

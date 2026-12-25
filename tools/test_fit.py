@@ -1,5 +1,5 @@
 """Tests for photo_camera.py and trace.py fit, the camera fit (R20, D5, D6 and D7). Run from the kit folder:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_fit.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_fit.py
 They skip without numpy, pillow and scipy.
 """
 import io, json, math, os, shutil, sys, tempfile, unittest

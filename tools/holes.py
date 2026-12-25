@@ -1,6 +1,6 @@
 """Holes you can see through, found on a model's STLs from every side (rule TEST-8).
 
-  uv run --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py STL_OR_FOLDER [...]
+  uv run --no-project --with numpy --with scipy --with pillow python3 <kit>/tools/holes.py STL_OR_FOLDER [...]
       [--plugs holes.json] [--hide NAME ...] [--px MM] [--slot MM] [--min MM2] [--pictures DIR] [--json FILE]
 
 The model is drawn as a flat silhouette, with no colour and no light, from 26 directions: the six square-on
@@ -34,7 +34,7 @@ Exit 0 with no hole and no bad plug, 1 with any, 2 when it can't run. Needs nump
 """
 import argparse, fnmatch, itertools, json, math, os, re, sys
 
-LIBS = 'uv run --with numpy --with scipy --with pillow python3 '
+LIBS = 'uv run --no-project --with numpy --with scipy --with pillow python3 '
 try:
     import numpy as np
     from scipy import ndimage

@@ -9,7 +9,7 @@ A seams file is JSON. For each part (its STL's name without .stl), the lines its
              {"line": [[20, 0, 0], [20, 0, 40]], "width": 4, "block": true}]}
 
 line    two or more points on the part's skin, in mm, in the STL's own coordinates (the design's).
-width   how wide the paint is, in mm: 2 when left out.
+width   how wide the paint is, in mm: 2 when left out, 50 at most.
 block   true keeps the seam away from the line instead. Where two lines overlap, the later one wins.
 A part with an empty list gets no seam paint, and update_3mf.py takes off the paint it has.
 
@@ -24,9 +24,11 @@ import json, math, re, shlex, sys
 SEAM = 'paint_seam'
 HERE, NOT_HERE = 1, 2
 WIDTH = 2.0    # mm, a painted line's width
+WIDEST = 50.0  # mm
 PIECE = 0.25   # mm: a triangle on the edge of the paint is cut until its sides are this short
 SAME = 0.1     # mm: the new skin this close to the old one is the same skin, only meshed again
 MOVED = 2.0    # mm: a face that moved this little keeps its paint
+MANY = 40000   # triangles, old and new: moving paint between more takes minutes
 WHAT = {SEAM: 'seam', 'paint_supports': 'support', 'paint_color': 'color', 'paint_fuzzy_skin': 'fuzzy skin'}
 TRIANGLE = re.compile(r'<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"([^>]*?)/?>')
 VERTEX = re.compile(r'<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"')
@@ -253,9 +255,15 @@ def read_seams(path):
     """A seams file as {part: [(points, width, paint)]}. Stops on anything it can't read."""
     def bad(why):
         sys.exit('--seams %s: %s. Nothing written' % (path, why))
+
+    def once(pairs):
+        for k in {k for k, _ in pairs}:
+            if sum(k == x for x, _ in pairs) > 1:
+                bad('"%s" is there twice, and only one can count' % k)
+        return dict(pairs)
     try:
         with open(path, encoding='utf-8-sig') as f:
-            data = json.load(f)
+            data = json.load(f, object_pairs_hook=once)
     except OSError as e:
         bad(e.strerror)
     except (ValueError, RecursionError) as e:
@@ -280,8 +288,8 @@ def read_seams(path):
             pts, width, block = l.get('line'), l.get('width', WIDTH), l.get('block', False)
             if not isinstance(pts, list) or len(pts) < 2 or not all(isinstance(p, list) and len(p) == 3 and all(map(number, p)) for p in pts):
                 bad('%s: "line" must be two or more points, each [x, y, z] in mm' % at)
-            if not number(width) or width < 2 * PIECE:
-                bad('%s: "width" must be %g mm or more' % (at, 2 * PIECE))
+            if not number(width) or not 2 * PIECE <= width <= WIDEST:
+                bad('%s: "width" must be %g to %g mm' % (at, 2 * PIECE, WIDEST))
             if not isinstance(block, bool):
                 bad('%s: "block" must be true or false' % at)
             out[part].append(([tuple(map(float, p)) for p in pts], float(width), NOT_HERE if block else HERE))
@@ -341,7 +349,8 @@ def seam_paint(part, tris, lines):
 
 def reach(tris, painted, up):
     """How high a part's seam paint goes, in words. Heights are from the part's own lowest point; up is
-    the direction that points up from the plate. The slicer picks its own spot on a bare layer."""
+    the direction that points up from the plate, as long as the part is scaled that way in the slicer. The
+    slicer picks its own spot on a bare layer."""
     heights = [dot(p, up) for t in tris for p in t]
     low, top = min(heights), max(heights)
     spans = sorted((min(z) - low, max(z) - low) for z in ([dot(p, up) for p in t] for paint, t in painted if paint == HERE))
@@ -368,7 +377,7 @@ def read_mesh(body):
     tris, paint = [], []
     for a, b, c, rest in TRIANGLE.findall(body):
         tris.append((v[int(a)], v[int(b)], v[int(c)]))
-        paint.append(dict(re.findall(r'\b(paint_\w+)="([0-9A-Fa-f]+)"', rest)) if 'paint_' in rest else {})
+        paint.append(dict(re.findall(r'\b(paint_\w+)="([^"]+)"', rest)) if 'paint_' in rest else {})
     return tris, paint
 
 
@@ -416,7 +425,7 @@ def numpy_or_stop():
         return numpy
     except ImportError:
         sys.exit('A changed part has paint on it, and moving the paint to the new mesh needs numpy. Nothing written. '
-                 'Run it as: uv run --with numpy python3 ' + ' '.join(shlex.quote(a) for a in sys.argv))
+                 'Run it as: uv run --no-project --with numpy python3 ' + ' '.join(shlex.quote(a) for a in sys.argv))
 
 
 def distances(np, p, t):
@@ -521,14 +530,16 @@ def recut(np, tris, near, olds, paints, gone):
     return [tree(n) for n in range(len(tris))]
 
 
-def carry(old, paint, new, up):
+def carry(old, paint, new, up, part='', say=None):
     """The old mesh's paint on a new mesh of the same part, both in one frame.
 
     Returns the new triangles' [(turn, {attribute: code})], and {attribute: (mm2 painted before, mm2
-    painted now, mm2 whose face is gone)}. turn says which corner the triangle must start from for its
+    painted now, mm2 with no place on the new mesh)}. turn says which corner the triangle must start from for its
     code to be right. A triangle that is still there keeps its code as it is. On the others, the paint
     goes where the old skin had it; a face that moved by up to MOVED takes its paint along. Seam paint
-    on a top or a bottom does nothing, so losing it there doesn't count; up says which way is up."""
+    on a top or a bottom does nothing, so losing it there doesn't count; up says which way is up. A line
+    about paint that can't be read is added to say."""
+    say = [] if say is None else say
     corners = Corners()
     at = {}
     for i, t in enumerate(old):
@@ -547,13 +558,16 @@ def carry(old, paint, new, up):
     report = {}
     was, now = Skin(old), Skin(new)
     for kind in sorted({k for p in paint for k in p}):
-        trees = {}
+        trees, unread = {}, []
         for i, p in enumerate(paint):
             if kind in p:
                 try:
                     trees[i] = read_code(p[kind])
                 except ValueError:
-                    print('WARNING: %s paint on one triangle can\'t be read, and is lost if its face changed' % WHAT.get(kind, kind))
+                    unread.append(i)
+        if any(i not in same for i in unread):
+            say.append('WARNING: %s: the %s paint on %d of its triangles can\'t be read, and is lost where the face changed. '
+                       'Tell the person: check it' % (part, WHAT.get(kind, kind), sum(i not in same for i in unread)))
         spots, near = Boxes(old, trees), {}
         for j in fresh:
             b = box_of(new[j], MOVED)
@@ -579,6 +593,15 @@ def carry(old, paint, new, up):
                                              np.array(olds), np.array(paints), gone)):
                 if tree:
                     out[j][1][kind] = write_code(tree)
+        # A paint is lost where the new mesh has none of it near, looking the same way.
+        painted = {}
+        for (turn, codes), t in zip(out, new):
+            if kind in codes and readable(codes[kind]):
+                for s, p in leaves(read_code(codes[kind]), t[turn:] + t[:turn]):
+                    if s:
+                        painted.setdefault(s, []).append(p)
+        after = sum(area(p) for ps in painted.values() for p in ps)
+        there = {s: Skin(ps) for s, ps in painted.items()}
         before = lost = 0
         for i, tree in trees.items():
             for s, p in leaves(tree, old[i]):
@@ -592,10 +615,8 @@ def carry(old, paint, new, up):
                         c, r = ball(p)
                         if r > 2:
                             todo += pieces(p, 3, 0)
-                        elif now.distance(c, was.normals[i], MOVED) is None:
+                        elif s not in there or there[s].distance(c, was.normals[i], MOVED) is None:
                             lost += area(p)
-        after = sum(area(p) for (turn, codes), t in zip(out, new) if kind in codes and readable(codes[kind])
-                    for s, p in leaves(read_code(codes[kind]), t[turn:] + t[:turn]) if s)
         report[kind] = before, after, lost
     return out, report
 
@@ -611,7 +632,7 @@ def readable(code):
 def repaint(part, old_body, offset, xml, centre, up, lines=None):
     """The paint for a part's new mesh, for with_paint(), and the lines that say what became of it.
     None when there is no paint to keep or make. Both meshes are placed by their STLs' own
-    coordinates: a corner plus offset, or plus centre. up points up from the plate. lines are the design's
+    coordinates: a corner plus offset, or plus centre. up points up from the plate (reach()). lines are the design's
     seams for the part, which take the place of its seam paint; None keeps that too."""
     old, paint = read_mesh(old_body)
     new, _ = read_mesh(xml)
@@ -623,14 +644,21 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
 
     def fit(o):
         """How many corners the old mesh, placed at o, has in common with the new one."""
-        return len(there & {tuple(round(x, 2) for x in p) for t in place(old, o) for p in t})
+        return len(there & {tuple(round(p[k] + o[k], 2) for k in range(3)) for p in ends})
     new = place(new, centre)
-    there = {tuple(round(x, 2) for x in p) for t in new for p in t}
+    there, ends = {tuple(round(x, 2) for x in p) for t in new for p in t}, {p for t in old for p in t}
     # A part drawn somewhere else since then matches when both sit on their middles.
-    old = place(old, offset if fit(offset) >= fit(centre) else centre)
-    out, report = carry(old, paint, new, up)
+    at = offset if fit(offset) >= fit(centre) else centre
+    if ends and not fit(at):    # drawn somewhere else and another size: a side or a corner may still match
+        a, b = box_of(ends), box_of(there)
+        ways = [[b[k] - a[k], (b[k] + b[k + 3] - a[k] - a[k + 3]) / 2, b[k + 3] - a[k + 3]] for k in range(3)]
+        at = max([at] + [(x, y, z) for x in ways[0] for y in ways[1] for z in ways[2]], key=fit)
+    old = place(old, at)
+    if any(paint) and len(old) + len(new) > MANY:
+        print('%s: moving the paint to a mesh this fine takes minutes' % part, flush=True)
+    say, size = [], math.hypot(*up) or 1
+    out, report = carry(old, paint, new, tuple(x / size for x in up), part, say)
     before = report.pop(SEAM, (0, 0, 0))[0] if lines is not None else 0
-    say = []
     if lines is not None:
         # The design's seams are worked out on the triangles as carry() turned them for the other paint.
         codes, painted = seam_paint(part, [t[turn:] + t[:turn] for (turn, _), t in zip(out, new)], lines)
@@ -646,8 +674,8 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
     for kind, (was, now, lost) in report.items():
         what = WHAT.get(kind, kind)
         say.append('%s paint kept: %.1f mm2, it was %.1f' % (what, now, was))
-        if lost > max(0.5, was / 100):
-            say.append('WARNING: %s: %.1f mm2 of its %s paint is lost, on faces that are gone or moved more than %g mm. '
+        if lost > 0.5:
+            say.append('WARNING: %s: %.1f mm2 of its %s paint is lost, on faces that are gone, changed or moved more than %g mm. '
                        'Tell the person: it needs painting again' % (part, lost, what, MOVED))
     high = reach(new, [x for (turn, kinds), t in zip(out, new) if readable(kinds.get(SEAM, ''))
                        for x in leaves(read_code(kinds[SEAM]), t[turn:] + t[:turn])], up)

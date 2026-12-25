@@ -1,6 +1,6 @@
 """Tests for holes.py. Run from the kit folder: python3 -m unittest discover tools
 They need numpy, scipy and pillow and skip without them:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_holes.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_holes.py
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
 
@@ -48,7 +48,7 @@ WINDOW = [15, 0, 15, 25, 4, 25]
 PX = 0.5
 
 
-@unittest.skipIf(np is None, 'needs numpy, scipy and pillow: uv run --with numpy --with pillow --with scipy')
+@unittest.skipIf(np is None, 'needs numpy, scipy and pillow: uv run --no-project --with numpy --with pillow --with scipy')
 class Holes(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

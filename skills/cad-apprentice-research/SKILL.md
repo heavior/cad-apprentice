@@ -153,7 +153,7 @@ builder never reads a body size off a photo by eye.
    wheel), and its pixels at both ends. Anchor on centreline features, not a near wing tip that
    perspective magnifies, estimate the camera's distance, and measure at least two features in
    both views: they must agree before tracing.
-2. **Trace with the kit's tool**, `tools/trace.py`, run as `uv run --with numpy --with pillow --with
+2. **Trace with the kit's tool**, `tools/trace.py`, run as `uv run --no-project --with numpy --with pillow --with
    scipy python3 <kit>/tools/trace.py COMMAND research/`. Write `trace/config.json` first (the
    header of the tool says every field): the two photos, each one's nose and tail pixels and ground
    or centre line, the real length, the mask colour, what to clear or bridge, and the wings and fins
@@ -208,7 +208,7 @@ and renders of the real object, and pictures with no camera yet, each with every
 underside's panels and doors as much as its outline). Make sense isn't done until
 `curves.py check research/` passes: every picture traced, each of its long edges traced or skipped
 with why; the research page shows each picture's counts. Run
-`uv run --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND research/ PHOTO`
+`uv run --no-project --with numpy --with pillow --with scipy python3 <kit>/tools/curves.py COMMAND research/ PHOTO`
 (PHOTO is the photo's file name in `references/`; the header of the tool says every field):
 
 1. **Find the edges:** `edges research/ PHOTO [--crop X0 Y0 X1 Y1] [--mirror]`. It finds the

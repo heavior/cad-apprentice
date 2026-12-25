@@ -1,4 +1,4 @@
-"""Group R (R1-R10) of 3dprinting/3mf-test-scenarios.md: ranges_3mf.py adds colour bands by height.
+"""Group R (R1-R11) of 3dprinting/3mf-test-scenarios.md: ranges_3mf.py adds colour bands by height.
 
 R1-R5 call the script's functions in this process and save copies under run/, so they run with
 a slicer open. R6 starts the command line, which refuses while a slicer runs (slicer.py): then it
@@ -308,6 +308,18 @@ class Ranges(Case):
                 files[R.RANGES] = R.write_ranges(old)
                 R.change(files, args(ranges={'tall': [(*new, 1)]}))
                 self.assertEqual([x[3] for x in layers()], [height])
+
+    def test_R11_checked_before_saving(self):
+        """check() finds a band that isn't as asked: another height, or another layer height."""
+        files = dict(read_3mf(self.base)[1])
+        orig = dict(files)
+        want = R.change(files, args(ranges={'tall': [(10, 15, 2)]}))
+        self.assertEqual(R.check(files, orig, want), [])
+        good = files[R.RANGES]
+        for bad in (good.replace('max_z="15"', 'max_z="16"'), re.sub(r'(opt_key="layer_height">)[^<]*', r'\g<1>0.3', good)):
+            self.assertNotEqual(bad, good)
+            files[R.RANGES] = bad
+            self.assertTrue(R.check(files, orig, want))
 
     def test_R6_command_line(self):
         """The command line: no --approved stops it; with a slicer open it refuses; else it saves

@@ -43,8 +43,9 @@ SETTINGS = 'Metadata/project_settings.config'
 def heights(files):
     """Each object's lowest and highest point over the plate, in mm, with its first copy's turn."""
     model = files['3D/3dmodel.model']
-    items = {a['objectid']: list(map(float, a.get('transform', IDENTITY).split()))
-             for a in (attrs(t) for t in re.findall(r'<item [^>]*/>', model))}
+    items = {}
+    for a in (attrs(t) for t in re.findall(r'<item [^>]*/>', model)):
+        items.setdefault(a['objectid'], list(map(float, a.get('transform', IDENTITY).split())))
     out = {}
     for oid, body in re.findall(r'<object id="(\d+)"[^>]*>\s*<components>(.*?)</components>', model, re.S):
         if oid not in items:

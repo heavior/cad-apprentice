@@ -24,7 +24,7 @@ def post(foot, neck, head, w=(40, 20, 30)):
     return grid_solid(xs, xs, zs, lambda i, j, k: all(abs((xs[n] + xs[n + 1]) / 2 - m) < half[k] for n in (i, j)))
 
 
-@unittest.skipUnless(np, 'needs numpy: uv run --with numpy python3 3dprinting/tests/run_tests.py')
+@unittest.skipUnless(np, 'needs numpy: uv run --no-project --with numpy python3 3dprinting/tests/run_tests.py')
 class Follow(Case):
 
     def moved(self, old, new, *ranges, pinned=None):
@@ -54,6 +54,11 @@ class Follow(Case):
         self.assertEqual(problems, [])
         self.assertEqual(len(warnings), 2, warnings)
         self.assertIn('--heights part:', warnings[0])
+        # Two ranges share a border: one warning for it. What to run next, saved or not.
+        got, warnings, _ = self.moved(box(20, 20, 30), box(20, 20, 40), (2, 8), (8, 15))
+        at8 = [w for w in warnings if 'for where 8 mm went' in w]
+        self.assertEqual(len(at8), 1, warnings)
+        self.assertIn('--heights part:%g=HEIGHT (part:8=HEIGHT if this run is not saved)' % got[0][1], at8[0])
         # The same height as before and the same shape there: nothing to guess.
         self.assertEqual(self.moved(box(20, 20, 30), box(20, 20, 30), (12, 18)), ([(12, 18)], [], []))
 
@@ -73,6 +78,18 @@ class Follow(Case):
         self.assertIn('overlap', problems[0])
 
 
+    def test_H8_two_ends_at_one_height(self):
+        # Two old ends now at one height: --heights can't tell them apart any more, so the warning doesn't offer it.
+        where = lambda z: {2: (2, True), 8: (12, False), 10: (12, False), 15: (17, True)}[z]
+        out, lines, problems = H.move_ranges('part', [(2, 8, FINE), (10, 15, FINE)], where)
+        self.assertEqual(([r[:2] for r in out], problems), ([(2, 12), (12, 17)], []))
+        warnings = [l for l in lines if 'WARNING' in l]
+        self.assertEqual(len(warnings), 2, lines)
+        for w in warnings:
+            self.assertIn('give the ranges again with ranges_3mf.py, as 8 and 10 mm all went there', w)
+            self.assertNotIn('--heights', w)
+
+
 class Curves(Case):
 
     def test_H7_layer_heights_set_by_hand(self):
@@ -83,6 +100,7 @@ class Curves(Case):
         cut = H.fit_curve(curve, 21)
         self.assertEqual(cut[:4], curve[:4])
         self.assertAlmostEqual(cut[4][1], .14)
+        self.assertEqual(H.read_curves('object_id=1|\nobject_id=2|0;0.2;9;0.1\n'), {2: [(0, .2), (9, .1)]})    # an empty row is no curve
         text = 'object_id=1|0;0.2;30;0.2\nobject_id=2|0.0000001;0.2000;10;0.1;30;0.2\n'
         new = H.with_curve(text, 2, H.fit_curve(H.read_curves(text)[2], 20))
         self.assertTrue(new.startswith('object_id=1|0;0.2;30;0.2\nobject_id=2|0.0000001;0.2000;10;0.1;20.000000;0.150000\n'), new)

@@ -4,7 +4,7 @@ Order: slicer.py's tests, the words test, P, H, B and R, the settings and slots 
 own run/ folder) is read at the start and at the end of the run; one that changed in between is
 listed and fails the run.
 
-Usage: uv run --with numpy python3 3dprinting/tests/run_tests.py (without numpy some tests are skipped)
+Usage: uv run --no-project --with numpy python3 3dprinting/tests/run_tests.py (without numpy some tests are skipped)
 Writes run/results/results.json, run/results/results.txt, run/results/sha1-start.txt and sha1-after.txt.
 """
 import json, os, re, sys, time, unittest

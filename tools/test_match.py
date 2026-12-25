@@ -1,6 +1,6 @@
 """Tests for photo_match.py and trace.py match, the model drawn from a photo's camera (R20, D7, D8, D22 and D24).
 Run from the kit folder:
-uv run --with numpy --with pillow --with scipy python3 -m unittest tools/test_match.py
+uv run --no-project --with numpy --with pillow --with scipy python3 -m unittest tools/test_match.py
 They skip without numpy, pillow and scipy, and without OpenSCAD.
 """
 import io, json, math, os, re, shutil, subprocess, sys, tempfile, unittest

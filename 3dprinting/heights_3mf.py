@@ -31,6 +31,7 @@ GONE = 0.12      # what it costs to say a slice of the old shape is gone, agains
 STEP = 0.002     # and a little for each slice left out, so equal slices pair up first
 CLOSE = 0.2      # an end this near a flat face, of the way to the next one, belongs to that face
 SAME = 0.01      # slices that differ less than this, on average, are the same shape
+EXACT = 5e-4     # and less than this, one by one, nothing at all changed there
 
 
 def local(el):
@@ -63,7 +64,7 @@ def read_ranges(text):
     for o in ET.fromstring(text.encode()):
         if local(o) == 'object':
             out[int(o.get('id'))] = [(float(r.get('min_z')), float(r.get('max_z')),
-                                      {e.get('opt_key'): e.text for e in r if local(e) == 'option'})
+                                      {e.get('opt_key'): e.text or '' for e in r if local(e) == 'option'})
                                      for r in o if local(r) == 'range']
     return out
 
@@ -95,7 +96,8 @@ def read_curves(text):
     out = {}
     for n, row in re.findall(r'^object_id=(\d+)\|(.*)$', text or '', re.M):
         v = [float(x) for x in row.strip().strip(';').split(';') if x]
-        out[int(n)] = list(zip(v[::2], v[1::2]))
+        if len(v) > 1:
+            out[int(n)] = list(zip(v[::2], v[1::2]))
     return out
 
 
@@ -140,7 +142,7 @@ def numpy_or_stop():
         return numpy
     except ImportError:
         sys.exit('A changed part has height ranges, and working out where they go on the new shape needs numpy. Nothing '
-                 'written. Run it as: uv run --with numpy python3 ' + ' '.join(shlex.quote(a) for a in sys.argv))
+                 'written. Run it as: uv run --no-project --with numpy python3 ' + ' '.join(shlex.quote(a) for a in sys.argv))
 
 
 def slices(np, t, count):
@@ -179,10 +181,11 @@ def scaled(np, p, ref):
     return np.column_stack([p[:, 0] / (w * d) ** .5, p[:, 1] / (2 * (w + d)), (p[:, 2:4] - x) / w / 2, (p[:, 4:6] - y) / d / 2])
 
 
-def align(np, old, new):
+def align(np, old, new, exact=False):
     """Matches two stacks of slices in order; slices may be left out on either side. Returns, for each
     border between old slices and each between new ones, the cost of the best match in which they are
-    one place; the best cost of all; and how much each two slices differ."""
+    one place; the best cost of all; and how much each two slices differ. exact pairs only slices that
+    are the same, and leaves out as few of the others as it can."""
     diff = np.zeros((len(old), len(new)))
     for k in range(6):
         diff += abs(old[:, k][:, None] - new[:, k][None])
@@ -191,6 +194,8 @@ def align(np, old, new):
     p = np.pad(diff, 1, constant_values=9.)
     gone = np.minimum(np.minimum(p[1:-1, :-1], p[1:-1, 1:]), GONE) + STEP    # old slice i left out at new border j
     added = np.minimum(np.minimum(p[:-1, 1:-1], p[1:, 1:-1]), GONE) + STEP   # new slice j left out at old border i
+    if exact:
+        pair, gone, added = np.where(diff < EXACT, 0, 9.), np.full_like(gone, STEP), np.full_like(added, STEP)
 
     def run(pair, gone, added):
         f = np.zeros((n + 1, m + 1))
@@ -206,12 +211,21 @@ def align(np, old, new):
     return f + back, f[-1, -1], diff
 
 
+def in_common(np, diff):
+    """How many slices the two stacks have in common, unchanged and in the same order."""
+    best = np.zeros(diff.shape[1] + 1)
+    for same in diff < EXACT:
+        best[1:] = np.maximum(best[1:], best[:-1] + same)
+        best = np.maximum.accumulate(best)
+    return best[-1]
+
+
 def flats(np, t):
     """The part's flat level faces: [(z, area, 1 up or -1 down)], leaving out the tiny ones."""
     level = np.ptp(t[:, :, 2], axis=1) < 1e-3
     q = t[level]
     n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])[:, 2] / 2
-    least = .02 * np.ptp(t[:, :, 0]) * np.ptp(t[:, :, 1])
+    least = 5e-4 * np.ptp(t[:, :, 0]) * np.ptp(t[:, :, 1])
     out = []
     for way in (1, -1):
         side = n * way > 0
@@ -231,29 +245,47 @@ def follow(np, old, new):
     step = max(.05, max(h, h2) / 1200)
     n, m = max(1, round(h / step)), max(1, round(h2 / step))
     a, b = slices(np, old, n), slices(np, new, m)
-    # The part may have grown as a whole, or only got something wider added: take the reading that fits better.
-    cost, best, diff = min((align(np, scaled(np, a, a), scaled(np, b, r)) for r in (a, b)), key=lambda r: r[1])
+    # The part may have grown as a whole, or only got something wider added. When one shape is the other with
+    # slices left out, it kept its size; otherwise take the reading that fits better.
+    kept, grown = [align(np, scaled(np, a, a), scaled(np, b, r)) for r in (a, b)]
+    if in_common(np, kept[2]) > .97 * min(n, m):
+        kept = grown = align(np, scaled(np, a, a), scaled(np, b, a), exact=True)
+    cost, best, diff = min(kept, grown, key=lambda r: r[1])
     fits = cost <= best + 3 * STEP
 
     def place(z):
-        """The range of new heights that old height z could be."""
+        """The range of new heights that old height z could be, and whether it is one range with no gaps."""
         row = fits[min(n, max(0, round(z / h * n)))]
-        return row.argmax() * h2 / m, (m - row[::-1].argmax()) * h2 / m
+        lo, hi = row.argmax(), m - row[::-1].argmax()
+        return lo * h2 / m, hi * h2 / m, bool(row[lo:hi + 1].all())
+
+    def put_in(z, lo, hi):
+        """Something of another shape was put in right at z, so z could be on either side of it."""
+        i, new = min(n, max(0, round(z / h * n))), slice(round(lo / h2 * m) + 1, round(hi / h2 * m) - 1)
+        beside = diff[max(0, i - 2):i + 2, new]      # two slices each way: a border can fall inside one
+        return beside.size > 0 and beside.min(0).max() > SAME
 
     def unlike(z, z2):
-        """How much the shapes differ within a millimeter of z on the old part and z2 on the new."""
+        """How much the shapes differ within a millimeter of z on the old part and z2 on the new: (on average, at most)."""
         i, j, r = round(z / h * n), round(z2 / h2 * m), max(1, round(1 / step))
         d = [diff[i + k, j + k] for k in range(-r, r) if 0 <= i + k < n and 0 <= j + k < m]
-        return sum(d) / len(d) if d else 1
+        return (sum(d) / len(d), max(d)) if d else (1, 1)
 
     # The flat faces both shapes have: (old height, new height, whether no other face could be the one).
-    anchors, faces = [(0., 0., True), (h, h2, True)], flats(np, new)
+    anchors, faces, alone = [(0., 0., True), (h, h2, True)], flats(np, new), []
     for z, area, way in flats(np, old):
-        lo, hi = place(z)
+        lo, hi, one = place(z)
         same = [f for f in faces if f[2] == way and lo - 2 * NEAR <= f[0] <= hi + 2 * NEAR and .5 < f[1] / area < 2]
         if same and NEAR < z < h - NEAR:
             z2 = min(same, key=lambda f: abs(f[1] - area))[0]
-            anchors.append((z, z2, max(f[0] for f in same) - min(f[0] for f in same) < NEAR))
+            anchors.append((z, z2, one and max(f[0] for f in same) - min(f[0] for f in same) < NEAR))
+        elif NEAR < z < h - NEAR:
+            alone.append((z, area, way))
+
+    def gone_to(z):
+        """Where the flat face at z may have gone: a face like it, at a height where the old part had none."""
+        return [f[0] for a, area, way in alone if abs(a - z) < NEAR for f in faces
+                if f[2] == way and .5 < f[1] / area < 2 and NEAR < f[0] < h2 - NEAR and all(abs(f[0] - p[1]) > NEAR for p in anchors)]
 
     def where(z):
         if z <= 0:
@@ -262,16 +294,19 @@ def follow(np, old, new):
             return z + h2 - h, True
         near, near2, only = min(anchors, key=lambda p: abs(p[0] - z))
         by_face = z + near2 - near
-        lo, hi = place(z)
+        lo, hi, one = place(z)
         room = min((abs(p[0] - near) for p in anchors if (p[0] - near) * (z - near) > 0), default=0)
-        if only and abs(z - near) <= max(NEAR, CLOSE * room) and lo - NEAR <= by_face <= hi + NEAR:
-            return by_face, True                     # at that face, or just past it
+        if only and one and abs(z - near) <= max(NEAR, CLOSE * room) and lo - NEAR <= by_face <= hi + NEAR:
+            return by_face, abs(z - near) > NEAR or not put_in(z, lo, hi)    # at that face, or just past it
+        moved = gone_to(z)
+        if moved:
+            return min(moved, key=lambda f: abs(f - by_face)), False
         if hi - lo > 4 * NEAR:                       # plain walls on both sides: nothing says where it went
-            return by_face, h == h2 and by_face == z and lo - NEAR <= z <= hi + NEAR and unlike(z, z) < SAME
+            return by_face, h == h2 and by_face == z and lo - NEAR <= z <= hi + NEAR and unlike(z, z)[1] < EXACT
         if lo - NEAR <= by_face <= hi + NEAR:
             return by_face, True
         mid = (lo + hi) / 2
-        if unlike(z, mid) < SAME:                    # the very same shape, found somewhere else
+        if unlike(z, mid)[0] < SAME:                 # the very same shape, found somewhere else
             return round(mid, 2), True
         return by_face, False
     return where
@@ -281,6 +316,7 @@ def move_ranges(name, ranges, where, pinned=None):
     """The ranges at their new heights, settings untouched, and what to say: (ranges, lines, problems).
     pinned: {old height: new height} the agent worked out from the design; it wins."""
     pinned, out, lines, problems = pinned or {}, [], [], []
+    came, guesses = {}, {}                           # {new height: the old ones that went there}, {old height: its guess}
 
     def go(z):
         for old, new in pinned.items():
@@ -290,8 +326,11 @@ def move_ranges(name, ranges, where, pinned=None):
     for lo, hi, opts in ranges:
         (a, sure_a), (b, sure_b) = go(lo), go(hi)
         a, b = round(a, 4), round(b, 4)
+        for z, new, sure in ((lo, a, sure_a), (hi, b, sure_b)):
+            came.setdefault(new, set()).add(z)
+            if not sure:
+                guesses[z] = new
         what = ', '.join('%s %s' % ('filament' if k == 'extruder' else k, v) for k, v in opts.items())
-        unsure = [z for z, sure in ((lo, sure_a), (hi, sure_b)) if not sure]
         if b - a < .04:
             if abs(b - a) < .04 and all(any(abs(old - z) < 5e-3 for old in pinned) for z in (lo, hi)):
                 lines.append(name + ': range %g-%g mm taken out, as asked (%s)' % (lo, hi, what))
@@ -301,11 +340,11 @@ def move_ranges(name, ranges, where, pinned=None):
         out.append((a, b, opts))
         moved = abs(a - lo) > 1e-4 or abs(b - hi) > 1e-4
         lines.append(name + ': range %g-%g mm %s, settings kept (%s)' % (lo, hi, 'is now %g-%g mm' % (a, b) if moved else 'stays', what))
-        for z in unsure:
-            line = ('WARNING: %s: %g mm is a guess for where %g mm went: the shape around it changed. Work it out from the design; '
-                    'if it is another height, run again with --heights %s:%g=HEIGHT' % (name, a if z == lo else b, z, shlex.quote(name), a if z == lo else b))
-            if line not in lines:                    # two ranges can share the border
-                lines.append(line)
+    for z, new in guesses.items():
+        fix = 'run again with --heights %s:%g=HEIGHT (%s:%g=HEIGHT if this run is not saved)' % (shlex.quote(name), new, shlex.quote(name), z) \
+            if len(came[new]) == 1 else 'give the ranges again with ranges_3mf.py, as %s mm all went there' % ' and '.join('%g' % x for x in sorted(came[new]))
+        lines.append('WARNING: %s: %g mm is a guess for where %g mm went: the shape around it changed. Work it out from the design; '
+                     'if it is another height, %s' % (name, new, z, fix))
     out.sort(key=lambda r: r[0])
     for (a, b, _), (c, d, _) in zip(out, out[1:]):
         if c < b - 1e-4:
