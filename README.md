@@ -60,7 +60,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   and makes the change: in Claude Code the moment you save it, in Codex and other agents at the start
   of their next turn.
 
-![The 3D viewer showing a suspension bridge cut along its middle in Section view, the parts list with the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
+![The 3D viewer showing a suspension bridge with a comment drawn on one tower, the parts list with the deck seen through and the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
 
 ### Robust and fast parametric designs
 
@@ -365,8 +365,7 @@ If your agent limits what its commands may run, it may ask your OK to open the p
 ask for your slicer again each session.
 
 - **Creates the project.** Every part goes in with its count, filament and orientation. Where the
-  seam (the line where each layer starts) would show, the agent paints it in a better place or asks
-  you.
+  seam would show, the agent paints it in a better place or asks you.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
   export and re-import them by hand.
 - **Keeps your changes.** Change settings, scale, rotation or copies in your slicer, or paint seams
