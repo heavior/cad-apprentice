@@ -309,13 +309,19 @@ class Ranges(Case):
                 R.change(files, args(ranges={'tall': [(*new, 1)]}))
                 self.assertEqual([x[3] for x in layers()], [height])
         # Other settings that go with an old band are named, and only when no new band has them.
-        for new, own, said in (((10, 15), '0.08', None), ((0, 25), '0.08', 'layer_height 0.08, wall_loops 4'), ((0, 25), '0.12', 'wall_loops 4')):
+        for new, own, said in (((10, 15), '0.08', None), ((10, 15), '0.080', None), ((0, 25), '0.08', 'layer_height 0.08, wall_loops 4'), ((0, 25), '0.12', 'wall_loops 4')):
             files[R.RANGES] = R.write_ranges({1: [(10, 15, {'extruder': '2', 'layer_height': own, 'wall_loops': '4'})]})
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 R.change(files, args(ranges={'tall': [(*new, 1)]}))
             m = re.search('the old 10-15 mm are not in the new ranges: (.*)', out.getvalue())
             self.assertEqual(m and m.group(1), said, out.getvalue())
+        # The part's own height written another way is still its own.
+        files[R.RANGES] = R.write_ranges({1: [(10, 15, {'extruder': '2', 'layer_height': '0.120'})]})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            R.change(files, args(ranges={'tall': [(0, 25, 1)]}))
+        self.assertNotIn('not in the new ranges', out.getvalue())
 
     def test_R11_checked_before_saving(self):
         """check() finds a band that isn't as asked: another height, or another layer height."""

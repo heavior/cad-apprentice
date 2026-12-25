@@ -243,6 +243,12 @@ def part_names(stls):
     return order
 
 
+def spelled(name, names):
+    """The name as names has it: the same letters may be written with an accent of its own (see part_names)."""
+    same = [n for n in names if unicodedata.normalize('NFC', n) == unicodedata.normalize('NFC', name)]
+    return name if name in names or not same else same[0]
+
+
 def filament_count(settings):
     """How many filaments the settings hold: the length of filament_settings_id."""
     found = re.search(r'"filament_settings_id":\s*\[([^\]]*)\]', settings)
@@ -254,10 +260,10 @@ def objects_of(order, joins):
     groups, owner = {}, {}
     for j in joins:
         name, eq, parts = j.partition('=')
-        parts = [x.strip() for x in parts.split(',') if x.strip()]
+        parts = [spelled(x.strip(), order) for x in parts.split(',') if x.strip()]
         if not eq or not name.strip() or not parts:
             sys.exit('--object %s: write it as NAME=PART,PART,...' % j)
-        name = name.strip()
+        name = spelled(name.strip(), order + list(groups))
         if name in groups:
             sys.exit('--object %s: there are two objects named %s' % (j, name))
         for part in parts:
@@ -304,6 +310,7 @@ def main():
         name, eq, face = d.partition('=')
         if not eq or face not in DOWN:
             sys.exit('--down %s: write it as OBJECT=FACE, where FACE is one of -z +z -x +x -y +y' % d)
+        name = spelled(name, names + order)
         if name not in names:
             inside = [o for o, parts in objects if name in parts]
             if inside:
@@ -316,10 +323,12 @@ def main():
         part, eq, n = f.partition('=')
         if not eq or not n.isdigit() or int(n) < 1:
             sys.exit('--filament %s: write it as PART=N, where N is a filament slot, 1 or more' % f)
+        part = spelled(part, order)
         if part not in order:
             sys.exit('--filament %s: no part named %s. The parts are: %s' % (f, part, ', '.join(order)))
         filament[part] = int(n)
     lines = paint_3mf.read_seams(a.seams) if a.seams else {}
+    lines = {spelled(part, order): line for part, line in lines.items()}
     for part in lines:
         if part not in order:
             sys.exit('--seams %s: no part named %s. The parts are: %s' % (a.seams, part, ', '.join(order)))

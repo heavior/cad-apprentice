@@ -28,6 +28,7 @@ the git history.
     gap between them. It used to be too large.
   - Customize now works on a design with an extra part that isn't in the main view, such as a fit
     test. It used to refuse every value and say the part came out empty.
+  - With Keep Z up on, a view from below no longer turns slowly by itself.
   - In a short window, the tools sit in a row and the view cube is smaller, so they no longer crowd
     out the parts list.
 

@@ -30,7 +30,7 @@ Usage:
 """
 import json, re, sys
 
-from build_3mf import approved
+from build_3mf import approved, spelled
 from heights_3mf import RANGES, objects, read_ranges, write_ranges
 from make_template import swap_filament
 from update_3mf import IDENTITY, apply, attrs, bambu_only, box, counts, local, mesh_verts, read_3mf, refuse_if_slicer_open, save_3mf
@@ -151,6 +151,14 @@ def show(files):
             print('  %g-%g mm  filament %s' % (a, b, opts.get('extruder')))
 
 
+def number(text):
+    """A setting as a number, so 0.20 is 0.2, or as it is written."""
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return text
+
+
 def change(files, args):
     """Applies the asked changes to files (in place). Returns what to check after: {range object: ranges}."""
     cfg = json.loads(files[SETTINGS])
@@ -164,12 +172,16 @@ def change(files, args):
     names = [name for _, name in objs]
     rng, hz = read_ranges(files.get(RANGES)), heights(files)
     want = {}
-    for part in args['clear'] + list(args['ranges']):
+    clear = [spelled(part, names) for part in args['clear']]
+    ranges = {}
+    for part, rs in args['ranges'].items():
+        ranges.setdefault(spelled(part, names), []).extend(rs)
+    for part in clear + list(ranges):
         if names.count(part) != 1:
             sys.exit('no single part named %s. The parts are: %s' % (part, ', '.join(names)))
-    for part in args['clear']:
+    for part in clear:
         want[names.index(part) + 1] = []
-    for part, rs in args['ranges'].items():
+    for part, rs in ranges.items():
         k = names.index(part) + 1
         rs = sorted(rs)
         for (a, b, _), (c, d, _) in zip(rs, rs[1:]):
@@ -187,7 +199,7 @@ def change(files, args):
         want[k] = [(a, b, {'layer_height': own, **replaced(rng.get(k, []), a, b), 'extruder': str(n)})
                    for a, b, n in rs]
         for a, b, opts in rng.get(k, []):
-            more = {o: v for o, v in opts.items() if o != 'extruder' and (o, v) != ('layer_height', own)}
+            more = {o: v for o, v in opts.items() if o != 'extruder' and not (o == 'layer_height' and number(v) == number(own))}
             if more and not any(more.items() <= new.items() for _, _, new in want[k]):
                 print('%s: the other settings of the old %g-%g mm are not in the new ranges: %s' % (part, a, b, ', '.join('%s %s' % x for x in more.items())))
         print('%s: %s' % (part, ', '.join('%g-%g mm filament %d' % r for r in rs)))

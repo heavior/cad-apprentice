@@ -228,6 +228,22 @@ class Paint(Case):
                 xs = [q[0] for _, p in got['paint_supports'] for q in p]
                 self.assertAlmostEqual(min(xs), 40 + x, delta=.5)
                 self.assertAlmostEqual(max(xs), 60 + x, delta=.5)
+        # A base made longer, with a post at its end, drawn elsewhere: the post's paint stays on the post.
+        bracket = lambda y, g: grid_solid([0, 50 + g, 60 + g], [y, y + 20], [0, 5, 40], lambda i, j, k: k == 0 or i == 1)
+        old = bracket(0, 0)
+        got, _ = self.moved(old, on(old, lambda p: p[2] >= 5 and p[0] >= 50), bracket(150, 6))
+        self.assertAlmostEqual(self.area(got['paint_supports']), 60 * 35 + 200, delta=150)
+        # Two paints on opposite ends, and longer and drawn elsewhere along one axis: the place that
+        # keeps one of them wins, also when rounding makes the other's loss differ in the last digits.
+        def centred(l, *at):
+            tris = box(l, 52.92, 18, *at)
+            b = P.box_of([p for t in tris for p in t])
+            c = tuple((b[k] + b[k + 3]) / 2 for k in range(3))
+            return [tuple(tuple(p[k] - c[k] for k in range(3)) for p in t) for t in tris], c
+        (old, was), (new, now) = centred(39.01, 14.9, -6.2, 18.7), centred(50.51, 32, -6.2, 18.7)
+        paint = [(0, {kind: '4' for kind, side in (('paint_supports', -1), ('paint_color', 1)) if all(p[0] * side > 19.5 for p in t)}) for t in old]
+        got, _ = self.moved(old, paint, new, was, now)
+        self.assertGreater(self.area(got['paint_supports']), 900)
         self.note('the paint finds its face again')
 
     def test_P12_lost_paint_is_said(self):

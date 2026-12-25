@@ -651,7 +651,7 @@ export class Section {
     this.changed();
   }
 
-  planeKey() { return [...this.turned.toArray(), this.distance].map((v) => v.toFixed(6)).join(); }
+  planeKey() { return [...this.turned.toArray(), this.distance].map((v) => Math.round(v * 1e6)).join(); }
 
   // Called by the view before it draws, with the camera in place.
   update(now) {
@@ -817,7 +817,7 @@ export class Section {
   narrowed() {
     const { view, paper, covered, held } = this, px = view.mmPerPx();
     const as = [this.version, this.distance, ...this.turnAt, ...this.markAt, view.width, view.height].join();
-    const facing = [...view.back(), ...view.up()].map((v) => v.toFixed(6)).join();      // a zoom moves the last digits
+    const facing = [...view.back(), ...view.up()].map((v) => Math.round(v * 1e6)).join();      // a zoom moves the last digits
     // The scale's label gets a little wider or narrower with the zoom: not a panel that opened.
     const same = held && held.paper === paper && held.as === as && Object.keys(covered).every((k) => Math.abs(covered[k] - held.covered[k]) < STRIP) && (held.px === px || held.facing !== facing);
     const edge = this.fitted(), area = (b) => (b.max.x - b.min.x) * (b.max.y - b.min.y);

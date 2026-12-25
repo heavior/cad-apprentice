@@ -615,6 +615,23 @@ class B(Case):
             notes.append('every outer wall of both parts starts on its line')
         self.note('; '.join(notes))
 
+    def test_B28_accents(self):
+        """A Mac may write an accent as a letter of its own: a name given either way finds its part."""
+        one, two = 'caf\u00e9', 'cafe\u0301'
+        for name, given in ((two, one), (one, two)):
+            with self.subTest(ascii(name)):
+                d = workdir('b28')
+                stls = stl_set(d, [(name, box(30, 20, 20)), ('b', box(20, 20, 10))])
+                extra = self.seams(d, {given: [{'line': [[12, 0, 0], [12, 0, 20]]}]}) + ['--filament', given + '=1']
+                out = os.path.join(d, 'b28.3mf')
+                r = build(out, stls, down={given: '-z'}, extra=extra)
+                self.assertEqual(r.returncode, 0, r.stderr[-800:])
+                self.assertIn('the seam paint covers the whole height', r.stdout)
+                out = os.path.join(d, 'joined.3mf')
+                r = build(out, stls, extra=['--object', 'both=%s,b' % given])
+                self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.note('--seams, --filament, --down and --object take both')
+
     def test_B25_seams_file_wrong(self):
         d = workdir('b25')
         stls = stl_set(d, [('a', box(30, 20, 20))])

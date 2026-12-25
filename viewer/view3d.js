@@ -217,7 +217,7 @@ export class View3D {
   // ----- turning the view -----
   // Keeps Z pointing up on the screen: the view's right side stays level.
   level() {
-    const q = this.camera.quaternion;
+    const q = this.camera.quaternion.normalize();     // else its rounding grows from frame to frame and turns the view
     const fwd = this.back().negate();
     let right = new THREE.Vector3().crossVectors(fwd, Z);
     if (right.lengthSq() < 1e-8) right = this.right().setZ(0);   // looking straight down or up

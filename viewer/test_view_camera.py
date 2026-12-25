@@ -971,6 +971,14 @@ class MouseTest(Shared):
         self.assertNear(st['right'], st0['right'], 1e-9)
         self.assertNear(st['back'], [0, 0, 1], 1e-9)
 
+    def test_keep_z_up_holds_a_still_view(self):
+        a, b = math.radians(-117), math.radians(-28)
+        self.look_from((math.cos(b) * math.cos(a), math.cos(b) * math.sin(a), math.sin(b)))
+        self.ev('() => { viewer.view.keepZUp = true; T.draw(); }')
+        st0 = self.state()
+        self.ev('() => { for (let i = 0; i < 1200; i++) viewer.view.frame(performance.now()); }')
+        self.assertNear(self.state()['back'], st0['back'], 1e-9)
+
     # ----- moving -----
     def check_pan(self, how, half=None):
         if half:

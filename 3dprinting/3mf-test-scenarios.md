@@ -139,6 +139,8 @@ The scripts:
   cover the whole height, a part with no line gets no paint, and in the sliced result every outer wall of both
   starts on its line.
 - **B27** An STL with a word for a number, a missing corner or a point that is no number: a clear error, nothing written.
+- **B28** A part whose name has an accent, given to `--seams`, `--filament`, `--down` or `--object` with the accent
+  written the other way: it's found.
 
 ### U. `update_3mf.py`: new meshes into a tuned project
 Runs alone, with every slicer quit (§ 1).

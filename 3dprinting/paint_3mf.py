@@ -655,7 +655,7 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
         moved = tuple(b[k] - a[k] if abs(b[k + 3] - b[k] - a[k + 3] + a[k]) < .01 else at[k] for k in range(3))
         at = max(at, moved, key=fit)
     other = at
-    if ends and not fit(at):    # drawn somewhere else and another size, maybe: a side or a corner may still match
+    if ends and (at not in (offset, centre) or not fit(at)):    # drawn somewhere else and another size, maybe: a side or a corner may still match
         ways = [[b[k] - a[k], (b[k] + b[k + 3] - a[k] - a[k + 3]) / 2, b[k + 3] - a[k + 3]] for k in range(3)]
         other = max([at] + [(x, y, z) for x in ways[0] for y in ways[1] for z in ways[2]], key=fit)
     if any(paint) and len(old) + len(new) > MANY:
@@ -672,7 +672,7 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
     if other != at and sum(r[2] for r in report.values()) > .5:    # the part's own place comes first; the other only if no paint loses more
         again = carried(other)
         more = [again[1][kind][2] - r[2] for kind, r in report.items()]
-        if max(more) <= 0 > min(more):
+        if max(more) < 1e-6 and min(more) < -1e-6:
             out, report, say = again
     if lines is not None:
         # The design's seams are worked out on the triangles as carry() turned them for the other paint.
