@@ -45,11 +45,11 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **View and hide parts.** Spin, pan and zoom the model with the mouse, the keyboard or a 3D mouse.
   Show, fade or hide each part or group in the parts list, and change its color. Right-click a part
-  to isolate it, as in Fusion.
+  to isolate it, as in Fusion. Cut the model open with Section view to look inside.
 - **Decals.** Paint, stickers, numbers and logos show on the model as pictures on a part's surface,
   flat or curved. Show or hide them in the parts list.
-- **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
-  two of them, as in Fusion.
+- **Measure.** Click faces, edges or corners to see their sizes on the model and the distance or
+  angle between two of them, as in Fusion. Two round edges give the distance between their centers.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
   values you like into the design, and the viewer builds the parts from them.
 - **Joints / moving parts.** In an OpenSCAD design, open a lid, a door or a drawer with its slider
@@ -79,7 +79,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 ### No-hassle 3D printing
 
 - **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
-  after each change. Your own settings in the slicer stay.
+  after each change. Your own settings and what you painted in the slicer stay.
 - **Best practices built in.** The rules cover overhangs, supports, thin walls, fits, hinges and
   assembly, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
 - **Test prints.** The agent helps you make small test parts that check a fit, a tolerance or a
@@ -87,6 +87,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 - **Multicolor prints.** Each color is its own part with its own filament from Bambu Studio's
   presets, checked so no two colors overlap.
 - **Height range modifiers.** Bands across the part's height in another color, with no split part.
+  They move with the design.
 
 More in [3D printing](#3d-printing).
 
@@ -362,11 +363,12 @@ The agent finds the slicers on your Mac and, if there are several, asks you once
 If your agent limits what its commands may run, it may ask your OK to open the print project, and
 ask for your slicer again each session.
 
-- **Creates the project.** Every part goes in with its count, filament and orientation.
+- **Creates the project.** Every part goes in with its count, filament and orientation, and a seam
+  where it shows least.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
   export and re-import them by hand.
-- **Keeps your changes.** Change settings, scale, rotation or copies in your slicer. The agent keeps
-  all of it on every update.
+- **Keeps your changes.** Change settings, scale, rotation or copies in your slicer, or paint seams
+  and supports. The agent keeps all of it on every update, and tells you when a painted face is gone.
 - **Printer-aware design: fewer supports.** On every design round the agent looks for flat
   ceilings, ledges, steep overhangs and sideways holes. It changes the design first, then turns the
   part, and asks before changing the shape.
@@ -377,7 +379,8 @@ ask for your slicer again each session.
   or multiple parts (if you ask). The agent checks for no overlaps/collisions between different
   colors.
 - **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
-  the same plastic in another color, with no split part.
+  the same plastic in another color, with no split part. They move with the design when a
+  part changes.
 
 The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/rules.md](3dprinting/rules.md).
 
@@ -412,6 +415,8 @@ optional downloads and the installs you agree to during setup.
   prints the one for your computer. A Pillow you update yourself later is fine.
 - A slicer, only to print: Bambu Studio, OrcaSlicer or another ([3dprinting/rules.md](3dprinting/rules.md)).
   The kit writes the `.3mf` itself.
+- numpy, a math library for Python, only when a changed part has paint or height ranges in its print
+  project. The agent runs it through `uv`.
 - Internet for two optional viewer libraries from jsDelivr, the STEP reader and the 3D mouse
   library ([viewer/README.md](viewer/README.md#online-libraries)). To work without it, ask your
   agent: "Set up cad-apprentice to work offline."
