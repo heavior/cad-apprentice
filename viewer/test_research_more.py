@@ -5,7 +5,7 @@ page's decals keep their eyes across a reload.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 --with pypdf --with pillow python -m unittest test_research_more
+    uv run -q --no-project --with playwright==1.61.0 --with pypdf --with pillow python -m unittest test_research_more
 """
 import json
 import os

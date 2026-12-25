@@ -2,9 +2,9 @@
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_viewer.py
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_viewer.py
 
-The first run also needs the browser: uv run -q --with playwright==1.61.0 playwright install chromium
+The first run also needs the browser: uv run -q --no-project --with playwright==1.61.0 playwright install chromium
 
 Each test class gets a copy of sample/ (without notes/) and its own server. Headless Chromium draws
 WebGL in software (SwiftShader), so the pictures are real. The 3D mouse driver's address is blocked,

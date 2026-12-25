@@ -300,7 +300,7 @@ export class Measure {
     // The hover, worked out again when the pointer moved or the view moved under it.
     if (!this.paused && (this.at !== this.seenAt || drew)) {
       this.seenAt = this.at;
-      const h = this.at ? this.target(this.at.x, this.at.y) : null;
+      const h = this.at && !this.still?.() ? this.target(this.at.x, this.at.y) : null;
       const same = (a, b) => (!a && !b) || (a && b && a.leaf === b.leaf && a.kind === b.kind && a.id === b.id);
       if (!same(h, this.hover)) { this.hover = h; this.paint(); this.need = true; this.show(); }
       else if (h) this.hover = h;

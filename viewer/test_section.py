@@ -4,7 +4,7 @@ with a cut, what a reload brings back, and the bar in every window.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_section
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_section
 """
 import json
 import math
@@ -523,6 +523,13 @@ class StatesTest(Cut):
         self.tap('sec-lock')
         self.assertEqual(self.toast(), '')
 
+    def test_plane_saved_is_said_only_when_it_is(self):
+        for kept, words in (('true', 'Plane saved'), ('false', "Plane locked. This browser won't keep it after a reload"),
+                            ('undefined', "Plane locked. It isn't saved yet: the viewer's server doesn't answer")):
+            with self.subTest(kept):
+                self.ev('() => { const s = viewer.section; s.off(); s.saved = null; s.write = () => %s; s.toggle(true); s.lock(); }' % kept)
+                self.assertEqual(self.toast(), words)
+
     def test_the_key_held_down_and_while_commenting(self):
         self.ev("""() => { for (const repeat of [false, true, true, true]) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', repeat, bubbles: true })); }""")
         self.assertTrue(self.plane()['asking'], 'held down, it works once')
@@ -920,9 +927,29 @@ class AskTest(Cut):
 
     def test_a_hidden_part_answers_nothing(self):
         self.tap('t-section')
-        self.ev('() => viewer.parts.set([T.leaf("A")], "hidden")')
+        self.ev('() => viewer.parts.set([T.leaf("A"), T.leaf("Pair")], "hidden")')
         self.assertFalse(self.ev('() => viewer.section.through([T.leaf("A")])'))
         self.assertEqual(self.asking(), self.ASKS)
+
+    def test_a_see_through_part_answers_when_nothing_solid_is_there(self):
+        self.tap('t-section')
+        self.ev('() => { viewer.parts.set([T.leaf("A")], "ghost"); T.draw(); }')
+        self.page.mouse.move(*self.ev('() => T.screen([50, 0, 10])'))
+        self.until('() => !document.getElementById("tip").hidden')
+        self.assertEqual(self.ev('() => [document.getElementById("tip").textContent, viewer.view.canvas.style.cursor]'), ['A', 'pointer'])
+        self.click((50, 0, 10))
+        p = self.plane()
+        self.assertEqual(p['mode'], 'unlocked')
+        self.assertNear(p['distance'], sum(x * y for x, y in zip(p['normal'], (50, 10, 10))), 3, 'through what was clicked')
+
+    def test_the_last_part_in_sight_is_the_answer(self):
+        """With one part left there's nothing to ask, as when Section is turned on with only one."""
+        self.tap('t-section')
+        self.ev('() => viewer.parts.set([T.leaf("A"), T.leaf("Pair")], "hidden")')
+        self.assertEqual(self.asking(), self.ASKS, 'nothing to cut: it waits')
+        self.ev('() => viewer.parts.set([T.leaf("Pair")], "shown")')
+        self.assertEqual(self.asking()[:2], ['unlocked', False])
+        self.assertEqual(self.ev('() => viewer.section.cuts().cuts'), ['Pair'])
 
     def test_ways_to_change_your_mind(self):
         for name, go in (('the button', lambda: self.tap('t-section')), ('S', lambda: self.page.keyboard.press('s')), ('Esc', lambda: self.page.keyboard.press('Escape')),
@@ -956,12 +983,25 @@ class AskTest(Cut):
         self.page.wait_for_timeout(500)
         self.assertEqual(self.plane()['mode'], 'unlocked')
         self.assertNear(self.state()['target'] + [self.state()['half']], cam['target'] + [cam['half']], 1e-9)
+        self.tap('t-section')
+        self.tap('t-section')
+        self.row('A').locator('.name').dblclick()
+        self.page.wait_for_timeout(500)
+        self.assertEqual(self.plane()['mode'], 'unlocked')
+        self.assertNear(self.state()['target'] + [self.state()['half']], cam['target'] + [cam['half']], 1e-9, 'nor in the parts list')
 
     def test_with_measure_on(self):
         self.tap('t-measure')
         self.tap('t-section')
+        self.page.mouse.move(*self.ev('() => T.screen([50, 0, 10])'))
+        self.until('() => !document.getElementById("tip").hidden')
+        self.assertEqual(self.ev('() => [document.getElementById("tip").textContent, viewer.view.canvas.style.cursor, !!viewer.measure.hover]'), ['A', 'pointer', False],
+                         'the part to click is named, and Measure points at nothing')
         self.click((50, 0, 10))
         self.assertEqual(self.plane()['mode'], 'unlocked')
+        self.page.mouse.move(*self.ev('() => T.screen([50, 18, 20])'))        # its top, behind the plane
+        self.until('() => viewer.measure.hover')
+        self.assertEqual(self.ev('() => [document.getElementById("tip").hidden, viewer.view.canvas.style.cursor]'), [True, ''], 'and Measure is back')
         self.assertEqual(self.ev('() => viewer.measure.picks.length'), 0, 'the click was for the plane')
 
     def test_a_saved_plane_comes_back_without_asking(self):
@@ -1118,7 +1158,7 @@ class BoxesTest(Cut):
                 was = corners
         same = self.ev("""() => { const s = viewer.section, p = new T.V(10, 20, s.distance), a = p.clone().applyMatrix4(s.grid.parent.matrix.clone().invert()), b = p.clone().applyMatrix4(s.frame.matrix.clone().invert());
           const u = s.shape, e = s.edge; return [a.x * u.squares.value + u.from.value.x - b.x * e.squares.value.x - e.from.value.x, a.y * u.squares.value + u.from.value.y - b.y * e.squares.value.y - e.from.value.y]; }""")
-        self.assertNear(same, [0, 0], 1e-3, 'one grid')
+        self.assertNear([d - round(d) for d in same], [0, 0], 1e-3, 'one grid')
         self.ev('() => { viewer.section.setDepth(-10); T.draw(); }')
         f, p = self.ev(frame), self.ev('() => S.pool()')
         self.assertTrue(f[0] < p[0] and f[1] < p[1] and f[2] > p[2] and f[3] > p[3], 'off the model too')
@@ -1182,7 +1222,7 @@ class BoxesTest(Cut):
         """A spot of the plane keeps its place among the lines, however the plane moves, and its edge stays as it is."""
         self.ev("""() => { const s = viewer.section; s.unlock();
           S.count = (p) => { const l = p.clone().applyMatrix4(s.frame.matrix.clone().invert()), e = s.edge; return [l.x * e.squares.value.x + e.from.value.x, l.y * e.squares.value.y + e.from.value.y]; };
-          S.step = () => 1 / s.edge.squares.value.x * s.frame.matrix.elements.slice(0, 3).reduce((a, b) => Math.hypot(a, b), 0); T.draw(); }""")
+          T.draw(); }""")
         turn, push = self.ev("""() => { const s = viewer.section, v = viewer.view, p = s.sheetMiddle().add(new T.V(7, 3, 0)), was = S.count(p), out = [];
           p.copy(s.sheetMiddle()); const pin = S.count(p);
           s.turn(v.camera.quaternion.clone().setFromAxisAngle(new T.V(1, 0.4, 0).normalize(), 0.5)); T.draw(); out.push(was && [pin, S.count(p)]);
@@ -1190,8 +1230,8 @@ class BoxesTest(Cut):
           s.push(11); T.draw(); out.push([a, S.count(q.addScaledVector(n, s.distance - d))]);
           s.turn(v.camera.quaternion.clone().setFromAxisAngle(new T.V(0, 1, 0), -0.7)); T.draw();
           return out; }""")
-        self.assertNear(turn[1], turn[0], 1e-6, 'what the plane turns about stays where it is on it')
-        self.assertNear(push[1], push[0], 1e-6, 'pushed')
+        for what, (was, now) in (('what the plane turns about stays where it is on it', turn), ('pushed', push)):
+            self.assertNear([n - b - round(n - b) for n, b in zip(now, was)], [0, 0], 1e-6, what)
         self.ev('() => { viewer.section.refresh(); T.draw(); }')
         edge, mark = self.ev(EDGE_AT), self.ev('() => viewer.section.mark.toArray()')
         self.assertNear(self.ev('() => { viewer.section.lock(); T.draw(); return viewer.section.mark.toArray(); }'), mark, 1e-9, 'locked where it was')
@@ -1199,7 +1239,8 @@ class BoxesTest(Cut):
         a = self.ev(spot)
         for name, move in (('turned', 'orbit(70, 30)'), ('panned', 'pan(60, -40)'), ('turned back', 'orbit(-120, 20)')):
             self.ev('() => { viewer.view.%s; T.draw(); }' % move)
-            self.assertNear(self.ev(spot), a, 1e-6, f'the view {name}: the plane and its lines stay in the model')
+            off = [n - b for n, b in zip(self.ev(spot), a)]      # whole squares look the same
+            self.assertNear([d - round(d) for d in off], [0, 0], 1e-6, f'the view {name}: the plane and its lines stay in the model')
         self.assertEqual(self.ev(EDGE_AT), edge, 'one edge all along')
 
     def test_the_edge_takes_in_a_cut_that_comes_out_of_it(self):
@@ -1259,7 +1300,28 @@ class BoxesTest(Cut):
         self.ev('() => { viewer.view.target.set(15, 15, 50); viewer.view.half = 20; T.draw(); }')
         a = self.ev(grid)
         self.ev('() => { viewer.view.pan(170, 90); T.draw(); }')
-        self.assertNear(self.ev(grid), a, 1e-3, 'a pan moves the puddle, not its lines')
+        self.assertNear([d - round(d) for d in (x - y for x, y in zip(self.ev(grid), a))], [0, 0], 1e-3, 'a pan moves the puddle, not its lines')
+
+    def test_every_move_of_the_view_draws_the_plane_for_it(self):
+        """A pan or a turn that changes nothing else in the scene still puts the edge and the puddle where they belong now."""
+        self.look(0.3, -1, 0.8)
+        self.ev('() => { viewer.view.grid.visible = false; viewer.view.half /= 6; T.draw(); }')
+        where = '() => { const s = viewer.section; return [...s.frame.matrix.elements, ...s.sheet.matrix.elements]; }'
+        frames = '() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))'
+        for lock in (False, True):
+            if lock:
+                self.tap('sec-lock')
+            for name, move in (('a pan', 'pan(37, 23)'), ('a small pan', 'pan(3, 2)'), ('a turn', 'orbit(9, 4)')):
+                with self.subTest(name, locked=lock):
+                    self.rest()
+                    self.ev(frames)
+                    before = self.ev(where)
+                    self.ev('() => { viewer.view.%s; }' % move)
+                    self.ev(frames)
+                    got = self.ev(where)
+                    self.assertNotEqual(got, before)
+                    self.ev('() => { viewer.view.dirty = true; T.draw(); }')
+                    self.assertNear(got, self.ev(where), 1e-9)
 
     def test_a_plane_that_cuts_nothing_is_a_spot(self):
         """By the last point it cut, and in the view."""
@@ -1895,7 +1957,7 @@ class LimitsTest(Cut):
     """Faces exactly on the plane, parts in the same place, and models that are tiny, flat, broken or many."""
 
     def seen_from(self, *dirs):
-        """The part drawn and the part hit at a point, for each way of looking."""
+        """Looks each way in turn, and gives it."""
         for d in dirs:
             self.look(*d)
             yield d
@@ -2299,13 +2361,13 @@ class LimitsTest(Cut):
             with self.subTest(section=on):
                 if on:
                     self.cut((0, 0, 1), 20)
-                before = self.picture()
+                before = self.picture(True)
                 self.ev('''async () => { const v = viewer.view, x = v.renderer.getContext().getExtension('WEBGL_lose_context');
                   const back = new Promise((ok) => v.canvas.addEventListener('webglcontextrestored', () => ok(), { once: true }));
                   x.loseContext(); await new Promise((ok) => setTimeout(ok, 100)); x.restoreContext(); await back;
                   await new Promise((ok) => setTimeout(ok, 200)); }''')
                 self.assertGreater(self.ev('() => { const a = T.snap(); return new Set(Array.from({ length: a.length / 4 }, (_, i) => a[4 * i] << 16 | a[4 * i + 1] << 8 | a[4 * i + 2])).size; }'), 3)
-                self.assertEqual(self.picture(), before)
+                self.assertEqual(self.picture(True), before)
         self.errors = [e for e in self.errors if 'Context' not in e and 'context' not in e]
 
 
@@ -2698,6 +2760,13 @@ class StepTest(Cut):
         kinds = self.ev('() => Object.fromEntries(viewer.section.caps)')
         self.assertEqual(kinds.get('Board / PCB'), 'cap', kinds)
         self.assertEqual(self.ev('() => S.hit([20, 2, -0.8])')['path'], 'Board / PCB')
+        self.tap('sec-lock')
+        l, t, r, b = self.ev('() => S.pool()')
+        x, y, x2, y2 = self.ev('''() => { const b = new T.Box().setFromObject(viewer.parts.leaves.get('Board / PCB').obj), q = [];
+          for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) q.push(T.screen([x, y, -0.8]));
+          const c = viewer.view.canvas.getBoundingClientRect(), xs = q.map((p) => p[0] - c.left), ys = q.map((p) => p[1] - c.top);
+          return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }''')
+        self.assertTrue(l < x and t < y and r > x2 and b > y2, ('the puddle is around the cut', (l, t, r, b), (x, y, x2, y2)))
 
 
 class DecalsCutTest(DecalsBase):
@@ -2772,9 +2841,11 @@ class BarTest(unittest.TestCase):
 
     def settle(self):
         """Until the bar has followed the window: its place comes with a frame, and a busy machine is slow to draw one."""
-        self.ev('''async () => { let was = '', still = 0;
+        still = self.ev('''async () => { let was = '', still = 0;
           for (let i = 0; i < 300 && still < 8; i++) { await new Promise(requestAnimationFrame);
-            const now = JSON.stringify(['#secbar', '#stage', '#cubebox'].map((q) => S.rect(q))); still = now === was ? still + 1 : 0; was = now; } }''')
+            const now = JSON.stringify(['#secbar', '#stage', '#cubebox'].map((q) => S.rect(q))); still = now === was ? still + 1 : 0; was = now; }
+          return still; }''')
+        self.assertEqual(still, 8, 'the bar never came to rest')
 
     def overlap(self, a, b):
         """b may be out of sight; a, the thing checked, may not."""

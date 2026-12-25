@@ -3,7 +3,7 @@ the dot in the toolbar with its note.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_spacemouse
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_spacemouse
 
 The library itself never runs here. Moves are made through viewer.nav, the same calls it makes, and
 the dot's tests load a small stand-in library of our own, so they never need a real 3D mouse. Its

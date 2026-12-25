@@ -398,10 +398,11 @@ export class View3D {
     cam.near = 0.1; cam.far = 2 * dist;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.cut?.update(now);
     const key = [...cam.quaternion.toArray(), ...this.target.toArray(), this.half, this.width, this.height]
       .map((v) => v.toFixed(6)).join();
-    if (!force && !this.dirty && key === this.drawn) return false;
+    if (key !== this.drawn) this.dirty = true;         // before the cut's turn: what shows of its plane depends on the view
+    this.cut?.update(now);
+    if (!force && !this.dirty) return false;
     this.renderer.render(this.scene, cam);
     this.drawn = key;
     this.dirty = false;

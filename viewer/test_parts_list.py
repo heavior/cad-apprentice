@@ -3,7 +3,7 @@ and the STL files.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_parts_list
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_parts_list
 
 Builds on test_viewer.py: its Project, Base, LOADED and HELPERS. Classes that change no files share one
 open page and put the page back at the start of each test; classes that change files get a project

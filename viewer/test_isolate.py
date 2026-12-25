@@ -4,7 +4,7 @@ back, the eye while isolated, a reload, a live reload, and STEP files read later
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_isolate
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_isolate
 """
 import json
 import unittest

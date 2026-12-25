@@ -1,6 +1,6 @@
 // The viewer's keys, written once for the Mac and the PC. A key is written like 'Mod+Shift+V':
 // Mod is ⌘ on a Mac and Ctrl on a PC, as in OpenSCAD. Each key is OpenSCAD's for the same thing,
-// or Fusion's where OpenSCAD has none (README § Keys).
+// Fusion's where OpenSCAD has none, or our own where neither has one (README § Keys).
 
 const platform = navigator.userAgentData?.platform || navigator.platform || '';
 export const MAC = /mac|iphone|ipad/i.test(platform);

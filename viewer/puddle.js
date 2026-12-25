@@ -49,8 +49,14 @@ function triangles(geom) {
   ['a', 'b', 'c'].forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(corners, 3, 3 * i)));
   g.instanceCount = corners.count;
   made.set(geom, g);
-  geom.addEventListener('dispose', () => { g.dispose(); made.delete(geom); });
+  geom.addEventListener('dispose', gone);
   return g;
+}
+const gone = (e) => free(e.target);
+// Takes them off the graphics card again.
+export function free(geom) {
+  made.get(geom)?.dispose();
+  made.delete(geom);
 }
 
 export class Puddle {

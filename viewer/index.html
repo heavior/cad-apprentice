@@ -432,7 +432,7 @@
     </div>
   </div>
   <div id="banner" class="card" hidden></div>
-  <div id="toast" class="card" hidden></div>
+  <div id="toast" class="card" role="status" hidden></div>
   <div id="unseen" class="card" role="status" hidden>
     <button id="unseen-btn" type="button" aria-expanded="false" aria-controls="unseen-pop"></button>
     <div id="unseen-pop" hidden>
@@ -445,7 +445,7 @@
     <div class="s-head"><span id="sec-title">Section<span class="wv"> view</span></span>
       <button id="sec-close" type="button" aria-label="Close" data-tip="Turn Section view off" data-key="section">×</button></div>
     <div class="s-body">
-      <span id="sec-ask" role="status">Click the part you want to look inside</span>
+      <span id="sec-ask" role="status"></span>
       <button id="sec-lock" class="sb" type="button" aria-label="Lock" aria-pressed="false"></button>
       <label id="sec-depth-l" for="sec-slider">Depth:</label>
       <input id="sec-slider" type="range" min="0" max="1000" step="1" aria-label="How deep the cut goes" data-tip="How deep the cut goes">

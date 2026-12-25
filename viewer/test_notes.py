@@ -2,7 +2,7 @@
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_notes
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_notes
 
 Each class has one project, one server and one page. Before each test the page closes the note
 the last test left, turns the view to the same look and opens a fresh note, so tests never wait for

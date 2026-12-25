@@ -4,7 +4,7 @@ comments and the Customizer.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_measure
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_measure
 
 The math is checked on the fixtures in test_data/measure/ (part.scad and fillet.scad made them), in the
 page, the way the viewer runs it. The rest uses test_viewer.py's sample project: plate (-40, -25, 0)–(40, 25,
@@ -107,7 +107,7 @@ CHECK_PAIR = r'''async (url) => {
     row('drawn, hole rim from ' + name, s.key, 'diameter'); row('  value', s.value, 8); row('  as long as it says', span(s), 8); row('  left to right', s.from[0], 11); row('  through the centre', (s.from[1] + s.to[1]) / 2, 20);
   }
   let one = mainSize(post, [42, 14, 13], back, right); row('drawn, post wall', one.key, 'diameter'); row('  level with the spot', one.from[2], 13); row('  as long as it says', span(one), 12);
-  one = mainSize(ball, [42, 52, 8], back, right); row('drawn, ball', one.key, 'radius'); row('  along the screen', one.to[0], ball.rows.loop === 0 ? 50 : 42);
+  one = mainSize(ball, [42, 52, 8], back, right); row('drawn, ball', one.key, 'radius'); row('  along the screen', one.to[0], 50);
   one = mainSize(cubeEdge, [20, 65, 10], back, right); row('drawn, cube edge', one.key, 'length'); row('  as long as it says', span(one), 10);
   const bend = edge((e) => e.kind === 'arc' && near(e.radius, 5) && near(e.centre[0], 5) && near(e.centre[1], 5) && near(e.centre[2], 6));
   one = mainSize(bend, [5 - 5 * Math.SQRT1_2, 5 - 5 * Math.SQRT1_2, 6], down, right); row('drawn, arc', one.key, 'radius'); row('  from its centre', one.from[0], 5); row('  as long as it says', span(one), 5);

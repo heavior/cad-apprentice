@@ -12,6 +12,7 @@ const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" he
 const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
 const TIGHTER = ['tight', 'tighter', 'dots', 'tightest'];     // each drops more words, on a narrower view (index.html)
 const SCALE = 222;                 // px, the scale's card at its longest (app.js): its length changes with the zoom
+const ASK = 'Click the part you want to look inside';
 const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
 // A depth in mm, no longer than its box, with more decimals on a tiny model; and the step of its arrows.
 const short = (v, span) => +v.toFixed(Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
@@ -92,6 +93,7 @@ export class SectionBar {
     const focused = this.box.contains(document.activeElement);
     this.box.hidden = !here;
     this.box.classList.toggle('asking', s.asking);
+    if (this.asked !== s.asking) $('sec-ask').textContent = s.asking ? ASK : '';      // new words: a screen reader says them
     if (focused && !here) this.button.focus();            // it was on a control that just went away
     else if (focused && s.asking && !this.asked) $('sec-close').focus();
     this.asked = s.asking;

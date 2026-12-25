@@ -4,7 +4,7 @@ and 390 × 844 and 320 × 568 (the sheet over the bottom of a phone).
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_customize_page
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_customize_page
 
 The fake worker builds two boxes, Body and Lid, Body as wide as the "width" value. "delay" makes it
 slow, "fail" makes it fail. The server's Customizer is the real one, so the chips, notes and files

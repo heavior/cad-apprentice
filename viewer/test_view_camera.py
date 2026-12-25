@@ -3,7 +3,7 @@ that move the view.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_view_camera
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_view_camera
 
 It reuses test_viewer.py's project copy, server, helpers and checks. The tests here only read or
 move the view, so each class keeps one page open and puts the view back at the start of each test.

@@ -7,7 +7,7 @@ events, as the picker does; test_the_browsers_own_picker works the real one with
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_part_color
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_part_color
 """
 import json
 import threading

@@ -4,7 +4,7 @@ not saved yet, and a broken or old entry.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 python -m unittest test_remember
+    uv run -q --no-project --with playwright==1.61.0 python -m unittest test_remember
 
 The Customizer's values not sent yet are in test_customize_page.py (test_unsent_values_survive_a_reload).
 """

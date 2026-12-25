@@ -4,7 +4,7 @@ page shown.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 --with pypdf --with pillow python -m unittest test_pages
+    uv run -q --no-project --with playwright==1.61.0 --with pypdf --with pillow python -m unittest test_pages
 """
 import os
 import shutil

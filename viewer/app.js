@@ -24,7 +24,7 @@ const MAX_PICTURE = 1600;          // px on the picture's long side
 
 const view = new View3D($('stage'));
 let sectionBar = null;
-const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); sectionBar?.show(); }, toast });
+const parts = new Parts(view, $('parts'), { changed: () => { fitOnce(); scrollList(); if (sectionBar) { section.recount(); sectionBar.show(); } }, toast });
 const cube = new Cube($('cube'), view);
 const notes = new Annotate($('annotate'), $('layer'), {
   save: saveNote,
@@ -64,8 +64,9 @@ const move = new Move(view, parts, {
 measure.onGrow = () => custom.fitMeasure();
 fillTips();
 // Section view: a plane that cuts the model open (README § Section view).
-const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true) !== false, busy: () => notes.isOpen });
-section.onAsk = () => { move.hover(null); tipAt ??= mouseAt; };          // the pointer over a part changes
+const section = new Section(view, parts, { toast, changed: modelChanged, write: () => keep(true), busy: () => notes.isOpen });
+section.onAsk = (on) => { move.hover(null); if (measure.on && !on) hideTip(); else tipAt ??= mouseAt; };          // the pointer over a part changes
+measure.still = () => section.asking;      // a click answers Section view then, and picks nothing
 parts.onRow = (leaves) => section.through(leaves);
 sectionBar = new SectionBar(section, view, { dock: (on) => custom.setSection(on),
   turned: () => { measure.paint(); hideTip(); }, blocked: () => notes.nudge(false, null, SECTION_LOCKED) });      // the picked faces are cut with their parts
@@ -381,7 +382,8 @@ function drawTip() {
   tipAt = null;
   if (menuOpen()) { move.hover(null); return hideTip(); }  // the menu names what it's for; a tip beside it is in the way
   const r = view.canvas.getBoundingClientRect();
-  const h = view.hit(e.clientX - r.left, e.clientY - r.top);
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const h = view.hit(x, y) ?? (section.asking ? view.hit(x, y, true) : null);      // asking, a see-through part answers too
   const moving = move.hover(h, e.keyed);      // over a part to drag: the hand, and the tip names its driver
   if (h && section.asking) view.canvas.style.cursor = 'pointer';
   if (!h) return hideTip();
@@ -581,7 +583,7 @@ function tick(now) {
   if (notes.isOpen) { if (drew) { paintPicture(); cameraMoved(); } } else cube.frame();
   drawScaleBar();
   move.frame();
-  if (!notes.isOpen && !measure.on) drawTip();
+  if (!notes.isOpen && (!measure.on || section.asking)) drawTip();
   requestAnimationFrame(tick);
 }
 

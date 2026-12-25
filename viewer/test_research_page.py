@@ -4,7 +4,7 @@ D19, D20), with its notes, the 2D viewer and paper.
 
 Run from this folder (needs uv):
 
-    uv run -q --with playwright==1.61.0 --with pypdf python -m unittest test_research_page
+    uv run -q --no-project --with playwright==1.61.0 --with pypdf python -m unittest test_research_page
 
 It prints the test plane of tools/test_research.py, whose first part has eleven photos. With
 RESEARCH_PROJECT set to a project folder that has research/ inside (a copy of a real project's, never the

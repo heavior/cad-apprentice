@@ -7,7 +7,7 @@
 // turn's Z. The normal points to the removed side: a point p is cut away when normal · p > distance.
 import * as THREE from 'three';
 import { niceStep } from './view3d.js';
-import { Puddle } from './puddle.js';
+import { Puddle, free } from './puddle.js';
 
 const LIVE = 12;                    // ms: measuring the parts may take this long in each frame of a move; longer, and it waits for the end
 const MOVE_END = 150;              // ms without a change that end a move of the plane
@@ -217,6 +217,7 @@ export class Section {
     this.slack = 0;                  // mm: how far short of the plane the cut is drawn, for the graphics card's rounding
     this.spent = 0;                  // ms this frame gave to checks made in one go
     this.known = new Map();          // leaf → what was last measured and drawn of it
+    this.news = {};                  // what look() found since the last frame
     this.checks = new WeakMap();     // geometry → its ClosedCheck
     this.waiting = [];
     this.key = '';
@@ -247,6 +248,7 @@ export class Section {
   makeSheet() {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2';
     this.puddle = new Puddle(this.view.renderer);
+    this.view.canvas.addEventListener('webglcontextrestored', () => { this.puddle.key = ''; });      // its picture is lost: drawn again
     this.shape = { puddle: { value: this.puddle.texture }, dpr: { value: 1 }, rim: { value: new THREE.Vector4() }, color: { value: new THREE.Color(accent) },
       wide: { value: 1 }, squares: { value: 1 }, from: { value: new THREE.Vector2() } };
     const g = new THREE.Group();
@@ -331,6 +333,13 @@ export class Section {
     this.onAsk?.(on);
   }
 
+  // A part was shown or hidden. With one left in sight there's nothing more to ask: that's the one.
+  recount() {
+    if (!this.asking) return;
+    const seen = [...this.parts.leaves.values()].filter((l) => l.state !== 'hidden');
+    if (seen.length === 1 && seen[0].obj) this.fresh();
+  }
+
   // The answer: these parts. false when none of them is in sight. The plane goes through their middle,
   // or, clicked in the view (raycaster: the line of sight there), through the middle of the part at
   // that spot: a part may be long, or in pieces far from each other.
@@ -388,7 +397,10 @@ export class Section {
     this.mode = 'locked';
     this.store();
     this.refresh();
-    if (first) this.toast(this.write() ? 'Plane saved' : "Plane locked. This browser won't keep it after a reload");
+    if (!first) return;
+    const kept = this.write();
+    this.toast(kept ? 'Plane saved' : kept === false ? "Plane locked. This browser won't keep it after a reload"
+      : "Plane locked. It isn't saved yet: the viewer's server doesn't answer");
   }
 
   unlock() {
@@ -500,8 +512,8 @@ export class Section {
   }
 
   // ----- what it cuts -----
-  // Takes the parts as they are: which are here, shown or see-through, and where. true when
-  // something changed since the last time; moved: only their places did.
+  // Takes the parts as they are: which are here, shown or see-through, and where. What's new since the
+  // last frame goes in news: changed, a part came, went or shows another way; moved, one is in another place.
   look() {
     let changed = false, moved = false;
     for (const leaf of this.known.keys()) if (!leaf.obj || this.parts.leaves.get(leaf.path) !== leaf) { this.forget(leaf); changed = true; }
@@ -526,7 +538,7 @@ export class Section {
       }
     }
     if (changed || moved) { this.place(); this.version++; }
-    return { changed, moved };
+    this.news = { changed: changed || this.news.changed, moved: moved || this.news.moved };
   }
 
   // The parts with a say in the cut: shown and see-through ones, or every part when none is.
@@ -626,6 +638,7 @@ export class Section {
       this.look();
       this.range();
       this.key = this.planeKey();
+      this.news = {};
     }
     this.onShow?.();
     this.changed();
@@ -637,7 +650,9 @@ export class Section {
   update(now) {
     if (!this.on) return;
     this.spent = 0;
-    const { changed, moved } = this.view.dirty ? this.look() : {};
+    if (this.view.dirty) this.look();
+    const { changed, moved } = this.news;
+    this.news = {};
     const key = this.planeKey();
     if (key !== this.key) {          // a hand moved it
       this.key = key;
@@ -860,6 +875,7 @@ export class Section {
     this.frame.matrix.compose(new THREE.Vector3(at.x, at.y, 0).applyMatrix4(plane), this.turned, new THREE.Vector3(size.x, size.y, 1));
     this.edge.squares.value.copy(size).divideScalar(step);
     this.edge.from.value.copy(at).divideScalar(step);
+    this.edge.from.value.sub(this.edge.from.value.clone().floor());
     return shown;
   }
 
@@ -885,6 +901,7 @@ export class Section {
     const step = niceStep(px * SQUARE);
     shape.squares.value = puddle.across / step;
     shape.from.value.copy(at).divideScalar(step);
+    shape.from.value.sub(shape.from.value.clone().floor());      // small numbers: the graphics card's have seven digits
     const shown = this.surround(plane, none ? null : box, step), { paper } = this;
     // The puddle may come out of the whole edge a little, never out of a narrowed one.
     const rim = (v, end, middle) => (none || !shown || Math.abs(v - end) < 0.01 * px ? Math.sign(v - middle) : (v - middle) / puddle.across);
@@ -955,6 +972,7 @@ export class Section {
   undress() {
     for (const leaf of [...this.known.keys()]) {
       for (const o of leaf.obj?.children ?? []) o.material.clippingPlanes = null;
+      free(this.known.get(leaf).mesh.geometry);
       this.forget(leaf);
     }
     this.group.visible = false;

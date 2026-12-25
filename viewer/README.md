@@ -133,7 +133,7 @@ Try it on the sample: `python3 viewer/serve.py viewer/sample`. Rebuild the sampl
   value back. A drag on a part that doesn't move, or on empty space, turns the view, and so
   does an Option-drag (Alt on a PC) that starts on a part that moves; Linux desktops often take
   Alt-drag to move the window. While Measure is on every drag turns the view, and nothing moves while
-  a comment is open, or while Section view's mouse turns the plane. Nothing is built: the slider in Customize moves with the part
+  a comment is open, while Section view asks for a part, or while its plane is unlocked. Nothing is built: the slider in Customize moves with the part
   (below). In a design with nothing to customize, the part stays where you leave it. A part whose
   shape changes as it moves says so in its tip and moves on its slider only.
 
@@ -151,7 +151,7 @@ is the key in that place on a US keyboard, so ⇧⌘V stays where it is on any l
 | ⌘0 | ISO, the corner view | OpenSCAD Diagonal |
 | ⌘4 … ⌘9 | Top, bottom, left, right, front, back | OpenSCAD |
 | F5 | Update the view, while the Customizer is open | OpenSCAD Preview |
-| Esc | Stop a render; in a comment, let go of a mark or leave | Fusion |
+| Esc | Stop a render; in a comment, let go of a mark or leave; in Measure, drop the picks, then close it; leave Section view while it asks for a part | Fusion |
 | D | Measure on and off | OpenSCAD Measure Distance |
 | S | Section view on and off | the viewer's own |
 | ⌘Z | Undo a mark | both |
@@ -189,8 +189,8 @@ click the tool again, D, or × to close it. Closing drops the picks.
   angle between two flat faces or straight edges. A round edge, a circle or an arc, is measured from
   its center, so two of them give the distance center to center. To measure from the side of a hole
   or a post, click its wall. With Advanced open: the distance between two
-  parallel planes, the center distance of two round things with the least and the most, and the X,
-  Y and Z deltas between two points (corners or centers). Keep clicking to measure something else, with no need to clear: the third click
+  parallel planes, the least and the most distance between two round things, their center distance
+  when it isn't the Distance above, and the X, Y and Z deltas between two points (corners or centers). Keep clicking to measure something else, with no need to clear: the third click
   replaces the first pick, the fourth the second, and so on.
 - **The distance line** is white with a black outline and ends in an arrow at each pick, so it
   shows on a dark part, a light part and the white page. Fusion's plain white line gets lost on a
@@ -228,14 +228,14 @@ goes through the middle of the shown parts.
   and the camera keys. To turn the model with a drag, lock the plane.
 - **How far it goes:** past everything shown, on both sides, however the plane is turned. The part you
   clicked only sets where it starts. The plane stays where you leave it, also off the model.
-- **The plane's shape** is a rectangle around the model with a faint grid, and in it a puddle around
+- **The plane's shape** is a rectangle around the model with a faint grid, and in it an outlined patch around
   what the plane cuts. The rectangle and its lines are fixed to the plane, so
-  they show how it moves. The puddle's border shows the cut and changes as
+  they show how it moves. The patch's border shows the cut and changes as
   the plane goes through the model. When the rectangle no longer fits in the view, it narrows, so its
   sides stay in sight; a cut may then show past them. Off the model the
-  puddle is a small round spot. Its border is thin while unlocked and twice as wide when locked.
+  patch is a small round spot. Its border is thin while unlocked and twice as wide when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
-  unlock.
+  unlock. A saved plane comes back without asking.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
   away. The slider goes from just before the model to just past it; the number shows less than 0, or
   more than the model's depth, when the plane is off the model.
@@ -272,7 +272,7 @@ parts until the values are back to the built ones.
   sheet over the bottom of the view. The Customize tool opens and closes it; closed, the model gets
   the whole window, and the tool shows the state: a dot when values are changed, a spinner while it
   builds, a red dot on an error. Open or closed is kept for the next visit. The Measure panel, when
-open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the panel's left
+  open, sits on top of it ([Measure](#measure-sizes-and-distances)). Drag the panel's left
   edge, or the handle on top of the sheet, to give the model more room; a double-click on it brings
   back the usual size.
 - **The head.** The title with **Discard** and **Save** on its right, as in the comments bar, and
@@ -852,14 +852,14 @@ To go back to jsDelivr, delete the copies.
 | `customize.py`, `customize.js` | The Customizer: which design, its parameters, the builds and their notes; the panel |
 | `save_values.py` | Writes the Customizer's saved values into the design file |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
-| `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
+| `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --no-project --with playwright==1.61.0 python -m unittest test_measure` |
 | `section.js`, `puddle.js`, `section-bar.js` | Section view: the plane, the cut faces and what a note says of them; the plane's shape around the cuts; its bar |
-| `test_section.py` | Browser tests of Section view, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_section` |
+| `test_section.py` | Browser tests of Section view, run in `viewer/`: `uv run -q --no-project --with playwright==1.61.0 python -m unittest test_section` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |
 | `test_serve.py`, `test_serve_more.py` | Its tests, run in `viewer/`: `python3 -m unittest test_serve test_serve_more`. The second file covers every route, refused paths, bad `view.json` files, notes, `told.json`, the offline copies and the command line |
 | `testkey.py` | Imported by the viewer's tests: the notes key goes in a temporary home, so a test run never makes or reads yours |
-| `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
+| `test_viewer.py` | Browser tests of everything the person can see or use, run in `viewer/`: `uv run -q --no-project --with playwright==1.61.0 python -m unittest test_viewer`. The first run needs `uv run -q --no-project --with playwright==1.61.0 playwright install chromium`. The browser tests never reach jsDelivr: they answer it from a cache in `viewer/.test-cache/` (git-ignored, about 8 MB, kept between runs; delete it any time), filled once from jsDelivr and hash-checked; with no cache and no network, the tests that need the real files skip and say why |
 | `test_view_camera.py`, `test_parts_list.py`, `test_spacemouse.py`, `test_notes.py` | More browser tests, run the same way (`… python -m unittest test_view_camera test_parts_list test_spacemouse test_notes`): the camera, fits, the cube, the mouse and the grid; the parts list and live reloads; the 3D mouse model and its dot; the notes' marks, crop, undo, zoom and save |
 | `test_isolate.py` | Browser tests of the parts menu, run the same way (`… python -m unittest test_isolate`): Isolate, Hide, See Through, picked rows and what a reload keeps |
 | `test_part_color.py` | Browser tests of a part's color picked in the parts list, run the same way (`… python -m unittest test_part_color`): the pick, the file, a reload, a failed save, STEP files and the Customizer's preview |

@@ -1239,7 +1239,7 @@ export class Parts {
       el.onclick = (e) => {
         const add = MAC ? e.metaKey : e.ctrlKey;
         if (e.target.closest(add ? 'button:not(.swatch)' : 'button')) return;
-        if (!add && this.onRow?.(node.decal ? [this.leaves.get(node.part)] : leaves)) return;
+        if (!add && this.onRow?.(node.decal ? [this.leaves.get(node.part)] : leaves)) { this.answered = performance.now(); return; }
         if (!add || this.isDecal(node)) { this.unpick(); return; }
         if (this.picks.has(node.path)) this.picks.delete(node.path); else this.picks.add(node.path);
         this.draw();
@@ -1254,6 +1254,7 @@ export class Parts {
       el.ondblclick = (e) => {          // fills the view with the part, or with all the parts in a group
         if (e.target.closest('button') || (MAC ? e.metaKey : e.ctrlKey)) return;      // two picks, not a double-click
         getSelection().removeAllRanges();
+        if (performance.now() - (this.answered ?? -Infinity) < 1000) return;     // its first click chose the part to look inside
         this.view.fitTo(leaves.map((l) => l.obj).filter(Boolean));
       };
       rows.push(el);
