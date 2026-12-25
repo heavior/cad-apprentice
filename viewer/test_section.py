@@ -37,29 +37,29 @@ HELP = r'''() => {
   const at = (q) => { const r = v.canvas.getBoundingClientRect(); return [q[0] - r.left, q[1] - r.top]; };
   window.S = {
     plane() { T.draw(); return { mode: s.mode, asking: s.asking, saved: !!s.saved, normal: s.normal.toArray(), distance: s.distance, depth: s.depth,
-      lo: s.lo, hi: s.hi, over: s.normal.dot(v.target) - s.distance, back: v.back().toArray(), unsaved: !document.getElementById('sec-unsaved').hidden }; },
-    // n x n screen pixels around a point of the model. The sheet is left out: it tints what's under it.
+      lo: s.lo, hi: s.hi, over: s.normal.dot(v.target) - s.distance, back: v.back().toArray() }; },
+    // n x n screen pixels around a point of the model. The plane is left out: it tints what's under it.
     patch(p, n = 9, plain = true) {
       const was = s.sheet.visible;
-      if (plain) s.sheet.visible = false;
+      if (plain) s.sheet.visible = s.frame.visible = false;
       const [x, y] = at(T.screen(p)), all = T.snap(), W = v.canvas.width, k = W / v.canvas.clientWidth, h = (n - 1) / 2, out = [];
       for (let j = -h; j <= h; j++) for (let i = -h; i <= h; i++) {
         const o = 4 * ((Math.round(y * k) + j) * W + Math.round(x * k) + i);
         out.push([all[o], all[o + 1], all[o + 2]]);
       }
-      s.sheet.visible = was;
+      s.sheet.visible = s.frame.visible = was;
       v.dirty = true;
       return out;
     },
-    // The whole picture without the sheet, as a string.
-    picture(sheet = false) { const was = s.sheet.visible; s.sheet.visible = sheet && was; T.draw(); const u = v.canvas.toDataURL(); s.sheet.visible = was; v.dirty = true; return u; },
+    // The whole picture without the plane, as a string.
+    picture(sheet = false) { const was = s.sheet.visible; s.sheet.visible = s.frame.visible = sheet && was; T.draw(); const u = v.canvas.toDataURL(); s.sheet.visible = s.frame.visible = was; v.dirty = true; return u; },
     // What the plane's puddle adds to the picture at each [point of the model, px to the right, px down]: 0 where it isn't.
-    puddle(spots) { const [on, off, W] = this.both(), k = W / v.canvas.clientWidth;
+    puddle(spots, what) { const [on, off, W] = this.both(what), k = W / v.canvas.clientWidth;
       return spots.map(([p, dx, dy]) => { const [x, y] = at(T.screen(p)), o = 4 * (Math.round((y + dy) * k) * W + Math.round((x + dx) * k));
         return Math.abs(on[o] - off[o]) + Math.abs(on[o + 1] - off[o + 1]) + Math.abs(on[o + 2] - off[o + 2]); }); },
-    both() { const on = T.snap(); s.sheet.visible = false; const off = T.snap(); s.sheet.visible = true; v.dirty = true; return [on, off, v.canvas.width, v.canvas.height]; },
+    both(what = s.sheet) { const on = T.snap(); what.visible = false; const off = T.snap(); what.visible = true; v.dirty = true; return [on, off, v.canvas.width, v.canvas.height]; },
     // Its bounds on the screen, px from the view's left and top; null when it isn't there.
-    pool() { const [on, off, W, H] = this.both(), k = W / v.canvas.clientWidth; let l = W, r = -1, t = H, b = -1;
+    pool(what) { const [on, off, W, H] = this.both(what), k = W / v.canvas.clientWidth; let l = W, r = -1, t = H, b = -1;
       for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) if (Math.abs(on[o] - off[o]) + Math.abs(on[o + 1] - off[o + 1]) + Math.abs(on[o + 2] - off[o + 2]) > 6) {
         l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
       return r < 0 ? null : [l / k, t / k, r / k, b / k]; },
@@ -272,7 +272,6 @@ class StatesTest(Cut):
         self.facing(p)
         self.assertNear(p['distance'], (p['lo'] + p['hi']) / 2, 1e-4)
         self.assertFalse(p['saved'])
-        self.assertTrue(p['unsaved'])
         self.assertNotEqual(self.picture(), plain)
         self.assertIsNone(self.memory()['saved'])
         self.assertNear(float(self.page.input_value('#sec-depth')), p['depth'], 0.01)
@@ -298,7 +297,7 @@ class StatesTest(Cut):
         a, shot = self.plane(), self.picture()
         self.tap('sec-lock')
         b = self.plane()
-        self.assertEqual((b['mode'], b['saved'], b['unsaved']), ('locked', True, False))
+        self.assertEqual((b['mode'], b['saved']), ('locked', True))
         self.assertIn('on', self.page.get_attribute('#sec-lock', 'class'))
         self.assertEqual(self.page.inner_text('#sec-lock').strip(), 'Locked')
         self.assertEqual(self.toast(), 'Plane saved')
@@ -333,7 +332,7 @@ class StatesTest(Cut):
         self.tap('sec-lock')
         a, shot = self.plane(), self.picture()
         self.tap('sec-lock')
-        self.assertEqual((self.plane()['mode'], self.plane()['saved'], self.plane()['unsaved']), ('unlocked', True, False))
+        self.assertEqual((self.plane()['mode'], self.plane()['saved']), ('unlocked', True))
         self.assertEqual(self.picture(), shot)
         self.same_plane(self.memory()['saved'], a)
         self.turn()
@@ -419,7 +418,7 @@ class StatesTest(Cut):
         self.turn()
         self.ev('() => viewer.section.reset(true)')
         q = self.plane()
-        self.assertEqual((q['mode'], q['asking'], q['saved'], q['unsaved']), ('unlocked', False, False, True))
+        self.assertEqual((q['mode'], q['asking'], q['saved']), ('unlocked', False, False))
         self.facing(q)
         self.assertNear(q['distance'], (q['lo'] + q['hi']) / 2, 1e-4)
         self.assertIsNone(self.memory()['saved'])
@@ -646,17 +645,12 @@ class StatesTest(Cut):
 
 
 class MoveTest(Cut):
-    """"Move the plane", ticked from the start: a turn is the plane's, and the view stays."""
+    """Unlocked, a turn is the plane's, and the view stays."""
 
     def setUp(self):
         super().setUp()
         self.open()
-        self.ev('() => localStorage.removeItem("sec-move")')
         self.on()
-
-    def tearDown(self):
-        self.ev('() => localStorage.removeItem("sec-move")')
-        super().tearDown()
 
     def still(self, cam):
         """The view is where it was."""
@@ -831,44 +825,6 @@ class MoveTest(Cut):
         self.assertGreater(math.dist(a['normal'], b['normal']), 0.1)
         self.same_plane(self.memory()['saved'], b)
 
-    def test_the_box_is_ticked_and_the_choice_is_for_every_project(self):
-        self.assertTrue(self.page.is_checked('#sec-move'))
-        self.tap('sec-move-l')
-        first, other = self.project, boxes(('X', (0, 0, 0, 5, 5, 5), RED))
-        try:
-            self.show(other)
-            self.on()
-            self.assertFalse(self.page.is_checked('#sec-move'))
-            self.assertTrue(self.ev('() => viewer.section.follows'))
-            self.tap('sec-move-l')
-            self.assertIsNone(self.ev('() => localStorage.getItem("sec-move")'))
-        finally:
-            other.close()
-            self.project = first
-
-    def test_ticking_and_clearing(self):
-        self.drag((800, 400), (860, 450))
-        a, shot = self.plane(), self.picture()
-        self.tap('sec-move-l')
-        self.assertFalse(self.page.is_checked('#sec-move'))
-        self.same_plane(self.plane(), a)
-        self.assertEqual(self.picture(), shot, 'clearing moves nothing')
-        self.turn()
-        b = self.plane()
-        self.assertGreater(math.dist(b['normal'], a['normal']), 0.1, 'tilted, it turns with the screen')
-        self.tap('sec-move-l')
-        self.same_plane(self.plane(), b, msg='ticking neither')
-        cam = self.state()
-        self.turn()
-        self.still(cam)
-
-    def test_locked_the_box_is_grey(self):
-        self.tap('sec-lock')
-        self.assertTrue(self.page.is_disabled('#sec-move'))
-        self.assertEqual(self.page.get_attribute('#sec-move-l', 'title'), 'Used while unlocked')
-        self.tap('sec-lock')
-        self.assertFalse(self.page.is_disabled('#sec-move'))
-
     def test_marks_hold_the_plane_and_the_view(self):
         self.comment()
         a, cam = self.plane(), self.state()
@@ -898,314 +854,6 @@ class MoveTest(Cut):
         self.assertNotEqual(self.ev(lines)['cols'], g['cols'])
         self.ev('() => { viewer.section.put(viewer.view.camera.quaternion.clone().multiply(viewer.view.camera.quaternion.clone().setFromAxisAngle(new T.V(0, 1, 0), 1.565)), viewer.section.distance); T.draw(); }')
         self.assertLess(self.ev(lines)['n'], 1000, 'so steep that they would run together, they fade')
-
-
-class FollowTest(Cut):
-    """"Move the plane" cleared: unlocked, the plane keeps its place on the screen and the model turns under it."""
-
-    def setUp(self):
-        super().setUp()
-        self.open()
-        self.follow()
-
-    def tearDown(self):
-        self.ev('() => localStorage.removeItem("sec-move")')
-        super().tearDown()
-
-    def with_parts(self, *a, **k):
-        super().with_parts(*a, **k)
-        self.follow()                              # another project's page has another store here
-
-    def follow(self):
-        self.ev('() => { localStorage.setItem("sec-move", "0"); viewer.section.setMove(false); }')
-
-    def tilt(self):
-        """The plane at a slant to the screen, as "Move the plane" leaves it."""
-        self.ev('() => { const s = viewer.section; s.setMove(true); viewer.view.orbit(60, 90); s.setMove(false); T.draw(); }')
-        self.rest()
-        p = self.plane()
-        self.assertGreater(math.dist(p['normal'], p['back']), 0.3)
-
-    def test_it_says_what_a_drag_does(self):
-        self.on()
-        self.assertIn('Drag turns the model', self.toast())
-
-    def test_an_answer_puts_the_plane_through_the_part_and_the_model_turns_under_it(self):
-        self.ev('() => viewer.section.ask()')
-        self.assertTrue(self.ev('() => viewer.section.through([[...viewer.parts.leaves.values()].find((l) => l.obj)])'))
-        self.facing(self.plane())
-        self.turn()
-        self.facing(self.plane())
-
-    def test_unlocked_the_model_turns_under_the_plane(self):
-        self.on()
-        a = self.plane()
-        self.turn()
-        b = self.plane()
-        self.assertGreater(math.dist(a['normal'], b['normal']), 0.1)
-        self.facing(b)
-        self.assertNear(b['over'], a['over'], 1e-4, 'as far from the middle of the view')
-        self.assertIsNone(self.memory()['saved'])
-
-    def test_unlocked_pan_and_zoom_leave_the_plane(self):
-        self.on()
-        a = self.plane()
-        self.ev('() => { viewer.view.pan(60, -40); T.draw(); }')
-        self.same_plane(self.plane(), a)
-        self.ev('() => { const v = viewer.view; v.zoomAt(v.width - 30, 40, 0.6); T.draw(); }')
-        b = self.plane()
-        self.same_plane(b, a)
-        self.assertNear(b['over'], a['over'], 1e-4)
-        self.assertIsNone(self.memory()['saved'])
-
-    def test_a_slanted_plane_stays_on_the_screen_in_a_pan_and_a_zoom(self):
-        self.on()
-        self.tilt()
-        for name, js in (('pan', 'v.pan(60, -40)'), ('zoom', 'v.zoomAt(v.width - 30, 40, 0.6)')):
-            with self.subTest(name):
-                a, s = self.plane(), self.state()
-                self.ev('() => { const v = viewer.view; %s; T.draw(); }' % js)
-                b = self.plane()
-                self.assertGreater(math.dist(self.state()['target'], s['target']), 1)
-                self.assertNear(b['normal'] + [b['over']], a['normal'] + [a['over']], 1e-4)
-
-    def test_unlock_and_turn_moves_the_saved_plane(self):
-        self.on()
-        self.tap('sec-lock')
-        a, shot = self.plane(), self.picture()
-        self.tap('sec-lock')
-        self.assertEqual((self.plane()['mode'], self.plane()['saved'], self.plane()['unsaved']), ('unlocked', True, False))
-        self.assertEqual(self.picture(), shot)
-        self.same_plane(self.memory()['saved'], a)
-        self.turn()
-        b = self.plane()
-        self.assertGreater(math.dist(a['normal'], b['normal']), 0.1)
-        self.same_plane(self.memory()['saved'], b)
-        self.turn(-30, 50)
-        c = self.plane()
-        self.same_plane(self.memory()['saved'], c)
-        self.tap('sec-lock')
-        self.same_plane(self.plane(), c)
-        self.same_plane(self.memory()['saved'], c)
-
-    def test_fit_iso_and_the_cube_leave_an_unlocked_plane_in_place(self):
-        """Fit pans and zooms: an unlocked plane stays. ISO turns: the plane turns with the view and keeps its distance."""
-        self.on()
-        self.ev('() => { viewer.view.pan(80, 50); viewer.view.zoomAt(200, 200, 0.5); T.draw(); }')
-        a = self.plane()
-        self.tap('fit')
-        self.wait_look()
-        self.same_plane(self.plane(), a, 1e-3)
-        self.turn()
-        b = self.plane()
-        self.tap('iso')
-        self.wait_look()
-        c = self.plane()
-        self.facing(c)
-        self.assertGreater(math.dist(b['normal'], c['normal']), 0.05)
-        self.assertTrue(c['lo'] < c['distance'] < c['hi'], 'it still cuts the model')
-        far = sum(x * y for x, y in zip(b['normal'], self.state()['target'])) - b['distance']
-        self.assertNear([c['over']], [far], 1e-3, "as far from the model's middle as it was before the turn")
-
-    def test_the_view_cube_and_a_view_key_turn_an_unlocked_plane_and_leave_a_locked_one(self):
-        top = lambda: self.page.mouse.click(*self.ev('(p) => T.cubeSpot(p)', [0, 0, 1]))
-        back = lambda: self.page.keyboard.press('ControlOrMeta+9')
-        self.on()
-        for name, go, want in (('cube', top, (0, 0, 1)), ('key', back, (0, 1, 0))):
-            with self.subTest(name):
-                over = self.plane()['over']
-                go()
-                self.wait_look()
-                p = self.plane()
-                self.assertNear(p['normal'], want, 1e-3)
-                self.assertNear(p['over'], over, 1e-3, 'as far from the middle of the view')
-        self.tap('sec-lock')
-        a = self.plane()
-        for name, go in (('cube', top), ('key', back)):
-            with self.subTest(name + ', locked'):
-                self.look(1, -1, 1)
-                go()
-                self.wait_look()
-                self.same_plane(self.plane(), a)
-
-    def test_a_comment_opened_or_closed_leaves_the_plane(self):
-        self.on()
-        for tilted in (False, True):
-            with self.subTest(tilted=tilted):
-                if tilted:
-                    self.tilt()
-                a = self.plane()
-                self.comment(mark=False)
-                self.same_plane(self.plane(), a, 1e-3)
-                self.page.keyboard.press('Escape')
-                self.page.locator('#annotate').wait_for(state='hidden')
-                self.same_plane(self.plane(), a, 1e-3)
-
-    def test_a_turn_that_takes_the_plane_past_the_model_leaves_it_there(self):
-        """A long part, cut near one end: seen along it from a camera key, the plane is past it. It never jumps by itself."""
-        self.with_parts(boxes(('Long', (0, 0, 0, 200, 10, 10), BLUE)))
-        for saved in (False, True):
-            with self.subTest(saved=saved):
-                self.look(1, 0, 0)
-                self.ev('() => { const s = viewer.section; if (!s.on) s.start(true); s.reset(true); }')
-                if saved:
-                    self.ev('() => { viewer.section.lock(); viewer.section.unlock(); }')
-                self.ev('() => { viewer.section.setDepth(190); viewer.view.setLook(new T.V(0, 0, 1)); }')
-                over = self.plane()['over']
-                self.rest()
-                p = self.plane()
-                self.facing(p)
-                self.assertNear(p['over'], over, 1e-3, 'where it was on the screen')
-                self.assertGreater(p['depth'], 10)
-                self.assertTrue(self.page.is_visible('#sec-away'), 'and the bar says so')
-                if saved:
-                    self.assertNear(self.ev('() => viewer.section.saved.distance'), p['distance'], 1e-6)
-                self.ev('() => viewer.section.setSlider(0.5)')
-                self.assertNear(self.plane()['depth'], 5, 1e-3, 'the slider brings it back')
-
-    def test_a_drag_held_still_moves_no_plane(self):
-        """Not under the hand, and not once it lets go, past the model's end or not."""
-        self.with_parts(boxes(('Long', (0, 0, 0, 200, 10, 10), BLUE), ('Up', (0, 30, 0, 10, 40, 60), RED)))
-        self.look(1, 0, 0)
-        self.on()
-        self.ev('() => viewer.section.setDepth(10)')
-        a, m = self.plane(), self.page.mouse
-        m.move(700, 300)
-        m.down()
-        m.move(504, 300, steps=6)
-        self.rest()
-        self.page.wait_for_timeout(300)
-        p = self.plane()
-        self.assertNear(p['over'], a['over'], 1e-3)
-        self.assertLess(p['depth'], 0)
-        m.up()
-        self.page.wait_for_timeout(400)
-        self.same_plane(self.plane(), p)
-
-    def test_what_is_done_before_the_view_rests_counts_from_the_model(self):
-        """The same, with Lock, Off, Flip or a new depth right after the camera key."""
-        self.with_parts(boxes(('Long', (0, 0, 0, 200, 10, 10), BLUE)))
-        for what in ('lock', 'toggle', 'flip', 'setSlider', 'setDepth'):
-            for frames in (0, 3):
-                with self.subTest(what, frames=frames):
-                    self.look(1, 0, 0)
-                    self.ev('''async ([what, frames]) => { const s = viewer.section; if (!s.on) s.start(true); s.reset(true); s.lock(); s.unlock(); s.setDepth(190);
-                      viewer.view.setLook(new T.V(0, 0, 1));
-                      for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame);
-                      if (what === 'toggle' || what === 'flip') viewer.view.endLook();
-                      s[what](what === 'setSlider' ? 0.5 : what === 'setDepth' ? 4 : undefined); }''', [what, frames])
-                    now = self.ev('() => S.saved()')
-                    if what == 'toggle':
-                        self.tap('t-section')
-                    self.rest()
-                    p = self.plane()
-                    if what.startswith('set'):
-                        self.assertNear(p['depth'], 5 if what == 'setSlider' else 4, 1e-3)
-                        self.assertEqual(self.ev('() => viewer.section.cuts().cuts'), ['Long'])
-                    if what in ('lock', 'toggle'):
-                        self.assertNear(p['normal'] + [p['hi'] - p['lo']], [0, 0, 1, 10], 1e-3)
-                        self.assertNear(now, p['normal'] + [p['distance']], 1e-6, 'what was saved is what shows')
-
-    def test_a_depth_right_after_a_view_key_is_the_new_ways(self):
-        """Before the view rests, the slider and the number go by the model as it is seen now."""
-        self.with_parts(boxes(('Long', (0, 0, 0, 200, 10, 10), BLUE)))
-        for what, v, depth in (('setDepth', 4, 4), ('setSlider', 0.25, (-0.02 + 1.04 * 0.25) * 10)):
-            with self.subTest(what):
-                self.look(1, 0, 0)
-                got = self.ev('''([what, v]) => { const s = viewer.section; if (!s.on) s.start(true); s.reset(true); T.draw();
-                  viewer.view.setLook(new T.V(0, 0, 1), false); s[what](v); return s.depth; }''', [what, v])
-                self.assertNear(got, depth, 1e-3)
-                self.rest()
-                self.assertNear(self.plane()['depth'], depth, 1e-3)
-
-    def test_leaving_the_page_under_a_mark_moves_no_plane(self):
-        """The comment's picture shows it where it is, past the model's end too."""
-        self.with_parts(boxes(('Long', (0, 0, 0, 200, 10, 10), BLUE)))
-        self.look(1, 0, 0)
-        self.on()
-        self.comment(mark=False)
-        got = self.ev('''() => { const s = viewer.section, v = viewer.view, was = v.locked;
-          s.setDepth(190); v.setLook(new T.V(0, 0, 1), false); T.draw();
-          const d = s.distance; v.locked = true; dispatchEvent(new Event('pagehide')); const end = [d, s.distance]; v.locked = was; return end; }''')
-        self.assertNear(got[0], got[1], 1e-9)
-
-    def nav(self, axis, angle, pan=(0, 0, 0), steps=10):
-        self.ev('''([axis, angle, pan, steps]) => { const nav = viewer.nav, M = T.M, V = T.V, P = new V(0, 0, 25);
-          const base = new M().fromArray(nav.getViewMatrix());
-          for (let k = 1; k <= steps; k++) {
-            const m = new M().makeTranslation(pan[0] * k, pan[1] * k, pan[2] * k).multiply(new M().makeTranslation(P.x, P.y, P.z))
-              .multiply(new M().makeRotationAxis(new V(...axis).normalize(), angle * k)).multiply(new M().makeTranslation(-P.x, -P.y, -P.z)).multiply(base);
-            nav.setViewMatrix(m.elements); T.draw();
-          } }''', [list(axis), angle, list(pan), steps])
-
-    def test_the_3d_mouse_a_locked_plane_stays_and_an_unlocked_one_keeps_facing(self):
-        self.on()
-        a = self.plane()
-        self.nav((0.2, 0.4, 1), 0.03)
-        b = self.plane()
-        self.facing(b)
-        self.assertGreater(math.dist(a['normal'], b['normal']), 0.1)
-        self.assertNear([b['over']], [a['over']], 1e-3, 'as far from the middle of the view')
-        self.tap('sec-lock')
-        self.nav((0.2, 0.4, 1), 0.03, (0.5, 0.2, 0.1))
-        self.same_plane(self.plane(), b)
-
-    def test_the_3d_mouse_a_pan_leaves_an_unlocked_plane(self):
-        self.on()
-        a = self.plane()
-        s = self.state()
-        self.nav((0, 0, 1), 0, [0.7 * x + 0.4 * y for x, y in zip(s['right'], s['up'])])
-        self.same_plane(self.plane(), a, 1e-3)
-        self.nav((0, 0, 1), 0, [0.7 * x for x in a['back']])
-        self.same_plane(self.plane(), a, 1e-3, 'a push along the sight neither')
-
-    def test_the_3d_mouse_a_zoom_moves_the_model_through_the_plane(self):
-        """The hand holds the model here: pulled nearer, it comes through the plane, which goes deeper into it."""
-        self.on()
-        zoom = lambda f: self.ev('(f) => { viewer.nav.setViewExtents(viewer.nav.getViewExtents().map((x) => x * f)); T.draw(); }', f)
-        for name, turn in (('facing', None), ('slanted', self.tilt), ('flipped', lambda: self.tap('sec-flip'))):
-            with self.subTest(name):
-                if turn:
-                    turn()
-                s, a = self.state(), self.plane()
-                sign = sum(x * y for x, y in zip(a['normal'], a['back']))
-                for f, way in ((0.9, 1), (1 / 0.9, -1)):
-                    went = []
-                    for move in (True, False):
-                        self.ev('(on) => viewer.section.setMove(on)', move)
-                        was = self.plane()
-                        zoom(f)
-                        now = self.plane()
-                        self.assertNear(now['normal'], was['normal'], 1e-6)
-                        went.append(now['distance'] - was['distance'])
-                        zoom(1 / f)
-                        self.assertNear(self.plane()['distance'], a['distance'], 1e-3)
-                    self.assertLess(went[1] * sign * way, -0.3)
-                    self.assertNear([went[1]], [-went[0]], 1e-3, 'as far as with the box ticked, the other way')
-                t = self.state()
-                self.assertNear(t['target'] + t['q'] + [t['half']], s['target'] + s['q'] + [s['half']], 1e-6, 'the view stays')
-        for f in (0.5, 2):
-            for _ in range(40):
-                zoom(f)
-            left = self.plane()['distance']
-            self.rest()
-            p = self.plane()
-            self.assertNear(p['distance'], left, 1e-9)
-            self.assertTrue(p['distance'] < p['lo'] or p['distance'] > p['hi'], 'clear of the model')
-        self.tap('sec-lock')
-        a, half = self.plane(), self.state()['half']
-        zoom(0.9)
-        self.same_plane(self.plane(), a)
-        self.assertNear([self.state()['half']], [0.9 * half], 1e-3, 'locked, it zooms the view')
-
-    def test_the_3d_mouse_a_slanted_plane_stays_on_the_screen_in_a_pan(self):
-        self.on()
-        self.tilt()
-        a, s = self.plane(), self.state()
-        self.nav((0, 0, 1), 0, [0.7 * x + 0.4 * y for x, y in zip(s['right'], s['up'])])
-        b = self.plane()
-        self.assertGreater(math.dist(self.state()['target'], s['target']), 3)
-        self.assertNear(b['normal'] + [b['over']], a['normal'] + [a['over']], 1e-3, 'on the screen, as with the mouse')
 
 
 class AskTest(Cut):
@@ -1239,7 +887,7 @@ class AskTest(Cut):
         self.assertEqual(self.ev('() => getComputedStyle(document.getElementById("secbar")).backgroundColor'), 'rgb(25, 113, 194)', 'hard to miss')
         self.page.wait_for_timeout(6000)
         self.assertEqual(self.asking(), self.ASKS, 'it stays until the click')
-        self.assertFalse(self.ev('() => ["sec-lock", "sec-move-l", "sec-flip", "sec-reset", "sec-slider", "sec-depth"].some((i) => document.getElementById(i).getClientRects().length)'), 'nothing else to press yet')
+        self.assertFalse(self.ev('() => ["sec-lock", "sec-depth-l", "sec-flip", "sec-reset", "sec-slider", "sec-depth"].some((i) => document.getElementById(i).getClientRects().length)'), 'nothing else to press yet')
         self.assertEqual(self.picture(), plain, 'nothing is cut yet')
         self.assertIsNone(self.memory())
         self.click((50, 0, 10))
@@ -1451,6 +1099,128 @@ class BoxesTest(Cut):
         self.assertEqual(max(self.around(E, 50, 15)), 0, 'not around a hidden part')
         self.assertGreater(min(self.around(B, 50, 15)), 6)
 
+    def test_the_plane_has_a_square_edge_and_a_grid(self):
+        """Around the whole model at every depth, the puddle inside it; the lines go on from the puddle's."""
+        frame = '() => S.pool(viewer.section.frame)'
+        self.look(0, 0, 1)
+        self.tap('fit')
+        self.wait_look()
+        self.ev('() => { viewer.view.half *= 1.2; T.draw(); }')
+        was = None
+        for z in (50, 10, 90):
+            with self.subTest(z):
+                self.ev('(z) => { viewer.section.setDepth(100 - z); T.draw(); }', z)
+                f, p = self.ev(frame), self.ev('() => S.pool()')
+                self.assertTrue(f[0] < p[0] and f[1] < p[1] and f[2] > p[2] and f[3] > p[3], (f, p))
+                corners = self.ev("""() => { const m = viewer.section.frame.matrix; return [[-0.5, -0.5], [0.5, 0.5]].map(([x, y]) => new T.V(x, y, 0).applyMatrix4(m).toArray().slice(0, 2)); }""")
+                for a, b in zip(was or corners, corners):
+                    self.assertNear(a, b, 1e-3, 'the edge keeps its place as the plane moves')
+                was = corners
+        same = self.ev("""() => { const s = viewer.section, p = new T.V(10, 20, s.distance), a = p.clone().applyMatrix4(s.grid.parent.matrix.clone().invert()), b = p.clone().applyMatrix4(s.frame.matrix.clone().invert());
+          const u = s.shape, e = s.edge; return [a.x * u.squares.value + u.from.value.x - b.x * e.squares.value.x - e.from.value.x, a.y * u.squares.value + u.from.value.y - b.y * e.squares.value.y - e.from.value.y]; }""")
+        self.assertNear(same, [0, 0], 1e-3, 'one grid')
+        self.ev('() => { viewer.section.setDepth(-10); T.draw(); }')
+        f, p = self.ev(frame), self.ev('() => S.pool()')
+        self.assertTrue(f[0] < p[0] and f[1] < p[1] and f[2] > p[2] and f[3] > p[3], 'off the model too')
+
+    def test_the_square_edge_narrows_to_stay_in_sight(self):
+        """Zoomed in, panned or moved until it no longer fits: all four sides are drawn, in the view and, close up, clear of the panels."""
+        edges = """() => { T.draw(); const s = viewer.section, c = s.covered, w = viewer.view.width, h = viewer.view.height, r = viewer.view.canvas.getBoundingClientRect();
+          const at = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, y]) => { const q = T.screen(new T.V(x, y, 0).applyMatrix4(s.frame.matrix).toArray()); return [q[0] - r.left, q[1] - r.top]; });
+          const xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), size = s.paper.getSize(s.paper.min.clone()), e = s.frame.matrix.elements;
+          return { box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], drawn: S.pool(s.frame), view: [0, 0, w, h], free: [c.left, c.top, w - c.right, h - c.bottom],
+            whole: Math.abs(Math.hypot(e[0], e[1], e[2]) - size.x) + Math.abs(Math.hypot(e[4], e[5], e[6]) - size.y) < 1e-6 * size.x }; }"""
+
+        def inside(a, b, by):
+            return a[0] > b[0] + by and a[1] > b[1] + by and a[2] < b[2] - by and a[3] < b[3] - by
+        cover = self.ev('() => viewer.section.covered')
+        self.assertTrue(cover['left'] > 40 and cover['right'] > 40 and cover['bottom'] > 30, cover)
+        full = self.ev(EDGE_AT)
+        for d in ((0, 0, 1), (1, -1.2, 0.9), (0.2, -1, 2)):
+            self.look(*d)
+            self.tap('fit')
+            self.wait_look()
+            self.ev('() => { viewer.view.half *= 2; T.draw(); }')
+            self.assertTrue(self.ev(edges)['whole'], 'all of it when it fits')
+            for zoom in (2, 4, 10, 50):
+                for pan in ((0, 0), (200, -90), (3000, 0)):
+                    with self.subTest(d, zoom=zoom, pan=pan):
+                        self.ev('([z, p]) => { const v = viewer.view; v.save = [v.target.clone(), v.half]; v.half /= z; v.pan(...p); T.draw(); }', [zoom, pan])
+                        got = self.ev(edges)
+                        self.ev('() => { const v = viewer.view; v.target.copy(v.save[0]); v.half = v.save[1]; T.draw(); }')
+                        if not got['whole']:
+                            self.assertTrue(inside(got['box'], got['view'], 13), got)
+                            self.assertNear(got['drawn'], got['box'], 3)
+                        if zoom >= 10:
+                            self.assertFalse(got['whole'])
+                            self.assertTrue(inside(got['box'], got['free'], 13), got)
+                            self.assertGreater(min(got['box'][2] - got['box'][0], got['box'][3] - got['box'][1]), 20, got)
+        # moved toward the person, seen at an angle
+        self.look(1, -1.2, 0.9)
+        self.ev('() => { viewer.section.unlock(); viewer.section.push(400); T.draw(); }')
+        got = self.ev(edges)
+        self.assertTrue(not got['whole'] and inside(got['box'], got['view'], 13), got)
+        self.assertNear(got['drawn'], got['box'], 3)
+        self.assertNear(self.ev(EDGE_AT), full, 1e-6, 'the plane itself is as it was')
+
+    def test_the_square_edge_narrows_smoothly(self):
+        """A small step of the zoom or a pan is a small step of the edge."""
+        for name, step in (('zoom', 'viewer.view.half /= 1.01'), ('pan', 'viewer.view.pan(4, 2)')):
+            for d in ((0, 0, 1), (1, -1.2, 0.9)):
+                with self.subTest(name, look=d):
+                    self.look(*d)
+                    self.tap('fit')
+                    self.wait_look()
+                    jump = self.ev("""() => { let was = null, most = 0; const s = viewer.section;
+                      for (let i = 0; i < 300; i++) { %s; T.draw();
+                        const b = s.narrowed(), now = [b.min.x, b.min.y, b.max.x, b.max.y].map((c) => c / viewer.view.mmPerPx());
+                        const near = now.map((c, j) => was && Math.abs(c) < 2000 && Math.abs(was[j]) < 2000 ? Math.abs(c - was[j]) : 0); most = Math.max(most, ...near); was = now; }
+                      return most; }""" % step)
+                    self.assertLess(jump, 45)
+
+    def test_the_grid_and_the_edge_are_fixed_to_the_plane(self):
+        """A spot of the plane keeps its place among the lines, however the plane moves, and its edge stays as it is."""
+        self.ev("""() => { const s = viewer.section; s.unlock();
+          S.count = (p) => { const l = p.clone().applyMatrix4(s.frame.matrix.clone().invert()), e = s.edge; return [l.x * e.squares.value.x + e.from.value.x, l.y * e.squares.value.y + e.from.value.y]; };
+          S.step = () => 1 / s.edge.squares.value.x * s.frame.matrix.elements.slice(0, 3).reduce((a, b) => Math.hypot(a, b), 0); T.draw(); }""")
+        turn, push = self.ev("""() => { const s = viewer.section, v = viewer.view, p = s.sheetMiddle().add(new T.V(7, 3, 0)), was = S.count(p), out = [];
+          p.copy(s.sheetMiddle()); const pin = S.count(p);
+          s.turn(v.camera.quaternion.clone().setFromAxisAngle(new T.V(1, 0.4, 0).normalize(), 0.5)); T.draw(); out.push(was && [pin, S.count(p)]);
+          const q = s.mark.addScaledVector(new T.V(1, 0, 0).applyQuaternion(s.turned), 9), a = S.count(q), n = s.normal, d = s.distance;
+          s.push(11); T.draw(); out.push([a, S.count(q.addScaledVector(n, s.distance - d))]);
+          s.turn(v.camera.quaternion.clone().setFromAxisAngle(new T.V(0, 1, 0), -0.7)); T.draw();
+          return out; }""")
+        self.assertNear(turn[1], turn[0], 1e-6, 'what the plane turns about stays where it is on it')
+        self.assertNear(push[1], push[0], 1e-6, 'pushed')
+        self.ev('() => { viewer.section.refresh(); T.draw(); }')
+        edge, mark = self.ev(EDGE_AT), self.ev('() => viewer.section.mark.toArray()')
+        self.assertNear(self.ev('() => { viewer.section.lock(); T.draw(); return viewer.section.mark.toArray(); }'), mark, 1e-9, 'locked where it was')
+        spot = '() => S.count(viewer.section.mark.addScaledVector(new T.V(0, 1, 0).applyQuaternion(viewer.section.turned), 5))'
+        a = self.ev(spot)
+        for name, move in (('turned', 'orbit(70, 30)'), ('panned', 'pan(60, -40)'), ('turned back', 'orbit(-120, 20)')):
+            self.ev('() => { viewer.view.%s; T.draw(); }' % move)
+            self.assertNear(self.ev(spot), a, 1e-6, f'the view {name}: the plane and its lines stay in the model')
+        self.assertEqual(self.ev(EDGE_AT), edge, 'one edge all along')
+
+    def test_the_edge_takes_in_a_cut_that_comes_out_of_it(self):
+        small = """() => { const s = viewer.section; s.unlock(); s.paper.min.set(-1, -1); s.paper.max.set(1, 1); viewer.view.dirty = true; T.draw(); return s.paper.max.x - s.paper.min.x; }"""
+        self.assertGreater(self.ev(small), 10)
+
+    def test_the_bar_follows_a_moving_plane(self):
+        """In the same frame, not when the plane rests; a model too large to measure in each frame waits for that."""
+        turn = """(slow) => { const s = viewer.section, d = document.getElementById('sec-depth'), was = d.value; if (slow) s.took = 1000;
+          s.turn(viewer.view.camera.quaternion.clone().setFromAxisAngle(new T.V(0.6, 0.8, 0), 0.3)); T.draw(); return [was, d.value, s.loose]; }"""
+        was, now, moving = self.ev(turn, False)
+        self.assertTrue(moving)
+        self.assertNotEqual(now, was)
+        self.assertAlmostEqual(float(now), self.ev('() => viewer.section.depth'), 1)
+        self.rest()
+        self.assertEqual(self.page.input_value('#sec-depth'), now, 'nothing to put right at rest')
+        was, now, _ = self.ev(turn, True)
+        self.assertEqual(now, was)
+        self.rest()
+        self.assertNotEqual(self.page.input_value('#sec-depth'), was)
+
     def test_the_border_is_whole_and_wider_when_locked(self):
         got = {}
         for mode in ('locked', 'unlocked'):
@@ -1461,11 +1231,11 @@ class BoxesTest(Cut):
               for (let dx = 22; dx < 34; dx++) rows.push(S.puddle(Array.from({ length: n }, (_, i) => [[80, 42 + 16 * i / n, 50], dx, 0])));      // E's right side, with nothing under it
               const wide = [];
               for (let i = 0; i < n; i++) { const on = rows.filter((q) => q[i] > 200).length; if (on) { line++; wide.push(on); } }
-              return [line / n, Math.max(...wide)]; }""")
+              return [line / n, Math.max(...wide), rows.reduce((a, q) => a + q.reduce((b, v) => b + v, 0), 0)]; }""")
         self.assertGreater(got['locked'][0], 0.95)
         self.assertGreater(got['unlocked'][0], 0.95, 'no breaks')
-        self.assertTrue(3 <= got['locked'][1] <= 4, got)
-        self.assertTrue(1 <= got['unlocked'][1] <= 2, got)
+        self.assertTrue(got['locked'][1] <= 2 and got['unlocked'][1] == 1, got)
+        self.assertGreater(got['locked'][2], 1.4 * got['unlocked'][2], got)
 
     def test_the_plane_fits_in_the_view(self):
         """Zoomed in, panned or turned, even inside a cut that fills the view, its border is on the screen, and its grid stays on the model."""
@@ -1482,7 +1252,7 @@ class BoxesTest(Cut):
                         l, t, r, b = self.ev('() => S.pool()')
                         self.assertTrue(l > 10 and t > 10 and r < size[0] - 10 and b < size[1] - 10, (l, t, r, b))
                         if zoom == 40:
-                            self.assertTrue(l < 20 and t < 20 and r > size[0] - 20 and b > size[1] - 20, (l, t, r, b))
+                            self.assertNear([l, t, r, b], self.ev('() => S.pool(viewer.section.frame)'), 3, 'up to the square edge')
         self.look(0, 0, 1)
         grid = """() => { T.draw(); const s = viewer.section, u = s.shape, at = new T.V(10, 20, s.distance).applyMatrix4(s.sheet.matrix.clone().invert());
           return [at.x * u.squares.value + u.from.value.x, at.y * u.squares.value + u.from.value.y]; }"""
@@ -1503,8 +1273,8 @@ class BoxesTest(Cut):
                 self.assertTrue(35 < r - l < 50 and 35 < b - t < 50, (l, t, r, b))
         self.ev('() => { viewer.view.pan(3000, 0); T.draw(); }')
         l, t, r, b = self.ev('() => S.pool()')
-        w = self.ev('() => viewer.view.width')
-        self.assertTrue(w - 90 < l and r < w - 14, (l, r))
+        w = self.ev('() => viewer.view.width - viewer.section.covered.right')
+        self.assertTrue(w - 105 < l and r < w - 14, (l, r))
 
     def test_the_puddle_leaves_the_views_drawing_as_it_was(self):
         got = self.ev("""() => { const r = viewer.view.renderer, c = new r.getClearColor.constructor(); void c;
@@ -1565,20 +1335,20 @@ class BoxesTest(Cut):
         self.project.touch('p1.stl', stl_box(0, 0, 30, 50, 30, 60))
         self.until('(u) => T.leaf("B").obj && T.leaf("B").obj.uuid !== u', old)
         self.assertGreaterEqual(self.share((45, 15, 50), GREEN), 0.6)
-        self.assertEqual(self.ev('() => { T.draw(); return viewer.section.group.children.length; }'), 5, 'the old one left nothing behind')
+        self.assertEqual(self.ev('() => { T.draw(); return viewer.section.group.children.length; }'), 6, 'the old one left nothing behind')
         self.same_plane(self.plane(), a)
         self.assertNear(self.memory()['saved']['distance'], 50, 1e-6)
 
     def test_a_part_that_is_gone_leaves_nothing_behind(self):
         """A is the tallest one; without it the model ends at 70."""
         self.cut((0, 0, 1), 90)
-        self.assertEqual(self.ev('() => viewer.section.group.children.length'), 9, 'the sheet, and four for each part cut so far')
+        self.assertEqual(self.ev('() => viewer.section.group.children.length'), 10, 'the plane and its square edge, and four for each part cut so far')
         view = json.loads((self.project.dir / 'view.json').read_text())
         view['parts'].pop(0)
         self.project.touch('view.json', json.dumps(view))
         self.until('() => !viewer.parts.leaves.has("A")')
         self.until('() => { T.draw(); return Math.abs(viewer.section.hi - 70) < 1e-4; }')
-        self.assertEqual(self.ev('() => [viewer.section.group.children.length, [...viewer.section.known.keys()].map((l) => l.name)]'), [5, ['B', 'C', 'E']])
+        self.assertEqual(self.ev('() => [viewer.section.group.children.length, [...viewer.section.known.keys()].map((l) => l.name)]'), [6, ['B', 'C', 'E']])
 
     def test_a_pick_leaves_the_parts_materials_as_they_were(self):
         sides = '() => viewer.view.solids().map((s) => s.material.side)'
@@ -1725,7 +1495,7 @@ class BoxesTest(Cut):
         self.comment()
         a, m = self.plane(), self.ev('() => JSON.stringify(viewer.section.memory(true))')
         said = lambda: self.ev('(w) => [...document.querySelectorAll("body *")].some((e) => !e.children.length && e.getClientRects().length && e.textContent.includes(w))', LOCKED_WORDS)
-        for id in ('t-section', 'sec-lock', 'sec-flip', 'sec-reset', 'sec-move', 'sec-slider', 'sec-depth'):
+        for id in ('t-section', 'sec-lock', 'sec-flip', 'sec-reset', 'sec-slider', 'sec-depth'):
             with self.subTest(id):
                 self.ev('() => { const n = viewer.notes; n.unglow(); n.msg.textContent = ""; for (const e of document.querySelectorAll(".bubble, #tip")) e.hidden = true; }')
                 x, y = self.ev('(id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left + r.width * 0.3, r.top + r.height / 2]; }', id)
@@ -1779,7 +1549,7 @@ class BoxesTest(Cut):
         for _ in range(4):
             self.ev('() => { viewer.section.toggle(true); T.draw(); }')
         self.ev('() => { viewer.section.off(); T.draw(); }')
-        self.assertEqual(self.ev('() => [viewer.section.known.size, viewer.section.group.children.length, viewer.section.group.visible]'), [0, 1, False])
+        self.assertEqual(self.ev('() => [viewer.section.known.size, viewer.section.group.children.length, viewer.section.group.visible]'), [0, 2, False])
         self.assertEqual(self.ev('() => [...viewer.parts.leaves.values()].flatMap((l) => l.obj?.children ?? []).filter((o) => o.material.clippingPlanes).length'), 0)
 
 
@@ -1822,7 +1592,7 @@ class MovingTest(Cut):
         self.drag((x, y), (x2, y2))
         self.assertEqual(up(), 0, 'the drag turned the plane')
         self.cut((0, 0, 1), 25)
-        self.ev('() => { const s = viewer.section; s.unlock(); s.setMove(false); }')
+        self.assertEqual(self.plane()['mode'], 'locked')
         self.drag((x, y), (x2, y2))
         self.assertGreater(up(), 5)
 
@@ -2539,6 +2309,9 @@ class LimitsTest(Cut):
         self.errors = [e for e in self.errors if 'Context' not in e and 'context' not in e]
 
 
+EDGE_AT = '() => { const p = viewer.section.paper; return [p.min.x, p.min.y, p.max.x, p.max.y]; }'
+
+
 class ReloadTest(Cut):
     """What a reload brings back."""
 
@@ -2577,21 +2350,29 @@ class ReloadTest(Cut):
         self.assertEqual(self.plane()['mode'], 'locked')
         self.assertEqual(self.toast(), "Plane locked. This browser won't keep it after a reload")
 
-    def test_unsaved_is_off(self):
-        self.on()
-        self.reload()
-        self.assertEqual((self.plane()['mode'], self.plane()['saved']), ('off', False))
-        self.assertFalse(self.page.is_visible('#secbar'))
-
-    def test_saved_and_unlocked_comes_back_locked(self):
-        self.on()
-        self.tap('sec-lock')
-        self.tap('sec-lock')
-        self.turn()
-        a = self.plane()
-        self.reload()
-        self.assertEqual(self.plane()['mode'], 'locked')
-        self.same_plane(self.plane(), a, 1e-6)
+    def test_unlocked(self):
+        """As it was left, saved or not, with its lines and its edge; Off drops one that isn't saved."""
+        for saved in (False, True):
+            with self.subTest(saved=saved):
+                self.on()
+                if saved:
+                    self.tap('sec-lock')
+                    self.tap('sec-lock')
+                self.turn()
+                self.rest()
+                a, more = self.plane(), '() => viewer.section.mark.toArray()'
+                mark, edge = self.ev(more), self.ev(EDGE_AT)
+                self.reload()
+                b = self.plane()
+                self.assertEqual((b['mode'], b['saved']), ('unlocked', saved))
+                self.same_plane(b, a, 1e-4)
+                self.assertNear(self.ev(more), mark, 1e-4)
+                self.assertNear(self.ev(EDGE_AT), edge, 1e-4)
+                self.assertTrue(self.page.is_visible('#secbar'))
+                self.tap('t-section')
+                self.reload()
+                self.assertEqual((self.plane()['mode'], self.plane()['saved']), ('off', saved))
+                self.assertFalse(self.page.is_visible('#secbar'))
 
     def test_saved_and_off(self):
         self.on()
@@ -2676,22 +2457,15 @@ class ReloadTest(Cut):
 
     def test_an_open_comment_in_a_window_of_another_size(self):
         """A plane at a slant to the screen: the view's middle comes back late, and the plane doesn't go with it."""
-        for move in (True, False):
-            with self.subTest('Move the plane', ticked=move):
-                self.on()
-                self.tilt()
-                if not move:
-                    self.tap('sec-move-l')
-                self.comment()
-                a = self.plane()
-                self.reload(viewport={'width': 760, 'height': 620})
-                self.until('() => viewer.notes.isOpen && viewer.view.locked')
-                self.assertEqual(self.page.is_checked('#sec-move'), move)
-                self.same_plane(self.plane(), a, 1e-4)
-                self.save()
-                self.same_plane(self.plane(), a, 1e-4)
-                self.ev('() => localStorage.removeItem("sec-move")')
-                self.reload(viewport={'width': 1280, 'height': 800})
+        self.on()
+        self.tilt()
+        self.comment()
+        a = self.plane()
+        self.reload(viewport={'width': 760, 'height': 620})
+        self.until('() => viewer.notes.isOpen && viewer.view.locked')
+        self.same_plane(self.plane(), a, 1e-4)
+        self.save()
+        self.same_plane(self.plane(), a, 1e-4)
 
 
 class MeasureTest(Cut):
@@ -3018,7 +2792,7 @@ class BarTest(unittest.TestCase):
         if asking:
             self.assertEqual(ids, {'sec-title', 'sec-ask', 'sec-close'}, 'the name, what to do and the way out')
         else:
-            self.assertLessEqual({'sec-title', 'sec-lock', 'sec-move-l', 'sec-slider', 'sec-flip', 'sec-reset'}, ids, 'the name and every control are there')
+            self.assertLessEqual({'sec-title', 'sec-lock', 'sec-depth-l', 'sec-slider', 'sec-flip', 'sec-reset'}, ids, 'the name and every control are there')
             self.assertIsNotNone(self.rect('#sec-depth'))
         self.assertIn(self.page.inner_text('#sec-title'), ('Section view', 'Section'))
         self.assertTrue(self.ev('() => [...document.querySelectorAll("#sec-title, #sec-ask")].every((e) => e.scrollWidth <= e.clientWidth || !e.clientWidth)'))
@@ -3083,6 +2857,22 @@ class BarTest(unittest.TestCase):
         self.assertNear(stage['bottom'] - bar['bottom'], 12, 1)
         self.check(True)
 
+    def test_below_the_scale_and_the_cube_when_it_does_not_fit_between(self):
+        self.open(760, 800)
+        self.set_tools(False, False)
+        was = [self.rect(q)['bottom'] for q in ('#corner', '#cubebox')]
+        self.start()
+        self.page.wait_for_timeout(120)
+        stage, bar = self.rect('#stage'), self.rect('#secbar')
+        self.assertNear(stage['bottom'] - bar['bottom'], 12, 1)
+        for q in ('#scale', '#corner', '#cubebox'):
+            self.assertNear(bar['top'] - self.rect(q)['bottom'], 12, 1)
+            self.assertFalse(self.overlap(self.rect(q), self.rect('#toast')), 'the hint covers no tool')
+        self.page.click('#t-section')
+        self.page.wait_for_timeout(120)
+        for q, y in zip(('#corner', '#cubebox'), was):
+            self.assertNear(self.rect(q)['bottom'], y, 0.5)
+
     def test_it_stays_put_while_the_view_zooms_and_the_plane_moves(self):
         """The scale gets longer and shorter with the zoom, and labels come and go with the plane."""
         for w in (900, 960, 1040, 1100, 1180, 1280, 1500):
@@ -3093,14 +2883,14 @@ class BarTest(unittest.TestCase):
                 got = self.ev('''async () => { const s = viewer.section, v = viewer.view, bars = new Set(), scales = new Set(), labels = new Set();
                   const look = async () => { T.draw(); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
                     bars.add(JSON.stringify(S.rect('#secbar'))); const r = S.rect('#scale'); scales.add(Math.round(r.right - r.left));
-                    labels.add(['sec-unsaved', 'sec-away'].map((id) => document.getElementById(id).hidden).join()); };
+                    labels.add(document.getElementById('sec-away').hidden); };
                   for (let i = 0; i < 40; i++) { v.half *= 0.85; await look(); }
                   for (const d of [s.span * 1.02, s.span / 2, -1]) { s.setDepth(d); await look(); }
                   s.lock(); await look(); s.unlock(); s.setDepth(s.span * 1.02); await look();
                   return { bars: [...bars], scales: [...scales], labels: [...labels] }; }''')
                 self.assertGreater(max(got['scales']) - min(got['scales']), 60, 'the scale did change')
                 self.assertLessEqual(max(got['scales']), 222, 'the room kept for it (section-bar.js)')
-                self.assertGreaterEqual(len(got['labels']), 3, got['labels'])
+                self.assertEqual(len(got['labels']), 2, got['labels'])
                 self.assertEqual(len(got['bars']), 1, got['bars'])
 
     def test_a_long_number_fits_its_box(self):
@@ -3147,7 +2937,7 @@ class BarTest(unittest.TestCase):
                 self.page.click('#t-section')
                 self.page.wait_for_timeout(120)
                 self.assertEqual(at(), was)
-                self.assertEqual(self.ev('() => ["--sec-top", "--sec-risen"].map((p) => document.documentElement.style.getPropertyValue(p))'), ['', ''])
+                self.assertEqual(self.ev('() => ["--sec-top", "--sec-low"].map((p) => document.documentElement.style.getPropertyValue(p))'), ['', ''])
 
     def test_the_sheet_at_its_lowest_has_room_for_the_bar(self):
         self.open(390, 844)
@@ -3162,7 +2952,7 @@ class BarTest(unittest.TestCase):
         self.assertNear(lowest() - without, self.ev('() => document.getElementById("secbar").offsetHeight'), 1)
         self.ev('() => localStorage.removeItem("cz-height")')
 
-    def test_a_long_measure_panel_ends_above_a_risen_bar(self):
+    def test_a_long_measure_panel_ends_above_the_bar(self):
         self.open(700, 800)
         self.set_tools(False, True)
         self.start()
@@ -3273,14 +3063,14 @@ class BarTest(unittest.TestCase):
             got = self.ev(order)
             rows = [(round(y / 12), x) for _, y, x in got]
             self.assertEqual(rows, sorted(rows), got)
-            self.assertEqual(len(got), 6 if w > 700 else 7)
+            self.assertEqual(len(got), 5 if w > 700 else 6)
 
     def test_the_focus_stays_with_the_bar(self):
         pg = self.open(1280, 800)
         self.set_tools(False, False)
         focus = lambda: self.ev('() => document.activeElement.id')
         self.start()
-        for id in ('sec-flip', 'sec-reset', 'sec-move'):
+        for id in ('sec-flip', 'sec-reset', 'sec-slider'):
             pg.focus('#' + id)
             for w in (390, 1280):
                 pg.set_viewport_size({'width': w, 'height': 800})
@@ -3303,14 +3093,14 @@ class BarTest(unittest.TestCase):
         self.assertEqual(lock(), ['Lock', 'true'])
         self.ev('() => viewer.section.setDepth(12.5)')
         self.assertEqual([pg.get_attribute('#sec-slider', 'aria-valuetext'), pg.input_value('#sec-depth')], ['12.5 mm', '12.5'])
-        for id, says in (('sec-unsaved', 'Lock the plane to keep it'), ('sec-away', 'Every part in sight is on the removed side')):
-            self.assertEqual(pg.get_attribute('#' + id, 'role'), 'status')
-            self.assertIn(says, pg.get_attribute('#' + id, 'title'))
+        self.assertEqual(pg.get_attribute('#sec-away', 'role'), 'status')
+        self.assertIn('Every part in sight is on the removed side', pg.get_attribute('#sec-away', 'title'))
+        self.assertEqual([pg.inner_text('#sec-depth-l'), pg.get_attribute('#sec-depth-l', 'for'), pg.get_attribute('#sec-depth-l', 'title')], ['Depth:', 'sec-slider', 'How deep the cut goes'])
         held = lambda: self.ev('() => [...document.querySelectorAll("#t-section, #secbar button, #secbar input")].map((e) => e.getAttribute("aria-disabled"))')
         self.assertEqual(set(held()), {None})
         self.ev('() => { viewer.view.locked = true; viewer.section.onShow(); }')
         self.assertEqual(set(held()), {'true'})
-        self.assertEqual({self.ev('(i) => document.getElementById(i).title', i) for i in ('sec-unsaved', 'sec-away')}, {LOCKED_WORDS})
+        self.assertEqual({self.ev('(i) => document.getElementById(i).title', i) for i in ('sec-depth-l', 'sec-away')}, {LOCKED_WORDS})
         self.ev('() => { viewer.view.locked = false; viewer.section.onShow(); }')
         self.assertEqual(set(held()), {None})
 

@@ -218,25 +218,22 @@ goes through it, facing you. Esc, S or × leaves without a cut. It doesn't ask w
 shown, when a comment is open, or when you press the Section button from the keyboard: the plane then
 goes through the middle of the shown parts.
 
-- **Where.** A bar along the bottom of the view, between the tools and the view cube, or above them
-  when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
+- **Where.** A bar along the bottom of the view, between the tools and the view cube, or below them
+  when it doesn't fit there: the tools, the scale and the cube then move up. On a narrow window it's in the sheet at the bottom, above Measure and
   Customize. When the view gets narrow, the bar drops words and keeps its name and every control.
   It stays where it is while you zoom.
-- **Move the plane** is ticked to start with, and works while the plane is unlocked. Ticked, a drag that
-  turns the view turns the plane instead, and the model stays. A 3D mouse turns and pushes the plane;
-  its zoom brings the plane nearer you or takes it away. The wheel, a pinch and a right drag still
-  zoom and move the view, and the slider and the number move the plane. ISO, Fit, the view cube and
-  the camera keys still move the view. The browser remembers the box for every project.
-- **Move the plane, cleared:** the plane keeps its place on the screen and the model turns under it: a
-  drag, ISO, the view cube and the camera keys all change where it cuts. A 3D mouse moves the model
-  too: pull, and it comes toward you through the plane. Moving the view, zooming with the wheel and Fit
-  leave a plane that faces you where it is in the model; one at a slant (you turned it, or turned the
-  model while it was locked) stays on the screen and slides through the model.
+- **Moving the plane.** Unlocked, a drag that turns the view turns the plane instead, and the model
+  stays. A 3D mouse turns and pushes the plane; its zoom brings the plane nearer you or takes it away.
+  The wheel, a pinch and a right drag still zoom and move the view, and so do ISO, Fit, the view cube
+  and the camera keys. To turn the model with a drag, lock the plane.
 - **How far it goes:** past everything shown, on both sides, however the plane is turned. The part you
   clicked only sets where it starts. The plane stays where you leave it, also off the model.
-- **The plane's shape** is a puddle around what it cuts, so the border shows the cut and changes as you
-  move through the model. The border and the grid stay in the view, however far you zoom in. Off the
-  model the plane is a small round spot. The border is thin while unlocked and twice as wide when locked.
+- **The plane's shape** is a rectangle around the model with a faint grid, and in it a puddle around
+  what the plane cuts. The rectangle and its lines are fixed to the plane, so
+  they show how it moves. The puddle's border shows the cut and changes as
+  the plane goes through the model. When the rectangle no longer fits in the view, it narrows, so its
+  sides stay in sight; a cut may then show past them. Off the model the
+  puddle is a small round spot. Its border is thin while unlocked and twice as wide when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
@@ -244,10 +241,10 @@ goes through the middle of the shown parts.
   more than the model's depth, when the plane is off the model.
 - **Flip** takes away the other half. **Reset** (↺) drops the plane, a saved one too, and asks for a
   part again.
-- **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
-  you turn Section off or reload (a reload with a comment open keeps it). A saved one keeps what
-  you change later, and comes back locked: Section off and on, a reload, another day. Each project
-  has its own. If the browser stores nothing for the page, Lock says so.
+- **Saved or not.** The first Lock saves the plane; one that was never locked is gone when you turn
+  Section off. A saved one keeps what you change later, and comes back locked when you turn
+  Section on again. A reload, also on another day, brings the plane back as you left it, locked or
+  not. Each project has its own. If the browser stores nothing for the page, Lock says so.
 - **See-through parts** are cut but not filled. A part whose mesh isn't closed, or has triangles
   facing the wrong way, isn't filled either: you see its inside walls. Each part is cut on its own.
   Where two overlap, the cut shows the one lower in the parts list.

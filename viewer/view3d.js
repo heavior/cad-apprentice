@@ -268,13 +268,6 @@ export class View3D {
       half = Math.max(h, w / (this.width / this.height), 1) * 1.15;
     }
     this.pivot = null;
-    // The new middle is nearer or farther along the line of sight, which shows nowhere. That step is
-    // taken now, so a cutting plane that stays on the screen doesn't slide through the model with it.
-    if (this.cut?.follows) {
-      const was = this.target.clone(), b = this.back();
-      this.target.addScaledVector(b, target.clone().sub(was).dot(b));
-      this.cut.slide(was, this.target);
-    }
     if (!animate) { this.camera.quaternion.copy(q); this.target.copy(target); this.half = half; return; }
     this.look = { t0: performance.now(), q0: this.camera.quaternion.clone(), q1: q,
       p0: this.target.clone(), p1: target, h0: this.half, h1: half };
@@ -349,7 +342,7 @@ export class View3D {
   }
 
   orbit(dx, dy) {
-    if (this.cut?.holds) {                   // "Move the plane": the plane follows the hand, the view stays
+    if (this.cut?.holds) {                   // the plane follows the hand, the view stays
       if (!this.free()) return;
       const q = new THREE.Quaternion().setFromAxisAngle(this.up(), dx * TURN_PER_PX);
       this.cut.turn(q.premultiply(new THREE.Quaternion().setFromAxisAngle(this.right(), dy * TURN_PER_PX)));

@@ -1,7 +1,6 @@
 // Section view: one plane cuts the shown model open, and the cut faces are filled (README § Section
 // view). It starts through a part the person clicks. Unlocked, a drag that turns and the 3D mouse
-// move the plane and the model stays; or, with "Move the plane" cleared, the plane stays on the screen and the
-// model turns under it. Locked, it belongs to the model.
+// move the plane and the model stays. Locked, they move the model, and the plane with it.
 // The controls are in section-bar.js; view.cut is this, for picking and pictures.
 //
 // The plane is a turn (a quaternion) and a distance from the model's origin along its normal, the
@@ -10,11 +9,14 @@ import * as THREE from 'three';
 import { niceStep } from './view3d.js';
 import { Puddle } from './puddle.js';
 
+const LIVE = 12;                    // ms: measuring the parts may take this long in each frame of a move; longer, and it waits for the end
 const MOVE_END = 150;              // ms without a change that end a move of the plane
 const NEAR = -0.02, FAR = 1.02;    // the slider's ends, as shares of the depth: just clear of the model on both sides
 const ROOM = 1.05;                 // the plane's travel, as a share of the ball around the shown parts: the same however it's turned
 const AROUND = 28;                 // px from what the plane cuts to its border
-const INSET = 14;                  // px from the view's edge to the border at least, so it's in sight
+const INSET = 14;                  // px from the view's edge, or a panel, to the plane's square edge at least, so it's in sight
+const STRIP = 50;                  // px: the square edge goes at least this far into the view
+const EDGE = 12;                   // px between the border around a cut and the plane's square edge
 const DROP = 45;                   // px, the size of the spot that shows a plane that cuts nothing
 const TOUCH = 1e-4;                // mm: a part no more than this past the plane isn't cut by it
 const SAME = 1e4;                  // points closer than 1/SAME mm are one point
@@ -27,7 +29,6 @@ const HATCH = 8;                   // px between the hatch lines of a cut face
 const SQUARE = 30;                 // px a square of the plane's grid is at least
 const PUSH = 0.3;                  // how far a zoom step moves the plane: this share of what the same step would zoom
 const HOW = 'Drag turns the plane, the slider moves it. Lock it to turn the model';
-const HOW_VIEW = 'Drag turns the model under the plane. Lock fixes the plane to the model';
 const Z = new THREE.Vector3(0, 0, 1);
 const OVER = new THREE.Quaternion(1, 0, 0, 0);     // half a turn about X: the plane seen from its other side
 const HERE = [0];
@@ -108,18 +109,15 @@ const CAP_FRAGMENT = `uniform vec3 color; uniform vec3 line; uniform float dpr;
     #include <colorspace_fragment>
   }`;
 const PLAIN_VERTEX = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-// The plane as people see it, on a quad: what is inside its border (puddle.js), and in the view.
+// The plane as people see it, on a quad: what is inside its border (puddle.js), and not past its square edge (rim: min, max).
 const SHEET_VERTEX = `varying vec2 on;
   void main() { on = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 // border(): px of the screen from the border, less than 0 inside.
-const SHEET = `uniform sampler2D puddle; uniform vec3 view; uniform vec3 color; varying vec2 on;
+const SHEET = `uniform sampler2D puddle; uniform float dpr; uniform vec4 rim; uniform vec3 color; varying vec2 on;
   float border() {
     float d = texture2D(puddle, on + 0.5).r - 1.0;
-    d /= max(fwidth(d), 1e-4) * view.z;
-    vec2 q = abs(gl_FragCoord.xy / view.z - view.xy / 2.0) - view.xy / 2.0 + ${INSET + AROUND}.0;
-    float e = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${AROUND}.0;
-    float h = max(12.0 - abs(d - e), 0.0) / 12.0;      // round where the two meet
-    return max(d, e) + h * h * 3.0;
+    d /= max(fwidth(d), 1e-4) * dpr;
+    return any(lessThan(on, rim.xy)) || any(greaterThan(on, rim.zw)) ? 1.0 : d;
   }`;
 // A light tint, and the border: twice as wide when locked.
 const FACE_FRAGMENT = `${SHEET} uniform float wide;
@@ -127,18 +125,37 @@ const FACE_FRAGMENT = `${SHEET} uniform float wide;
     float d = border();
     if (d > 0.0) discard;
     float line = smoothstep(-wide - 0.5, -wide + 0.5, d);
-    gl_FragColor = vec4(color, mix(0.1, 1.0, line));
+    gl_FragColor = vec4(color, mix(0.1, 0.85, line));
     #include <colorspace_fragment>
   }`;
-// The plane's grid: lines one pixel of the screen wide, counted from the point level with the model's middle, so they stay on the model.
+// The plane's grid: lines one pixel of the screen wide, counted from the plane's mark, so they stay on the plane.
 // They fade where the plane is so steep to the view that they would run together.
-const GRID_FRAGMENT = `${SHEET} uniform float squares; uniform vec2 from;
-  void main() {
-    vec2 at = on * squares + from;
+const LINES = `
+  float lines(vec2 at) {
     vec2 px = fwidth(at), off = abs(at - floor(at + 0.5)) / px;
-    vec2 lines = (1.0 - smoothstep(0.0, 1.0, off)) * (1.0 - smoothstep(0.08, 0.25, px));
-    float a = max(lines.x, lines.y) * 0.3;
+    vec2 on = (1.0 - smoothstep(0.0, 1.0, off)) * (1.0 - smoothstep(0.08, 0.25, px));
+    return max(on.x, on.y);
+  }`;
+const GRID_FRAGMENT = `${SHEET} ${LINES} uniform float squares; uniform vec2 from;
+  void main() {
+    float a = lines(on * squares + from) * 0.3;
     if (border() > 0.0 || a < 0.01) discard;
+    gl_FragColor = vec4(color, a);
+    #include <colorspace_fragment>
+  }`;
+// The same grid all over the plane's square, fainter; and the square's edge, drawn over the cut faces too.
+const REST_FRAGMENT = `uniform vec3 color; uniform vec2 squares; uniform vec2 from; varying vec2 on; ${LINES}
+  void main() {
+    float a = lines(on * squares + from) * 0.2;
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(color, a);
+    #include <colorspace_fragment>
+  }`;
+const EDGE_FRAGMENT = `uniform float dpr; uniform vec3 color; varying vec2 on;
+  void main() {
+    vec2 p = (abs(on) - 0.5) / max(fwidth(on), 1e-6) / dpr;      // px from the edge, less than 0 inside
+    float a = smoothstep(-1.5, -0.5, max(p.x, p.y)) * 0.5;
+    if (a < 0.01) discard;
     gl_FragColor = vec4(color, a);
     #include <colorspace_fragment>
   }`;
@@ -180,19 +197,15 @@ export class Section {
   constructor(view, parts, { changed = () => {}, toast = () => {}, write = () => true, busy = () => false } = {}) {
     Object.assign(this, { view, parts, changed, toast, write, busy });
     this.mode = 'off';               // 'off', 'unlocked' or 'locked'
-    this.saved = null;               // the plane kept in the project's memory: { distance, turn }
+    this.saved = null;               // the plane kept in the project's memory: { distance, turn, mark, edge }
     this.asking = false;             // turned on with no plane yet: a click on a part gives it one
-    this.moveOn = true;              // "Move the plane": unlocked, a turn is the plane's and not the view's
     this.lo = this.hi = 0;           // where the shown parts start and end along the normal
     this.onShow = null;              // the bar's update
     this.onAsk = null;               // it started or stopped asking for a part
     this.live = null;                // after a reload with a comment open: the plane its picture shows
-    // The plane while it follows the camera: its turn and distance as seen from the view's middle…
-    this.turnIn = new THREE.Quaternion();
-    this.offset = 0;
-    // …and while it belongs to the model.
     this.turnAt = new THREE.Quaternion();
-    this.distanceAt = 0;
+    this.distance = 0;
+    this.markAt = new THREE.Vector3();
     this.along = null;               // the normal its lo and hi were measured along
 
     this.clip = new THREE.Plane();   // three.js keeps the side its normal points to: the other way round
@@ -210,7 +223,8 @@ export class Section {
     this.version = 0;                // one more with each change of the parts
     this.movedAt = 0;                // when the plane last moved; 0: at rest
     this.stale = false;
-    this.loose = false;              // a hand or the view moved the plane, and may not have let go yet
+    this.took = 0;                   // ms: what measuring the parts takes, lately
+    this.loose = false;              // a hand moved the plane, and may not have let go yet
 
     this.group = new THREE.Group();
     this.group.visible = false;
@@ -219,62 +233,57 @@ export class Section {
     this.countBack = counter(this.planes, THREE.BackSide, THREE.IncrementWrapStencilOp);
     this.countFront = counter(this.planes, THREE.FrontSide, THREE.DecrementWrapStencilOp);
     this.sheet = this.makeSheet();
-    this.group.add(this.sheet);
+    this.group.add(this.sheet, this.frame);
     this.size = 1;
+    this.paper = null;               // the plane's square edge, from its mark; null: to be fitted to the parts
+    this.covered = { left: 0, right: 0, top: 0, bottom: 0 };       // px of the view under the panels (section-bar.js)
     this.middle = new THREE.Vector3();
     view.cut = this;
   }
 
-  // The plane as people see it: a see-through puddle around what it cuts, with a border, wider when
-  // locked. Drawn after the parts; it lies behind the cut faces, so they keep their color.
+  // The plane as people see it: a square edge around the model with a faint grid, and in it a
+  // see-through puddle around what the plane cuts, with a border, wider when locked. Drawn after
+  // the parts; it lies behind the cut faces, so they keep their color.
   makeSheet() {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2';
     this.puddle = new Puddle(this.view.renderer);
-    this.shape = { puddle: { value: this.puddle.texture }, view: { value: new THREE.Vector3(1, 1, 1) }, color: { value: new THREE.Color(accent) },
+    this.shape = { puddle: { value: this.puddle.texture }, dpr: { value: 1 }, rim: { value: new THREE.Vector4() }, color: { value: new THREE.Color(accent) },
       wide: { value: 1 }, squares: { value: 1 }, from: { value: new THREE.Vector2() } };
     const g = new THREE.Group();
-    const drawn = (fragmentShader) => new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ vertexShader: SHEET_VERTEX, fragmentShader, uniforms: this.shape,
-      transparent: true, side: THREE.DoubleSide, ...BEHIND }));
+    const drawn = (fragmentShader, uniforms = this.shape, where = BEHIND) => {
+      const o = new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ vertexShader: SHEET_VERTEX, fragmentShader, uniforms, transparent: true, side: THREE.DoubleSide, ...where }));
+      o.renderOrder = 3; o.frustumCulled = false;
+      return o;
+    };
     this.grid = drawn(GRID_FRAGMENT);
     g.add(drawn(FACE_FRAGMENT), this.grid);
-    for (const o of g.children) { o.renderOrder = 3; o.frustumCulled = false; }
-    g.matrixAutoUpdate = false;
+    this.edge = { dpr: this.shape.dpr, color: this.shape.color, squares: { value: new THREE.Vector2() }, from: { value: new THREE.Vector2() } };
+    this.frame = new THREE.Group();
+    this.frame.add(drawn(REST_FRAGMENT, this.edge), drawn(EDGE_FRAGMENT, this.edge, { depthWrite: false }));
+    g.matrixAutoUpdate = this.frame.matrixAutoUpdate = false;
     return g;
   }
 
   // ----- the plane -----
   get on() { return this.mode !== 'off'; }
-  get follows() { return this.mode === 'unlocked' && !this.moveOn; }     // it stays on the screen
-  get holds() { return this.mode === 'unlocked' && this.moveOn; }        // a turn and the 3D mouse are the plane's
-  get turned() { return this.follows ? this.view.camera.quaternion.clone().multiply(this.turnIn) : this.turnAt.clone(); }
+  get holds() { return this.mode === 'unlocked'; }    // a turn and the 3D mouse are the plane's
+  get turned() { return this.turnAt.clone(); }
   get normal() { return Z.clone().applyQuaternion(this.turned); }
-  get distance() { return this.follows ? this.normal.dot(this.view.target) + this.offset : this.distanceAt; }
   get depth() { return this.hi - this.distance; }     // from the near end of the removed side, mm
   get span() { return this.hi - this.lo; }
   get flat() { return !(this.span > 2 * TOUCH); }     // nothing to go through: a flat sheet seen square on
 
-  // Puts the plane at a turn and a distance in the model, whichever way it is kept now.
-  put(turn, distance) {
-    if (this.follows) {
-      this.turnIn.copy(this.view.camera.quaternion).invert().multiply(turn);
-      this.offset = distance - Z.clone().applyQuaternion(turn).dot(this.view.target);
-    } else {
-      this.turnAt.copy(turn);
-      this.distanceAt = distance;
-    }
-  }
+  // The point of the plane its grid is counted from: it moves and turns with the plane, so the lines show how the plane moves.
+  get mark() { return this.markAt.clone(); }
 
-  // Changes how the plane is held (change()) without moving it.
-  hold(change) {
-    this.view.endLook();
-    const turn = this.turned, distance = this.distance;
-    change();
-    this.put(turn, distance);
+  // Puts the plane at a turn and a distance in the model. mark: where its mark goes; else to the
+  // nearest point of the plane.
+  put(turn, distance, mark = this.mark) {
+    const n = Z.clone().applyQuaternion(turn);
+    this.markAt.copy(mark).addScaledVector(n, distance - n.dot(mark));
+    this.turnAt.copy(turn);
+    this.distance = distance;
   }
-
-  // The view's middle is about to go from one point to another with the picture unchanged (along the
-  // line of sight, or with the canvas): the plane stays where it is in the model.
-  slide(from, to) { if (this.follows) this.offset -= this.normal.dot(to.clone().sub(from)); }
 
   // ----- what the person does -----
   get ready() { return this.parts.leaves.size > 0 && [...this.parts.leaves.values()].some((l) => l.obj); }
@@ -361,21 +370,22 @@ export class Section {
     this.setAsking(false);
     this.view.endLook();
     this.mode = 'unlocked';
+    this.paper = null;
     this.put(this.view.camera.quaternion, 0);
     this.look();
     this.range();
     const ends = cut ?? [this];
-    this.put(this.view.camera.quaternion, point ? this.normal.dot(point) : (Math.min(...ends.map((k) => k.lo)) + Math.max(...ends.map((k) => k.hi))) / 2);
+    this.put(this.view.camera.quaternion, point ? this.normal.dot(point) : (Math.min(...ends.map((k) => k.lo)) + Math.max(...ends.map((k) => k.hi))) / 2, this.middle);
+    this.fit();
     this.refresh();
-    this.toast(this.moveOn ? HOW : HOW_VIEW);
+    this.toast(HOW);
   }
 
   lock() {
     if (this.mode !== 'unlocked') return;
     const first = !this.saved;
-    this.view.endLook();
     this.rest();
-    this.hold(() => { this.mode = 'locked'; });
+    this.mode = 'locked';
     this.store();
     this.refresh();
     if (first) this.toast(this.write() ? 'Plane saved' : "Plane locked. This browser won't keep it after a reload");
@@ -383,9 +393,9 @@ export class Section {
 
   unlock() {
     if (this.mode !== 'locked') return;
-    this.hold(() => { this.mode = 'unlocked'; });
+    this.mode = 'unlocked';
     this.refresh();
-    this.toast(this.moveOn ? HOW : HOW_VIEW);
+    this.toast(HOW);
   }
 
   // The other side goes. The cut stays in place.
@@ -393,6 +403,7 @@ export class Section {
     if (!this.on) return;
     this.rest();
     this.put(this.turned.multiply(OVER), -this.distance);
+    if (this.paper) this.paper.setFromPoints([this.paper.min, this.paper.max].map((p) => new THREE.Vector3(p.x, p.y, 0).applyQuaternion(OVER)));
     this.keepSaved();
     this.refresh();
   }
@@ -406,7 +417,6 @@ export class Section {
 
   // How deep the cut goes, mm from the near end.
   setDepth(mm) {
-    this.view.endLook();
     this.rest();
     if (!this.on || this.flat || !Number.isFinite(mm)) return;
     this.put(this.turned, THREE.MathUtils.clamp(this.hi - mm, ...this.travel()));
@@ -416,19 +426,13 @@ export class Section {
 
   // The slider's place, 0 to 1, and back.
   get slider() { return this.span > 0 ? THREE.MathUtils.clamp((this.depth / this.span - NEAR) / (FAR - NEAR), 0, 1) : 0; }
-  setSlider(v) { this.view.endLook(); this.rest(); this.setDepth((NEAR + (FAR - NEAR) * v) * this.span); }
-
-  // "Move the plane" on or off: the plane stays where it is.
-  setMove(on) {
-    this.hold(() => { this.moveOn = on; });
-    this.onShow?.();
-  }
+  setSlider(v) { this.rest(); this.setDepth((NEAR + (FAR - NEAR) * v) * this.span); }
 
   // A turn of the plane by itself, about the sheet's middle; one move turns about one point.
   turn(q) {
     this.pin ??= this.sheetMiddle();
     const turn = this.turned.premultiply(q);
-    this.put(turn, Z.clone().applyQuaternion(turn).dot(this.pin));
+    this.put(turn, Z.clone().applyQuaternion(turn).dot(this.pin), this.mark.sub(this.pin).applyQuaternion(q).add(this.pin));
     this.view.dirty = true;
   }
 
@@ -446,38 +450,44 @@ export class Section {
     this.put(this.turned, THREE.MathUtils.clamp(was + mm, Math.min(lo, was), Math.max(hi, was)));
     this.pin?.addScaledVector(n, this.distance - was);
     this.view.dirty = true;
-    if (along(this, n)) this.onShow?.();      // else the depth isn't known until it rests
+    if (along(this, n)) this.onShow?.();      // else the depth isn't known yet
   }
 
-  // The 3D mouse's zoom by a factor of e^-step, done to what the hand holds: zooming in brings the plane
-  // nearer the person, or, with "Move the plane" cleared, the model, and the plane goes deeper into it.
-  // As far as the plane faces them; zoomed in on a detail, in finer steps.
+  // The 3D mouse's zoom by a factor of e^-step: zooming in brings the plane nearer the person, as far
+  // as it faces them; zoomed in on a detail, in finer steps.
   zoom(step) {
-    const way = this.holds ? 1 : -1;
-    this.push(way * step * this.normal.dot(this.view.back()) * PUSH * Math.min(this.size, 2 * this.view.half));
+    this.push(step * this.normal.dot(this.view.back()) * PUSH * Math.min(this.size, 2 * this.view.half));
   }
 
   // ----- what the page remembers -----
-  store() { this.saved = { distance: this.distance, turn: this.turned.toArray() }; }
+  get here() {
+    const e = this.paper;
+    return { distance: this.distance, turn: this.turned.toArray(), mark: this.mark.toArray(), edge: e ? [e.min.x, e.min.y, e.max.x, e.max.y] : undefined };
+  }
+  store() { this.saved = this.here; }
   keepSaved() { if (this.saved) this.store(); }
 
   // The plane from the page's memory.
-  back(m) { this.put(new THREE.Quaternion().fromArray(m.turn).normalize(), m.distance); }
+  back(m) {
+    this.paper = m.edge ? new THREE.Box2(new THREE.Vector2(m.edge[0], m.edge[1]), new THREE.Vector2(m.edge[2], m.edge[3])) : null;
+    this.put(new THREE.Quaternion().fromArray(m.turn).normalize(), m.distance, m.mark ? new THREE.Vector3().fromArray(m.mark) : this.middle);
+  }
 
-  // commenting: its picture shows the plane, so an unsaved one is kept too until the comment closes.
+  // live: the plane as it is, while it's unlocked. commenting: its picture shows the plane, so a locked one is kept as drawn too.
   memory(commenting) {
     if (!this.on && !this.saved) return undefined;
-    const live = commenting && this.on ? { turn: this.turned.toArray(), distance: this.distance, locked: this.mode === 'locked' } : undefined;
+    const live = this.on && (commenting || this.mode === 'unlocked') ? { ...this.here, locked: this.mode === 'locked' } : undefined;
     return { on: this.on, saved: this.saved, live };
   }
 
   recall(m) {
-    const plane = (p) => (p && nums(p.turn, 4) && Math.hypot(...p.turn) > 0.5 && Number.isFinite(p.distance) ? p : null);
+    const plane = (p) => (p && nums(p.turn, 4) && Math.hypot(...p.turn) > 0.5 && Number.isFinite(p.distance) ? { distance: p.distance,
+      turn: new THREE.Quaternion().fromArray(p.turn).normalize().toArray(), mark: nums(p.mark, 3) ? p.mark : undefined,
+      edge: nums(p.edge, 4) && p.edge[0] < p.edge[2] && p.edge[1] < p.edge[3] ? p.edge : undefined } : null);
     if (!m || typeof m !== 'object') return;
-    const s = plane(m.saved);
-    if (s) this.saved = { distance: s.distance, turn: new THREE.Quaternion().fromArray(s.turn).normalize().toArray() };
+    this.saved = plane(m.saved) ?? this.saved;
     this.live = m.on === true ? plane(m.live) : null;
-    if (this.live) { this.mode = this.live.locked === true ? 'locked' : 'unlocked'; this.back(this.live); }
+    if (this.live) { this.mode = m.live.locked === true ? 'locked' : 'unlocked'; this.back(this.live); }
     else if (m.on === true && this.saved) { this.mode = 'locked'; this.back(this.saved); }
     this.refresh();
   }
@@ -549,10 +559,11 @@ export class Section {
   }
 
   range() {
-    const n = this.normal;
+    const n = this.normal, t = along(this, n) ? 0 : performance.now();
     let lo = Infinity, hi = -Infinity;
     for (const k of this.counted()) { this.reach(k, n); lo = Math.min(lo, k.lo); hi = Math.max(hi, k.hi); }
     if (lo <= hi) { this.lo = lo; this.hi = hi; this.along = n; }
+    if (t) this.took = 0.75 * this.took + 0.25 * (performance.now() - t);
     this.stale = false;
   }
 
@@ -628,9 +639,10 @@ export class Section {
     this.spent = 0;
     const { changed, moved } = this.view.dirty ? this.look() : {};
     const key = this.planeKey();
-    if (key !== this.key) {          // a hand or the view moved it: measured once it rests
+    if (key !== this.key) {          // a hand moved it
       this.key = key;
       this.movedAt = now;
+      if (this.took < LIVE) { this.range(); this.onShow?.(); }      // the bar follows it
       this.stale = this.loose = true;
       this.view.dirty = true;
       this.changed();
@@ -743,7 +755,7 @@ export class Section {
   }
 
   // The part of the plane to look for cuts in: where it goes through the boxes of the parts it cuts, and the view sees it.
-  // → [min, max] in the plane's own axes, from the point level with the model's middle; empty when there's none.
+  // → [min, max] in the plane's own axes, from its mark; empty when there's none.
   region(cut, plane, reach) {
     const { view } = this, to = plane.clone().invert(), out = new THREE.Box2(), a = new THREE.Vector3(), b = new THREE.Vector3();
     const corner = (box, i, v) => v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(to);
@@ -766,14 +778,103 @@ export class Section {
     return out;
   }
 
+  // The plane's square edge, when the plane is made: around the shown parts, as the plane sees them. From then on it's
+  // fixed to the plane, as the lines are.
+  fit() {
+    const to = this.sheetMatrix(this.mark, 1).invert(), box = new THREE.Box2(), v = new THREE.Vector3();
+    for (const { box: b } of this.counted()) {
+      for (let i = 0; i < 8; i++) box.expandByPoint(v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(to));
+    }
+    const room = Math.max((AROUND + EDGE) * this.view.mmPerPx(), 0.05 * this.size);      // the size: when it's made zoomed in
+    this.paper = box.isEmpty() ? null : box.expandByScalar(room);
+  }
+
+  // The part of the square edge that shows: all of it, until a zoom, a pan or a move of the plane takes some of it out of
+  // the view. Then a large rectangle that fits in the view and, further out, in what the panels leave free.
+  narrowed() {
+    const { paper, view, covered } = this, px = view.mmPerPx(), axes = [view.right(), view.up()], turn = this.turned, V = THREE.Vector2;
+    const across = (v) => axes.map((a) => v.dot(a) / px), [ox, oy] = across(this.mark.sub(view.target));
+    const [ux, uy] = across(new THREE.Vector3(1, 0, 0).applyQuaternion(turn)), [vx, vy] = across(new THREE.Vector3(0, 1, 0).applyQuaternion(turn));
+    const seen = (b) => {            // where a part of the plane is in the view, px from its middle
+      const out = new THREE.Box2();
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) out.expandByPoint(new V(ox + x * ux + y * vx, oy + x * uy + y * vy));
+      return out;
+    };
+    const W = view.width / 2 - INSET, H = view.height / 2 - INSET, free = new THREE.Box2(new V(-W, -H), new V(W, H));
+    const all = seen(paper), det = ux * vy - vx * uy;
+    const past = Math.max(all.max.x - W, -W - all.min.x, all.max.y - H, -H - all.min.y);
+    if (past <= 0 || Math.abs(det) * px * px < 0.02) return paper;       // or seen from its side
+    const k = Math.min(past / (Math.min(W, H) / 2), 1);        // the panels count little by little, so nothing jumps
+    free.min.add(new V(k * covered.left, k * covered.bottom));
+    free.max.sub(new V(k * covered.right, k * covered.top));
+    if (free.isEmpty()) return paper;
+    const c = free.getCenter(new V()), dx = c.x - ox, dy = c.y - oy, p = new V(), half = new V(STRIP * px, STRIP * px), whole = paper.clone();
+    const middle = new V((dx * vy - dy * vx) / det, (dy * ux - dx * uy) / det), near = paper.clampPoint(middle, new V());
+    // The model is out of the view: the plane goes on from it to a point in the view, a strip from its edge.
+    const good = (m) => free.containsBox(seen(new THREE.Box2().expandByPoint(p.lerpVectors(middle, near, m)).expandByVector(half)));
+    if (!good(1)) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (good(m)) lo = m; else hi = m; }
+      p.lerpVectors(middle, near, lo);
+    }
+    whole.expandByPoint(p);
+    // What the view leaves of it, a polygon; then the largest rectangle around the polygon's middle.
+    const sides = [[ux, vx, free.max.x - ox], [-ux, -vx, ox - free.min.x], [uy, vy, free.max.y - oy], [-uy, -vy, oy - free.min.y],
+      [1, 0, whole.max.x], [-1, 0, -whole.min.x], [0, 1, whole.max.y], [0, -1, -whole.min.y]];
+    let shape = [whole.min, new V(whole.max.x, whole.min.y), whole.max, new V(whole.min.x, whole.max.y)];
+    for (const [nx, ny, d] of sides.slice(0, 4)) {
+      const out = (q) => nx * q.x + ny * q.y - d;
+      shape = shape.flatMap((q, i) => {
+        const r = shape[(i + 1) % shape.length], a = out(q), b = out(r), cross = a * b < 0 ? [new V().lerpVectors(q, r, a / (a - b))] : [];
+        return a <= 0 ? [q, ...cross] : cross;
+      });
+    }
+    const at = new V();
+    let area = 0;
+    shape.forEach((q, i) => {
+      const r = shape[(i + 1) % shape.length], e = (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
+      area += e;
+      at.add(q.clone().add(r).add(p).multiplyScalar(e / 3));
+    });
+    if (!(Math.abs(area) > 0)) return paper;
+    at.divideScalar(area);
+    const lines = sides.map(([nx, ny, d]) => [Math.abs(nx), Math.abs(ny), d - nx * at.x - ny * at.y]);       // half its size: a w + b h <= m
+    const size = new V();
+    const attempt = (w, h) => {
+      if (w > 0 && h > 0 && w < Infinity && h < Infinity && w * h > size.x * size.y && lines.every(([a, b, m]) => a * w + b * h <= m * (1 + 1e-9))) size.set(w, h);
+    };
+    lines.forEach(([a, b, m], i) => {
+      attempt(m / a / 2, m / b / 2);
+      for (const [e, f, n] of lines.slice(i + 1)) { const t = a * f - b * e; attempt((m * f - b * n) / t, (a * n - m * e) / t); }
+    });
+    return size.x ? new THREE.Box2(at.clone().sub(size), at.clone().add(size)) : paper;
+  }
+
+  // Puts the square edge there. It grows to take in a cut that comes out of it. → what shows of it, or null.
+  surround(plane, cut, step) {
+    if (!this.paper) this.fit();
+    this.frame.matrixWorldNeedsUpdate = true;
+    if (!this.paper) { this.frame.matrix.makeScale(0, 0, 0); return null; }     // nothing to be around: not drawn
+    if (cut) this.paper.union(cut);
+    const shown = this.narrowed(), at = shown.getCenter(new THREE.Vector2()), size = shown.getSize(new THREE.Vector2());
+    this.frame.matrix.compose(new THREE.Vector3(at.x, at.y, 0).applyMatrix4(plane), this.turned, new THREE.Vector3(size.x, size.y, 1));
+    this.edge.squares.value.copy(size).divideScalar(step);
+    this.edge.from.value.copy(at).divideScalar(step);
+    return shown;
+  }
+
   // Shapes the plane around what it cuts now, and puts its quad there.
   pour(n, d) {
-    const { view, shape, puddle } = this, px = view.mmPerPx(), reach = AROUND * px, plane = this.sheetMatrix(this.sheetMiddle(n), 1);
+    const { view, shape, puddle } = this, px = view.mmPerPx(), reach = AROUND * px, plane = this.sheetMatrix(this.mark, 1);
     const cut = [...this.known.values()].filter((k) => k.state !== 'hidden' && this.side(k, n, d) === 'cut');
     const box = this.region(cut, plane, reach), r = DROP * px / 2, spot = new THREE.Vector2(), none = box.isEmpty();
     if (none) {
       const p = this.spot(n, d).applyMatrix4(plane.clone().invert());
-      box.setFromCenterAndSize(spot.set(p.x, p.y), new THREE.Vector2(2 * r, 2 * r));
+      if (!this.paper) this.fit();
+      const shown = this.paper && this.narrowed();
+      spot.set(p.x, p.y);
+      if (shown && shown !== this.paper) shown.clone().expandByScalar(-r).clampPoint(spot, spot);
+      box.setFromCenterAndSize(spot, new THREE.Vector2(2 * r, 2 * r));
     }
     const at = box.getCenter(new THREE.Vector2()), size = box.getSize(new THREE.Vector2()), middle = new THREE.Vector3(at.x, at.y, 0).applyMatrix4(plane);
     const there = this.sheetMatrix(middle, 1);
@@ -784,8 +885,12 @@ export class Section {
     const step = niceStep(px * SQUARE);
     shape.squares.value = puddle.across / step;
     shape.from.value.copy(at).divideScalar(step);
-    shape.wide.value = this.mode === 'locked' ? 3.4 : 1.7;      // px
-    shape.view.value.set(view.width, view.height, view.renderer.getPixelRatio());
+    const shown = this.surround(plane, none ? null : box, step), { paper } = this;
+    // The puddle may come out of the whole edge a little, never out of a narrowed one.
+    const rim = (v, end, middle) => (none || !shown || Math.abs(v - end) < 0.01 * px ? Math.sign(v - middle) : (v - middle) / puddle.across);
+    shape.rim.value.set(...(shown ? [rim(shown.min.x, paper.min.x, at.x), rim(shown.min.y, paper.min.y, at.y), rim(shown.max.x, paper.max.x, at.x), rim(shown.max.y, paper.max.y, at.y)] : [-1, -1, 1, 1]));
+    shape.wide.value = this.mode === 'locked' ? 2.2 : 1.1;      // px
+    shape.dpr.value = view.renderer.getPixelRatio();
   }
 
   draw() {

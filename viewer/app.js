@@ -419,9 +419,7 @@ let barPx = 0;
 function setBar(px) {
   if (px === barPx || view.locked) return;
   const k = view.mmPerPx();
-  const was = view.target.clone();
   view.target.addScaledVector(view.up(), -((px - barPx) / 2) * k);   // the middle moves down by half the bar
-  section.slide(was, view.target);
   barPx = px;
   $('stage').style.top = `${px}px`;
   document.documentElement.style.setProperty('--bar', `${px}px`);

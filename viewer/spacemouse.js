@@ -40,7 +40,7 @@ export function makeNavModel(view) {
   const box = () => view.visibleBox();
   let seen = null, seenHalf = null;                  // the view as the library last read or set it
 
-  // Section view's "Move the plane": the plane goes where the model would have gone on the screen,
+  // Section view, unlocked: the plane goes where the model would have gone on the screen,
   // and the view stays. The turn is about the plane's own middle, and of what's left of the step, the pan,
   // it takes the part along its normal. The library thinks the view moved, so both are taken in the
   // axes of its view and used in ours.
@@ -84,21 +84,13 @@ export function makeNavModel(view) {
       const from = (seen ?? now).clone(), step = to.clone().multiply(from.clone().invert());
       seen = to;
       if (!pages.shown || !view.free(true)) return;   // behind the project page, or a picture with marks: the view stays put
-      const about = view.pivot?.clone() ?? (box().isEmpty() ? view.target.clone() : box().getCenter(new THREE.Vector3()));
-      if (view.cut?.holds) return movePlane(from, to, about);
-      const p0 = new THREE.Vector3().setFromMatrixPosition(now), q0 = view.camera.quaternion.clone();
+      if (view.cut?.holds) return movePlane(from, to, view.pivot?.clone() ?? (box().isEmpty() ? view.target.clone() : box().getCenter(new THREE.Vector3())));
       const pos = new THREE.Vector3();
       step.multiply(now).decompose(pos, view.camera.quaternion, new THREE.Vector3());
-      const turn = view.camera.quaternion.clone().multiply(q0.invert());
       if (view.keepZUp) view.level();                  // each frame, so Z never leaves the top
       const b = box(), mid = b.isEmpty() ? view.target.clone() : b.getCenter(new THREE.Vector3());
       const fwd = view.back().negate();
-      // Where the middle goes with the turn alone, before it's put level with the parts: a cutting
-      // plane that stays on the screen counts from there.
-      const drift = pos.clone().sub(about).sub(p0.sub(about).applyQuaternion(turn)).dot(fwd);
-      const held = pos.clone().addScaledVector(fwd, dist - drift);
       view.target.copy(pos).addScaledVector(fwd, mid.sub(pos).dot(fwd));
-      view.cut?.slide(held, view.target);
       view.camera.position.copy(view.target).addScaledVector(view.back(), dist);   // ready for the next ask
       view.camera.updateMatrixWorld();
     },
@@ -111,7 +103,7 @@ export function makeNavModel(view) {
       if (!(h > 0 && Number.isFinite(h))) return;
       seenHalf = h;
       if (!pages.shown || !view.free(true)) return;
-      if (view.cut?.mode === 'unlocked') { view.cut.zoom(Math.log(was / h)); return; }   // "Move the plane" or not
+      if (view.cut?.holds) { view.cut.zoom(Math.log(was / h)); return; }
       view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
     },
     getModelExtents() { const b = box(); return [...b.min.toArray(), ...b.max.toArray()]; },
