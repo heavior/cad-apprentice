@@ -46,7 +46,7 @@ const nav = startSpaceMouse(view, $('mouse-dot'), $('mouse-pop'));
 const custom = new Customize($('cz'), $('t-custom'), { sceneNow: () => readScene(true), toast, commenting: () => view.locked,
   pose: (values) => { parts.pose(values); modelChanged(); } });
 const measure = new Measure(view, parts, { button: $('t-measure'), panel: $('measure'), layer: $('measure-layer') });
-measure.onToggle = (on) => { custom.setDocked(on); if (on) { move.end(false); move.hover(null); } };
+measure.onToggle = (on) => { custom.setDocked(on); if (on) { move.end(false); move.hover(null); if (section.asking) tipAt ??= mouseAt; } };
 // Moving parts by dragging them (README § What the person can do, Move parts): always, except while
 // measuring, when a drag turns the view so the picks stay, commenting, or while the mouse has Section
 // view's plane.
@@ -85,10 +85,10 @@ $('zup').onchange = (e) => {
 };
 $('fit').onclick = () => view.fit();
 // Double-click a part to fill the view with it. A click then a drag isn't one: the drag turned the view.
-let downAt = [0, 0], answeredAt = -Infinity;
+let downAt = [0, 0], answers = [false, false];      // whether the last click, and the one before, chose the part to look inside
 view.canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
 view.canvas.addEventListener('dblclick', (e) => {
-  if (performance.now() - answeredAt < 1000) return;     // its first click chose the part to look inside
+  if (answers[1]) return;          // its first click chose the part to look inside
   if (measure.on) return;          // measuring, a double-click is two picks (D15)
   if (Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
   const r = view.canvas.getBoundingClientRect();
@@ -109,11 +109,12 @@ view.canvas.addEventListener('pointermove', (e) => {      // gone that far, it's
 view.canvas.addEventListener('pointerup', (e) => {
   const at = measureAt;
   measureAt = null;
+  if (e.button === 0) answers = [false, answers[0]];
   if (e.button !== 0 || !at || Math.hypot(e.clientX - at.x, e.clientY - at.y) >= 4) return;
   const r = view.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (section.asking) {
     const h = view.hit(x, y) ?? view.hit(x, y, true);      // a see-through part, when there's no other
-    if (h && section.through([h.leaf], view.raycaster)) answeredAt = performance.now();
+    if (h && section.through([h.leaf], view.raycaster)) answers[0] = true;
   } else if (measure.on && !measure.paused) measure.pickAt(x, y);
 });
 // Right-click a part for Isolate, as in Fusion (R22), and Hide: a press that never goes 4 px before the
@@ -179,7 +180,7 @@ addEventListener('keydown', (e) => {
     if (isKey(e, KEYS.stop) && [...document.querySelectorAll('#parts .row.picked')].some((r) => r.offsetParent)
         && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); parts.unpick(); return; }
     if (isKey(e, KEYS.stop) && section.asking && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) { e.preventDefault(); section.off(); return; }
-    if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on) hideTip(); return; }
+    if (isKey(e, KEYS.measure) && !e.repeat) { e.preventDefault(); measure.setOn(!measure.on); if (measure.on && !section.asking) hideTip(); return; }
     if (isKey(e, KEYS.stop) && measure.on && !['rendering', 'busy', 'stopping'].includes(custom.status?.state)) {
       e.preventDefault();
       if (measure.state().picks.length) measure.clear(); else measure.setOn(false);
@@ -264,6 +265,7 @@ function apply(text) {
   const side = document.querySelector('#panel .seg a:not(.on)');
   if (side) side.setAttribute('href', data.design ? '/design' : '/research');
   parts.apply(data);
+  section.recount();               // a part may have left the list
   custom.joints(parts.table);      // the moving parts at the panel's values
   move.tableChanged();
   modelChanged();

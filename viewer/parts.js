@@ -817,7 +817,9 @@ export class Parts {
     // Nor what Isolate did: a part hidden by hand stays hidden at Unisolate.
     for (const records of [this.looks, this.isolation?.changed]) if (records) for (const leaf of leaves)
       for (const p of [leaf.path, ...this.within(leaf, records)]) records.delete(p);
-    for (const leaf of leaves) { leaf.state = state; this.paint(leaf); this.load(leaf); }
+    // All of them first: a part drawn at once tells the page how many are in sight.
+    for (const leaf of leaves) leaf.state = state;
+    for (const leaf of leaves) { this.paint(leaf); this.load(leaf); }
     this.draw();
     this.changed();
   }
@@ -1239,7 +1241,8 @@ export class Parts {
       el.onclick = (e) => {
         const add = MAC ? e.metaKey : e.ctrlKey;
         if (e.target.closest(add ? 'button:not(.swatch)' : 'button')) return;
-        if (!add && this.onRow?.(node.decal ? [this.leaves.get(node.part)] : leaves)) { this.answered = performance.now(); return; }
+        this.answers = [this.answers?.[1], false];      // whether the last click, and this one, chose the part to look inside
+        if (!add && this.onRow?.(node.decal ? [this.leaves.get(node.part)] : leaves)) { this.answers[1] = true; return; }
         if (!add || this.isDecal(node)) { this.unpick(); return; }
         if (this.picks.has(node.path)) this.picks.delete(node.path); else this.picks.add(node.path);
         this.draw();
@@ -1254,7 +1257,7 @@ export class Parts {
       el.ondblclick = (e) => {          // fills the view with the part, or with all the parts in a group
         if (e.target.closest('button') || (MAC ? e.metaKey : e.ctrlKey)) return;      // two picks, not a double-click
         getSelection().removeAllRanges();
-        if (performance.now() - (this.answered ?? -Infinity) < 1000) return;     // its first click chose the part to look inside
+        if (this.answers?.[0]) return;     // its first click chose the part to look inside
         this.view.fitTo(leaves.map((l) => l.obj).filter(Boolean));
       };
       rows.push(el);

@@ -63,6 +63,8 @@ HELP = r'''() => {
       for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) if (Math.abs(on[o] - off[o]) + Math.abs(on[o + 1] - off[o + 1]) + Math.abs(on[o + 2] - off[o + 2]) > 6) {
         l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
       return r < 0 ? null : [l / k, t / k, r / k, b / k]; },
+    // How many things the section draws: for its plane and the cuts, and for the half taken away.
+    things() { const all = s.group.children, gone = all.filter((o) => o.renderOrder === 4).length; return [all.length - gone, gone]; },
     // The part drawn at a point of the model, as a comment's marks read it, or null.
     drawn(p) { const [x, y] = at(T.screen(p)), w = v.width, h = v.height, m = v.partMap(w, h);
       return m.leaves[m.id[Math.round(y) * w + Math.round(x)]]?.path ?? null; },
@@ -529,6 +531,17 @@ class StatesTest(Cut):
             with self.subTest(kept):
                 self.ev('() => { const s = viewer.section; s.off(); s.saved = null; s.write = () => %s; s.toggle(true); s.lock(); }' % kept)
                 self.assertEqual(self.toast(), words)
+                self.tap('sec-lock')
+                self.ev('() => { document.getElementById("toast").textContent = ""; }')
+                self.tap('sec-lock')
+                self.assertEqual(self.toast(), '' if kept == 'true' else words, 'said again as long as it is not saved')
+
+    def test_a_viewer_that_does_not_know_its_project_saves_nothing(self):
+        self.page.close()
+        self.open(routes=[('**/alive', lambda r: r.fulfill(json={}))])
+        self.on()
+        self.tap('sec-lock')
+        self.assertIn("It isn't saved yet", self.toast())
 
     def test_the_key_held_down_and_while_commenting(self):
         self.ev("""() => { for (const repeat of [false, true, true, true]) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', repeat, bubbles: true })); }""")
@@ -951,6 +964,48 @@ class AskTest(Cut):
         self.assertEqual(self.asking()[:2], ['unlocked', False])
         self.assertEqual(self.ev('() => viewer.section.cuts().cuts'), ['Pair'])
 
+    def test_a_group_shown_at_once_is_not_one_part(self):
+        """A STEP part is drawn, and the page told, while its group is still being shown."""
+        self.tap('t-section')
+        self.ev('''() => { const p = viewer.parts, all = [T.leaf("A"), T.leaf("Pair")], load = p.load;
+          p.set(all, "hidden"); p.load = () => p.changed(); try { p.set(all, "shown"); } finally { p.load = load; } }''')
+        self.assertEqual(self.asking(), self.ASKS)
+
+    def test_a_part_that_cannot_be_opened_is_not_counted(self):
+        for missing in ({'c.stl': b'no part'}, {}):
+            with self.subTest(missing):
+                p = self.make()
+                files = {f.name: f.read_bytes() for f in p.dir.glob('*.stl')}
+                p.close()
+                self.with_parts(Made({**files, **missing}, [{'name': 'A', 'stl': 'a.stl'}, {'name': 'Pair', 'stl': 'pair.stl'}, {'name': 'C', 'stl': 'c.stl'}]))
+                self.until('() => T.leaf("C").error')
+                self.tap('t-section')
+                self.assertEqual(self.asking(), self.ASKS)
+                self.ev('() => viewer.parts.set([T.leaf("Pair")], "hidden")')
+                self.assertEqual(self.ev('() => [viewer.section.asking, viewer.section.cuts().cuts]'), [False, ['A']])
+                self.tap('t-section')
+                self.tap('t-section')
+                self.assertEqual(self.plane()['mode'], 'unlocked', 'nor when Section is turned on')
+
+    def test_a_part_gone_from_the_list_leaves_one(self):
+        self.tap('t-section')
+        view = self.project.dir / 'view.json'
+        d = json.loads(view.read_text())
+        view.write_text(json.dumps(dict(d, parts=d['parts'][:1])))
+        self.until('() => !viewer.section.asking')
+        self.assertEqual(self.ev('() => viewer.section.cuts().cuts'), ['A'])
+
+    def test_measure_turned_on_while_it_asks_keeps_the_name(self):
+        self.tap('t-section')
+        self.page.mouse.move(*self.ev('() => T.screen([50, 0, 10])'))
+        named = '() => !document.getElementById("tip").hidden && viewer.view.canvas.style.cursor === "pointer"'
+        self.until(named)
+        for on in (True, False):
+            self.page.keyboard.press('d')
+            self.page.wait_for_timeout(300)
+            self.assertEqual(self.ev('() => viewer.measure.on'), on)
+            self.assertTrue(self.ev(named), on)
+
     def test_ways_to_change_your_mind(self):
         for name, go in (('the button', lambda: self.tap('t-section')), ('S', lambda: self.page.keyboard.press('s')), ('Esc', lambda: self.page.keyboard.press('Escape')),
                          ('the cross', lambda: self.tap('sec-close')), ('a comment', lambda: self.tap('t-comment'))):
@@ -989,6 +1044,23 @@ class AskTest(Cut):
         self.page.wait_for_timeout(500)
         self.assertEqual(self.plane()['mode'], 'unlocked')
         self.assertNear(self.state()['target'] + [self.state()['half']], cam['target'] + [cam['half']], 1e-9, 'nor in the parts list')
+
+    def test_a_double_click_right_after_the_answer_still_fits(self):
+        """Only the click that answered is left out, not every double-click for a while."""
+        at = lambda: self.state()['target'][0]
+        for name, answer, twice in (('the view', lambda: self.click((45, 5, 10)), lambda: self.page.mouse.dblclick(*self.ev('() => T.screen([57, 17, 10])'))),
+                                    ('the list', lambda: self.row('A').locator('.name').click(), lambda: self.row('Pair').locator('.name').dblclick())):
+            with self.subTest(name):
+                self.look(0, 0, 1)
+                self.tap('fit')
+                self.wait_look()
+                self.tap('t-section')
+                before = at()
+                answer()
+                twice()
+                self.wait_look()
+                self.assertGreater(abs(at() - before), 5, 'the view is around the part')
+                self.tap('t-section')
 
     def test_with_measure_on(self):
         self.tap('t-measure')
@@ -1163,60 +1235,143 @@ class BoxesTest(Cut):
         f, p = self.ev(frame), self.ev('() => S.pool()')
         self.assertTrue(f[0] < p[0] and f[1] < p[1] and f[2] > p[2] and f[3] > p[3], 'off the model too')
 
-    def test_the_square_edge_narrows_to_stay_in_sight(self):
-        """Zoomed in, panned or moved until it no longer fits: all four sides are drawn, in the view and, close up, clear of the panels."""
-        edges = """() => { T.draw(); const s = viewer.section, c = s.covered, w = viewer.view.width, h = viewer.view.height, r = viewer.view.canvas.getBoundingClientRect();
-          const at = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, y]) => { const q = T.screen(new T.V(x, y, 0).applyMatrix4(s.frame.matrix).toArray()); return [q[0] - r.left, q[1] - r.top]; });
-          const xs = at.map((p) => p[0]), ys = at.map((p) => p[1]), size = s.paper.getSize(s.paper.min.clone()), e = s.frame.matrix.elements;
-          return { box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], drawn: S.pool(s.frame), view: [0, 0, w, h], free: [c.left, c.top, w - c.right, h - c.bottom],
-            whole: Math.abs(Math.hypot(e[0], e[1], e[2]) - size.x) + Math.abs(Math.hypot(e[4], e[5], e[6]) - size.y) < 1e-6 * size.x }; }"""
+    # The square edge on the screen: px of each side in the view, how much of the plane in the view it takes in, its box, and whether it's all of it.
+    EDGE_SEEN = """() => { T.draw(); const s = viewer.section, c = s.covered, w = viewer.view.width, h = viewer.view.height, r = viewer.view.canvas.getBoundingClientRect();
+      const px = (x, y) => { const q = T.screen(new T.V(x, y, 0).applyMatrix4(s.sheetMatrix(s.mark, 1)).toArray()); return [q[0] - r.left, q[1] - r.top]; };
+      const b = s.narrowed(), p = s.paper, C = [[b.min.x, b.min.y], [b.max.x, b.min.y], [b.max.x, b.max.y], [b.min.x, b.max.y]], at = C.map((c) => px(...c));
+      const N = 2000, sides = at.map((a, i) => { const e = at[(i + 1) % 4]; let n = 0;
+        for (let k = 0; k < N; k++) { const x = a[0] + (e[0] - a[0]) * k / N, y = a[1] + (e[1] - a[1]) * k / N; if (x > 0 && x < w && y > 0 && y < h) n++; }
+        return n / N * Math.hypot(e[0] - a[0], e[1] - a[1]); });
+      const [o, u, v] = [px(0, 0), px(1, 0), px(0, 1)], U = [u[0] - o[0], u[1] - o[1]], V = [v[0] - o[0], v[1] - o[1]], det = U[0] * V[1] - U[1] * V[0];
+      let all = 0, had = 0;
+      for (let i = 0; i < 60; i++) for (let j = 0; j < 45; j++) {
+        const X = c.left + (i + 0.5) / 60 * (w - c.left - c.right) - o[0], Y = c.top + (j + 0.5) / 45 * (h - c.top - c.bottom) - o[1];
+        const x = (X * V[1] - Y * V[0]) / det, y = (U[0] * Y - U[1] * X) / det;
+        if (x > p.min.x && x < p.max.x && y > p.min.y && y < p.max.y) { all++; if (x > b.min.x && x < b.max.x && y > b.min.y && y < b.max.y) had++; }
+      }
+      const xs = at.map((q) => q[0]), ys = at.map((q) => q[1]);
+      return { sides, share: all ? had / all : 1, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], free: [c.left, c.top, w - c.right, h - c.bottom],
+        is: [b.min.x, b.min.y, b.max.x, b.max.y], whole: b.equals(p) }; }"""
 
-        def inside(a, b, by):
-            return a[0] > b[0] + by and a[1] > b[1] + by and a[2] < b[2] - by and a[3] < b[3] - by
+    def test_the_square_edge_narrows_to_stay_in_sight(self):
+        """Zoomed in, panned or moved until it no longer fits: a piece of each side is in the view, and most of what the view shows of the plane is in it."""
         cover = self.ev('() => viewer.section.covered')
         self.assertTrue(cover['left'] > 40 and cover['right'] > 40 and cover['bottom'] > 30, cover)
         full = self.ev(EDGE_AT)
+
+        def sensible(got, d):
+            self.assertGreater(min(got['sides']), 25, got)
+            self.assertGreater(got['share'], 0.6, got)
+            if d == (0, 0, 1):               # face on, the view is a rectangle too: it's all in it
+                self.assertTrue(all(v > -1 for v in got['box']), got)
         for d in ((0, 0, 1), (1, -1.2, 0.9), (0.2, -1, 2)):
             self.look(*d)
             self.tap('fit')
             self.wait_look()
             self.ev('() => { viewer.view.half *= 2; T.draw(); }')
-            self.assertTrue(self.ev(edges)['whole'], 'all of it when it fits')
+            self.assertTrue(self.ev(self.EDGE_SEEN)['whole'], 'all of it when it fits')
             for zoom in (2, 4, 10, 50):
                 for pan in ((0, 0), (200, -90), (3000, 0)):
                     with self.subTest(d, zoom=zoom, pan=pan):
                         self.ev('([z, p]) => { const v = viewer.view; v.save = [v.target.clone(), v.half]; v.half /= z; v.pan(...p); T.draw(); }', [zoom, pan])
-                        got = self.ev(edges)
+                        got = self.ev(self.EDGE_SEEN)
                         self.ev('() => { const v = viewer.view; v.target.copy(v.save[0]); v.half = v.save[1]; T.draw(); }')
                         if not got['whole']:
-                            self.assertTrue(inside(got['box'], got['view'], 13), got)
-                            self.assertNear(got['drawn'], got['box'], 3)
+                            sensible(got, d)
                         if zoom >= 10:
                             self.assertFalse(got['whole'])
-                            self.assertTrue(inside(got['box'], got['free'], 13), got)
-                            self.assertGreater(min(got['box'][2] - got['box'][0], got['box'][3] - got['box'][1]), 20, got)
         # moved toward the person, seen at an angle
         self.look(1, -1.2, 0.9)
         self.ev('() => { viewer.section.unlock(); viewer.section.push(400); T.draw(); }')
-        got = self.ev(edges)
-        self.assertTrue(not got['whole'] and inside(got['box'], got['view'], 13), got)
-        self.assertNear(got['drawn'], got['box'], 3)
+        got = self.ev(self.EDGE_SEEN)
+        self.assertFalse(got['whole'])
+        self.assertGreater(min(got['sides']), 25, got)
         self.assertNear(self.ev(EDGE_AT), full, 1e-6, 'the plane itself is as it was')
 
+    def test_the_square_edge_stays_while_only_the_view_moves(self):
+        """Turning or panning the model leaves the plane's edge as it is; it's fitted again when it's out of sight, and by a zoom."""
+        for zoom in (1, 3):
+            self.look(0.3, -0.5, 1)
+            self.tap('fit')
+            self.wait_look()
+            self.ev('(z) => { viewer.view.half /= z; T.draw(); }', zoom)
+            first = self.ev(self.EDGE_SEEN)['is']
+            for name, move in (('a turn', 'orbit(4, 1)'), ('a pan', 'pan(2, -1)')):
+                with self.subTest(name, zoom=zoom):
+                    seen = self.ev("""() => { const all = new Set(); for (let i = 0; i < 25; i++) { viewer.view.%s; T.draw(); const b = viewer.section.narrowed(); all.add([b.min.x, b.min.y, b.max.x, b.max.y].join()); } return [...all]; }""" % move)
+                    self.assertEqual(len(seen), 1, seen)
+                    self.assertNear([float(v) for v in seen[0].split(',')], first, 1e-9)
+        self.ev('() => { viewer.view.pan(5000, 0); T.draw(); }')
+        got = self.ev(self.EDGE_SEEN)
+        self.assertNotEqual(got['is'], first, 'gone from sight: fitted again')
+        self.assertGreater(min(got['sides']), 25, got)
+        self.tap('fit')
+        self.wait_look()
+        near = self.ev('() => { viewer.view.half /= 8; T.draw(); }') or self.ev(self.EDGE_SEEN)['is']
+        self.ev('() => { viewer.view.half /= 2; T.draw(); }')
+        self.assertNotEqual(self.ev(self.EDGE_SEEN)['is'], near, 'a zoom fits it')
+
+    def test_a_label_a_little_wider_leaves_the_edge(self):
+        """The scale's label changes its width with the zoom; a panel that opens is another matter."""
+        self.look(0, 0, 1)
+        self.ev('() => { viewer.view.half /= 6; T.draw(); }')
+        a = self.ev(self.EDGE_SEEN)['is']
+        self.ev('() => { viewer.section.covered.left += 6; }')
+        self.assertEqual(self.ev(self.EDGE_SEEN)['is'], a)
+        self.ev('() => { viewer.section.covered.left += 200; }')
+        self.assertNotEqual(self.ev(self.EDGE_SEEN)['is'], a)
+
+    def test_steeply_seen_the_edge_stays_at_the_model(self):
+        """The plane goes on past the model only when the model is out of the view."""
+        for turn in (60, 75, 85, 88):
+            with self.subTest(turn):
+                a = math.radians(turn)
+                self.look(0, -math.sin(a), math.cos(a))
+                got = self.ev("""() => { viewer.view.half /= 1.6; T.draw(); const b = viewer.section.narrowed(), p = viewer.section.paper;
+                  return [b.min.x - p.min.x, b.min.y - p.min.y, p.max.x - b.max.x, p.max.y - b.max.y]; }""")
+                self.assertGreater(min(got), -1e-6, got)
+
+    def test_the_cut_away_half_shows_faintly(self):
+        """What the plane takes away is still there to see, barely, and not to click."""
+        self.look(0, 0, 1)
+        gone = self.ev('() => [...viewer.section.known.values()].filter((k) => k.gone?.some((o) => o.visible)).length')
+        self.assertGreater(gone, 0)
+        self.look(0, -1, 0.05)
+        now = self.ev('(p) => S.patch(p, 5)', [15, 0, 90])       # A, 80 to 100, is above the plane at 50
+        for c in now:
+            self.assertTrue(200 < min(c) < 253 and c[0] >= c[1], c)
+        self.assertIsNone(self.ev('() => { const [x, y] = T.screen([15, 0, 90]), r = viewer.view.canvas.getBoundingClientRect(); return viewer.view.hit(x - r.left, y - r.top)?.leaf.name ?? null; }'))
+        self.ev('() => { viewer.section.off(); T.draw(); }')
+        self.assertEqual(self.ev('() => { let n = 0; viewer.view.scene.traverse((o) => { if (o.renderOrder === 4) n++; }); return n; }'), 0, 'and leaves with the plane')
+
     def test_the_square_edge_narrows_smoothly(self):
-        """A small step of the zoom or a pan is a small step of the edge."""
-        for name, step in (('zoom', 'viewer.view.half /= 1.01'), ('pan', 'viewer.view.pan(4, 2)')):
-            for d in ((0, 0, 1), (1, -1.2, 0.9)):
-                with self.subTest(name, look=d):
-                    self.look(*d)
-                    self.tap('fit')
-                    self.wait_look()
-                    jump = self.ev("""() => { let was = null, most = 0; const s = viewer.section;
-                      for (let i = 0; i < 300; i++) { %s; T.draw();
-                        const b = s.narrowed(), now = [b.min.x, b.min.y, b.max.x, b.max.y].map((c) => c / viewer.view.mmPerPx());
-                        const near = now.map((c, j) => was && Math.abs(c) < 2000 && Math.abs(was[j]) < 2000 ? Math.abs(c - was[j]) : 0); most = Math.max(most, ...near); was = now; }
-                      return most; }""" % step)
-                    self.assertLess(jump, 45)
+        """A small step of the zoom is a small step of the edge."""
+        for d in ((0, 0, 1), (1, -1.2, 0.9)):
+            with self.subTest(look=d):
+                self.look(*d)
+                self.tap('fit')
+                self.wait_look()
+                jump = self.ev("""() => { let was = null, most = 0; const s = viewer.section;
+                  for (let i = 0; i < 300; i++) { viewer.view.half /= 1.01; T.draw();
+                    const b = s.narrowed(), now = [b.min.x, b.min.y, b.max.x, b.max.y].map((c) => c / viewer.view.mmPerPx());
+                    const near = now.map((c, j) => was && Math.abs(c) < 2000 && Math.abs(was[j]) < 2000 ? Math.abs(c - was[j]) : 0); most = Math.max(most, ...near); was = now; }
+                  return most; }""")
+                self.assertLess(jump, 45)
+
+    def test_a_long_pan_fits_the_edge_again_only_when_it_has_to(self):
+        """It changes when fewer than two of its sides are in the view, or it's less than half of what could be, and at no other step."""
+        for d in ((0, 0, 1), (1, -1.2, 0.9)):
+            with self.subTest(look=d):
+                self.look(*d)
+                self.tap('fit')
+                self.wait_look()
+                steps = self.ev("""() => { const s = viewer.section, out = [], area = (b) => (b.max.x - b.min.x) * (b.max.y - b.min.y); T.draw();
+                  let was = s.narrowed().clone();
+                  for (let i = 0; i < 300; i++) { viewer.view.pan(4, 2); const sides = s.sides(was), small = area(was) <= area(s.fitted()) / 2; T.draw();
+                    const now = s.narrowed().clone(); if (!now.equals(was)) out.push(sides < 2 || small); was = now; }
+                  return out; }""")
+                self.assertTrue(all(steps), steps)
+                self.assertTrue(0 < len(steps) < 40, steps)
 
     def test_the_grid_and_the_edge_are_fixed_to_the_plane(self):
         """A spot of the plane keeps its place among the lines, however the plane moves, and its edge stays as it is."""
@@ -1281,7 +1436,6 @@ class BoxesTest(Cut):
     def test_the_plane_fits_in_the_view(self):
         """Zoomed in, panned or turned, even inside a cut that fills the view, its border is on the screen, and its grid stays on the model."""
         self.ev('() => viewer.parts.set([...viewer.parts.leaves.values()], "ghost")')
-        size = self.ev('() => [viewer.view.width, viewer.view.height]')
         for d in ((0, 0, 1), (1, -1.2, 0.9), (0.2, -1, 2)):
             for zoom in (1, 5, 40):
                 for dx in (0, 150):
@@ -1289,11 +1443,11 @@ class BoxesTest(Cut):
                         self.look(*d)
                         self.tap('fit')
                         self.wait_look()
-                        self.ev("""([z, dx]) => { const v = viewer.view; v.target.set(15, 15, 50); v.half /= z; v.pan(dx, 0); T.draw(); }""", [zoom, dx])
-                        l, t, r, b = self.ev('() => S.pool()')
-                        self.assertTrue(l > 10 and t > 10 and r < size[0] - 10 and b < size[1] - 10, (l, t, r, b))
+                        self.ev("""([z, dx]) => { const v = viewer.view; v.target.set(15, 15, 50); v.half /= z; v.pan(dx, 0); viewer.section.held = null; T.draw(); }""", [zoom, dx])
+                        got = self.ev(self.EDGE_SEEN)
+                        self.assertGreater(min(got['sides']), 25, got)
                         if zoom == 40:
-                            self.assertNear([l, t, r, b], self.ev('() => S.pool(viewer.section.frame)'), 3, 'up to the square edge')
+                            self.assertNear(self.ev('() => S.pool()'), self.ev('() => S.pool(viewer.section.frame)'), 3, 'up to the square edge')
         self.look(0, 0, 1)
         grid = """() => { T.draw(); const s = viewer.section, u = s.shape, at = new T.V(10, 20, s.distance).applyMatrix4(s.sheet.matrix.clone().invert());
           return [at.x * u.squares.value + u.from.value.x, at.y * u.squares.value + u.from.value.y]; }"""
@@ -1301,11 +1455,15 @@ class BoxesTest(Cut):
         a = self.ev(grid)
         self.ev('() => { viewer.view.pan(170, 90); T.draw(); }')
         self.assertNear([d - round(d) for d in (x - y for x, y in zip(self.ev(grid), a))], [0, 0], 1e-3, 'a pan moves the puddle, not its lines')
+        for x in (4e5, -4e5):            # the graphics card's numbers have seven digits
+            self.ev('(x) => { const s = viewer.section; s.put(s.turned, s.distance, new T.V(x, x, s.distance)); s.refresh(); T.draw(); }', x)
+            got = self.ev('() => [viewer.section.shape, viewer.section.edge].flatMap((u) => u.from.value.toArray())')
+            self.assertTrue(all(0 <= v < 1 for v in got), got)
 
     def test_every_move_of_the_view_draws_the_plane_for_it(self):
         """A pan or a turn that changes nothing else in the scene still puts the edge and the puddle where they belong now."""
         self.look(0.3, -1, 0.8)
-        self.ev('() => { viewer.view.grid.visible = false; viewer.view.half /= 6; T.draw(); }')
+        self.ev('() => { viewer.view.half /= 6; T.draw(); }')
         where = '() => { const s = viewer.section; return [...s.frame.matrix.elements, ...s.sheet.matrix.elements]; }'
         frames = '() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(ok))))'
         for lock in (False, True):
@@ -1393,24 +1551,26 @@ class BoxesTest(Cut):
 
     def test_a_new_version_of_a_part_is_cut(self):
         a = self.plane()
-        old = self.ev('() => T.leaf("B").obj.uuid')
+        old, had = self.ev('() => { T.draw(); return [T.leaf("B").obj.uuid, S.things()]; }')
+        self.assertEqual(had[0], 6)
         self.project.touch('p1.stl', stl_box(0, 0, 30, 50, 30, 60))
         self.until('(u) => T.leaf("B").obj && T.leaf("B").obj.uuid !== u', old)
         self.assertGreaterEqual(self.share((45, 15, 50), GREEN), 0.6)
-        self.assertEqual(self.ev('() => { T.draw(); return viewer.section.group.children.length; }'), 6, 'the old one left nothing behind')
+        self.assertEqual(self.ev('() => { T.draw(); return S.things(); }'), had, 'the old one left nothing behind')
         self.same_plane(self.plane(), a)
         self.assertNear(self.memory()['saved']['distance'], 50, 1e-6)
 
     def test_a_part_that_is_gone_leaves_nothing_behind(self):
         """A is the tallest one; without it the model ends at 70."""
         self.cut((0, 0, 1), 90)
-        self.assertEqual(self.ev('() => viewer.section.group.children.length'), 10, 'the plane and its square edge, and four for each part cut so far')
+        self.assertEqual(self.ev('() => S.things()[0]'), 10, 'the plane and its square edge, and four for each part cut so far')
         view = json.loads((self.project.dir / 'view.json').read_text())
         view['parts'].pop(0)
         self.project.touch('view.json', json.dumps(view))
         self.until('() => !viewer.parts.leaves.has("A")')
         self.until('() => { T.draw(); return Math.abs(viewer.section.hi - 70) < 1e-4; }')
-        self.assertEqual(self.ev('() => [viewer.section.group.children.length, [...viewer.section.known.keys()].map((l) => l.name)]'), [6, ['B', 'C', 'E']])
+        self.assertEqual(self.ev('() => [S.things()[0], [...viewer.section.known.keys()].map((l) => l.name)]'), [6, ['B', 'C', 'E']])
+        self.assertEqual(self.ev('() => S.things()[1] === [...viewer.section.known.values()].filter((k) => k.gone).length * 2'), True, 'and nothing of what the plane took of it')
 
     def test_a_pick_leaves_the_parts_materials_as_they_were(self):
         sides = '() => viewer.view.solids().map((s) => s.material.side)'
@@ -1613,6 +1773,20 @@ class BoxesTest(Cut):
         self.ev('() => { viewer.section.off(); T.draw(); }')
         self.assertEqual(self.ev('() => [viewer.section.known.size, viewer.section.group.children.length, viewer.section.group.visible]'), [0, 2, False])
         self.assertEqual(self.ev('() => [...viewer.parts.leaves.values()].flatMap((l) => l.obj?.children ?? []).filter((o) => o.material.clippingPlanes).length'), 0)
+        held = '() => viewer.view.renderer.info.memory.geometries'
+        a = self.ev(held)
+        for _ in range(3):
+            self.ev('() => { viewer.section.start(true); T.draw(); viewer.section.off(); T.draw(); }')
+        self.assertEqual(self.ev(held), a, "nor in the graphics card's memory")
+
+    def test_a_change_taken_before_the_frame_is_not_lost(self):
+        """A part hidden, and the plane's rest asked for before the next frame: the frame still tells the bar."""
+        self.ev('() => { viewer.section.unlock(); T.draw(); }')
+        self.rest()
+        got = self.ev('''() => { const s = viewer.section, all = [...viewer.parts.leaves.values()], show = s.onShow; let told = 0;
+          s.onShow = () => { told++; show?.(); };
+          all[0].state = 'hidden'; s.look(); s.look(); told = 0; T.draw(); s.onShow = show; return told; }''')
+        self.assertGreater(got, 0)
 
 
 class MovingTest(Cut):
@@ -3164,7 +3338,8 @@ class BarTest(unittest.TestCase):
         self.assertEqual(lock(), ['Lock', 'true'])
         self.ev('() => viewer.section.setDepth(12.5)')
         self.assertEqual([pg.get_attribute('#sec-slider', 'aria-valuetext'), pg.input_value('#sec-depth')], ['12.5 mm', '12.5'])
-        self.assertEqual(pg.get_attribute('#sec-away', 'role'), 'status')
+        self.assertEqual([pg.get_attribute(i, 'role') for i in ('#sec-away', '#sec-ask', '#toast')], ['status'] * 3)
+        self.assertEqual(self.ev('() => document.getElementById("sec-ask").textContent'), '', 'no question left to read out')
         self.assertIn('Every part in sight is on the removed side', pg.get_attribute('#sec-away', 'title'))
         self.assertEqual([pg.inner_text('#sec-depth-l'), pg.get_attribute('#sec-depth-l', 'for'), pg.get_attribute('#sec-depth-l', 'title')], ['Depth:', 'sec-slider', 'How deep the cut goes'])
         held = lambda: self.ev('() => [...document.querySelectorAll("#t-section, #secbar button, #secbar input")].map((e) => e.getAttribute("aria-disabled"))')

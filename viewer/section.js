@@ -25,8 +25,11 @@ const AT_ONCE = 60000;             // a mesh with more corners is checked in sli
 const SLICE = 8, BUDGET = 50;      // ms a frame gives to the slices, and to the checks made in one go
 const MANY = 2 ** 23;             // unmatched edges: past this the mesh is taken as open (a Map holds 2 ** 24)
 const FAR_OFF = 1e20;              // mm: past any model
+const PIECE = 160;                 // px of each side of the plane's square edge to have in sight
+const REGROW = 1.5;                // zoomed this much while turning, the plane's square edge is fitted to the view again
 const HATCH = 8;                   // px between the hatch lines of a cut face
 const SQUARE = 30;                 // px a square of the plane's grid is at least
+const GONE = 0.04, GONE_EDGE = 0.07;    // how much the cut-away half shows: its faces and its lines
 const PUSH = 0.3;                  // how far a zoom step moves the plane: this share of what the same step would zoom
 const HOW = 'Drag turns the plane, the slider moves it. Lock it to turn the model';
 const Z = new THREE.Vector3(0, 0, 1);
@@ -233,10 +236,12 @@ export class Section {
     this.quad = new THREE.PlaneGeometry(1, 1);
     this.countBack = counter(this.planes, THREE.BackSide, THREE.IncrementWrapStencilOp);
     this.countFront = counter(this.planes, THREE.FrontSide, THREE.DecrementWrapStencilOp);
+    this.away = [this.clip.clone()];    // keeps only the cut-away half
     this.sheet = this.makeSheet();
     this.group.add(this.sheet, this.frame);
     this.size = 1;
     this.paper = null;               // the plane's square edge, from its mark; null: to be fitted to the parts
+    this.held = null;                // the part of it that shows, and the view it was fitted to
     this.covered = { left: 0, right: 0, top: 0, bottom: 0 };       // px of the view under the panels (section-bar.js)
     this.middle = new THREE.Vector3();
     view.cut = this;
@@ -319,13 +324,15 @@ export class Section {
   // a comment, whose layer takes the clicks: that plane goes through the middle of what's in sight.
   ask(straight = false) {
     this.look();
-    const seen = [...this.known.values()].filter((k) => k.state !== 'hidden').length;
-    if (straight || seen < 2 || this.busy()) return this.fresh();
+    if (straight || this.seen().length < 2 || this.busy()) return this.fresh();
     this.mode = 'off';
     this.undress();
     this.setAsking(true);
     this.refresh();
   }
+
+  // The parts in sight, and those on their way: not one whose file can't be opened.
+  seen() { return [...this.parts.leaves.values()].filter((l) => l.state !== 'hidden' && (l.obj || l.loading || !l.error)); }
 
   setAsking(on) {
     if (this.asking === on) return;
@@ -336,7 +343,7 @@ export class Section {
   // A part was shown or hidden. With one left in sight there's nothing more to ask: that's the one.
   recount() {
     if (!this.asking) return;
-    const seen = [...this.parts.leaves.values()].filter((l) => l.state !== 'hidden');
+    const seen = this.seen();
     if (seen.length === 1 && seen[0].obj) this.fresh();
   }
 
@@ -392,14 +399,13 @@ export class Section {
 
   lock() {
     if (this.mode !== 'unlocked') return;
-    const first = !this.saved;
+    const first = !this.saved;      // kept, it's said once; not kept, each time
     this.rest();
     this.mode = 'locked';
     this.store();
     this.refresh();
-    if (!first) return;
     const kept = this.write();
-    this.toast(kept ? 'Plane saved' : kept === false ? "Plane locked. This browser won't keep it after a reload"
+    if (first || kept !== true) this.toast(kept ? 'Plane saved' : kept === false ? "Plane locked. This browser won't keep it after a reload"
       : "Plane locked. It isn't saved yet: the viewer's server doesn't answer");
   }
 
@@ -732,6 +738,7 @@ export class Section {
     this.slack = 1e-6 * (this.view.distance() + this.middle.length());
     this.clip.normal.copy(this.normal).negate();
     this.clip.constant = this.distance - this.slack;
+    this.away[0].copy(this.clip).negate();
     this.over.normal.copy(this.clip.normal);
     this.over.constant = this.distance + this.slack;
   }
@@ -804,9 +811,44 @@ export class Section {
     this.paper = box.isEmpty() ? null : box.expandByScalar(room);
   }
 
-  // The part of the square edge that shows: all of it, until a zoom, a pan or a move of the plane takes some of it out of
-  // the view. Then a large rectangle that fits in the view and, further out, in what the panels leave free.
+  // The part of the square edge that shows (fitted). It's fixed to the plane: turning or panning the view leaves it as it is
+  // while two of its sides are in sight and it's at least half of what the view could show. A zoom or a move of the plane fits it to the view again.
   narrowed() {
+    const { view, paper, covered, held } = this, px = view.mmPerPx();
+    const as = [this.version, this.distance, ...this.turnAt, ...this.markAt, view.width, view.height].join();
+    const facing = [...view.back(), ...view.up()].join();
+    // The scale's label gets a little wider or narrower with the zoom: not a panel that opened.
+    const same = held && held.paper === paper && held.as === as && Object.keys(covered).every((k) => Math.abs(covered[k] - held.covered[k]) < STRIP) && (held.px === px || held.facing !== facing);
+    const edge = this.fitted(), area = (b) => (b.max.x - b.min.x) * (b.max.y - b.min.y);
+    if (same && Math.abs(Math.log(px / held.from)) < Math.log(REGROW) && this.sides(held.edge) >= 2 && area(held.edge) > area(edge) / 2) Object.assign(held, { px, facing });
+    else this.held = { edge, paper, as, covered: { ...covered }, facing, px, from: px };
+    return this.held.edge;
+  }
+
+  // How many sides of a part of the plane are in the view, each for a strip's length at least.
+  sides(b) {
+    const { view } = this, px = view.mmPerPx(), at = (x, y) => {
+      const v = new THREE.Vector3(x, y, 0).applyMatrix4(this.sheetMatrix(this.mark, 1)).sub(view.target);
+      return [v.dot(view.right()) / px, v.dot(view.up()) / px];
+    };
+    const c = [at(b.min.x, b.min.y), at(b.max.x, b.min.y), at(b.max.x, b.max.y), at(b.min.x, b.max.y)], half = [view.width / 2, view.height / 2];
+    return c.filter((p, i) => {
+      const q = c[(i + 1) % 4];
+      let from = 0, to = 1;          // the share of the side that is in the view
+      for (const a of [0, 1]) {
+        const d = q[a] - p[a];
+        if (Math.abs(d) < 1e-9) { if (Math.abs(p[a]) > half[a]) return false; continue; }
+        const ends = [(-half[a] - p[a]) / d, (half[a] - p[a]) / d];
+        from = Math.max(from, Math.min(...ends)); to = Math.min(to, Math.max(...ends));
+      }
+      const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      return to > from && (to - from) * long >= Math.min(STRIP, long / 2);
+    }).length;
+  }
+
+  // All of the square edge when it's in the view; else what the view and, further out, the panels leave of it, with a piece of
+  // each side in sight.
+  fitted() {
     const { paper, view, covered } = this, px = view.mmPerPx(), axes = [view.right(), view.up()], turn = this.turned, V = THREE.Vector2;
     const across = (v) => axes.map((a) => v.dot(a) / px), [ox, oy] = across(this.mark.sub(view.target));
     const [ux, uy] = across(new THREE.Vector3(1, 0, 0).applyQuaternion(turn)), [vx, vy] = across(new THREE.Vector3(0, 1, 0).applyQuaternion(turn));
@@ -823,46 +865,52 @@ export class Section {
     free.min.add(new V(k * covered.left, k * covered.bottom));
     free.max.sub(new V(k * covered.right, k * covered.top));
     if (free.isEmpty()) return paper;
-    const c = free.getCenter(new V()), dx = c.x - ox, dy = c.y - oy, p = new V(), half = new V(STRIP * px, STRIP * px), whole = paper.clone();
-    const middle = new V((dx * vy - dy * vx) / det, (dy * ux - dx * uy) / det), near = paper.clampPoint(middle, new V());
-    // The model is out of the view: the plane goes on from it to a point in the view, a strip from its edge.
-    const good = (m) => free.containsBox(seen(new THREE.Box2().expandByPoint(p.lerpVectors(middle, near, m)).expandByVector(half)));
-    if (!good(1)) {
-      let lo = 0, hi = 1;
-      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (good(m)) lo = m; else hi = m; }
-      p.lerpVectors(middle, near, lo);
-    }
-    whole.expandByPoint(p);
-    // What the view leaves of it, a polygon; then the largest rectangle around the polygon's middle.
-    const sides = [[ux, vx, free.max.x - ox], [-ux, -vx, ox - free.min.x], [uy, vy, free.max.y - oy], [-uy, -vy, oy - free.min.y],
-      [1, 0, whole.max.x], [-1, 0, -whole.min.x], [0, 1, whole.max.y], [0, -1, -whole.min.y]];
-    let shape = [whole.min, new V(whole.max.x, whole.min.y), whole.max, new V(whole.min.x, whole.max.y)];
-    for (const [nx, ny, d] of sides.slice(0, 4)) {
-      const out = (q) => nx * q.x + ny * q.y - d;
-      shape = shape.flatMap((q, i) => {
-        const r = shape[(i + 1) % shape.length], a = out(q), b = out(r), cross = a * b < 0 ? [new V().lerpVectors(q, r, a / (a - b))] : [];
-        return a <= 0 ? [q, ...cross] : cross;
-      });
-    }
-    const at = new V();
-    let area = 0;
-    shape.forEach((q, i) => {
-      const r = shape[(i + 1) % shape.length], e = (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
-      area += e;
-      at.add(q.clone().add(r).add(p).multiplyScalar(e / 3));
-    });
-    if (!(Math.abs(area) > 0)) return paper;
-    at.divideScalar(area);
-    const lines = sides.map(([nx, ny, d]) => [Math.abs(nx), Math.abs(ny), d - nx * at.x - ny * at.y]);       // half its size: a w + b h <= m
-    const size = new V();
-    const attempt = (w, h) => {
-      if (w > 0 && h > 0 && w < Infinity && h < Infinity && w * h > size.x * size.y && lines.every(([a, b, m]) => a * w + b * h <= m * (1 + 1e-9))) size.set(w, h);
+    // What the view leaves of a part of the plane: a polygon.
+    const inView = (b) => {
+      let shape = [b.min.clone(), new V(b.max.x, b.min.y), b.max.clone(), new V(b.min.x, b.max.y)];
+      for (const [nx, ny, d] of [[ux, vx, free.max.x - ox], [-ux, -vx, ox - free.min.x], [uy, vy, free.max.y - oy], [-uy, -vy, oy - free.min.y]]) {
+        const out = (q) => nx * q.x + ny * q.y - d;
+        shape = shape.flatMap((q, i) => {
+          const r = shape[(i + 1) % shape.length], a = out(q), b = out(r), cross = a * b < 0 ? [new V().lerpVectors(q, r, a / (a - b))] : [];
+          return a <= 0 ? [q, ...cross] : cross;
+        });
+      }
+      return shape;
     };
-    lines.forEach(([a, b, m], i) => {
-      attempt(m / a / 2, m / b / 2);
-      for (const [e, f, n] of lines.slice(i + 1)) { const t = a * f - b * e; attempt((m * f - b * n) / t, (a * n - m * e) / t); }
-    });
-    return size.x ? new THREE.Box2(at.clone().sub(size), at.clone().add(size)) : paper;
+    let shape = inView(paper);
+    const left = new THREE.Box2().setFromPoints(shape).getSize(new V());
+    if (Math.min(left.x, left.y) < STRIP * px) {
+      // The model is out of the view: the plane goes on from it to a point in the view, a strip from its edge.
+      const c = free.getCenter(new V()), dx = c.x - ox, dy = c.y - oy, p = new V(), half = new V(STRIP * px, STRIP * px);
+      const middle = new V((dx * vy - dy * vx) / det, (dy * ux - dx * uy) / det), near = paper.clampPoint(middle, new V());
+      const good = (m) => free.containsBox(seen(new THREE.Box2().expandByPoint(p.lerpVectors(middle, near, m)).expandByVector(half)));
+      if (!good(1)) {
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (good(m)) lo = m; else hi = m; }
+        p.lerpVectors(middle, near, lo);
+      }
+      shape = inView(paper.clone().expandByPoint(p));
+    }
+    if (shape.length < 3) return paper;
+    // The rectangle around it, each side moved in until a piece of it shows.
+    const shown = new THREE.Box2().setFromPoints(shape), wide = { x: Math.hypot(vx, vy), y: Math.hypot(ux, uy) };      // px in a mm along a side
+    for (const [on, along] of [['x', 'y'], ['y', 'x']]) {
+      const piece = (v) => {         // px of the side in the view when it's at v
+        const ends = shape.flatMap((q, i) => {
+          const r = shape[(i + 1) % shape.length], a = q[on] - v, b = r[on] - v;
+          return a * b > 0 ? [] : a === b ? [q[along], r[along]] : [q[along] + (r[along] - q[along]) * (a / (a - b))];
+        });
+        return ends.length ? (Math.max(...ends) - Math.min(...ends)) * wide[on] : 0;
+      };
+      const best = shape.map((q) => q[on]).reduce((a, b) => (piece(b) > piece(a) ? b : a)), least = Math.min(PIECE, piece(best) / 2);
+      for (const end of ['min', 'max']) {
+        let out = shown[end][on], good = best;
+        if (piece(out) >= least) continue;
+        for (let i = 0; i < 40; i++) { const m = (out + good) / 2; if (piece(m) >= least) good = m; else out = m; }
+        shown[end][on] = good;
+      }
+    }
+    return shown.isEmpty() ? paper : shown;
   }
 
   // Puts the square edge there. It grows to take in a cut that comes out of it. → what shows of it, or null.
@@ -924,7 +972,21 @@ export class Section {
       for (const o of leaf.obj.children) o.material.clippingPlanes = planes;
       const kind = this.cutOf(k, n, d);
       if (kind || k.pieces) this.dress(leaf, k, kind);
+      this.fade(leaf, k, this.side(k, n, d));
     }
+  }
+
+  // The half that is cut away, almost transparent: nothing on it can be clicked.
+  fade(leaf, k, side) {
+    if (!k.gone) {
+      if (side === 'kept') return;
+      const look = { transparent: true, depthWrite: false, clippingPlanes: this.away };
+      k.gone = [new THREE.Mesh(k.mesh.geometry, new THREE.MeshStandardMaterial({ ...look, opacity: GONE, roughness: 0.75, metalness: 0.05 })),
+        new THREE.LineSegments(leaf.obj.children[1].geometry, new THREE.LineBasicMaterial({ ...look, opacity: GONE_EDGE, color: 0x000000 }))];
+      for (const o of k.gone) { o.matrixAutoUpdate = false; o.renderOrder = 4; this.group.add(o); }
+    }
+    k.gone[0].material.color.set(leaf.color ?? 0x999999);
+    for (const o of k.gone) { o.visible = side !== 'kept' && k.state !== 'hidden'; o.matrix.copy(k.matrix); o.matrixWorldNeedsUpdate = true; }
   }
 
   // The meshes that draw one part's cut: two that count its faces, the filled face, and the inside of an open part.
@@ -961,6 +1023,7 @@ export class Section {
   forget(leaf) {
     const k = this.known.get(leaf);
     this.known.delete(leaf);
+    for (const o of k?.gone ?? []) { this.group.remove(o); o.material.dispose(); }
     if (!k?.pieces) return;
     for (const o of k.pieces) this.group.remove(o);
     k.pieces[2].material.dispose();

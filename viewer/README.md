@@ -209,14 +209,14 @@ click the tool again, D, or × to close it. Closing drops the picks.
 
 ## Section view: look inside
 
-The **Section** tool (or S) cuts the model open with a flat plane. The half nearer you is taken away,
-and each cut part is filled with its own color and thin slanted lines, so it reads as solid. Nothing is
-built and no file changes.
+The **Section** tool (or S) cuts the model open with a flat plane. The half nearer you is taken away
+and stays as a very faint shadow you can click through. Each cut part is filled with its own color and
+thin slanted lines, so it reads as solid. Nothing is built and no file changes.
 
 A blue bar asks which part you want to look inside, and stays until you answer. Click one, in the view or in the parts list, and the plane
 goes through it, facing you. Esc, S or × leaves without a cut. It doesn't ask when only one part is
 shown, when a comment is open, or when you press the Section button from the keyboard: the plane then
-goes through the middle of the shown parts.
+goes through the middle of the shown parts. If you hide parts until one is left, that one is the answer.
 
 - **Where.** A bar along the bottom of the view, between the tools and the view cube, or below them
   when it doesn't fit there: the tools, the scale and the cube then move up. On a narrow window it's in the sheet at the bottom, above Measure and
@@ -232,8 +232,8 @@ goes through the middle of the shown parts.
   what the plane cuts. The rectangle and its lines are fixed to the plane, so
   they show how it moves. The patch's border shows the cut and changes as
   the plane goes through the model. When the rectangle no longer fits in the view, it narrows, so its
-  sides stay in sight; a cut may then show past them. Off the model the
-  patch is a small round spot. Its border is thin while unlocked and twice as wide when locked.
+  sides stay in sight; a cut may then show past them. Turning or panning the view leaves it as it is
+  while enough of it shows. Off the model the patch is a small round spot. Its border is thin while unlocked and twice as wide when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock. A saved plane comes back without asking.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
@@ -244,7 +244,8 @@ goes through the middle of the shown parts.
 - **Saved or not.** The first Lock saves the plane; one that was never locked is gone when you turn
   Section off. A saved one keeps what you change later, and comes back locked when you turn
   Section on again. A reload, also on another day, brings the plane back as you left it, locked or
-  not. Each project has its own. If the browser stores nothing for the page, Lock says so.
+  not. Each project has its own. If the plane can't be saved, because the browser stores
+  nothing for the page or the viewer's server doesn't answer, Lock says so.
 - **See-through parts** are cut but not filled. A part whose mesh isn't closed, or has triangles
   facing the wrong way, isn't filled either: you see its inside walls. Each part is cut on its own.
   Where two overlap, the cut shows the one lower in the parts list.
