@@ -211,6 +211,7 @@ a filament change, and a modifier inside one object. Then the STLs change and th
   for byte the same. A new part gets a link number no other has.
 - **U28** Brim ears put on by hand stay, with a warning when their part changed.
 - **U29** A name with an accent finds its part, however the accent is written, also in the seams file and `--heights`.
+  Two files with the name written both ways stop the run.
   Needs numpy.
 
 ### H. `heights_3mf.py`: height ranges and layer heights
@@ -242,7 +243,8 @@ are skipped without it: `uv run --no-project --with numpy python3 3dprinting/tes
 - **P9** The same seams are recognised, also when only the face differs.
 - **P10** The design's seam beside support paint on the same face, with every triangle cut from another corner: both
   at their place.
-- **P11** A part drawn somewhere else, and taller too: the paint finds its face.
+- **P11** A part drawn somewhere else, and taller too: the paint finds its face, also when a corner of the old
+  part is where another one of the new part is.
 - **P12** Lost paint is counted: one face of two, a top, half a face, a small pocket, and a face that moved a
   little over 2 mm.
 - **P13** Paint that can't be read: one line with the number of triangles, and none when the face didn't change.

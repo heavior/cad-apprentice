@@ -19,7 +19,7 @@ bits say how many of the triangle's sides are halved (0: not cut, the high two b
 in a cut triangle the high two bits name the corner the cut starts from, and its pieces follow, last
 one first. Paint 1 is "here", 2 is "not here"; 3 and up go on in the next digit.
 """
-import json, math, re, shlex, sys
+import json, math, re, shlex, sys, unicodedata
 
 SEAM = 'paint_seam'
 HERE, NOT_HERE = 1, 2
@@ -257,8 +257,9 @@ def read_seams(path):
         sys.exit('--seams %s: %s. Nothing written' % (path, why))
 
     def once(pairs):
-        for k in {k for k, _ in pairs}:
-            if sum(k == x for x, _ in pairs) > 1:
+        names = [unicodedata.normalize('NFC', k) for k, _ in pairs]    # a Mac may write an accent as a letter of its own
+        for k in names:
+            if names.count(k) > 1:
                 bad('"%s" is there twice, and only one can count' % k)
         return dict(pairs)
     try:
@@ -648,9 +649,13 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
     new = place(new, centre)
     there, ends = {tuple(round(x, 2) for x in p) for t in new for p in t}, {p for t in old for p in t}
     # A part drawn somewhere else since then matches when both sit on their middles.
-    at = other = offset if fit(offset) >= fit(centre) else centre
-    if ends and not fit(at):    # drawn somewhere else and another size, maybe: a side or a corner may still match
+    at = offset if fit(offset) >= fit(centre) else centre
+    if ends:    # drawn somewhere else and another size: its sides that are as long as before say how far it moved
         a, b = box_of(ends), box_of(there)
+        moved = tuple(b[k] - a[k] if abs(b[k + 3] - b[k] - a[k + 3] + a[k]) < .01 else at[k] for k in range(3))
+        at = max(at, moved, key=fit)
+    other = at
+    if ends and not fit(at):    # drawn somewhere else and another size, maybe: a side or a corner may still match
         ways = [[b[k] - a[k], (b[k] + b[k + 3] - a[k] - a[k + 3]) / 2, b[k + 3] - a[k + 3]] for k in range(3)]
         other = max([at] + [(x, y, z) for x in ways[0] for y in ways[1] for z in ways[2]], key=fit)
     if any(paint) and len(old) + len(new) > MANY:
@@ -664,9 +669,10 @@ def repaint(part, old_body, offset, xml, centre, up, lines=None):
         said = []
         return carry(place(old, o), paint, new, tuple(x / size for x in up), part, said) + (said,)
     out, report, say = carried(at)
-    if other != at and sum(r[2] for r in report.values()) > .5:    # the part's own place comes first; the other only if it loses less
+    if other != at and sum(r[2] for r in report.values()) > .5:    # the part's own place comes first; the other only if no paint loses more
         again = carried(other)
-        if sum(r[2] for r in again[1].values()) < sum(r[2] for r in report.values()):
+        more = [again[1][kind][2] - r[2] for kind, r in report.items()]
+        if max(more) <= 0 > min(more):
             out, report, say = again
     if lines is not None:
         # The design's seams are worked out on the triangles as carry() turned them for the other paint.

@@ -987,6 +987,23 @@ class AskTest(Cut):
                 self.tap('t-section')
                 self.assertEqual(self.plane()['mode'], 'unlocked', 'nor when Section is turned on')
 
+    def test_the_only_part_in_sight_still_loads(self):
+        """The plane waits for it, and doesn't go through the hidden part."""
+        pg, held = self.page, []
+        pg.route('**/pair.stl*', lambda r: held.append(r) if held is not None else r.continue_())
+        pg.reload()
+        self.until('() => [...(window.viewer?.parts?.leaves.values() ?? [])].some((l) => l.obj)')
+        self.ev(HELPERS)
+        self.ev(HELP)
+        self.ev('() => viewer.parts.set([T.leaf("A")], "hidden")')
+        self.tap('t-section')
+        self.assertEqual(self.asking(), self.ASKS)
+        late, held = held, None
+        for r in late:
+            r.continue_()
+        self.until('() => !viewer.section.asking')
+        self.assertEqual(self.ev('() => viewer.section.cuts().cuts'), ['Pair'])
+
     def test_a_part_gone_from_the_list_leaves_one(self):
         self.tap('t-section')
         view = self.project.dir / 'view.json'
@@ -1310,6 +1327,15 @@ class BoxesTest(Cut):
         near = self.ev('() => { viewer.view.half /= 8; T.draw(); }') or self.ev(self.EDGE_SEEN)['is']
         self.ev('() => { viewer.view.half /= 2; T.draw(); }')
         self.assertNotEqual(self.ev(self.EDGE_SEEN)['is'], near, 'a zoom fits it')
+
+    def test_with_z_up_each_zoom_fits_the_square_edge(self):
+        """Keep Z up levels the view in each frame, which changes the last digits of its direction: still no turn."""
+        self.look(0.3, -0.7, 0.5)
+        self.ev('() => { viewer.view.keepZUp = true; viewer.view.half /= 8; T.draw(); }')
+        kept = self.ev("""() => { const v = viewer.view, s = viewer.section, half = v.half, kept = []; for (let i = 0; i < 40; i++) {
+          v.orbit(7, i % 2 ? 3 : -2); v.half = half; T.draw(); s.narrowed(); const from = s.held.edge;
+          v.half /= 1.004; T.draw(); s.narrowed(); if (s.held.edge === from) kept.push(i); } return kept; }""")
+        self.assertEqual(kept, [], 'turned, then zoomed')
 
     def test_a_label_a_little_wider_leaves_the_edge(self):
         """The scale's label changes its width with the zoom; a panel that opens is another matter."""

@@ -187,7 +187,7 @@ def change(files, args):
         want[k] = [(a, b, {'layer_height': own, **replaced(rng.get(k, []), a, b), 'extruder': str(n)})
                    for a, b, n in rs]
         for a, b, opts in rng.get(k, []):
-            more = {o: v for o, v in opts.items() if o not in ('extruder', 'layer_height')}
+            more = {o: v for o, v in opts.items() if o != 'extruder' and (o, v) != ('layer_height', own)}
             if more and not any(more.items() <= new.items() for _, _, new in want[k]):
                 print('%s: the other settings of the old %g-%g mm are not in the new ranges: %s' % (part, a, b, ', '.join('%s %s' % x for x in more.items())))
         print('%s: %s' % (part, ', '.join('%g-%g mm filament %d' % r for r in rs)))

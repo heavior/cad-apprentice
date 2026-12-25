@@ -85,7 +85,8 @@ class Paint(Case):
         a, b = [0, 0, 0], [0, 0, 9]
         got = read({'x': [{'line': [a, b]}, {'line': [a, b, a], 'width': 4, 'block': True}], 'y': []})
         self.assertEqual(got, {'x': [([(0, 0, 0), (0, 0, 9)], 2, P.HERE), ([(0, 0, 0), (0, 0, 9), (0, 0, 0)], 4, P.NOT_HERE)], 'y': []})
-        for bad in ('{', '[]', {'x': {}}, {'x': [[a, b]]}, {'x': [{'line': [a]}]}, {'x': [{'line': [a, [0, 0]]}]},
+        one, two = 'caf\u00e9', 'cafe\u0301'    # an accent written both ways is one name
+        for bad in ('{"%s": [], "%s": []}' % (one, two), '{', '[]', {'x': {}}, {'x': [[a, b]]}, {'x': [{'line': [a]}]}, {'x': [{'line': [a, [0, 0]]}]},
                     {'x': [{'line': [a, [0, 0, '9']]}]}, '{"x": [{"line": [[0, 0, 0], [0, 0, NaN]]}]}', {'x': [{}]},
                     '{"x": [], "x": [{"line": [[0, 0, 0], [0, 0, 9]]}]}', {'x': [{'line': [a, b], 'width': 51}]},
                     {'x': [{'line': [a, b], 'width': 0}]}, {'x': [{'line': [a, b], 'block': 1}]}, {'x': [{'line': [a, b], 'widht': 3}]}):
@@ -94,7 +95,7 @@ class Paint(Case):
         with self.assertRaisesRegex(SystemExit, 'Nothing written'):
             P.read_seams(os.path.join(d, 'none.json'))
         self.assertEqual(list(read('\ufeff{"крышка": []}')), ['крышка'])    # as a Windows editor saves it
-        self.note('lines, width and block read; 15 broken files stop with what is wrong')
+        self.note('lines, width and block read; 16 broken files stop with what is wrong')
 
     def test_P3_a_line_painted(self):
         tris = box(30, 20, 20)
@@ -211,6 +212,22 @@ class Paint(Case):
         z = [q[2] for _, p in got[P.SEAM] for q in p]
         self.assertAlmostEqual(min(z), -15, places=3)
         self.assertLess(max(z), 7)
+        # Drawn elsewhere and another size: the sides as long as before say how far, not a corner that matches by chance.
+        bar = box(100, 20, 20)
+        paint = [(0, c) for c in self.codes(bar, seam((50, 0, 0), (50, 0, 20)))[0]]
+        for x in (1.5, 5, 20, -50):
+            with self.subTest(x):
+                got, _ = self.moved(bar, paint, box(100, 20, 25, x0=x))
+                self.assertGreater(self.area(got[P.SEAM]), 38)
+                self.assertTrue(all(abs(q[0] - 50 - x) < 1.6 for _, p in got[P.SEAM] for q in p), got)
+        cut = lambda x, h: grid_solid([x, x + 40, x + 60, x + 100], [0, 20], [0, h], lambda i, j, k: True)
+        patch = on(cut(0, 20), lambda p: p[1] == 0 and 40 <= p[0] <= 60)
+        for x in (5, 20):    # 20 further, the old corner at 40 is where the new one at 60 was
+            with self.subTest(x):
+                got, _ = self.moved(cut(0, 20), patch, cut(x, 25))
+                xs = [q[0] for _, p in got['paint_supports'] for q in p]
+                self.assertAlmostEqual(min(xs), 40 + x, delta=.5)
+                self.assertAlmostEqual(max(xs), 60 + x, delta=.5)
         self.note('the paint finds its face again')
 
     def test_P12_lost_paint_is_said(self):

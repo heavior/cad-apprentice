@@ -43,7 +43,7 @@ Usage:
 Parts are named after their STL files. Each object gets its own plate, named after it, in the order
 its first STL comes in the list.
 """
-import argparse, json, math, os, re, stat, struct, sys, tempfile, time, uuid, zipfile
+import argparse, json, math, os, re, stat, struct, sys, tempfile, time, unicodedata, uuid, zipfile
 from xml.sax.saxutils import escape, unescape
 
 import paint_3mf
@@ -235,10 +235,11 @@ def part_names(stls):
     """Each STL's part name, its file name without .stl. Parts and plates are named after their files,
     so two files with one name would collide."""
     order = [os.path.splitext(os.path.basename(s))[0] for s in stls]
-    for i, part in enumerate(order):
-        if part in order[:i]:
+    names = [unicodedata.normalize('NFC', part) for part in order]    # a Mac may write an accent as a letter of its own
+    for i, part in enumerate(names):
+        if part in names[:i]:
             sys.exit('two STLs are both named %s: %s and %s. Rename one, since parts are named after their files'
-                     % (os.path.basename(stls[i]), stls[order.index(part)], stls[i]))
+                     % (os.path.basename(stls[i]), stls[names.index(part)], stls[i]))
     return order
 
 

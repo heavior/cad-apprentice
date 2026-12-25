@@ -1022,6 +1022,10 @@ class U(Case):
         self.assertIn('seams painted from the design', r.stdout)
         self.assertEqual([x[:2] for x in H.read_ranges(self.zip_text(p, H.RANGES))[num['alpha']]], [(5, 9)])
         self.assertNotIn('new part', r.stdout)
+        # Both ways of writing it are one name, so two files can't both have it.
+        r = update(p, [stl, write_stl(os.path.join(d, 'b', one + '.stl'), box(20, 20, 26))])
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn('two STLs are both named', r.stderr)
 
     def test_U28_brim_ears(self):
         d = workdir('u28')

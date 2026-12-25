@@ -320,11 +320,12 @@ export class Section {
     } else this.ask(straight);
   }
 
-  // Asks for the part to look inside. With one part in sight there's nothing to ask. Nor is there over
+  // Asks for the part to look inside. With one part in sight there's nothing to ask, once it's loaded. Nor is there over
   // a comment, whose layer takes the clicks: that plane goes through the middle of what's in sight.
   ask(straight = false) {
     this.look();
-    if (straight || this.seen().length < 2 || this.busy()) return this.fresh();
+    const seen = this.seen();
+    if (straight || !seen.length || (seen.length === 1 && seen[0].obj) || this.busy()) return this.fresh();
     this.mode = 'off';
     this.undress();
     this.setAsking(true);
@@ -816,7 +817,7 @@ export class Section {
   narrowed() {
     const { view, paper, covered, held } = this, px = view.mmPerPx();
     const as = [this.version, this.distance, ...this.turnAt, ...this.markAt, view.width, view.height].join();
-    const facing = [...view.back(), ...view.up()].join();
+    const facing = [...view.back(), ...view.up()].map((v) => v.toFixed(6)).join();      // a zoom moves the last digits
     // The scale's label gets a little wider or narrower with the zoom: not a panel that opened.
     const same = held && held.paper === paper && held.as === as && Object.keys(covered).every((k) => Math.abs(covered[k] - held.covered[k]) < STRIP) && (held.px === px || held.facing !== facing);
     const edge = this.fitted(), area = (b) => (b.max.x - b.min.x) * (b.max.y - b.min.y);
