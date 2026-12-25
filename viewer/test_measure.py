@@ -156,8 +156,9 @@ class CoreTest(Base):
     def test_3_part24_loses_the_balls_poles(self):
         self.assertEqual(len(self.faces('part24.stl')['faces']), 22)
         r = self.ev(CHECK_PAIR, 'project/measure/part24.stl')
-        bad = [row['name'] for row in r['rows'] if not row['ok']]
-        self.assertEqual(bad, ['ball: area'])
+        bad = {row['name']: row['got'] for row in r['rows'] if not row['ok']}
+        self.assertEqual(list(bad), ['ball: area', '  along the screen'])
+        self.assertNear(bad['  along the screen'], 42, 1e-6)      # it has a border now, so its radius runs to the spot picked
         self.assertNear(r['ball'], 797.44, 0.01)
         self.assertIn('area', r['ballApprox'])
 
