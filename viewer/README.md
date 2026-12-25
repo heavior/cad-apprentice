@@ -224,20 +224,23 @@ goes through the middle of the shown parts.
 - **Move the plane** is ticked to start with, and works while the plane is unlocked. Ticked, a drag that
   turns the view turns the plane instead, and the model stays. A 3D mouse turns and pushes the plane;
   its zoom brings the plane nearer you or takes it away. The wheel, a pinch and a right drag still
-  zoom and move the view, and the slider and the number move the plane. A plane turned out of the
-  model comes back to the nearest end. ISO, Fit, the view cube and the camera keys still move the
-  view. The browser remembers the box for every project.
+  zoom and move the view, and the slider and the number move the plane. ISO, Fit, the view cube and
+  the camera keys still move the view. The browser remembers the box for every project.
 - **Move the plane, cleared:** the plane keeps its place on the screen and the model turns under it: a
-  drag, ISO, the view cube and the camera keys all change where it cuts. If a turn takes the plane out
-  of the model, it comes back to the nearest end. Moving, zooming and Fit leave a plane that faces you
-  where it is in the model; one at a slant (you turned it, or turned the model while it was locked)
-  stays on the screen and slides through the model.
-- **The grid** on the plane shows how it moves. When the plane faces you straight on, moving it changes
-  only the cut.
+  drag, ISO, the view cube and the camera keys all change where it cuts. A 3D mouse moves the model
+  too: pull, and it comes toward you through the plane. Moving the view, zooming with the wheel and Fit
+  leave a plane that faces you where it is in the model; one at a slant (you turned it, or turned the
+  model while it was locked) stays on the screen and slides through the model.
+- **How far it goes:** past everything shown, on both sides, however the plane is turned. The part you
+  clicked only sets where it starts. The plane stays where you leave it, also off the model.
+- **The plane's shape** is a puddle around what it cuts, so the border shows the cut and changes as you
+  move through the model. The border and the grid stay in the view, however far you zoom in. Off the
+  model the plane is a small round spot. The border is dashed while unlocked and whole when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
-  away. The slider and the number both stop just short of the ends.
+  away. The slider goes from just before the model to just past it; the number shows less than 0, or
+  more than the model's depth, when the plane is off the model.
 - **Flip** takes away the other half. **Reset** (↺) drops the plane, a saved one too, and asks for a
   part again.
 - **Saved or not.** "Not saved" shows until the first Lock; a plane that isn't saved is gone when
@@ -852,7 +855,7 @@ To go back to jsDelivr, delete the copies.
 | `save_values.py` | Writes the Customizer's saved values into the design file |
 | `measure.js`, `measure-core.js` | The Measure tool: the pointer, panel and marks; its math, with no page (faces, edges, corners, sizes, distances) |
 | `test_measure.py` | Browser tests of Measure, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_measure` |
-| `section.js`, `section-bar.js` | Section view: the plane, the cut faces and what a note says of them; its bar |
+| `section.js`, `puddle.js`, `section-bar.js` | Section view: the plane, the cut faces and what a note says of them; the plane's shape around the cuts; its bar |
 | `test_section.py` | Browser tests of Section view, run in `viewer/`: `uv run -q --with playwright==1.61.0 python -m unittest test_section` |
 | `keys.js`, `words.js` | The keys and their names, Mac or PC; words the page says in more than one place |
 | `test_customize.py` | Its tests, with fake workers and a fake Fusion runner: `python3 -m unittest test_customize`. `test_customize_page.py` tests the panel in the browser, run like `test_viewer` |

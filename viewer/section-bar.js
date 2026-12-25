@@ -13,7 +13,7 @@ const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>
 const TIGHTER = ['tight', 'tighter', 'tightest'];     // each drops more words, on a narrower view (index.html)
 const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
 // A depth in mm, no longer than its box, with more decimals on a tiny model; and the step of its arrows.
-const short = (v, span) => +v.toFixed(v >= 1000 ? 0 : v >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
+const short = (v, span) => +v.toFixed(Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
 const stepOf = (span) => (span >= 5 || !(span > 0) ? 0.5 : 10 ** (place10(span) - 1));
 const MOVE_KEY = 'sec-move';       // the browser's store: "Move the plane" cleared ('0'), for every project
 
@@ -86,7 +86,7 @@ export class SectionBar {
     const none = !s.on ? '' : !s.anyShown ? 'Every part is hidden' : s.flat ? 'The model is flat this way: turn the plane to cut it' : '';
     slider.disabled = depth.disabled = !!none;
     slider.value = Math.round(s.slider * 1000);
-    const mm = short(Math.min(Math.max(s.depth, 0), s.span), s.span);
+    const mm = short(s.depth, s.span);        // below 0 or past the span: the plane is clear of the model
     if (!this.typing) depth.value = mm;
     slider.setAttribute('aria-valuetext', `${mm} mm`);
     depth.step = stepOf(s.span);

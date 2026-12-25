@@ -111,7 +111,7 @@ export function makeNavModel(view) {
       if (!(h > 0 && Number.isFinite(h))) return;
       seenHalf = h;
       if (!pages.shown || !view.free(true)) return;
-      if (view.cut?.holds) { view.cut.zoom(Math.log(was / h)); return; }
+      if (view.cut?.mode === 'unlocked') { view.cut.zoom(Math.log(was / h)); return; }   // "Move the plane" or not
       view.half = THREE.MathUtils.clamp(view.half * h / was, 0.05, 1e7);   // the wheel's limits
     },
     getModelExtents() { const b = box(); return [...b.min.toArray(), ...b.max.toArray()]; },
