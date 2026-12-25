@@ -310,9 +310,11 @@ class NavModelTest(Shared):
           return a.multiply(b).elements; }''')
         self.assertEqual([round(x, 12) + 0 for x in r], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 
-    def test_units_are_mm_and_the_floor_is_the_construction_plane(self):
-        self.assertEqual(self.ev('''() => [viewer.nav.getUnitsToMeters(), viewer.nav.getConstructionPlane(),
-                                         viewer.nav.getFloorPlane()]'''), [0.001, [0, 0, 1, 0], None])
+    def test_units_are_mm_and_there_is_no_floor(self):
+        self.assertEqual(self.ev('() => [viewer.nav.getUnitsToMeters(), viewer.nav.getFloorPlane()]'), [0.001, None])
+
+    def test_no_construction_plane_which_would_stop_turns_from_the_top(self):
+        self.assertFalse(self.ev("() => 'getConstructionPlane' in viewer.nav"))
 
     def test_view_is_flat_turns_and_has_no_selection(self):
         self.assertEqual(self.ev('''() => [viewer.nav.getPerspective(), viewer.nav.getViewRotatable(),

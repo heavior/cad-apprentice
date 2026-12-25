@@ -63,7 +63,8 @@ export function makeNavModel(view) {
     getCoordinateSystem: () => [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1],
     getFrontView: () => [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
     getUnitsToMeters: () => 0.001,                     // mm
-    getConstructionPlane: () => [0, 0, 1, 0],
+    // No getConstructionPlane: in a flat view that looks straight at that plane, as from the top at
+    // the floor, the library only pans and zooms, and neither the model nor Section view's plane turns.
     getFloorPlane: () => null,
     getPerspective: () => false,
     getViewRotatable: () => true,

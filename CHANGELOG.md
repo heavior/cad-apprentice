@@ -29,6 +29,8 @@ the git history.
   - Customize now works on a design with an extra part that isn't in the main view, such as a fit
     test. It used to refuse every value and say the part came out empty.
   - With Keep Z up on, a view from below no longer turns slowly by itself.
+  - A 3D mouse now turns the model from the top and bottom views too. It used to only move and zoom
+    it there.
   - In a short window, the tools sit in a row and the view cube is smaller, so they no longer crowd
     out the parts list.
 

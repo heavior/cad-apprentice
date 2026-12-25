@@ -799,6 +799,9 @@ move. So the page takes each view it sends as a step from the one before, not as
 fit from the parts list, a key or the cube stays put while the 3D mouse moves, and its moves carry
 on from there. (Taken whole, a double-click on a part framed it and then jumped back.)
 
+The page names no construction plane to the library. Given one, the library stops turning in a flat
+view that looks straight at it, so with the floor as that plane nothing turned from the top or the bottom.
+
 When the view moves wrong with the 3D mouse, `viewer.nav.log` in the browser's console holds the
 last 300 moves the library asked for.
 
