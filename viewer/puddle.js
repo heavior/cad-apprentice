@@ -7,7 +7,6 @@ const N = 512;                     // points across the picture of the cut
 const LEAST = 8;                   // the puddle goes at least this many points past the cut, or its border would look stepped
 const FAR = 1.6;                   // distances are kept up to this many times that
 const SMOOTH = 5;                  // points the smoothing takes on each side
-const ALL = `${Math.log2(N)}.0`;   // the mipmap that is one point: the average of all
 
 const half = { type: THREE.HalfFloatType, depthBuffer: false };
 const PASS = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -66,13 +65,13 @@ export class Puddle {
     this.across = 1;                 // mm, the whole picture
     this.reach = 1;                  // mm from the cut to the border
     this.cut = new THREE.WebGLRenderTarget(N, N, half);
-    this.marks = new THREE.WebGLRenderTarget(N, N, { ...half, generateMipmaps: true, minFilter: THREE.LinearMipmapNearestFilter });
+    this.marks = new THREE.WebGLRenderTarget(N, N, half);
     this.a = new THREE.WebGLRenderTarget(N, N, half);
     this.b = new THREE.WebGLRenderTarget(N, N, half);
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera();
     this.camera.matrixAutoUpdate = false;
-    const cut = { value: this.cut.texture }, marks = { value: this.marks.texture }, reach = { value: 1 }, from = { value: null };
+    const cut = { value: this.cut.texture }, reach = { value: 1 }, from = { value: null };
     this.shared = { reach, from };
     // Inside only where the points around are inside too: a hairline gap between a part's faces isn't a cut.
     this.seed = pass(`uniform sampler2D cut; varying vec2 at;
@@ -82,13 +81,9 @@ export class Puddle {
         gl_FragColor = vec4(max(step(0.5, texelFetch(cut, p, 0).r),
           in1(p) * in1(p + ivec2(1, 0)) * in1(p - ivec2(1, 0)) * in1(p + ivec2(0, 1)) * in1(p - ivec2(0, 1))));
       }`, { cut });
-    // The distance to the cut, along the rows and then along the columns. With no cut there, to the drop: a round spot.
-    this.rows = pass(`uniform sampler2D from, marks; uniform float reach; uniform vec3 drop; varying vec2 at;
+    // The distance to the cut, along the rows and then along the columns. With no cut there, far.
+    this.rows = pass(`uniform sampler2D from; uniform float reach; varying vec2 at;
       void main() {
-        if (textureLod(marks, vec2(0.5), ${ALL}).r <= 0.0) {
-          gl_FragColor = vec4(clamp((length(at * ${N}.0 - drop.xy) - drop.z) / reach + 1.0, 0.0, ${FAR}));
-          return;
-        }
         float d = ${FAR} * reach;
         ivec2 p = ivec2(at * ${N}.0);
         int most = int(ceil(d));
@@ -96,17 +91,15 @@ export class Puddle {
           if ((p.x + i < ${N} && texelFetch(from, p + ivec2(i, 0), 0).r > 0.5) || (p.x >= i && texelFetch(from, p - ivec2(i, 0), 0).r > 0.5)) { d = min(d, float(i)); break; }
         }
         gl_FragColor = vec4(d / reach);
-      }`, { from, marks, reach, drop: { value: new THREE.Vector3() } });
-    this.columns = pass(`uniform sampler2D from, marks; uniform float reach; varying vec2 at;
+      }`, { from, reach });
+    this.columns = pass(`uniform sampler2D from; uniform float reach; varying vec2 at;
       void main() {
         ivec2 p = ivec2(at * ${N}.0);
         float d = texelFetch(from, p, 0).r;
-        if (textureLod(marks, vec2(0.5), ${ALL}).r > 0.0) {
-          int most = int(ceil(reach * ${FAR}));
-          for (int i = -most; i <= most; i++) if (p.y + i >= 0 && p.y + i < ${N}) d = min(d, length(vec2(texelFetch(from, p + ivec2(0, i), 0).r, float(i) / reach)));
-        }
+        int most = int(ceil(reach * ${FAR}));
+        for (int i = -most; i <= most; i++) if (p.y + i >= 0 && p.y + i < ${N}) d = min(d, length(vec2(texelFetch(from, p + ivec2(0, i), 0).r, float(i) / reach)));
         gl_FragColor = vec4(d);
-      }`, { from, marks, reach });
+      }`, { from, reach });
     this.smooth = pass(`uniform sampler2D from; uniform vec2 way; varying vec2 at;
       void main() {
         float sum = 0.0, all = 0.0;
@@ -122,8 +115,8 @@ export class Puddle {
 
   // key: what all this depends on. plane: the plane's matrix, with no scale, at the middle of the picture.
   // w, h: mm it has to show; reach: mm. deep: mm the parts go behind the plane at most.
-  // parts: [{ mesh, matrix }], the ones it may cut. drop: { x, y, r }, mm, with no cut there.
-  draw(key, plane, w, h, reach, deep, parts, drop) {
+  // parts: [{ mesh, matrix }], the ones it may cut.
+  draw(key, plane, w, h, reach, deep, parts) {
     if (key === this.key) return;
     this.key = key;
     const wide = Math.max(w, h);
@@ -154,7 +147,6 @@ export class Puddle {
     r.setRenderTarget(this.cut);
     r.render(scene, camera);
     this.shared.reach.value = this.reach / texel;
-    this.rows.uniforms.drop.value.set(drop.x / texel + N / 2, drop.y / texel + N / 2, drop.r / texel);
     run(this.seed, this.cut, this.marks);
     run(this.rows, this.marks, this.b);
     run(this.columns, this.b, this.a);

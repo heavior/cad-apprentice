@@ -224,16 +224,19 @@ goes through the middle of the shown parts. If you hide parts until one is left,
   It stays where it is while you zoom.
 - **Moving the plane.** Unlocked, a drag that turns the view turns the plane instead, and the model
   stays. A 3D mouse turns and pushes the plane; its zoom brings the plane nearer you or takes it away.
+  A twist of the plane in place, which would cut the same, does nothing.
   The wheel, a pinch and a right drag still zoom and move the view, and so do ISO, Fit, the view cube
   and the camera keys. To turn the model with a drag, lock the plane.
 - **How far it goes:** past everything shown, on both sides, however the plane is turned. The part you
   clicked only sets where it starts. The plane stays where you leave it, also off the model.
-- **The plane's shape** is a rectangle around the model with a faint grid, and in it an outlined patch around
-  what the plane cuts. The rectangle and its lines are fixed to the plane, so
-  they show how it moves. The patch's border shows the cut and changes as
-  the plane goes through the model. When the rectangle no longer fits in the view, it narrows, so its
-  sides stay in sight; a cut may then show past them. Turning or panning the view leaves it as it is
-  while enough of it shows. Off the model the patch is a small round spot. Its border is thin while unlocked and twice as wide when locked.
+- **The plane's shape** is a rectangle around the model with a grid, and in it an outlined patch around
+  what the plane cuts. The rectangle and the grid are fixed to the plane, so they show how it moves: the
+  squares keep one size, and a line always goes through the same point of the plane. The patch
+  changes as the plane goes through the model, and shows on every cut in the view, also past the
+  rectangle. With no cut there's no patch. Close up, the rectangle is only a part of the plane, and its
+  edges may be out of the view. It stays where it is on the plane until a zoom or a pan makes it too large
+  for the view, or leaves too little of it there; then it's drawn again at a middle size, around the cut
+  you see. The patch's border is thin while unlocked and twice as wide when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock. A saved plane comes back without asking.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken
