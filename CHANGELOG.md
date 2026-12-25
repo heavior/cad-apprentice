@@ -6,49 +6,52 @@ the git history.
 
 ## Unreleased
 
+## 1.2.1 2026-12-24
+
 ### The 3D viewer
 
 - **Section view:** the new Section button (or S) cuts the model open with a flat plane so you can
-  look inside. Click the part you want to see into, then move and turn the plane, flip it to see the
-  other half, or lock it to the model, which also saves it for next time. Your comments tell the
-  agent where the cut was.
+  look inside. Click the part you want to see into, then drag to turn the plane, move it with the
+  slider, or flip it to see the other half. Lock it to turn the model again and to save the cut for
+  next time. Your comments tell the agent where the cut was.
 - **Measure, sizes on the model:** click one edge, hole or post, and its length, diameter or radius
   is drawn right on it, as well as in the panel.
 - **Measure, center to center:** a round edge, such as the rim of a hole, is now measured from its
   center, so clicking two rims gives the distance between their centers. Click the wall of the hole
   to measure from its side.
-- **Dragged parts:** in a design with no Customize panel, a lid or a drawer you drag now stays where
-  you leave it, also after a reload, and your comments tell the agent where it is. It used to jump
-  back.
 - **Fixes:**
-  - A damaged STL file no longer blanks the viewer. It skips the broken triangles and draws the rest.
-  - For one circle inside another, Measure's Minimum Distance, under Advanced, is now the width of
-    the ring between them.
+  - In a design with no Customize panel, a lid or a drawer you drag now stays where you leave it,
+    also after a reload, and your comments tell the agent where it is. It used to go back.
+  - An STL file with some broken triangles no longer blanks the viewer. It skips them and draws the
+    rest.
+  - For one circle inside another, Measure's Minimum Distance, under Advanced, is now the narrowest
+    gap between them. It used to be too large.
   - Customize now works on a design with an extra part that isn't in the main view, such as a fit
     test. It used to refuse every value and say the part came out empty.
-  - In a low window, such as a phone on its side, the tools sit in a row and the view cube is
-    smaller, so they no longer crowd out the parts list.
+  - In a short window, the tools sit in a row and the view cube is smaller, so they no longer crowd
+    out the parts list.
 
 ### Print projects for Bambu Studio
 
 - **Seams (BAMBU-20):** a seam is the thin line up a printed part where each layer starts and ends.
-  The agent now decides where it should go, such as the back of a display part, and paints it when it
-  makes the `.3mf`. It asks you when the place isn't clear. Before, the slicer chose, and on a smooth
-  round part the line could end up in front.
+  When it would show, the agent now paints it in a better place, such as the back of a display part,
+  or asks you. Before, the slicer chose the place.
 - **Painted seams, supports and colors:** what you painted in the slicer, fuzzy skin too, now stays
-  on the part when its design changes. It used to be wiped. If a painted face is gone or has moved
-  more than 2 mm, the agent tells you what to paint again.
-- **Height range modifiers:** these give one stretch of a part's height its own color or layer
-  height. When the part changes, each one now moves with the feature it's on and keeps its settings.
-  Before, it stayed at the old height. When the new shape doesn't show where one belongs, the agent
-  works it out from the design or asks you. Pauses and filament changes stay at their heights, and
-  the agent tells you to check them.
-- **Layer heights set by hand:** they now stay when a part gets taller or lower. The slicer used to
-  drop them all.
+  on the part when its design changes. Paint is lost where a face is gone or has moved more than 2 mm,
+  and the agent tells you which part lost some.
+- **Height range modifiers:** each one gives a stretch of a part's height its own color or layer
+  height. When the part changes, it now moves with the feature it's on and keeps its settings. Before,
+  it stayed at the old height. If its new place isn't clear, the agent works it out from the design
+  or asks you.
+- **Layer heights set by hand:** they are now kept when a part gets taller or shorter.
+- **Pauses, filament changes and brim ears:** these stay where you put them when a part changes, and
+  the agent now tells you to check them.
 - **Fixes:**
-  - A new color band prints at the part's own layer height. It used to take the project's.
-  - An STL with broken points is refused with a clear message. It used to go into the project.
-  - When a part changes and you had placed brim ears on it by hand, the agent tells you to check them.
+  - A new height range modifier in another color prints at the part's own layer height. It used to
+    take the project's.
+  - A part whose name has an accent is found again when its design changes.
+  - An STL file with broken triangles no longer goes into the print project. The agent exports it
+    again instead.
 
 ## 1.2.0 2026-12-23
 

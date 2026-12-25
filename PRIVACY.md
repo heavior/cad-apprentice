@@ -44,8 +44,8 @@ Apart from the viewer's requests to jsDelivr, none of it is sent by the kit's ow
   3D mouse. With [offline copies](viewer/README.md#running-offline) in place, nothing
   goes to jsDelivr. The files: [Online libraries](viewer/README.md#online-libraries).
 - **GitHub** serves the kit's files when you install or update the kit. Nothing of yours is sent.
-- **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`. Nothing of
-  yours is sent.
+- **PyPI** serves the build tool the installer needs, once, when you run it with `uvx`, and the
+  Python libraries a few jobs need, such as numpy, when they run. Nothing of yours is sent.
 - **Setup installs you agree to** come from their own sites: OpenSCAD from openscad.org, BOSL2 from
   GitHub, Pillow from PyPI or Homebrew, and the viewer's offline copies from jsDelivr. Nothing of
   yours is sent.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "cad-apprentice",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "User-friendly CAD (3D design) inside your AI agent. Give it paper sketches and a general description, and it designs 3D-printable parts for you in OpenSCAD or Autodesk Fusion. Spin, measure and customize the 3D model in the built-in viewer. The agent tests and fixes the design, and keeps a turn-key project for your 3D printer up to date.",
   "author": {
     "name": "Evgeny Balashov",
@@ -51,7 +51,7 @@
         "logo": "./assets/icon.png"
       },
       "publication": {
-        "release_notes": "What changed in 1.2.0:\n- In the 3D viewer, right-click a part to isolate it, hide it or make it see-through, as in Fusion.\n- Pick a part's color in its row of the parts list. It's saved with the project.\n- The parts list shows readable names, and an OpenSCAD design can put its parts in named groups.\n- Drag a lid or a drawer to move it. The Move tool and its key M are gone.\n- Commenting works the same in the 3D viewer and the project viewer.\n- ⌘C (Ctrl+C) copies a comment's picture with its marks.\n- Drag a text on a comment's picture to move it, or drag its handles to change its size or its width. Its lines break at the picture's edge.\n- Values you try in Customize go to the agent when you press Save or Tell my agent, not after 30 seconds.\n- New and changed rules: one module or component per part, a look at each version from every side, your open comments read together, approved parts checked, shared sizes defined once, small hinges on a pin, room for moving parts, quick and slow checks, and a print plan first.\n- Print projects take their filament slots from Bambu Studio's presets, and the agent adds no custom G-code or made-up filaments unless you ask.\n- Fixes: a kit update no longer breaks an open viewer, and a color set for one part no longer shifts the colors of others."
+        "release_notes": "What changed in 1.2.1:\n- Section view: cut the model open in the 3D viewer to look inside. Move, turn, flip or lock the cut.\n- Measure draws an edge's length or a hole's diameter right on the model, and gives the distance between the centers of two round edges.\n- A seam is the thin line where each printed layer starts. Where it would show, the agent paints it in a better place in Bambu Studio projects, or asks you.\n- What you painted in the slicer stays on a part when its design changes. If some paint is lost, the agent tells you on which part.\n- A height range's own color or layer height moves with the feature it's on.\n- Layer heights you set by hand are kept when a part gets taller or shorter.\n- Fixes: a lid or a drawer you drag stays where you leave it in a design with no Customize panel, an STL with some broken triangles no longer blanks the viewer, and Customize works on a design with a part that isn't in the main view."
       }
     }
   }

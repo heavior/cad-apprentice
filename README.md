@@ -48,8 +48,9 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   to isolate it, as in Fusion. Cut the model open with Section view to look inside.
 - **Decals.** Paint, stickers, numbers and logos show on the model as pictures on a part's surface,
   flat or curved. Show or hide them in the parts list.
-- **Measure.** Click faces, edges or corners to see their sizes on the model and the distance or
-  angle between two of them, as in Fusion. Two round edges give the distance between their centers.
+- **Measure.** Click faces, edges or corners to see their sizes and the distance or angle between
+  two of them, as in Fusion. An edge's length or a hole's diameter shows right on the model. Two
+  round edges give the distance between their centers.
 - **Customize.** Tune the design's parameters with sliders and see the model update. Save the
   values you like into the design, and the viewer builds the parts from them.
 - **Joints / moving parts.** In an OpenSCAD design, open a lid, a door or a drawer with its slider
@@ -80,14 +81,14 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
 
 - **Automatic updates.** The agent builds a 3MF project for your slicer and swaps in the new parts
   after each change. Your own settings and what you painted in the slicer stay.
-- **Best practices built in.** The rules cover overhangs, supports, thin walls, fits, hinges and
-  assembly, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
+- **Best practices built in.** The rules cover overhangs, supports, seams, thin walls, fits, hinges
+  and assembly, so you don't have to explain every detail ([rules/printing.md](rules/printing.md)).
 - **Test prints.** The agent helps you make small test parts that check a fit, a tolerance or a
   thin wall before the full print.
 - **Multicolor prints.** Each color is its own part with its own filament from Bambu Studio's
   presets, checked so no two colors overlap.
 - **Height range modifiers.** Bands across the part's height in another color, with no split part.
-  They move with the design.
+  They move with the part's features when the design changes.
 
 More in [3D printing](#3d-printing).
 
@@ -127,7 +128,7 @@ Code, with the plugin installed, you can call a skill by its short name instead,
    [uv](https://docs.astral.sh/uv/) and `git`.
 
    ```bash
-   uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.0 cad-apprentice install
+   uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.1 cad-apprentice install
    ```
 
    It clones the kit's newest release into `~/cad-apprentice` and links its skills for each agent it
@@ -363,12 +364,13 @@ The agent finds the slicers on your Mac and, if there are several, asks you once
 If your agent limits what its commands may run, it may ask your OK to open the print project, and
 ask for your slicer again each session.
 
-- **Creates the project.** Every part goes in with its count, filament and orientation, and a seam
-  where it shows least.
+- **Creates the project.** Every part goes in with its count, filament and orientation. Where the
+  seam (the line where each layer starts) would show, the agent paints it in a better place or asks
+  you.
 - **Keeps it up to date.** After each design change the agent swaps in the new parts, so you never
   export and re-import them by hand.
 - **Keeps your changes.** Change settings, scale, rotation or copies in your slicer, or paint seams
-  and supports. The agent keeps all of it on every update, and tells you when a painted face is gone.
+  and supports. The agent keeps it on every update, and tells you if some paint can't stay.
 - **Printer-aware design: fewer supports.** On every design round the agent looks for flat
   ceilings, ledges, steep overhangs and sideways holes. It changes the design first, then turns the
   part, and asks before changing the shape.
@@ -379,8 +381,8 @@ ask for your slicer again each session.
   or multiple parts (if you ask). The agent checks for no overlaps/collisions between different
   colors.
 - **Height range modifiers, easy to create and update.** Bands across the part's height, printed in
-  the same plastic in another color, with no split part. They move with the design when a
-  part changes.
+  the same plastic in another color, with no split part. They move with the part's features when
+  the design changes.
 
 The agent's steps are in [rules/printing.md](rules/printing.md) and [3dprinting/rules.md](3dprinting/rules.md).
 
@@ -402,7 +404,7 @@ The full list with every option is in [lib/README.md](fusion/lib/README.md).
 ## Prerequisites and permissions
 
 The kit sends nothing anywhere itself ([PRIVACY.md](PRIVACY.md)), apart from the viewer's two
-optional downloads and the installs you agree to during setup.
+optional downloads, the Python libraries a few jobs need, and the installs you agree to during setup.
 
 **Prerequisites:**
 
@@ -415,8 +417,8 @@ optional downloads and the installs you agree to during setup.
   prints the one for your computer. A Pillow you update yourself later is fine.
 - A slicer, only to print: Bambu Studio, OrcaSlicer or another ([3dprinting/rules.md](3dprinting/rules.md)).
   The kit writes the `.3mf` itself.
-- numpy, a math library for Python, only when a changed part has paint or height ranges in its print
-  project. The agent runs it through `uv`.
+- [uv](https://docs.astral.sh/uv/), for the installer and a few jobs that need Python libraries, such
+  as updating a print project with paint or height ranges. It downloads the libraries.
 - Internet for two optional viewer libraries from jsDelivr, the STEP reader and the 3D mouse
   library ([viewer/README.md](viewer/README.md#online-libraries)). To work without it, ask your
   agent: "Set up cad-apprentice to work offline."
@@ -439,7 +441,7 @@ What the agent sets up, the commands it runs, where it writes and what happens w
    - The plugin in Claude Code: remove it in `/plugin`. If you added it from this repository,
      `claude plugin uninstall cad-apprentice@cad-apprentice`, then
      `claude plugin marketplace remove cad-apprentice`.
-   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.0 cad-apprentice uninstall`
+   - The installer: `uvx --from git+https://github.com/heavior/cad-apprentice@v1.2.1 cad-apprentice uninstall`
      removes the skill links, `kit.txt` and `preferences.json`. Then delete the kit folder
      (`~/cad-apprentice` unless you picked another).
    - `npx skills add`: `npx skills remove -g` and pick the cad-apprentice skills. Delete the kit folder
@@ -465,7 +467,7 @@ Your project folders and your designs in Fusion are yours. The kit leaves them; 
 | Rules | for any design, for Fusion, for designing for 3D printing and for print prep; each rule has an ID like DESIGN-5 | [rules.md](rules.md), [rules/](rules/), [fusion/rules.md](fusion/rules.md), [rules/printing.md](rules/printing.md), [3dprinting/rules.md](3dprinting/rules.md) |
 | Skill files | tell the agent how to use the kit in Fusion 360 or OpenSCAD: getting started, designing, setup, the parameter test, print prep, the viewer and its notes, gallery pictures, researching a real object before modelling it, the clean audit and fixing a failed run; the plugin installs them in Claude Code | [cad-apprentice](skills/cad-apprentice/SKILL.md), [cad-apprentice-start](skills/cad-apprentice-start/SKILL.md), [cad-apprentice-setup](skills/cad-apprentice-setup/SKILL.md), [cad-apprentice-test](skills/cad-apprentice-test/SKILL.md), [cad-apprentice-print](skills/cad-apprentice-print/SKILL.md), [cad-apprentice-viewer](skills/cad-apprentice-viewer/SKILL.md), [cad-apprentice-pictures](skills/cad-apprentice-pictures/SKILL.md), [cad-apprentice-research](skills/cad-apprentice-research/SKILL.md), [cad-apprentice-fix](skills/cad-apprentice-fix/SKILL.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md), and [cad-apprentice-openscad](skills/cad-apprentice-openscad/SKILL.md) for OpenSCAD |
 | Auditor agent | a fresh agent that checks a finished design against every rule and changes nothing; the plugin installs it in Claude Code, and other apps get the same audit from a skill | [cad-apprentice-auditor](agents/cad-apprentice-auditor.md), [cad-apprentice-audit](skills/cad-apprentice-audit/SKILL.md) |
-| Viewer | a page where you turn the model, show or hide parts, move the parts that move, measure, customize the parameters, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
+| Viewer | a page where you turn the model, cut it open, show or hide parts, move the parts that move, measure, customize the parameters, use a 3D mouse, and draw notes on pictures for the agent; in the agent app's panel beside the chat, or in the browser | [viewer/](viewer/README.md) |
 | OpenSCAD tools | the same round for a `.scad` design: a check before any render, part and color STLs with mesh checks, pictures, the viewer's parts list, the parameter test, the project document, one file to publish on MakerWorld or Thingiverse; rules SCAD-1–34 | [openscad/](openscad/README.md) |
 | Tools | the installer, the setup check, the Fusion runner add-in and its tools, the print project tools and the picture tools | [tools/](tools/), [fusion/tools/](fusion/tools/), [fusion/runner/](fusion/runner/), [3dprinting/](3dprinting/) |
 
