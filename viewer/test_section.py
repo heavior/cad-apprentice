@@ -1236,6 +1236,9 @@ class AskTest(Cut):
         self.tap('t-section')
         self.assertEqual(self.asking(), self.ASKS)
         self.assertEqual(self.page.inner_text('#sec-ask'), 'Click the part you want to look inside')
+        self.assertEqual(self.ev('() => getComputedStyle(document.getElementById("secbar")).backgroundColor'), 'rgb(25, 113, 194)', 'hard to miss')
+        self.page.wait_for_timeout(6000)
+        self.assertEqual(self.asking(), self.ASKS, 'it stays until the click')
         self.assertFalse(self.ev('() => ["sec-lock", "sec-move-l", "sec-flip", "sec-reset", "sec-slider", "sec-depth"].some((i) => document.getElementById(i).getClientRects().length)'), 'nothing else to press yet')
         self.assertEqual(self.picture(), plain, 'nothing is cut yet')
         self.assertIsNone(self.memory())
@@ -1448,7 +1451,7 @@ class BoxesTest(Cut):
         self.assertEqual(max(self.around(E, 50, 15)), 0, 'not around a hidden part')
         self.assertGreater(min(self.around(B, 50, 15)), 6)
 
-    def test_the_border_is_whole_when_locked_and_broken_when_not(self):
+    def test_the_border_is_whole_and_wider_when_locked(self):
         got = {}
         for mode in ('locked', 'unlocked'):
             if mode == 'unlocked':
@@ -1460,8 +1463,9 @@ class BoxesTest(Cut):
               for (let i = 0; i < n; i++) { const on = rows.filter((q) => q[i] > 200).length; if (on) { line++; wide.push(on); } }
               return [line / n, Math.max(...wide)]; }""")
         self.assertGreater(got['locked'][0], 0.95)
-        self.assertTrue(0.3 < got['unlocked'][0] < 0.85, got)
+        self.assertGreater(got['unlocked'][0], 0.95, 'no breaks')
         self.assertTrue(3 <= got['locked'][1] <= 4, got)
+        self.assertTrue(1 <= got['unlocked'][1] <= 2, got)
 
     def test_the_plane_fits_in_the_view(self):
         """Zoomed in, panned or turned, even inside a cut that fills the view, its border is on the screen, and its grid stays on the model."""
@@ -2990,7 +2994,13 @@ class BarTest(unittest.TestCase):
             if ('on' in (self.page.get_attribute('#' + id, 'class') or '').split()) != want:
                 self.page.click('#' + id)
         self.page.wait_for_function('() => { const s = S.rect("#stage"), b = S.rect("#secbar"); return !b || document.getElementById("secbar").classList.contains("part") || b.left >= s.left && b.right <= s.right; }')
-        self.page.wait_for_timeout(120)
+        self.settle()
+
+    def settle(self):
+        """Until the bar has followed the window: its place comes with a frame, and a busy machine is slow to draw one."""
+        self.ev('''async () => { let was = '', still = 0;
+          for (let i = 0; i < 300 && still < 8; i++) { await new Promise(requestAnimationFrame);
+            const now = JSON.stringify(['#secbar', '#stage', '#cubebox'].map((q) => S.rect(q))); still = now === was ? still + 1 : 0; was = now; } }''')
 
     def overlap(self, a, b):
         """b may be out of sight; a, the thing checked, may not."""
@@ -3028,7 +3038,7 @@ class BarTest(unittest.TestCase):
             self.assertLess(max(mids) - min(mids), 6, 'one row')
             stage = self.rect('#stage')
             self.assertTrue(stage['left'] <= bar['left'] and bar['right'] <= stage['right'] and bar['bottom'] <= stage['bottom'], (stage, bar))
-            self.ev('() => { for (const id of ["toast", "unseen"]) { const e = document.getElementById(id); e.hidden = false; if (!e.textContent) e.textContent = "Something to say"; } }')
+            self.ev('() => { for (const id of ["toast", "unseen"]) { const e = document.getElementById(id); e.hidden = false; clearTimeout(e.timer); if (!e.textContent) e.textContent = "Something to say"; } }')
             for q in ('#tools', '#scale', '#cubebox', '#toast', '#unseen', '#panel', '#cz'):
                 r = self.rect(q)
                 if q not in ('#panel', '#cz'):
@@ -3066,12 +3076,32 @@ class BarTest(unittest.TestCase):
                     self.check(w >= 700, asking=True)
 
     def test_at_the_bottom_while_a_shorter_row_fits(self):
-        self.open(960, 700)
+        self.open(920, 700)
         self.set_tools(False, False)
         self.start()
         stage, bar = self.rect('#stage'), self.rect('#secbar')
         self.assertNear(stage['bottom'] - bar['bottom'], 12, 1)
         self.check(True)
+
+    def test_it_stays_put_while_the_view_zooms_and_the_plane_moves(self):
+        """The scale gets longer and shorter with the zoom, and labels come and go with the plane."""
+        for w in (900, 960, 1040, 1100, 1180, 1280, 1500):
+            with self.subTest(w):
+                self.open(w, 800)
+                self.set_tools(False, False)
+                self.start()
+                got = self.ev('''async () => { const s = viewer.section, v = viewer.view, bars = new Set(), scales = new Set(), labels = new Set();
+                  const look = async () => { T.draw(); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+                    bars.add(JSON.stringify(S.rect('#secbar'))); const r = S.rect('#scale'); scales.add(Math.round(r.right - r.left));
+                    labels.add(['sec-unsaved', 'sec-away'].map((id) => document.getElementById(id).hidden).join()); };
+                  for (let i = 0; i < 40; i++) { v.half *= 0.85; await look(); }
+                  for (const d of [s.span * 1.02, s.span / 2, -1]) { s.setDepth(d); await look(); }
+                  s.lock(); await look(); s.unlock(); s.setDepth(s.span * 1.02); await look();
+                  return { bars: [...bars], scales: [...scales], labels: [...labels] }; }''')
+                self.assertGreater(max(got['scales']) - min(got['scales']), 60, 'the scale did change')
+                self.assertLessEqual(max(got['scales']), 222, 'the room kept for it (section-bar.js)')
+                self.assertGreaterEqual(len(got['labels']), 3, got['labels'])
+                self.assertEqual(len(got['bars']), 1, got['bars'])
 
     def test_a_long_number_fits_its_box(self):
         self.open(1280, 800)
@@ -3180,12 +3210,13 @@ class BarTest(unittest.TestCase):
             for w in range(1280, 620, -20):
                 with self.subTest(width=w, custom=custom):
                     self.page.set_viewport_size({'width': w, 'height': 800})
-                    self.page.wait_for_timeout(150)
+                    self.page.wait_for_timeout(50)
+                    self.settle()
                     if self.ev('() => document.getElementById("secbar").classList.contains("part")'):
                         break
                     self.check(True)
-                    seen.setdefault(self.ev('() => ["tight", "tighter", "tightest"].filter((c) => document.getElementById("secbar").classList.contains(c)).length'), (custom, w))
-        self.assertEqual(sorted(seen), [0, 1, 2, 3], seen)
+                    seen.setdefault(self.ev('() => ["tight", "tighter", "dots", "tightest"].filter((c) => document.getElementById("secbar").classList.contains(c)).length'), (custom, w))
+        self.assertEqual(sorted(seen), [0, 1, 2, 3, 4], seen)
 
     def test_a_long_parts_list_ends_above_the_bar(self):
         project = boxes(*[('Part %d' % i, (12 * i, 0, 0, 12 * i + 10, 10, 10), BLUE) for i in range(40)])

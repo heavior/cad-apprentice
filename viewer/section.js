@@ -121,16 +121,12 @@ const SHEET = `uniform sampler2D puddle; uniform vec3 view; uniform vec3 color; 
     float h = max(12.0 - abs(d - e), 0.0) / 12.0;      // round where the two meet
     return max(d, e) + h * h * 3.0;
   }`;
-// A light tint, and the border: whole when locked, broken when not.
-// The breaks are counted on the plane too, along whichever of its axes the border runs with.
-const FACE_FRAGMENT = `${SHEET} uniform float whole; uniform float dash; uniform float squares; uniform vec2 from;
+// A light tint, and the border: twice as wide when locked.
+const FACE_FRAGMENT = `${SHEET} uniform float wide;
   void main() {
     float d = border();
     if (d > 0.0) discard;
-    float line = smoothstep(-3.9, -2.9, d);      // 3.4 px wide
-    vec2 way = dFdx(on) * -dFdy(d) + dFdy(on) * dFdx(d), wave = sin((on * squares + from) * dash);
-    float y = way.y * way.y / max(dot(way, way), 1e-20);
-    if (whole < 0.5) line *= smoothstep(-0.45, -0.15, mix(wave.x, wave.y, smoothstep(0.32, 0.38, y)));
+    float line = smoothstep(-wide - 0.5, -wide + 0.5, d);
     gl_FragColor = vec4(color, mix(0.1, 1.0, line));
     #include <colorspace_fragment>
   }`;
@@ -229,13 +225,13 @@ export class Section {
     view.cut = this;
   }
 
-  // The plane as people see it: a see-through puddle around what it cuts, with a border, whole when locked
-  // and broken when not. Drawn after the parts; it lies behind the cut faces, so they keep their color.
+  // The plane as people see it: a see-through puddle around what it cuts, with a border, wider when
+  // locked. Drawn after the parts; it lies behind the cut faces, so they keep their color.
   makeSheet() {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1971c2';
     this.puddle = new Puddle(this.view.renderer);
     this.shape = { puddle: { value: this.puddle.texture }, view: { value: new THREE.Vector3(1, 1, 1) }, color: { value: new THREE.Color(accent) },
-      whole: { value: 0 }, dash: { value: 1 }, squares: { value: 1 }, from: { value: new THREE.Vector2() } };
+      wide: { value: 1 }, squares: { value: 1 }, from: { value: new THREE.Vector2() } };
     const g = new THREE.Group();
     const drawn = (fragmentShader) => new THREE.Mesh(this.quad, new THREE.ShaderMaterial({ vertexShader: SHEET_VERTEX, fragmentShader, uniforms: this.shape,
       transparent: true, side: THREE.DoubleSide, ...BEHIND }));
@@ -788,8 +784,7 @@ export class Section {
     const step = niceStep(px * SQUARE);
     shape.squares.value = puddle.across / step;
     shape.from.value.copy(at).divideScalar(step);
-    shape.dash.value = 0.3 * step / px;
-    shape.whole.value = this.mode === 'locked' ? 1 : 0;
+    shape.wide.value = this.mode === 'locked' ? 3.4 : 1.7;      // px
     shape.view.value.set(view.width, view.height, view.renderer.getPixelRatio());
   }
 

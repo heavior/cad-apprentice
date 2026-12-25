@@ -213,7 +213,7 @@ The **Section** tool (or S) cuts the model open with a flat plane. The half near
 and each cut part is filled with its own color and thin slanted lines, so it reads as solid. Nothing is
 built and no file changes.
 
-It asks which part you want to look inside. Click one, in the view or in the parts list, and the plane
+A blue bar asks which part you want to look inside, and stays until you answer. Click one, in the view or in the parts list, and the plane
 goes through it, facing you. Esc, S or × leaves without a cut. It doesn't ask when only one part is
 shown, when a comment is open, or when you press the Section button from the keyboard: the plane then
 goes through the middle of the shown parts.
@@ -221,6 +221,7 @@ goes through the middle of the shown parts.
 - **Where.** A bar along the bottom of the view, between the tools and the view cube, or above them
   when it doesn't fit there. On a narrow window it's in the sheet at the bottom, above Measure and
   Customize. When the view gets narrow, the bar drops words and keeps its name and every control.
+  It stays where it is while you zoom.
 - **Move the plane** is ticked to start with, and works while the plane is unlocked. Ticked, a drag that
   turns the view turns the plane instead, and the model stays. A 3D mouse turns and pushes the plane;
   its zoom brings the plane nearer you or takes it away. The wheel, a pinch and a right drag still
@@ -235,7 +236,7 @@ goes through the middle of the shown parts.
   clicked only sets where it starts. The plane stays where you leave it, also off the model.
 - **The plane's shape** is a puddle around what it cuts, so the border shows the cut and changes as you
   move through the model. The border and the grid stay in the view, however far you zoom in. Off the
-  model the plane is a small round spot. The border is dashed while unlocked and whole when locked.
+  model the plane is a small round spot. The border is thin while unlocked and twice as wide when locked.
 - **Lock** fixes the plane to the model and saves it, so it turns with the model. Click it again to
   unlock.
 - **Depth:** the slider, or the number in mm. 0 is the end of the model on the side that's taken

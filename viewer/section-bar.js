@@ -10,7 +10,8 @@ const SLIDER = 100, SHORT = 50;    // px the slider gets at least, and on the na
 const WIDEST = 860;                // px: a longer slider helps nobody
 const PADLOCK = (d) => `<svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 const SHUT = `${PADLOCK('M5 7V5a3 3 0 0 1 6 0v2')}<span class="wl">Locked</span>`, OPEN = `${PADLOCK('M5 7V5a3 3 0 0 1 5.8-1')}<span class="wl">Lock</span>`;
-const TIGHTER = ['tight', 'tighter', 'tightest'];     // each drops more words, on a narrower view (index.html)
+const TIGHTER = ['tight', 'tighter', 'dots', 'tightest'];     // each drops more words, on a narrower view (index.html)
+const SCALE = 222;                 // px, the scale's card at its longest (app.js): its length changes with the zoom
 const place10 = (v) => (v > 0 ? Math.floor(Math.log10(v)) : 0);
 // A depth in mm, no longer than its box, with more decimals on a tiny model; and the step of its arrows.
 const short = (v, span) => +v.toFixed(Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : Math.min(Math.max(2, 2 - place10(span)), 9));
@@ -111,7 +112,8 @@ export class SectionBar {
   }
 
   // Where the bar goes: between the tools and the view cube if one row fits there, else over them
-  // both; on a narrow window, on top of the sheet.
+  // both; on a narrow window, on top of the sheet. The zoom, and what the bar says of the plane, don't
+  // move it: it keeps room for the longest scale and for all its labels.
   place() {
     const box = this.box, stage = $('stage'), root = document.documentElement.style, wide = WIDE.matches;
     const inSheet = !wide && !box.hidden;
@@ -132,16 +134,19 @@ export class SectionBar {
     } else this.dock(inSheet);
     if (!wide || box.hidden) { root.removeProperty('--sec-top'); root.removeProperty('--sec-risen'); return; }
     const at = stage.getBoundingClientRect(), corner = $('corner').getBoundingClientRect(), cube = $('cubebox').getBoundingClientRect();
-    const left = corner.right - at.left + GAP, room = cube.left - at.left - GAP - left, all = at.width - 2 * GAP;
+    const left = Math.max(corner.right, corner.left + SCALE) - at.left + GAP, room = cube.left - at.left - GAP - left, all = at.width - 2 * GAP;
     const fits = (px, steps) => {
       box.classList.remove(...TIGHTER);
       for (const c of [null, ...steps]) { if (c) box.classList.add(c); if (this.need() <= px) return true; }
       return false;
     };
-    const between = fits(room, ['tight', 'tighter']);
+    const labels = this.asked ? [] : [$('sec-unsaved'), $('sec-away')], hidden = labels.map((e) => e.hidden);
+    for (const e of labels) e.hidden = false;
+    const between = fits(room, ['tight', 'tighter', 'dots']);
     if (!between) fits(all, TIGHTER);
     const bottom = between ? GAP : Math.max(corner.height, cube.height) + 2 * GAP;
     const width = Math.min(Math.max(this.need(), this.asked ? 0 : Math.min(between ? room : all, WIDEST)), all);
+    labels.forEach((e, i) => { e.hidden = hidden[i]; });
     const from = between ? left + (room - width) / 2 : GAP + (all - width) / 2;
     Object.assign(box.style, { left: `${from}px`, width: `${width}px`, bottom: `${bottom}px` });
     const top = `${bottom + box.offsetHeight}px`;
