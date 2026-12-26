@@ -6,7 +6,7 @@ the git history.
 
 ## Unreleased
 
-## 1.2.1 2026-12-24
+## 1.2.1 2026-12-25
 
 ### The 3D viewer
 
