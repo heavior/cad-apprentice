@@ -60,7 +60,7 @@ A page that shows your design in 3D, in a panel beside the agent's chat or in yo
   and makes the change: in Claude Code the moment you save it, in Codex and other agents at the start
   of their next turn.
 
-![The 3D viewer showing a suspension bridge with a comment drawn on one tower, the parts list with the deck seen through and the right-click menu open, Measure giving the distance between the tops of the two towers, and the Customize panel under it with the tower height changed](pictures/viewer.png)
+![A chat with the agent on the left and the 3D viewer on the right, showing an RC truck body with its hood open. Section view cuts the truck lengthwise, Measure gives the hood's opening, a comment asks for a thicker wall, and the parts list and the Customize panel are open. Large labels name each tool](pictures/viewer.png)
 
 ### Robust and fast parametric designs
 
